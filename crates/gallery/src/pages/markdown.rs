@@ -403,7 +403,7 @@ impl Component for MarkdownPage {
         "impl Fn(usize, bool)",
         "",
         "A task's box was pressed: its index among the tasks, and whether it is checked. Without it the boxes are \
-         read only.",
+         read only, in the checkbox's disabled look and its state `read_only`.",
       ),
       (
         "on_link_select / on_link_activate",
@@ -481,6 +481,57 @@ impl Component for MarkdownPage {
         ),
       ));
     }
+    // The same tasks where the app takes no change: the boxes are disabled.
+    let read_only = Column::new().width(FILL).max_width(560.0).child(Markdown::mount(
+      ctx,
+      MarkdownProps::styled(BLOCKS[TASKS].2, prose()).selectable(true),
+    ));
+    sections.push(Section::new(
+      "Tasks read only",
+      "Without `on_task_change` a task's box takes neither the pointer nor the focus, and is in the checkbox's \
+       disabled look, so that it is not taken for a control. It is also in the checkbox's state `read_only`, which \
+       a theme's rules for `Checkbox` can draw apart from a disabled checkbox's.",
+      self.frame.demo(
+        BLOCKS.len() as u32 + 3,
+        read_only,
+        "MarkdownProps::new(tasks)",
+        &[
+          "Markdown::mount(ctx, MarkdownProps::new(\"- [x] Blur a node and its subtree\\n- [ ] Animate the radius\\n\"))",
+          "",
+          "// A look of its own for the read-only boxes:",
+          "theme.patch_recipe::<Checkbox>(|rules| {",
+          "    rules.when(Selector::new().state(\"read_only\"), CheckboxPart::Root, |s| s.opacity(1.0))",
+          "});",
+        ],
+      ),
+    ));
+    // A checklist set tighter than the document's text: lines of 18, 12 apart, the other blocks as they are.
+    let mut markdown = ctx.theme().markdown().clone();
+    markdown.task.text.line_height = Some(18.0 / prose().font_size);
+    markdown.task_item_spacing = 12.0;
+    let tight = Column::new().width(FILL).max_width(560.0).child(Markdown::mount(
+      ctx,
+      MarkdownProps::styled(BLOCKS[TASKS].2, prose())
+        .theme(markdown)
+        .selectable(true),
+    ));
+    sections.push(Section::new(
+      "A checklist set tighter",
+      "A task's words are in the theme's `ThemeMarkdown::task` before `task_done`: its `line_height` sets a task's \
+       lines, the box centered on the first, and `task_item_spacing` the room between two tasks. The document's \
+       other blocks keep their lines.",
+      self.frame.demo(
+        BLOCKS.len() as u32 + 4,
+        tight,
+        "task.text.line_height = Some(18.0 / 15.0)",
+        &[
+          "let mut markdown = ctx.theme().markdown().clone();",
+          "markdown.task.text.line_height = Some(18.0 / 15.0); // lines of 18 in type of 15",
+          "markdown.task_item_spacing = 12.0;",
+          "Markdown::mount(ctx, MarkdownProps::new(tasks).theme(markdown))",
+        ],
+      ),
+    ));
     // Pages that link to each other by wiki links, and a change marked with a tag after it.
     const LINKED: &str = "The plan is in [[/roadmap]]; ask [[/team|the team]] before you change it. A page that is                           gone is [[/drafts]].
 

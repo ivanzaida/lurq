@@ -123,8 +123,9 @@ pub(super) fn render_items(
   for (index, item) in items.iter().enumerate() {
     let checked = task_of(item);
     let item_style = match checked {
-      Some(true) => theme.task_done.apply(base_style),
-      _ => base_style.clone(),
+      Some(true) => theme.task_done.apply(&theme.task.apply(base_style)),
+      Some(false) => theme.task.apply(base_style),
+      None => base_style.clone(),
     };
     let blocks = match checked {
       Some(_) => without_marker(item),
@@ -164,16 +165,24 @@ pub(super) fn render_items(
   list.into()
 }
 
+/// The checkbox state a read-only task's box is in, beside `disabled`.
+const TASK_READ_ONLY: &str = "read_only";
+
 /// A task's box, the checkbox's look, centered on its first line: read only,
-/// unless the app takes its change.
+/// unless the app takes its change. A read-only box is in the disabled look
+/// and in the checkbox's state `read_only`, which a theme's rules can draw
+/// apart from a disabled checkbox's.
 fn task_box(checked: bool, words: &str, style: &TextStyle, render_ctx: &MarkdownRenderContext<'_>) -> Element {
   let index = render_ctx.tasks.get();
   render_ctx.tasks.set(index + 1);
   let mut checkbox = Checkbox::new(words).label_hidden(true).checked(checked);
   let callback: Option<TaskCallback> = render_ctx.on_task_change.cloned();
-  if let Some(callback) = &callback {
-    let callback = callback.clone();
-    checkbox = checkbox.on_change(move |checked| callback(index, checked));
+  match &callback {
+    Some(callback) => {
+      let callback = callback.clone();
+      checkbox = checkbox.on_change(move |checked| callback(index, checked));
+    }
+    None => checkbox = checkbox.disabled(true).state(TASK_READ_ONLY, true),
   }
   let mut element = checkbox.build(&render_ctx.ui);
   if callback.is_none() {
