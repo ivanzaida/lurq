@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.79.0 — 2026-11-29
+
+Changed:
+
+- **A read-only Markdown document's task boxes are in the disabled look** ([#269](https://github.com/ivanzaida/lurq/issues/269), decided 2026-11-29, `design/decisions.md`). Without `on_task_change` a task's box (`- [ ]`, `- [x]`) is built disabled: dimmed, and said to be unavailable to what reads the screen, as it already took neither the pointer nor the focus. It is also in the checkbox's state `read_only`, which a theme's rules for `Checkbox` can draw apart from a disabled checkbox's. A document whose app takes the change keeps its look.
+
+Added:
+
+- **A task list's own line height** ([#269](https://github.com/ivanzaida/lurq/issues/269)). `ThemeMarkdown::task`, a `MarkdownInlineStyle` applied to every task's words before `task_done`, empty by default: its `line_height` sets a task's lines, the box centered on the first, so that with `task_item_spacing` a checklist can be set tighter than the document's text.
+
 ## 0.78.0 — 2026-11-28
 
 Changed:
