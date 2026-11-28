@@ -131,6 +131,104 @@ fn a_task_is_a_checkbox_read_only_unless_the_app_takes_its_change() {
 }
 
 #[test]
+fn a_read_only_tasks_box_is_in_the_disabled_look_and_one_the_app_takes_is_not() {
+  let source = "- [x] done\n- [ ] open\n";
+  // Read only: the open box is on the muted fill of a disabled box, as a disabled checkbox's is.
+  let (app, tree) = mount(MarkdownProps::new(source).width(400.0));
+  assert_eq!(
+    fills(&tree, palette(&app, PaletteColor::Primary)).len(),
+    1,
+    "the done box stays filled"
+  );
+  let muted = fills(&tree, palette(&app, PaletteColor::Muted));
+  assert!(
+    muted
+      .iter()
+      .any(|&(_, _, width, height)| width == 16.0 && height == 16.0),
+    "the open box is muted: {muted:?}"
+  );
+
+  // Editable: today's look, on the background.
+  let (app, tree) = mount(MarkdownProps::new(source).width(400.0).on_task_change(|_, _| {}));
+  let muted = fills(&tree, palette(&app, PaletteColor::Muted));
+  assert!(
+    !muted
+      .iter()
+      .any(|&(_, _, width, height)| width == 16.0 && height == 16.0),
+    "no box is muted: {muted:?}"
+  );
+}
+
+#[test]
+fn a_theme_draws_a_read_only_tasks_box_by_its_state() {
+  use lurq::ui::{Checkbox, CheckboxPart, Selector};
+  let source = "- [ ] open\n";
+  let themed = |props: MarkdownProps| {
+    let mut app = App::new();
+    app.theme().patch_recipe::<Checkbox>(|rules| {
+      rules.when(Selector::new().state("read_only"), CheckboxPart::Box, |s| {
+        s.background(PaletteColor::Destructive)
+      })
+    });
+    let mut tree = Tree::new();
+    tree.mount_root::<super::links::MarkdownRoot>(&mut app, props);
+    tree.pass(&mut app, &TestSurface);
+    (app, tree)
+  };
+  let themed_box = |app: &App, tree: &Tree| {
+    fills(tree, palette(app, PaletteColor::Destructive))
+      .iter()
+      .any(|&(_, _, width, height)| width == 16.0 && height == 16.0)
+  };
+  let (app, tree) = themed(MarkdownProps::new(source).width(400.0));
+  assert!(
+    themed_box(&app, &tree),
+    "the read-only box is in the theme's look for it"
+  );
+  let (app, tree) = themed(MarkdownProps::new(source).width(400.0).on_task_change(|_, _| {}));
+  assert!(!themed_box(&app, &tree), "a box the app takes is not read only");
+}
+
+#[test]
+fn a_task_lists_lines_are_as_high_as_the_theme_says_and_its_boxes_on_their_first() {
+  use lurq::app::theme::{MarkdownInlineStyle, ThemeMarkdown};
+  let source = "- [ ] one\n- [x] two\n\nAfter.\n";
+  let tops = |props: MarkdownProps| {
+    let (_app, mut tree) = mount(props.width(400.0));
+    let one = bounds_of(&mut tree, "one");
+    let two = bounds_of(&mut tree, "two");
+    let size = style_of(&tree, "After.").expect("the paragraph's style").font_size;
+    // The boxes, 16 square, each centered on its task's first line.
+    let boxes: Vec<f32> = quads(&tree)
+      .into_iter()
+      .filter(|quad| quad.width == 16.0 && quad.height == 16.0)
+      .map(|quad| quad.y)
+      .collect();
+    (one, two, size, boxes)
+  };
+
+  // By default a task's line is the document's.
+  let (one, two, size, _) = tops(MarkdownProps::new(source).theme(ThemeMarkdown::default()));
+  let base = ThemeMarkdown::default();
+  near(two.y - one.y, one.height + base.task_item_spacing, "the default step");
+
+  // Items 18 high and 12 apart, in type of `size`, without a change to any other block.
+  let mut task = MarkdownInlineStyle::default();
+  task.text.line_height = Some(18.0 / size);
+  let tight = ThemeMarkdown {
+    task,
+    task_item_spacing: 12.0,
+    ..ThemeMarkdown::default()
+  };
+  let (one, two, _, boxes) = tops(MarkdownProps::new(source).theme(tight));
+  near(one.height, 18.0, "a task's line");
+  near(two.y - one.y, 30.0, "18 high and 12 apart");
+  assert!(boxes.len() >= 2, "both boxes: {boxes:?}");
+  near(boxes[0], one.y + 1.0, "the first box on its line");
+  near(boxes[1], two.y + 1.0, "the second box on its line");
+}
+
+#[test]
 fn a_tables_header_is_on_the_bars_fill_and_every_other_row_is_striped() {
   let (app, tree) = mount(
     MarkdownProps::new(

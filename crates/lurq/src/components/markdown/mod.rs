@@ -192,7 +192,11 @@ impl MarkdownProps {
   /// with the task's index among the document's tasks, from 0, and whether
   /// it is checked now. The source is the app's: it writes the change into
   /// it. Without it a task's box is read only: it says whether the task is
-  /// done, and takes neither the pointer nor the focus.
+  /// done, takes neither the pointer nor the focus, and is in the
+  /// checkbox's disabled look. It is also in the checkbox's state
+  /// `read_only`, which a theme's rules for `Checkbox` can draw apart from
+  /// a disabled checkbox's, as
+  /// `recipe.when(Selector::new().state("read_only"), CheckboxPart::Root, |s| s.opacity(1.0))`.
   pub fn on_task_change(mut self, handler: impl Fn(usize, bool) + Send + Sync + 'static) -> Self {
     self.on_task_change = Some(Arc::new(handler));
     self

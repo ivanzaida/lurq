@@ -319,6 +319,10 @@ pub struct ThemeMarkdown {
   pub link_tooltip_delay: Duration,
   pub strikethrough: MarkdownInlineStyle,
   pub list_marker: MarkdownInlineStyle,
+  /// The words of a task, done or not, before `task_done`: nothing of its own by default. Its `line_height` is the
+  /// height of a task's lines, the box centered on its first, where a task list is set tighter than the document's
+  /// text: `Some(18.0 / 14.0)` for lines of 18 in type of 14.
+  pub task: MarkdownInlineStyle,
   /// The words of a task that is done.
   pub task_done: MarkdownInlineStyle,
   pub table_header: MarkdownInlineStyle,
@@ -384,6 +388,7 @@ impl ThemeMarkdown {
       link_tooltip_box: block(&self.link_tooltip_box),
       strikethrough: inline(&self.strikethrough),
       list_marker: inline(&self.list_marker),
+      task: inline(&self.task),
       task_done: inline(&self.task_done),
       table_header: inline(&self.table_header),
       table_cell: inline(&self.table_cell),
@@ -603,6 +608,7 @@ impl Default for ThemeMarkdown {
         },
       },
       list_marker,
+      task: MarkdownInlineStyle::default(),
       task_done,
       table_header,
       table_cell,

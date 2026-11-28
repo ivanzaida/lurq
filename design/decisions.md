@@ -9,6 +9,26 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-11-29
+
+### A read-only Markdown document's task boxes in the disabled look; a task list's own line height
+
+- **Question.** A task's box (`- [ ]`, `- [x]`) in a Markdown document without `on_task_change` takes neither the
+  pointer nor the focus, but is drawn as an enabled checkbox: a reader takes it for a control that does nothing,
+  and the app cannot ask for another look (issue #269).
+- **Decision (Ivan).** Do it as Claude proposed: without `on_task_change` the box is built `disabled(true)`, and is
+  also in the checkbox's state `read_only`, which a theme's rules for `Checkbox` can draw apart from a disabled
+  checkbox's. A document whose app takes the change keeps today's look.
+- **Why.** The document is read only exactly where it has no handler, so no flag of its own is needed; the disabled
+  look is the system's for what takes no input, and a reader of the screen is told the box is unavailable too.
+- **Decided by Claude in the work, to be confirmed.** The issue's comment asks for a task list's own line height (a
+  design draws items 18 high, 12 apart). `ThemeMarkdown::task`, a `MarkdownInlineStyle` applied to every task's
+  words before `task_done`, empty by default: its `line_height` sets a task's lines, the box centered on the first,
+  with `task_item_spacing` the room between two tasks. A style, not a lone height, so that a task's type can change
+  as a heading's or a quote's does.
+- **State.** Built on `feat/issue-269`. It changes the look of every read-only document with tasks: its boxes are
+  dimmed.
+
 ## 2026-11-28
 
 ### Back and forward with the focus outside the content; a list item's leading by its title, and a slot on the title's line
