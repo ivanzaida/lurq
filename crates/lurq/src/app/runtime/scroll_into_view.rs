@@ -1,6 +1,9 @@
 //! Scrolling an element into view, like the web's `scrollIntoView({ block: "nearest", inline: "nearest" })`: every
 //! scroll container around the element moves by the smallest amount that shows it, innermost first, on each axis the
-//! container scrolls. An element larger than a viewport is aligned to the viewport start.
+//! container scrolls. An element larger than a viewport that covers it on an axis moves nothing there, as CSSOM View's
+//! "nearest" has it: a text input taller than its page that is focused keeps the page where it is read. One larger
+//! than the viewport that is partly out of it is brought in by its edge that is in view: its start where it begins
+//! in the viewport, its end where it ends in it.
 //!
 //! Tab and Shift+Tab reveal the newly focused element at once, from the last layout. Requests (`Ctx::scroll_into_view`,
 //! `Ctx::focus`, [`ElementHandle::scroll_into_view`](super::ElementHandle::scroll_into_view),
@@ -272,14 +275,20 @@ fn find_rect<'n>(
   None
 }
 
-/// Smallest scroll along one axis that brings `[start, start + size]` into
-/// `[view, view + view_size]`; aligns the start when the node is larger.
+/// Smallest scroll along one axis that brings `[start, start + size]` into `[view, view + view_size]`, by CSSOM
+/// View's rule for `block: "nearest"`: nothing where the element is in view or covers the viewport; else the edge
+/// that is out of view to the viewport's, for an element no larger than the viewport, and the other edge for a
+/// larger one (its start where it ends below the viewport, its end where it starts above it).
 fn axis_delta(start: f32, size: f32, view: f32, view_size: f32) -> f32 {
-  if start < view || size > view_size {
-    start - view
-  } else if start + size > view + view_size {
-    start + size - (view + view_size)
-  } else {
-    0.0
+  let (end, view_end) = (start + size, view + view_size);
+  let (before, after) = (start < view, end > view_end);
+  let larger = size > view_size;
+  match (before, after) {
+    // In view, or over the whole viewport.
+    (false, false) | (true, true) => 0.0,
+    (true, false) if !larger => start - view,
+    (true, false) => end - view_end,
+    (false, true) if larger => start - view,
+    (false, true) => end - view_end,
   }
 }

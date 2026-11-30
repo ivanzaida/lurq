@@ -2187,3 +2187,46 @@ fn every_empty_block_says_it_where_told_and_an_empty_document_says_its_own_place
   editor.focus();
   assert_eq!(hints(&editor).len(), 1);
 }
+
+#[test]
+fn focusing_an_editor_taller_than_its_page_keeps_the_page_where_it_is_read() {
+  use lurq::{components::ScrollVertical, layout::layout_kind::ScrollState, node::dimension::Dimension};
+  let value = Signal::new(RichText::from_markdown(&"A line of text.\n\n".repeat(150)));
+  let editor = RichTextController::new();
+  let focus_now = Signal::new(false);
+  let scroll = ScrollState::new();
+  let (held, handle, asked, state) = (value.clone(), editor.clone(), focus_now.clone(), scroll.clone());
+  let mut stage = Stage::first_frame_in(App::new(), 640.0, 400.0, move |ctx| {
+    if asked.get() {
+      handle.input().focus(ctx);
+    }
+    ScrollVertical::new(
+      RichTextEditor::new(held.clone())
+        .id(ID)
+        .controller(&handle)
+        .rows(1, 10_000)
+        .full_width(true)
+        .mount(ctx),
+    )
+    .with_scroll_state(state.clone())
+    .width(Dimension::Px(640.0))
+    .height(Dimension::Px(400.0))
+    .into()
+  });
+  stage.pass();
+  let (_, _, _, height) = stage.bounds(ID);
+  assert!(height > 2000.0, "the editor is far taller than the page: {height}");
+  scroll.set_scroll(0.0, 1500.0);
+  stage.pass();
+  assert!(close(scroll.scroll_y(), 1500.0));
+
+  focus_now.set(true);
+  stage.pass();
+  stage.pass();
+  assert!(editor.input().element_ref().focused(), "the editor has the focus");
+  assert!(
+    close(scroll.scroll_y(), 1500.0),
+    "the page stays: {}",
+    scroll.scroll_y()
+  );
+}
