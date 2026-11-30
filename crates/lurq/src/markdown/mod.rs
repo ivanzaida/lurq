@@ -14,5 +14,5 @@ pub(crate) use bidi::{
 };
 pub use bidi::{is_bidi_control, isolate_bidi, strip_bidi_controls};
 pub use parse::{MarkdownOptions, parse_markdown, parse_markdown_with};
-pub(crate) use parse::{link_definition_ranges, parse_markdown_ranged};
+pub(crate) use parse::{hard_breaks, link_definition_ranges, parse_markdown_ranged};
 pub(crate) use rich_text::{markdown_html_text, markdown_inline_rich_text};

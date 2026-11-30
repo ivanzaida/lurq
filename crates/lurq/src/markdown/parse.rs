@@ -64,6 +64,16 @@ pub(crate) fn parse_markdown_ranged(
   (document, parser.ranges)
 }
 
+/// Where each line break (a hard break) of `source` is written, as [`parse_markdown_with`] reads it with `read`,
+/// in its order, and whether it is written as spaces at the end of its line rather than a `\`.
+pub(crate) fn hard_breaks(source: &str, read: MarkdownOptions) -> Vec<(usize, bool)> {
+  Parser::new_ext(source, pulldown_options(read))
+    .into_offset_iter()
+    .filter(|(event, _)| matches!(event, Event::HardBreak))
+    .map(|(_, range)| (range.start, !source[range.start..].starts_with('\\')))
+    .collect()
+}
+
 /// Where each definition of a link (`[label]: destination`) of `source` is written, as [`parse_markdown_with`]
 /// reads it with `read`.
 pub(crate) fn link_definition_ranges(source: &str, read: MarkdownOptions) -> Vec<std::ops::Range<usize>> {

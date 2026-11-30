@@ -2630,7 +2630,7 @@ fn shift_enter_breaks_the_line_in_its_paragraph() {
   editor.type_text("more");
   assert_eq!(
     editor.kinds(),
-    [Bullet { depth: 0 }, ParagraphKind::Line, Bullet { depth: 0 }]
+    [Bullet { depth: 0 }, ParagraphKind::line(), Bullet { depth: 0 }]
   );
   assert_eq!(editor.document().to_markdown(), "- one\\\n  more\n- two");
   let text = editor.document().text;
@@ -2642,7 +2642,7 @@ fn shift_enter_breaks_the_line_in_its_paragraph() {
     editor.kinds(),
     [
       Bullet { depth: 0 },
-      ParagraphKind::Line,
+      ParagraphKind::line(),
       Bullet { depth: 0 },
       Bullet { depth: 0 }
     ]

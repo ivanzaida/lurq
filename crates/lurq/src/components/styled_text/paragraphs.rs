@@ -47,8 +47,9 @@ pub enum ParagraphKind {
   Divider,
   /// A line of the paragraph before it, after a line break in it (a hard break: two spaces or `\` at the end of a
   /// line in Markdown, Shift+Enter in an editor): drawn as that paragraph is, with no marker and no room before
-  /// it. At the start of the text it is body text.
-  Line,
+  /// it. At the start of the text it is body text. `spaces` where the break is written as two spaces, not `\`
+  /// ([`ParagraphKind::line`]): it is written back as it was read.
+  Line { spaces: bool },
 }
 
 impl ParagraphKind {
@@ -58,6 +59,16 @@ impl ParagraphKind {
   /// An item of the outermost bulleted list.
   pub const fn bullet() -> Self {
     Self::Bullet { depth: 0 }
+  }
+
+  /// A line of the paragraph before it, its break written `\` in Markdown.
+  pub const fn line() -> Self {
+    Self::Line { spaces: false }
+  }
+
+  /// Whether it is a line of the paragraph before it: see [`ParagraphKind::Line`].
+  pub fn is_line(self) -> bool {
+    matches!(self, Self::Line { .. })
   }
 
   /// An item of the outermost numbered list, its list counted from 1.
@@ -134,7 +145,7 @@ impl ParagraphKind {
   /// goes on its paragraph.
   pub fn continues(self, other: Self) -> bool {
     match (self.canonical(), other.canonical()) {
-      (Self::Line, _) => true,
+      (Self::Line { .. }, _) => true,
       (kind, other) if kind.is_item() && other.is_item() && (kind.depth() > 0 || other.depth() > 0) => true,
       (Self::Checklist { .. }, Self::Checklist { .. }) | (Self::Ordered { .. }, Self::Ordered { .. }) => true,
       (kind, other) => kind == other,
@@ -148,7 +159,8 @@ impl ParagraphKind {
       (Self::Bullet { .. }, Self::Bullet { .. })
       | (Self::Ordered { .. }, Self::Ordered { .. })
       | (Self::Checklist { .. }, Self::Checklist { .. })
-      | (Self::Code { .. }, Self::Code { .. }) => true,
+      | (Self::Code { .. }, Self::Code { .. })
+      | (Self::Line { .. }, Self::Line { .. }) => true,
       (kind, other) => kind == other,
     }
   }
@@ -553,7 +565,7 @@ impl ParagraphStyles {
       ParagraphKind::Checklist { checked: true, .. } => self.checked = Some(style),
       ParagraphKind::Divider => self.divider = style,
       // A line is drawn as the paragraph it goes on.
-      ParagraphKind::Line => {}
+      ParagraphKind::Line { .. } => {}
     }
     self
   }
@@ -571,7 +583,7 @@ impl ParagraphStyles {
       ParagraphKind::Checklist { checked: true, .. } => self.checked.as_ref().unwrap_or(&self.checklist),
       ParagraphKind::Divider => &self.divider,
       // A line by itself, at the start of the text, is body text.
-      ParagraphKind::Line => &self.body,
+      ParagraphKind::Line { .. } => &self.body,
     }
   }
 }

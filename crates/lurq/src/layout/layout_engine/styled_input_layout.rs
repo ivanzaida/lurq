@@ -103,7 +103,7 @@ impl LayoutEngine {
     for index in 0..count {
       let kind = kinds.get(index).copied().unwrap_or_default();
       // A line goes on its paragraph: drawn as it is, with no marker, no band and no room before it.
-      if kind == ParagraphKind::Line
+      if kind.is_line()
         && let Some(last) = formats.last()
       {
         let mut line = last.clone();

@@ -1,7 +1,15 @@
 //! A stored document opened in an editor and saved with no change says what it said: each case of issue #280 is
 //! read back as the same document, and what the editor can hold stays text it edits.
 use super::*;
-use crate::components::styled_text::{CodeForm, ParagraphKind::*, SpanStyle, TextMark};
+use crate::components::styled_text::{
+  CodeForm,
+  ParagraphKind::{self, *},
+  SpanStyle, TextMark,
+};
+
+const fn line() -> ParagraphKind {
+  ParagraphKind::line()
+}
 
 /// The document a source says, checked to be written back as a source that reads as it.
 fn read(source: &str) -> RichText {
@@ -196,22 +204,64 @@ fn a_numbered_list_keeps_the_number_it_starts_at() {
 }
 
 #[test]
-fn a_line_break_is_a_line_of_its_paragraph() {
+fn a_line_break_is_a_line_of_its_paragraph_written_as_it_was_read() {
   let document = read("one line  \nhard break");
   assert_eq!(document.text, "one line\nhard break");
-  assert_eq!(document.paragraphs, [Body, Line]);
-  assert_eq!(document.to_markdown(), "one line\\\nhard break");
+  assert_eq!(document.paragraphs, [Body, Line { spaces: true }]);
+  // As it was written: two spaces (#288), and a backslash where it was one.
+  assert_eq!(document.to_markdown(), "one line  \nhard break");
+  assert_eq!(read("one\\\ntwo").paragraphs, [Body, line()]);
+  assert_eq!(read("one\\\ntwo").to_markdown(), "one\\\ntwo");
+  assert_eq!(read("a   \nb\\\nc").to_markdown(), "a  \nb\\\nc");
   // In an item and in a quote the line stays in them.
   let item = read("- one\\\n  more\n- two");
-  assert_eq!(item.paragraphs, [Bullet { depth: 0 }, Line, Bullet { depth: 0 }]);
+  assert_eq!(item.paragraphs, [Bullet { depth: 0 }, line(), Bullet { depth: 0 }]);
+  assert_eq!(read("- one  \n  more\n- two").to_markdown(), "- one  \n  more\n- two");
   let quote = read("> one\\\n> more");
-  assert_eq!(quote.paragraphs, [Quote, Line]);
+  assert_eq!(quote.paragraphs, [Quote, line()]);
+  assert_eq!(read("> one  \n> more").to_markdown(), "> one  \n> more");
+  // Two blocks, each with its own: each keeps its spelling, past a block kept as written between them.
+  let source = "a  \nb\n\n> [!NOTE]\n> n\n\nc\\\nd";
+  assert_eq!(read(source).to_markdown(), source);
   // A line that reads as the start of a block is written so that it does not.
-  let document = RichText::new("one\n# two", vec![], vec![Body, Line]);
-  assert!(RichText::keeps(&document.to_markdown()));
-  assert_eq!(RichText::from_markdown(&document.to_markdown()).text, "one\n# two");
+  for kind in [line(), Line { spaces: true }] {
+    let document = RichText::new("one\n# two", vec![], vec![Body, kind]);
+    assert!(RichText::keeps(&document.to_markdown()));
+    assert_eq!(RichText::from_markdown(&document.to_markdown()).text, "one\n# two");
+  }
   // A line with nothing before it is body text.
-  assert_eq!(RichText::new("alone", vec![], vec![Line]).to_markdown(), "alone");
+  assert_eq!(RichText::new("alone", vec![], vec![line()]).to_markdown(), "alone");
+}
+
+#[test]
+fn a_definition_of_a_link_no_link_uses_is_kept_as_written() {
+  // Issue #288.
+  let source = "text\n\n[r]: https://x.y";
+  let document = read(source);
+  assert_eq!(document.to_markdown(), source);
+  assert!(kept_as_written(&document, "[r]: https://x.y"));
+  // A run of them on lines one after the other stays one, where it stands, with its title.
+  let source = "intro\n\n[a]: https://a.b \"A\"\n[b]: <https://c.d>\n\nmiddle\n\n[c]: https://e.f\n\noutro";
+  assert_eq!(read(source).to_markdown(), source);
+  // At the top, and again after a save.
+  let source = "[top]: https://x.y\n\n# Title";
+  let once = read(source).to_markdown();
+  assert_eq!(once, source);
+  assert_eq!(read(&once).to_markdown(), source);
+}
+
+#[test]
+fn a_definition_a_link_uses_is_not_kept_beside_it() {
+  // The link is read with its destination; the definition it used is not written again on its own.
+  let document = read("see [x][r]\n\n[r]: https://x.y");
+  assert!(document.objects.is_empty(), "{:?}", document.objects);
+  // A block kept as written that uses one carries it, once, save after save, beside one no link uses.
+  let source = "> [!NOTE]\n> see [x][r]\n\n[r]: https://x.y\n[u]: https://u.v";
+  let once = read(source).to_markdown();
+  let twice = read(&once).to_markdown();
+  assert_eq!(once, twice);
+  assert_eq!(once.matches("[r]: https://x.y").count(), 1, "{once}");
+  assert_eq!(once.matches("[u]: https://u.v").count(), 1, "{once}");
 }
 
 #[test]

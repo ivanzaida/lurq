@@ -9,6 +9,22 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-01
+
+### A round trip keeps unused link definitions and a line break's spelling (issue #288)
+
+- **Question.** After #280 two things still changed on a save: a definition of a link no link uses
+  (`[r]: https://x.y`) was dropped, and a line break written as two spaces was written back as `\`.
+- **Decided by Claude in the work, to be confirmed.**
+  - *Unused definitions.* A definition outside the blocks that the source reads the same without is kept as it
+    is written, a block of its own where it stands; definitions on lines one after the other stay one block. A
+    definition a link uses is not kept apart: the link carries its destination, and a block kept as written that
+    refers to one carries it, as before.
+  - *Line breaks.* `ParagraphKind::Line` becomes `Line { spaces: bool }` (`ParagraphKind::line()` is the `\`
+    one, which Shift+Enter makes), so that the spelling lives with the line through edits, undo and the
+    clipboard, as the kind does. `Line` was not released yet (0.81.0 does not have it), so nothing released breaks.
+- **State.** Built on `fix/issue-288`.
+
 ## 2026-11-30
 
 ### A token input's placeholder after its tokens (issue #285)
