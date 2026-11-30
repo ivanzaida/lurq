@@ -2283,3 +2283,47 @@ fn a_press_that_selects_or_places_the_caret_is_heard_on_its_release_and_by_on_ca
   let last = *carets.lock().unwrap().last().unwrap();
   assert_eq!(last.1, None, "the caret alone: {last:?}");
 }
+
+#[test]
+fn what_follows_a_mark_in_its_word_is_in_the_sentences_type_and_lays_out_as_markdown_does() {
+  use lurq::{
+    app::theme::TypographyStyle,
+    components::{Markdown, MarkdownProps, Row},
+    ui::RichTextEditorPart,
+  };
+  // The same line in the editor and in a document, with code and bold marks that a comma follows in their word.
+  let source = "x `a`, y **b**, z";
+  let value = Signal::new(RichText::from_markdown(source));
+  let editor = RichTextController::new();
+  let app = App::new();
+  // The editor's code as the document's: its box 5 across, its type the document's.
+  app
+    .theme()
+    .patch_recipe::<RichTextEditor>(|rules| rules.base(RichTextEditorPart::InlineCode, |s| s.padding_x(5.0)));
+  let (held, handle) = (value.clone(), editor.clone());
+  let mut stage = Stage::first_frame_in(app, 900.0, 300.0, move |ctx| {
+    let mut theme = ctx.theme().markdown().clone();
+    theme.box_gap = 0.0;
+    theme.inline_code.text.font_size_scale = ctx.theme().text_marks().code.font_size_scale;
+    let body = ctx.theme().typography_style(TypographyStyle::Body);
+    Column::new()
+      .size(900.0, 300.0)
+      .child(Row::new().id("document").child(Markdown::mount(
+        ctx,
+        MarkdownProps::styled(source, body).fit_content(true).theme(theme),
+      )))
+      .child(RichTextEditor::new(held.clone()).id(ID).controller(&handle).mount(ctx))
+      .into()
+  });
+  stage.pass();
+  stage.pass();
+  let text = value.get().text;
+  let x = |byte: usize| editor.input().caret_point(byte).unwrap().x;
+  // A comma after the code or the bold in their word is in the sentence's face, as the document has it (#274).
+  let (_, _, document, _) = stage.bounds("document");
+  assert!(
+    close(x(text.len()) - x(0), document),
+    "the editor's line {} and the document's {document}",
+    x(text.len()) - x(0)
+  );
+}
