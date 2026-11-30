@@ -32,7 +32,7 @@ fn looks() -> ParagraphStyles {
         .color(HEADING),
     )
     .with(
-      Bullet,
+      Bullet { depth: 0 },
       ParagraphStyle::new().indent(INDENT).marker(ParagraphMarker::Dot {
         size: 5.0,
         gap: 10.0,
@@ -40,7 +40,7 @@ fn looks() -> ParagraphStyles {
       }),
     )
     .with(
-      Ordered,
+      Ordered { depth: 0, start: 1 },
       ParagraphStyle::new().indent(INDENT).marker(ParagraphMarker::Number {
         gap: 6.0,
         color: NUMBER.into(),
@@ -90,23 +90,23 @@ fn origin(editor: &mut Editor) -> (f32, f32) {
 
 #[test]
 fn styled_paragraphs_split_and_join_with_the_text() {
-  let (mut editor, kinds) = document("Title\nitem\nend", vec![Heading(2), Bullet, Body]);
+  let (mut editor, kinds) = document("Title\nitem\nend", vec![Heading(2), Bullet { depth: 0 }, Body]);
   editor.select(8, 8);
   editor.key("Enter");
   assert_eq!(editor.value.get(), "Title\nit\nem\nend");
   assert_eq!(
     kinds.get(),
-    vec![Heading(2), Bullet, Bullet, Body],
+    vec![Heading(2), Bullet { depth: 0 }, Bullet { depth: 0 }, Body],
     "an item split is two items"
   );
   // Backspace at the start of the second item joins it to the first.
   editor.key("Backspace");
-  assert_eq!(kinds.get(), vec![Heading(2), Bullet, Body]);
+  assert_eq!(kinds.get(), vec![Heading(2), Bullet { depth: 0 }, Body]);
   // The body joined to the item becomes part of the item.
   editor.select(11, 11);
   editor.key("Backspace");
   assert_eq!(editor.value.get(), "Title\nitemend");
-  assert_eq!(kinds.get(), vec![Heading(2), Bullet]);
+  assert_eq!(kinds.get(), vec![Heading(2), Bullet { depth: 0 }]);
   assert_eq!(
     kinds_of(&editor),
     kinds.get(),
@@ -133,8 +133,11 @@ fn styled_paragraphs_are_set_over_the_selection_as_one_undo_step() {
     editor.controller.selected_paragraphs().unwrap(),
     Some(vec![Body, Heading(2), Body])
   );
-  assert!(editor.controller.set_paragraphs(Bullet).unwrap());
-  assert_eq!(kinds.get(), vec![Bullet, Bullet, Bullet]);
+  assert!(editor.controller.set_paragraphs(Bullet { depth: 0 }).unwrap());
+  assert_eq!(
+    kinds.get(),
+    vec![Bullet { depth: 0 }, Bullet { depth: 0 }, Bullet { depth: 0 }]
+  );
   let changes = editor.changes.lock().unwrap().clone();
   assert_eq!(changes.last().unwrap().1, StyledEdit::Paragraphs { range: 0..3 });
   drop(changes);
@@ -167,7 +170,7 @@ fn styled_undo_of_a_text_edit_puts_the_kinds_back_with_the_text() {
 
 #[test]
 fn styled_change_reports_the_kinds_with_the_text() {
-  let kinds = Signal::new(vec![Bullet]);
+  let kinds = Signal::new(vec![Bullet { depth: 0 }]);
   let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<RichText>::new()));
   let (bound, log) = (kinds.clone(), seen.clone());
   let mut editor = Editor::with("item", vec![], move |input| {
@@ -179,14 +182,17 @@ fn styled_change_reports_the_kinds_with_the_text() {
   editor.key("Enter");
   let seen = seen.lock().unwrap();
   assert_eq!(seen.len(), 1);
-  assert_eq!(seen[0], RichText::new("item\n", vec![], vec![Bullet, Bullet]));
+  assert_eq!(
+    seen[0],
+    RichText::new("item\n", vec![], vec![Bullet { depth: 0 }, Bullet { depth: 0 }])
+  );
 }
 
 #[test]
 fn styled_an_app_write_of_the_kinds_is_drawn_and_not_reported() {
   let (mut editor, kinds) = document("one\ntwo", vec![]);
   let before = editor.render();
-  kinds.set(vec![Body, Bullet]);
+  kinds.set(vec![Body, Bullet { depth: 0 }]);
   let after = editor.render();
   assert!(before.rects.iter().all(|rect| rect.color != DOT));
   assert_eq!(after.rects.iter().filter(|rect| rect.color == DOT).count(), 1);
@@ -223,7 +229,7 @@ fn styled_paragraphs_draw_each_kind_in_its_type_with_room_between() {
 
 #[test]
 fn styled_paragraphs_indent_an_item_and_draw_its_dot_before_it() {
-  let (mut editor, _) = document("ab\nab", vec![Body, Bullet]);
+  let (mut editor, _) = document("ab\nab", vec![Body, Bullet { depth: 0 }]);
   let snapshot = editor.render();
   let (left, top) = origin(&mut editor);
   let mut letters: Vec<_> = snapshot.glyphs.iter().collect();
@@ -251,7 +257,15 @@ fn styled_paragraphs_indent_an_item_and_draw_its_dot_before_it() {
 
 #[test]
 fn styled_paragraphs_number_the_items_of_a_run_and_start_again_after_it() {
-  let (mut editor, _) = document("a\na\nb\na", vec![Ordered, Ordered, Body, Ordered]);
+  let (mut editor, _) = document(
+    "a\na\nb\na",
+    vec![
+      Ordered { depth: 0, start: 1 },
+      Ordered { depth: 0, start: 1 },
+      Body,
+      Ordered { depth: 0, start: 1 },
+    ],
+  );
   let snapshot = editor.render();
   let (left, _) = origin(&mut editor);
   let digits = glyphs(&snapshot, NUMBER);
@@ -271,6 +285,26 @@ fn styled_paragraphs_number_the_items_of_a_run_and_start_again_after_it() {
     right <= left + INDENT - 6.0 + 2.5 && right > left + INDENT - 6.0 - 4.0,
     "the numbers end before the text: {right} from {left}"
   );
+}
+
+#[test]
+fn styled_paragraphs_number_a_list_from_its_start_and_a_list_in_an_item_by_itself() {
+  // "9." "10.", then "1." in the inner list, and "11." after it: ten glyphs. Counted as one run they would be
+  // eleven, and from 1 eight.
+  let kinds = vec![
+    Ordered { depth: 0, start: 9 },
+    Ordered { depth: 0, start: 9 },
+    Ordered { depth: 1, start: 1 },
+    Ordered { depth: 0, start: 9 },
+  ];
+  let (mut editor, _) = document(
+    "a
+b
+c
+d", kinds,
+  );
+  let snapshot = editor.render();
+  assert_eq!(glyphs(&snapshot, NUMBER).len(), 10);
 }
 
 #[test]
@@ -329,7 +363,7 @@ fn styled_paragraphs_fill_a_run_of_code_lines_as_one_block_with_no_room_between(
 
 #[test]
 fn styled_caret_and_pointer_follow_an_indented_paragraph() {
-  let (mut editor, _) = document("ab\nab", vec![Body, Bullet]);
+  let (mut editor, _) = document("ab\nab", vec![Body, Bullet { depth: 0 }]);
   editor.render();
   let plain = editor.controller.caret_point(0).unwrap();
   let item = editor.controller.caret_point(3).unwrap();
@@ -396,7 +430,7 @@ fn styled_kinds_are_drawn_where_the_lines_wrap_and_are_not_justified() {
   use lurq::{components::TextInput, layout::text_style::TextAlign};
   let dots = |snapshot: &RenderSnapshot| snapshot.rects.iter().filter(|rect| rect.color == DOT).count();
   let build = |configure: fn(TextInput) -> TextInput| {
-    let kinds = Signal::new(vec![Heading(2), Bullet, Bullet]);
+    let kinds = Signal::new(vec![Heading(2), Bullet { depth: 0 }, Bullet { depth: 0 }]);
     let bound = kinds.clone();
     let editor = Editor::with("Title\none\ntwo", vec![], move |input| {
       configure(input.paragraphs(bound.clone(), looks()))
@@ -421,9 +455,15 @@ fn styled_kinds_are_drawn_where_the_lines_wrap_and_are_not_justified() {
     // The kinds are still kept, moved by an edit and set from the controller.
     plain.select(5, 5);
     plain.key("Enter");
-    assert_eq!(kinds.get(), [Heading(2), Heading(2), Bullet, Bullet]);
+    assert_eq!(
+      kinds.get(),
+      [Heading(2), Heading(2), Bullet { depth: 0 }, Bullet { depth: 0 }]
+    );
     assert!(plain.controller.set_paragraphs(Quote).unwrap());
-    assert_eq!(kinds.get(), [Heading(2), Quote, Bullet, Bullet]);
+    assert_eq!(
+      kinds.get(),
+      [Heading(2), Quote, Bullet { depth: 0 }, Bullet { depth: 0 }]
+    );
   }
 }
 
@@ -446,7 +486,7 @@ fn styled_a_row_of_a_kind_is_as_high_as_its_line_says_whatever_the_font() {
 
 #[test]
 fn styled_an_empty_input_with_kinds_draws_its_placeholder_as_its_first_paragraph() {
-  let kinds = Signal::new(vec![Bullet]);
+  let kinds = Signal::new(vec![Bullet { depth: 0 }]);
   let bound = kinds.clone();
   let mut editor = Editor::with("", vec![], move |input| {
     input.paragraphs(bound.clone(), looks()).placeholder("An item")
@@ -461,7 +501,7 @@ fn styled_an_empty_input_with_kinds_draws_its_placeholder_as_its_first_paragraph
   let first =
     |snapshot: &crate::support::RenderSnapshot| snapshot.glyphs.iter().map(|glyph| glyph.x).fold(f32::MAX, f32::min);
   let placeholder = first(&snapshot);
-  let kinds = Signal::new(vec![Bullet]);
+  let kinds = Signal::new(vec![Bullet { depth: 0 }]);
   let mut typed = Editor::with("An item", vec![], move |input| input.paragraphs(kinds.clone(), looks()));
   let (typed_x, _) = origin(&mut typed);
   let text = first(&typed.render());

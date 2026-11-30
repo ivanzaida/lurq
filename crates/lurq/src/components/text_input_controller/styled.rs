@@ -99,6 +99,14 @@ impl TextInputController {
     Ok(self.state()?.set_paragraph_kind(kind))
   }
 
+  /// Moves the items of lists the selection touches (the one the caret is in with nothing selected) one list in,
+  /// as Tab does in an editor, or one list out with `deeper` false, as Shift+Tab does, as one undo step. An item
+  /// goes at most one list deeper than the item before it. `false` where none moves: no item is touched, or each
+  /// is as deep, or as shallow, as it can be.
+  pub fn indent_items(&self, deeper: bool) -> Result<bool, InputEditError> {
+    Ok(self.state()?.shift_selected_items(if deeper { 1 } else { -1 }))
+  }
+
   /// Checks the items of a checklist the selection touches (the one the caret is in with nothing selected), or
   /// unchecks them where they all are checked, as one undo step. `false` where it touches none.
   pub fn toggle_checks(&self) -> Result<bool, InputEditError> {

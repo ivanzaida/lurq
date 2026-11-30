@@ -28,11 +28,26 @@ dropped). When a decision is replaced, the old entry stays and says what replace
     Math (`$x$`) and `<kbd>` are inline code of their own form (`SpanStyle::code_form`, `CodeForm::Math`/`Kbd`),
     drawn as code and written back as they were. An inline HTML tag, a footnote reference and `<br>` are code of
     the form `CodeForm::Source`, shown as they are written and written back verbatim.
-  - *What is kept whole for now.* A paragraph with a hard break, a nested list (and checklist), a list that starts
-    at another number, an item of several blocks, a quote that holds more than paragraphs, a note, `<details>`,
-    `$$`, a footnote definition. Making nested lists, list starts and hard breaks editable is the second step.
+  - *What is kept whole.* An item of several blocks, a heading in an item, a quote that holds more than
+    paragraphs, a list or code in a quote, a note, `<details>`, `$$`, a footnote definition.
   - *`RichText::keeps(source)`* says whether the round trip reads the same, for an app to open a document read
     only where it does not.
+- **Second step: nested lists, list starts and hard breaks are edited (Ivan chose the form).** Where the depth, the
+  start and the line live: in `ParagraphKind` (Ivan), so that edits, undo and the clipboard carry them as they carry
+  kinds; `ParagraphKind::Bullet` becomes `Bullet { depth }`, `Ordered { depth, start }`, `Checklist { checked,
+  depth }`, with `bullet()`, `ordered()`, `checklist(checked)` for the outermost, and a new `Line` kind.
+- **Decided by Claude in the work, to be confirmed.**
+  - *Depth.* An item is at most `ParagraphKind::MAX_DEPTH` (8) lists in, and at most one list deeper than the
+    item before it. It is drawn where the text of the item it is in starts (that item's indent added to its own),
+    and numbered in its own list. Only the first item's `start` counts.
+  - *Keys.* Tab in an item moves the items the selection touches one list in, Shift+Tab out
+    (`TextInputController::indent_items`); in an item Tab never moves the focus. Enter in an empty item in an
+    item, and Backspace at its start, take it out one list. Making an item an item of another list keeps its depth.
+    `5. ` typed starts a list at 5.
+  - *Line breaks.* A hard break starts a paragraph of the kind `Line`, a line of the paragraph before: drawn as it
+    is, with no marker and no room before it, written `\` and a line end (with the item's room or `> `). Shift+Enter
+    makes one; Enter after one starts the next item or paragraph of its owner; Backspace at its start joins it.
+    `<br>` stays code written as it is.
 - **State.** Built on `fix/issue-280`.
 
 ### Opening beside on a tree's rows, a sidebar item with its press, and a document's links

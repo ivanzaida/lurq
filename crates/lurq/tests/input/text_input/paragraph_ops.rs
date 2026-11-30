@@ -37,36 +37,42 @@ fn paragraphs_are_the_lines_of_a_text_and_one_after_a_last_break() {
 #[test]
 fn paragraph_kinds_are_one_for_each_paragraph_with_a_level_a_heading_has() {
   assert_eq!(
-    normalize_kinds(vec![Heading(9), Bullet, Quote], 2),
-    vec![Heading(6), Bullet]
+    normalize_kinds(vec![Heading(9), Bullet { depth: 0 }, Quote], 2),
+    vec![Heading(6), Bullet { depth: 0 }]
   );
   assert_eq!(normalize_kinds(vec![Heading(0)], 3), vec![Heading(1), Body, Body]);
 }
 
 #[test]
 fn paragraph_split_gives_its_kind_to_both_halves() {
-  let kinds = [Heading(2), Bullet, Body];
+  let kinds = [Heading(2), Bullet { depth: 0 }, Body];
   let text = "Title\nitem\nend";
   // Enter in the middle of the item: two items.
-  assert_eq!(edit(&kinds, text, 8..8, "\n"), vec![Heading(2), Bullet, Bullet, Body]);
+  assert_eq!(
+    edit(&kinds, text, 8..8, "\n"),
+    vec![Heading(2), Bullet { depth: 0 }, Bullet { depth: 0 }, Body]
+  );
   // Enter at the start of the heading: an empty heading above it.
   assert_eq!(
     edit(&kinds, text, 0..0, "\n"),
-    vec![Heading(2), Heading(2), Bullet, Body]
+    vec![Heading(2), Heading(2), Bullet { depth: 0 }, Body]
   );
   // Pasting three lines into the last paragraph: all of its kind.
   assert_eq!(
     edit(&kinds, text, 14..14, "a\nb\nc"),
-    vec![Heading(2), Bullet, Body, Body, Body]
+    vec![Heading(2), Bullet { depth: 0 }, Body, Body, Body]
   );
 }
 
 #[test]
 fn paragraphs_joined_take_the_kind_of_the_first() {
-  let kinds = [Heading(1), Body, Ordered, Quote];
+  let kinds = [Heading(1), Body, Ordered { depth: 0, start: 1 }, Quote];
   let text = "Title\nbody\none\nquote";
   // Backspace at the start of the body: it joins the heading.
-  assert_eq!(edit(&kinds, text, 5..6, ""), vec![Heading(1), Ordered, Quote]);
+  assert_eq!(
+    edit(&kinds, text, 5..6, ""),
+    vec![Heading(1), Ordered { depth: 0, start: 1 }, Quote]
+  );
   // A selection from the body into the quote, deleted: the body's kind stays.
   assert_eq!(edit(&kinds, text, 8..17, ""), vec![Heading(1), Body]);
   // Typed over: what is typed is of the first paragraph's kind, its lines too.
@@ -77,9 +83,9 @@ fn paragraphs_joined_take_the_kind_of_the_first() {
 
 #[test]
 fn paragraph_kinds_do_not_change_with_an_edit_inside_a_paragraph() {
-  let kinds = [Bullet, Quote];
-  assert_eq!(edit(&kinds, "one\ntwo", 1..2, "xyz"), vec![Bullet, Quote]);
-  assert_eq!(edit(&kinds, "one\ntwo", 7..7, "!"), vec![Bullet, Quote]);
+  let kinds = [Bullet { depth: 0 }, Quote];
+  assert_eq!(edit(&kinds, "one\ntwo", 1..2, "xyz"), vec![Bullet { depth: 0 }, Quote]);
+  assert_eq!(edit(&kinds, "one\ntwo", 7..7, "!"), vec![Bullet { depth: 0 }, Quote]);
 }
 
 #[test]
@@ -95,12 +101,12 @@ fn paragraph_styles_give_each_kind_its_type_over_the_inputs() {
       Heading(2),
       ParagraphStyle::new().font_size(22.0).weight(FontWeight::SemiBold),
     )
-    .with(Bullet, ParagraphStyle::new().indent(21.0));
+    .with(Bullet { depth: 0 }, ParagraphStyle::new().indent(21.0));
   let heading = styles.of(Heading(2)).text(&base);
   assert_eq!((heading.font_size, heading.weight), (22.0, FontWeight::SemiBold));
   assert_eq!(heading.line_height, 1.5, "what a kind does not say is the input's");
   assert_eq!(styles.of(Heading(3)).text(&base).font_size, 14.0);
-  assert_eq!(styles.of(Bullet).indent, 21.0);
+  assert_eq!(styles.of(Bullet { depth: 0 }).indent, 21.0);
   assert_eq!(ParagraphStyle::new().font_size_scale(1.5).text(&base).font_size, 21.0);
 }
 
@@ -126,13 +132,13 @@ fn text_pasted_with_kinds_of_its_own_brings_them_where_it_does_not_go_on_from_a_
   assert_eq!(paste(&[Body, Body], "ab\n", 3, "x", &[Heading(1)]), [Body, Heading(1)]);
   // Of several, the first goes on from the text before it, the last gives its kind to the text after it.
   assert_eq!(
-    paste(&[Body], "abcd", 2, "x\ny\nz", &[Heading(1), Quote, Bullet]),
-    [Body, Quote, Bullet]
+    paste(&[Body], "abcd", 2, "x\ny\nz", &[Heading(1), Quote, Bullet { depth: 0 }]),
+    [Body, Quote, Bullet { depth: 0 }]
   );
   // With nothing before it the first is what it was copied as.
   assert_eq!(
-    paste(&[Body], "cd", 0, "x\ny", &[Heading(1), Bullet]),
-    [Heading(1), Bullet]
+    paste(&[Body], "cd", 0, "x\ny", &[Heading(1), Bullet { depth: 0 }]),
+    [Heading(1), Bullet { depth: 0 }]
   );
   // A last one that is empty, of text that ended in a line break, leaves the text after it what it was.
   assert_eq!(

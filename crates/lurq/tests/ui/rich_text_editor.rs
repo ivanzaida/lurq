@@ -334,10 +334,13 @@ fn the_tools_of_a_list_and_a_quote_turn_the_paragraphs_the_selection_touches() {
   editor.focus();
   editor.select(1, 6);
   editor.stage.click("editor-bullet");
-  assert_eq!(editor.kinds(), vec![Bullet, Bullet, Body]);
+  assert_eq!(editor.kinds(), vec![Bullet { depth: 0 }, Bullet { depth: 0 }, Body]);
   assert!(editor.on("bullet") && !editor.on("ordered"));
   editor.stage.click("editor-ordered");
-  assert_eq!(editor.kinds(), vec![Ordered, Ordered, Body]);
+  assert_eq!(
+    editor.kinds(),
+    vec![Ordered { depth: 0, start: 1 }, Ordered { depth: 0, start: 1 }, Body]
+  );
   // A second press makes them paragraphs again.
   editor.stage.click("editor-ordered");
   assert_eq!(editor.kinds(), vec![Body, Body, Body]);
@@ -373,9 +376,9 @@ fn the_keys_mark_the_selection_and_turn_its_paragraphs() {
   assert_eq!(editor.kinds(), vec![Body, Body]);
   editor.select(5, 5);
   editor.shortcut("*", "Digit8", true, false);
-  assert_eq!(editor.kinds(), vec![Body, Bullet]);
+  assert_eq!(editor.kinds(), vec![Body, Bullet { depth: 0 }]);
   editor.shortcut("&", "Digit7", true, false);
-  assert_eq!(editor.kinds(), vec![Body, Ordered]);
+  assert_eq!(editor.kinds(), vec![Body, Ordered { depth: 0, start: 1 }]);
   editor.shortcut("(", "Digit9", true, false);
   assert_eq!(editor.kinds(), vec![Body, Quote]);
 }
@@ -448,9 +451,9 @@ fn markdown_typed_at_the_start_of_a_paragraph_makes_it_what_it_says() {
     ("# ", Heading(1)),
     ("## ", Heading(2)),
     ("### ", Heading(3)),
-    ("- ", Bullet),
-    ("* ", Bullet),
-    ("1. ", Ordered),
+    ("- ", Bullet { depth: 0 }),
+    ("* ", Bullet { depth: 0 }),
+    ("1. ", Ordered { depth: 0, start: 1 }),
     ("> ", Quote),
     ("``` ", ParagraphKind::Code { language: None }),
   ] {
@@ -506,18 +509,22 @@ fn markdown_typed_around_words_marks_them_as_its_last_character_is_typed() {
 
 #[test]
 fn enter_ends_a_list_in_an_empty_item_and_starts_a_paragraph_after_a_heading() {
-  let mut editor = Editor::new(RichText::new("Title\nitem", vec![], vec![Heading(2), Bullet]));
+  let mut editor = Editor::new(RichText::new(
+    "Title\nitem",
+    vec![],
+    vec![Heading(2), Bullet { depth: 0 }],
+  ));
   editor.focus();
   editor.stage.key("Enter");
   assert_eq!(
     editor.kinds(),
-    vec![Heading(2), Bullet, Bullet],
+    vec![Heading(2), Bullet { depth: 0 }, Bullet { depth: 0 }],
     "an item after an item"
   );
   editor.stage.key("Enter");
   assert_eq!(
     editor.kinds(),
-    vec![Heading(2), Bullet, Body],
+    vec![Heading(2), Bullet { depth: 0 }, Body],
     "Enter in the empty item ends the list"
   );
   assert_eq!(editor.document().text, "Title\nitem\n", "and adds no line");
@@ -525,7 +532,7 @@ fn enter_ends_a_list_in_an_empty_item_and_starts_a_paragraph_after_a_heading() {
   editor.select(5, 5);
   editor.stage.key("Enter");
   assert_eq!(editor.document().text, "Title\n\nitem\n");
-  assert_eq!(editor.kinds(), vec![Heading(2), Body, Bullet, Body]);
+  assert_eq!(editor.kinds(), vec![Heading(2), Body, Bullet { depth: 0 }, Body]);
   // In the middle of a heading: two headings.
   editor.select(2, 2);
   editor.stage.key("Enter");
@@ -534,7 +541,7 @@ fn enter_ends_a_list_in_an_empty_item_and_starts_a_paragraph_after_a_heading() {
 
 #[test]
 fn backspace_at_the_start_of_an_item_makes_it_a_paragraph_before_it_joins_the_one_above() {
-  let mut editor = Editor::new(RichText::new("one\ntwo", vec![], vec![Body, Bullet]));
+  let mut editor = Editor::new(RichText::new("one\ntwo", vec![], vec![Body, Bullet { depth: 0 }]));
   editor.focus();
   editor.select(4, 4);
   editor.stage.key("Backspace");
@@ -796,7 +803,7 @@ fn the_words_of_the_editor_are_the_apps_to_say() {
 fn a_paragraph_longer_than_the_box_wraps_inside_it() {
   let long = "A sentence that goes on for much longer than one row of the box can hold, so that it has to wrap onto \
               a second row and a third one before it comes to its end at last, some way down the box.";
-  let mut editor = Editor::new(RichText::new(long, vec![], vec![Bullet]));
+  let mut editor = Editor::new(RichText::new(long, vec![], vec![Bullet { depth: 0 }]));
   let input = editor.editor.input();
   let (start, end) = (input.caret_point(0).unwrap(), input.caret_point(long.len()).unwrap());
   assert!(end.y > start.y + 14.0, "it wraps onto more rows");
@@ -1059,7 +1066,7 @@ fn an_empty_editors_placeholder_is_drawn_as_its_first_paragraph_is() {
   );
 
   // An item of a list: its dot, and the placeholder after the item's indent.
-  let mut editor = Editor::with(640.0, RichText::new("", vec![], vec![Bullet]), |editor| {
+  let mut editor = Editor::with(640.0, RichText::new("", vec![], vec![Bullet { depth: 0 }]), |editor| {
     editor.placeholder("An item")
   });
   let item = editor.stage.text_quad("An item").unwrap();
@@ -1149,10 +1156,23 @@ fn what_is_copied_from_the_editor_comes_back_with_its_marks_and_kinds() {
   editor.select(end, end);
   editor.stage.key("Enter");
   editor.stage.key("Enter");
-  assert_eq!(editor.kinds(), [Heading(2), Body, Bullet, Bullet, Body]);
+  assert_eq!(
+    editor.kinds(),
+    [Heading(2), Body, Bullet { depth: 0 }, Bullet { depth: 0 }, Body]
+  );
   let told = editor.told().len();
   editor.shortcut("v", "KeyV", false, false);
-  assert_eq!(editor.kinds(), [Heading(2), Body, Bullet, Bullet, Body, Bullet]);
+  assert_eq!(
+    editor.kinds(),
+    [
+      Heading(2),
+      Body,
+      Bullet { depth: 0 },
+      Bullet { depth: 0 },
+      Body,
+      Bullet { depth: 0 }
+    ]
+  );
   assert!(
     editor
       .document()
@@ -1163,7 +1183,10 @@ fn what_is_copied_from_the_editor_comes_back_with_its_marks_and_kinds() {
   );
   assert_eq!(editor.told().len(), told + 1);
   editor.shortcut("z", "KeyZ", false, false);
-  assert_eq!(editor.kinds(), [Heading(2), Body, Bullet, Bullet, Body]);
+  assert_eq!(
+    editor.kinds(),
+    [Heading(2), Body, Bullet { depth: 0 }, Bullet { depth: 0 }, Body]
+  );
 
   // Text from elsewhere that reads as Markdown is the document it says; any other is the text.
   assert!(
@@ -1659,8 +1682,14 @@ fn a_recipe_spaces_the_items_of_a_list_and_the_room_round_a_quote() {
 
 #[test]
 fn a_checklist_is_typed_checked_and_ended_and_three_hyphens_are_a_divider() {
-  const DONE: ParagraphKind = ParagraphKind::Checklist { checked: true };
-  const TODO: ParagraphKind = ParagraphKind::Checklist { checked: false };
+  const DONE: ParagraphKind = ParagraphKind::Checklist {
+    checked: true,
+    depth: 0,
+  };
+  const TODO: ParagraphKind = ParagraphKind::Checklist {
+    checked: false,
+    depth: 0,
+  };
   let mut editor = Editor::new(RichText::default());
   editor.focus();
   editor.type_text("[ ] ");
@@ -1693,7 +1722,10 @@ fn the_tools_of_a_checklist_and_a_divider_are_the_apps_to_put_on_the_bar() {
   editor.focus();
   editor.select(0, 5);
   editor.stage.click("editor-checklist");
-  let todo = ParagraphKind::Checklist { checked: false };
+  let todo = ParagraphKind::Checklist {
+    checked: false,
+    depth: 0,
+  };
   assert_eq!(editor.kinds(), vec![todo, todo]);
   assert!(editor.on("checklist"));
   editor.select(7, 7);
@@ -2501,7 +2533,7 @@ fn second_column(stage: &mut Stage, within: (f32, f32, f32, f32)) -> f32 {
     .cloned()
     .collect();
   glyphs.sort_by(|a, b| a.order.cmp(&b.order));
-  let first = glyphs.first().expect("the table is drawn").clone();
+  let first = *glyphs.first().expect("the table is drawn");
   let row: Vec<_> = glyphs.iter().filter(|glyph| (glyph.y - first.y).abs() < 2.0).collect();
   let next = row
     .windows(2)
@@ -2525,5 +2557,94 @@ fn a_table_in_the_editor_puts_its_columns_where_the_document_does() {
   assert!(
     close(read, written),
     "the second column starts {read} after the first in the document ({line} wide) and {written} in the editor"
+  );
+}
+
+/// A key pressed and let go, with Shift held or not.
+fn press_key(editor: &mut Editor, key: &str, shift: bool) {
+  editor.stage.tree.key_down(key.into(), key.into(), shift, false, false);
+  editor.stage.tree.key_up(key.into(), key.into(), shift, false, false);
+  editor.stage.pass();
+}
+
+#[test]
+fn tab_moves_an_item_one_list_in_and_shift_tab_out() {
+  let mut editor = Editor::new(RichText::from_markdown("- one\n- two\n- three"));
+  editor.focus();
+  // The caret in "two".
+  editor.select(5, 5);
+  press_key(&mut editor, "Tab", false);
+  assert_eq!(
+    editor.kinds(),
+    [Bullet { depth: 0 }, Bullet { depth: 1 }, Bullet { depth: 0 }]
+  );
+  assert_eq!(editor.document().to_markdown(), "- one\n  - two\n- three");
+  // No deeper than one list in from the item before it.
+  press_key(&mut editor, "Tab", false);
+  assert_eq!(editor.kinds()[1], Bullet { depth: 1 });
+  assert_eq!(editor.focused().as_deref(), Some(CONTENT), "the key stays in the list");
+  press_key(&mut editor, "Tab", true);
+  assert_eq!(editor.kinds()[1], Bullet { depth: 0 });
+  // Backspace at the start of an item in an item takes it out first.
+  press_key(&mut editor, "Tab", false);
+  editor.select(4, 4);
+  press_key(&mut editor, "Backspace", false);
+  assert_eq!(editor.kinds()[1], Bullet { depth: 0 });
+  // Enter in an empty item in an item takes it out too.
+  let mut editor = Editor::new(RichText::new(
+    "one\n",
+    vec![],
+    vec![Bullet { depth: 0 }, Bullet { depth: 1 }],
+  ));
+  editor.focus();
+  let end = editor.document().text.len();
+  editor.select(end, end);
+  editor.stage.key("Enter");
+  assert_eq!(editor.kinds(), [Bullet { depth: 0 }, Bullet { depth: 0 }]);
+}
+
+#[test]
+fn an_item_in_an_item_stands_where_its_text_starts() {
+  let editor = Editor::new(RichText::from_markdown("- one\n  1. a\n  2. b\n- two\n  1. c"));
+  let text = editor.document().text;
+  let x = |editor: &Editor, word: &str| {
+    let at = text.find(word).unwrap();
+    editor.editor.input().caret_point(at).unwrap().x
+  };
+  assert!(
+    x(&editor, "a") > x(&editor, "one") + 10.0,
+    "the inner item stands further in: {} and {}",
+    x(&editor, "a"),
+    x(&editor, "one")
+  );
+  assert!(close(x(&editor, "a"), x(&editor, "b")));
+  assert!(close(x(&editor, "one"), x(&editor, "two")));
+}
+
+#[test]
+fn shift_enter_breaks_the_line_in_its_paragraph() {
+  let mut editor = Editor::new(RichText::from_markdown("- one\n- two"));
+  editor.focus();
+  editor.select(3, 3);
+  press_key(&mut editor, "Enter", true);
+  editor.type_text("more");
+  assert_eq!(
+    editor.kinds(),
+    [Bullet { depth: 0 }, ParagraphKind::Line, Bullet { depth: 0 }]
+  );
+  assert_eq!(editor.document().to_markdown(), "- one\\\n  more\n- two");
+  let text = editor.document().text;
+  let x = |word: &str| editor.editor.input().caret_point(text.find(word).unwrap()).unwrap().x;
+  assert!(close(x("more"), x("one")), "the line stands where its item's text does");
+  // Enter after the line starts the next item.
+  editor.stage.key("Enter");
+  assert_eq!(
+    editor.kinds(),
+    [
+      Bullet { depth: 0 },
+      ParagraphKind::Line,
+      Bullet { depth: 0 },
+      Bullet { depth: 0 }
+    ]
   );
 }

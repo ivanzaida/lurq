@@ -1682,16 +1682,16 @@ impl RichTextEditorView {
         &words.bullet,
         icons::LIST,
         "bullet",
-        self.format.all(ParagraphKind::Bullet),
-        block(ParagraphKind::Bullet),
+        self.format.all(ParagraphKind::bullet()),
+        block(ParagraphKind::bullet()),
       ))
       .shortcut(&keys("Shift+8")),
       RichTextTool::Ordered => ToolbarItem::from(self.toggle(
         &words.ordered,
         icons::LIST_NUMBERED,
         "ordered",
-        self.format.all(ParagraphKind::Ordered),
-        block(ParagraphKind::Ordered),
+        self.format.all(ParagraphKind::ordered()),
+        block(ParagraphKind::ordered()),
       ))
       .shortcut(&keys("Shift+7")),
       RichTextTool::Quote => ToolbarItem::from(self.toggle(
@@ -1706,8 +1706,8 @@ impl RichTextEditorView {
         &words.checklist,
         icons::LIST_CHECK,
         "checklist",
-        self.format.all(ParagraphKind::Checklist { checked: false }),
-        block(ParagraphKind::Checklist { checked: false }),
+        self.format.all(ParagraphKind::checklist(false)),
+        block(ParagraphKind::checklist(false)),
       )),
       RichTextTool::Divider => ToolbarItem::from(self.button(
         &words.divider,
@@ -1959,7 +1959,7 @@ impl RichTextEditorView {
       .with(ParagraphKind::Heading(5), kind(RichTextEditorPart::Heading3).0)
       .with(ParagraphKind::Heading(6), kind(RichTextEditorPart::Heading3).0)
       .with(
-        ParagraphKind::Bullet,
+        ParagraphKind::bullet(),
         kind(RichTextEditorPart::Bullet).0.marker(ParagraphMarker::Dot {
           size: length(dot.width),
           gap: px(&dot.gap),
@@ -1967,7 +1967,7 @@ impl RichTextEditorView {
         }),
       )
       .with(
-        ParagraphKind::Ordered,
+        ParagraphKind::ordered(),
         ordered.marker(ParagraphMarker::Number {
           gap: px(&number.gap),
           color: ink(&number, PaletteColor::MutedForeground),
@@ -1981,14 +1981,8 @@ impl RichTextEditorView {
         }),
       )
       .with(ParagraphKind::Code { language: None }, code)
-      .with(
-        ParagraphKind::Checklist { checked: false },
-        checklist.marker(check_mark(&check)),
-      )
-      .with(
-        ParagraphKind::Checklist { checked: true },
-        checked.marker(check_mark(&check_on)),
-      )
+      .with(ParagraphKind::checklist(false), checklist.marker(check_mark(&check)))
+      .with(ParagraphKind::checklist(true), checked.marker(check_mark(&check_on)))
       .with(ParagraphKind::Divider, divider)
   }
 
@@ -2236,6 +2230,8 @@ impl RichTextEditorView {
       } else {
         match event.key.as_str() {
           "Enter" if !event.shift => enter_key(&kept, shortcuts),
+          "Enter" => line_break_key(editor),
+          "Tab" => tab_key(editor, event.shift),
           "Backspace" => backspace_key(editor),
           " " if shortcuts => block_shortcut(&kept),
           "*" | "_" | "`" | "~" if shortcuts => mark_shortcut(&kept, &event.key),
@@ -2613,10 +2609,10 @@ fn command_key(editor: &RichTextController, event: &KeyboardEvent, open_link: &R
       };
     }
     (_, true, false) if digit == Some(7) => {
-      editor.toggle_paragraphs(ParagraphKind::Ordered);
+      editor.toggle_paragraphs(ParagraphKind::ordered());
     }
     (_, true, false) if digit == Some(8) => {
-      editor.toggle_paragraphs(ParagraphKind::Bullet);
+      editor.toggle_paragraphs(ParagraphKind::bullet());
     }
     (_, true, false) if digit == Some(9) => {
       editor.toggle_paragraphs(ParagraphKind::Quote);
@@ -2654,10 +2650,32 @@ fn enter_key(kept: &Kept, shortcuts: bool) -> bool {
     return false;
   };
   match kind {
-    ParagraphKind::Bullet | ParagraphKind::Ordered | ParagraphKind::Quote | ParagraphKind::Checklist { .. }
-      if range.is_empty() =>
-    {
+    // An empty item of a list in a list goes out to the list it is in.
+    kind if kind.is_item() && kind.depth() > 0 && range.is_empty() => input.indent_items(false).unwrap_or(false),
+    kind if (kind.is_item() || kind == ParagraphKind::Quote) && range.is_empty() => {
       input.set_paragraphs(ParagraphKind::Body).unwrap_or(false)
+    }
+    // After a line break, Enter starts a paragraph of what the line goes on: the next item of a list.
+    ParagraphKind::Line => {
+      let owner = kept.kinds.with_untracked(|kinds| {
+        let at = kept
+          .text
+          .with_untracked(|text| text[..range.start].matches('\n').count());
+        kinds[..at.min(kinds.len())]
+          .iter()
+          .rev()
+          .find(|kind| **kind != ParagraphKind::Line)
+          .copied()
+          .unwrap_or_default()
+      });
+      input.replace_selection("\n").unwrap_or(false) && {
+        let _ = input.set_paragraphs(match owner {
+          ParagraphKind::Checklist { depth, .. } => ParagraphKind::Checklist { checked: false, depth },
+          ParagraphKind::Heading(_) | ParagraphKind::Divider => ParagraphKind::Body,
+          owner => owner,
+        });
+        true
+      }
     }
     ParagraphKind::Heading(_) if caret == range.end && !range.is_empty() => {
       input.replace_selection("\n").unwrap_or(false) && {
@@ -2697,13 +2715,51 @@ fn fence(kept: &Kept, range: &std::ops::Range<usize>) -> Option<String> {
   })
 }
 
-/// Backspace at the start of anything but a paragraph of body text makes it one.
+/// Backspace at the start of an item of a list in a list takes it out to the list it is in, and at the start of
+/// anything else but a paragraph of body text or a line after a line break (which it joins to its paragraph) makes
+/// it body text.
 fn backspace_key(editor: &RichTextController) -> bool {
   match caret_paragraph(&editor.input) {
-    Some((kind, range, caret)) if kind != ParagraphKind::Body && caret == range.start => {
+    Some((kind, range, caret)) if kind.is_item() && kind.depth() > 0 && caret == range.start => {
+      editor.input.indent_items(false).unwrap_or(false)
+    }
+    Some((kind, range, caret))
+      if kind != ParagraphKind::Body && kind != ParagraphKind::Line && caret == range.start =>
+    {
       editor.input.set_paragraphs(ParagraphKind::Body).unwrap_or(false)
     }
     _ => false,
+  }
+}
+
+/// Tab in an item of a list moves the items the selection touches one list in, and Shift+Tab one list out.
+/// Anywhere else Tab moves the focus, as it does in any field.
+fn tab_key(editor: &RichTextController, out: bool) -> bool {
+  let touches_item = editor
+    .input
+    .selected_paragraphs()
+    .ok()
+    .flatten()
+    .is_some_and(|kinds| kinds.iter().any(|kind| kind.is_item()));
+  touches_item && {
+    // An item that cannot go further still keeps the key, which would move the focus out of the list.
+    let _ = editor.input.indent_items(!out);
+    true
+  }
+}
+
+/// Shift+Enter: a line break in the paragraph, which goes on in a line of its own ([`ParagraphKind::Line`]). In a
+/// block of code, a heading or a divider it is the text input's own.
+fn line_break_key(editor: &RichTextController) -> bool {
+  let Ok(Some((kind, _))) = editor.input.caret_paragraph() else {
+    return false;
+  };
+  if kind.is_code() || matches!(kind, ParagraphKind::Heading(_) | ParagraphKind::Divider) {
+    return false;
+  }
+  editor.input.replace_selection("\n").unwrap_or(false) && {
+    let _ = editor.input.set_paragraphs(ParagraphKind::Line);
+    true
   }
 }
 
@@ -2714,15 +2770,19 @@ fn block_of(prefix: &str) -> Option<ParagraphKind> {
     "#" => Some(ParagraphKind::Heading(1)),
     "##" => Some(ParagraphKind::Heading(2)),
     "###" => Some(ParagraphKind::Heading(3)),
-    "-" | "*" | "+" => Some(ParagraphKind::Bullet),
+    "-" | "*" | "+" => Some(ParagraphKind::bullet()),
     ">" => Some(ParagraphKind::Quote),
     "```" => Some(ParagraphKind::Code { language: None }),
-    "[]" | "[ ]" => Some(ParagraphKind::Checklist { checked: false }),
-    "[x]" | "[X]" => Some(ParagraphKind::Checklist { checked: true }),
+    "[]" | "[ ]" => Some(ParagraphKind::checklist(false)),
+    "[x]" | "[X]" => Some(ParagraphKind::checklist(true)),
+    // A list counted from the number typed: `5. ` starts one at 5.
     _ if number
       .is_some_and(|digits| !digits.is_empty() && digits.len() <= 3 && digits.bytes().all(|b| b.is_ascii_digit())) =>
     {
-      Some(ParagraphKind::Ordered)
+      Some(ParagraphKind::Ordered {
+        depth: 0,
+        start: number.and_then(|digits| digits.parse().ok()).unwrap_or(1),
+      })
     }
     _ => None,
   }
@@ -2743,7 +2803,7 @@ fn block_shortcut(kept: &Kept) -> bool {
     return false;
   };
   let checklist = matches!(kind, ParagraphKind::Checklist { .. });
-  if !(held == ParagraphKind::Body || held == ParagraphKind::Bullet && checklist) {
+  if !(held == ParagraphKind::Body || matches!(held, ParagraphKind::Bullet { .. }) && checklist) {
     return false;
   }
   input.select(range.start, caret).is_ok() && input.replace_selection("").unwrap_or(false) && {

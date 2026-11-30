@@ -171,7 +171,7 @@ fn paragraph_styles(theme: &Theme) -> ParagraphStyles {
         .line_height(1.25),
     )
     .with(
-      ParagraphKind::Bullet,
+      ParagraphKind::bullet(),
       ParagraphStyle::new().indent(21.0).marker(ParagraphMarker::Dot {
         size: 5.0,
         gap: 10.0,
@@ -942,7 +942,7 @@ impl Component for RichTextPage {
               "    .spans(spans)",
               "    .paragraphs(kinds, ParagraphStyles::new()",
               "        .with(ParagraphKind::Heading(2), ParagraphStyle::new().font_size(20.0))",
-              "        .with(ParagraphKind::Bullet, ParagraphStyle::new().indent(21.0).marker(dot))",
+              "        .with(ParagraphKind::bullet(), ParagraphStyle::new().indent(21.0).marker(dot))",
               "        // ..",
               "    )",
               "    .objects(objects, |object| Picture::from_file(&object.source).into())",

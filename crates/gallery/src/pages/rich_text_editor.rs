@@ -925,9 +925,9 @@ impl Component for RichTextEditorPage {
         Section::new(
           "What it keeps",
           "A block the editor cannot hold so that it is written back the same is kept as it is written: a table, a \
-           block of HTML, a note, a list in a list, `<details>`, a footnote. It is a block of its own that the \
-           editor draws as a document does and does not take apart, which Markdown writes back as it was; an edit \
-           around it keeps it. A key, math and a link's title stay text it edits, written back as they were. \
+           block of HTML, a note, `<details>`, a footnote. It is a block of its own that the editor draws as a \
+           document does and does not take apart, which Markdown writes back as it was; an edit around it keeps it. \
+           A list in an item, a key, math and a link's title stay text it edits, written back as they were. \
            `RichText::keeps(source)` says whether a document is kept whole. `on_caret` is told each move of the \
            caret and change of the selection, by the mouse or a key: what a bar of the app's that floats over the \
            selection is drawn again on.",
@@ -953,7 +953,9 @@ impl Component for RichTextEditorPage {
           "Checklists and dividers",
           "An item of a checklist has a box before it: a press on the box checks it, and so does Ctrl+Enter in the \
            item. `[ ] ` at the start of a paragraph makes it an item, `[x] ` a checked one, and three hyphens and \
-           Enter a divider. The tools of a checklist and of a divider are not on the bar unless the app names them; \
+           Enter a divider. Tab moves an item of any list one list in, under the item before it, and Shift+Tab \
+           out; Enter in an empty item in an item, and Backspace at its start, take it out too. Shift+Enter breaks \
+           the line in its paragraph or item. `5. ` starts a list counted from 5. The tools of a checklist and of a divider are not on the bar unless the app names them; \
            an app's `/` menu runs `set_paragraphs` and `insert_divider`. Markdown writes them as `- [x]` and `---`. \
            Here a recipe also puts the items of a list 6 apart, closer than the blocks round them, the numbers in \
            the mono face, and room round code in a sentence.",
