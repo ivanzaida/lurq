@@ -181,3 +181,29 @@ fn rich_text_keeps_the_language_of_a_fence_and_writes_it_back() {
   );
   assert_eq!(read("```\nx\n```").paragraphs, [CODE]);
 }
+
+#[test]
+fn rich_text_keeps_a_table_and_a_block_of_html_as_they_are_written() {
+  use crate::components::{InlineObject, InlineObjectKind, OBJECT_CHARACTER};
+  // The source of #274: a table between two paragraphs, code in a cell.
+  let table = "| A | B |\n|---|---|\n| `x` | y |";
+  let source = format!("Before.\n\n{table}\n\nAfter, with `inline/code/path.rs:12-34` and (`a`), `b`.");
+  let document = read(&source);
+  assert_eq!(document.paragraphs, [Body, Body, Body]);
+  assert_eq!(
+    document.text.split('\n').nth(1),
+    Some(OBJECT_CHARACTER.to_string().as_str())
+  );
+  assert_eq!(document.objects, [InlineObject::markdown(8, table)]);
+  assert_eq!(document.objects[0].kind, InlineObjectKind::Markdown);
+  // Written back as it was: nothing of the table is lost.
+  assert_eq!(document.to_markdown(), source);
+
+  // Two tables, one in a quote, and a block of HTML that is no image: each kept, in order.
+  let html = "<div align=\"center\">\n  <b>Kept</b>\n</div>";
+  let second = "| C |\n|:-:|\n| 1 |";
+  let more = read(&format!("{table}\n\n{html}\n\nWords.\n\n{second}"));
+  let kept: Vec<&str> = more.objects.iter().map(|object| object.source.as_ref()).collect();
+  assert_eq!(kept, [table, html, second]);
+  assert_eq!(more.to_markdown(), format!("{table}\n\n{html}\n\nWords.\n\n{second}"));
+}

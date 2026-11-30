@@ -4645,6 +4645,9 @@ impl Tree {
       return;
     }
     self.dispatch_mouse(x, y, button, MouseEventKind::Up, modifiers);
+    // What a release's handlers rendered again (a bar over a selection drawn anew) is laid out before the click is
+    // told: a text input built again has no layout of its text to find a link or a picture in until then.
+    self.lay_out_rebuilt_for_input();
     self.synthesize_click(x, y, button, modifiers);
     // The mouse's side buttons go back and forward on their release, from what is under the pointer. In a browser
     // they are the browser's, and its move comes back as the command through the router that follows the address.
@@ -5834,7 +5837,8 @@ impl Tree {
             self.suppress_click((evt.x, evt.y), button);
           }
           self.needs_redraw = true;
-          return;
+          // The release goes on to what is under the pointer, as the web's `mouseup` after a press that selected:
+          // an app hears a selection made or a caret moved by the mouse (#273). Only the click is held back above.
         }
         _ => {}
       }

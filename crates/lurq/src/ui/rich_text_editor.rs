@@ -33,9 +33,9 @@ use crate::{
     theme::{BorderSize, IconSize, OpacityLevel, PaletteColor, RadiusSize, ShadowStyle, Theme, TypographyStyle},
   },
   components::{
-    Column, HeaderLabel, InlineObject, LinkClick, MarkPresence, ParagraphHeader, ParagraphKind, ParagraphMarker,
-    ParagraphStyle, ParagraphStyles, Popup, RichText, Row, SelectionStyle, StyledChange, StyledSpan, StyledText,
-    TextInput, TextInputController, TextMark,
+    Column, HeaderLabel, InlineObject, InlineObjectKind, LinkClick, MarkPresence, ParagraphHeader, ParagraphKind,
+    ParagraphMarker, ParagraphStyle, ParagraphStyles, Popup, RichText, Row, SelectionStyle, StyledChange, StyledSpan,
+    StyledText, TextInput, TextInputController, TextMark,
   },
   core::{ElementRef, Signal},
   layout::{Alignment, layout_kind::Justify, text_style::FontWeight},
@@ -269,6 +269,7 @@ pub type RichTextEditorRenderer = Arc<dyn Fn(RichTextEditorView) -> Element + Se
 type Run = Arc<dyn Fn() + Send + Sync>;
 type ChangeHandler = Arc<dyn Fn(&RichText) + Send + Sync>;
 type LinkHandler = Arc<dyn Fn(&str) + Send + Sync>;
+type CaretHandler = Arc<dyn Fn(&crate::components::CaretInfo) + Send + Sync>;
 type PictureBuilder = Arc<dyn Fn(&InlineObject) -> Element + Send + Sync>;
 type ImageKeeper = Arc<dyn Fn(&ClipboardImage) -> Option<String> + Send + Sync>;
 type CountText = Arc<dyn Fn(usize) -> String + Send + Sync>;
@@ -576,6 +577,7 @@ pub struct RichTextEditor {
   value: Held,
   on_change: Vec<ChangeHandler>,
   on_link_click: Vec<LinkHandler>,
+  on_caret: Vec<CaretHandler>,
   on_image: Vec<Run>,
   picture: Option<PictureBuilder>,
   on_paste_image: Option<ImageKeeper>,
@@ -646,6 +648,7 @@ impl RichTextEditor {
       value,
       on_change: Vec::new(),
       on_link_click: Vec::new(),
+      on_caret: Vec::new(),
       on_image: Vec::new(),
       picture: None,
       on_paste_image: None,
@@ -698,6 +701,16 @@ impl RichTextEditor {
   /// click places the caret.
   pub fn on_link_click(mut self, handler: impl Fn(&str) + Send + Sync + 'static) -> Self {
     self.on_link_click.push(Arc::new(handler));
+    self
+  }
+
+  /// Told where the caret is each time it moves or the selection changes while the editor has the focus: a click, a
+  /// drag that selects, a key, select-all, a tool and the app's own [`RichTextController::select`], as
+  /// [`TextInput::on_caret`](crate::components::TextInput::on_caret) tells it. What a bar of the app's that floats
+  /// over the selection is drawn again on, with
+  /// [`TextInputController::selection_bounds`](crate::components::TextInputController::selection_bounds).
+  pub fn on_caret(mut self, handler: impl Fn(&crate::components::CaretInfo) + Send + Sync + 'static) -> Self {
+    self.on_caret.push(Arc::new(handler));
     self
   }
 
@@ -1145,6 +1158,7 @@ impl RichTextEditor {
       held: self.value,
       on_change: self.on_change,
       on_link_click: self.on_link_click,
+      on_caret: self.on_caret,
       on_image: self.on_image,
       picture: self.picture,
       on_paste_image: self.on_paste_image,
@@ -1454,6 +1468,7 @@ pub struct RichTextEditorView {
   held: Held,
   on_change: Vec<ChangeHandler>,
   on_link_click: Vec<LinkHandler>,
+  on_caret: Vec<CaretHandler>,
   on_image: Vec<Run>,
   picture: Option<PictureBuilder>,
   on_paste_image: Option<ImageKeeper>,
@@ -2030,13 +2045,18 @@ impl RichTextEditorView {
         .map_or(0, |selection| selection.range().start),
     };
     let picture = self.picture.clone();
+    // A block kept as it was written (a table) is drawn as a document draws it, in the editor's type.
+    let (block_style, block_theme) = (text.clone(), self.theme().clone());
     let input = TextInput::styled(kept.text.clone(), text)
       .placeholder_style(placeholder)
       .spans(kept.spans.clone())
       .paragraphs(kept.kinds.clone(), self.paragraph_styles())
-      .objects(kept.objects.clone(), move |object| match &picture {
-        Some(picture) => picture(object),
-        None => picture_of(object),
+      .objects(kept.objects.clone(), move |object| match (&picture, object.kind) {
+        (_, InlineObjectKind::Markdown) => {
+          crate::components::MarkdownProps::styled(object.source.clone(), block_style.clone()).build(&block_theme)
+        }
+        (Some(picture), _) => picture(object),
+        (None, _) => picture_of(object),
       })
       // A selected picture is made wider or narrower by the handle on its corner.
       .resizable_objects(self.editable())
@@ -2085,7 +2105,7 @@ impl RichTextEditorView {
     let clicked = self.on_link_click.clone();
     let (moved, pressed) = (kept.controller.clone(), kept.controller.clone());
     let keys = self.keys();
-    input
+    let input = input
       .on_styled_change(changed)
       .on_link_click(move |link: &LinkClick| {
         for handler in &clicked {
@@ -2101,7 +2121,16 @@ impl RichTextEditorView {
       })
       .on_mouse_up(move |_: MouseEvent| pressed.redraw())
       .on_paste(self.paste_wiki_links())
-      .on_paste(self.paste_pictures())
+      .on_paste(self.paste_pictures());
+    if self.on_caret.is_empty() {
+      return input;
+    }
+    let told = self.on_caret.clone();
+    input.on_caret(move |caret: &crate::components::CaretInfo| {
+      for handler in &told {
+        handler(caret);
+      }
+    })
   }
 
   /// What a paste of Markdown with wiki links in it does where the editor has them on: the document it says, read

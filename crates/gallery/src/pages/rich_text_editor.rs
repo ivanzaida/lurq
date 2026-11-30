@@ -41,6 +41,10 @@ const TASKS: &str = "### Acceptance\n\n- [x] The brief reads as it is edited\n- 
 const WIKI_PAGE: &str = "## Sprint 14\n\nStart at [[/onboarding]], then read [[/roadmap|the plan for the year]].\n\nType \
                          `[[` for a page, or `KON-` for a task.";
 
+/// A page with a table between its paragraphs, code in a cell and in a sentence.
+const TABLED: &str = "The services and where they listen:\n\n| Service | Port |\n|---|---|\n| `api` | 8080 |\n| `web` \
+                      | 3000 |\n\nSee `deploy/compose.yaml` (`ports`), and the table above.";
+
 /// The pages of the wiki: their titles, slugs and where they are.
 const PAGES: [(&str, &str, &str); 5] = [
   ("Onboarding", "/onboarding", "Team"),
@@ -174,6 +178,9 @@ pub struct RichTextEditorPage {
   tasks: Signal<RichText>,
   /// The page of the wiki, and the target of the link last opened in it.
   wiki: Signal<RichText>,
+  /// A page with a table the editor keeps as it is written, and where its caret was last told to be.
+  tabled: Signal<RichText>,
+  caret: Signal<String>,
   opened: Signal<String>,
   /// The page's picture, drawn once: the same pixels each render.
   lake: ImageData,
@@ -373,6 +380,8 @@ impl Component for RichTextEditorPage {
       pictured: ctx.signal(RichText::from_markdown(FIELD_NOTES)),
       tasks: ctx.signal(RichText::from_markdown(TASKS)),
       wiki: ctx.signal(RichText::from_markdown_with_wiki_links(WIKI_PAGE, page_title)),
+      tabled: ctx.signal(RichText::from_markdown(TABLED)),
+      caret: ctx.signal(String::new()),
       opened: ctx.signal(String::new()),
       picturing: RichTextController::new(),
       playing: RichTextController::new(),
@@ -487,6 +496,35 @@ impl Component for RichTextEditorPage {
           .spacing(8.0)
           .child(quiet("document.to_markdown()", 12.0))
           .child(plain_block(&tasks)),
+      );
+
+    // A page with a table: kept as it is written, drawn as a document draws it; where the caret is, as it is told.
+    let written: Vec<String> = self.tabled.get().to_markdown().lines().map(str::to_owned).collect();
+    let told = self.caret.clone();
+    let tabled = stack()
+      .child(
+        RichTextEditor::new(self.tabled.clone())
+          .label("Services")
+          .on_caret(move |caret| {
+            let selected = caret.selection.range();
+            told.set(if selected.is_empty() {
+              format!("on_caret: Ln {}, Col {}", caret.line, caret.column)
+            } else {
+              format!("on_caret: {} bytes selected", selected.len())
+            });
+          })
+          .rows(6, 20)
+          .key("tabled")
+          .mount(ctx),
+      )
+      .child(quiet(&self.caret.get(), 12.0))
+      .child(
+        Column::new()
+          .width(560.0)
+          .max_width(FILL)
+          .spacing(8.0)
+          .child(quiet("document.to_markdown()", 12.0))
+          .child(plain_block(&written)),
       );
 
     // A page of a wiki: `[[` links another page as a wiki link, `KON-` a task of the tracker by its number.
@@ -702,6 +740,13 @@ impl Component for RichTextEditorPage {
          read with them by `RichText::from_markdown_with_wiki_links`.",
       ),
       (
+        "on_caret",
+        "impl Fn(&CaretInfo)",
+        "",
+        "Told where the caret is each time it moves or the selection changes while the editor has the focus: by \
+         the mouse, a key, a tool or the controller.",
+      ),
+      (
         "on_link_click",
         "impl Fn(&str)",
         "",
@@ -871,6 +916,27 @@ impl Component for RichTextEditorPage {
               "",
               "// What the app stores.",
               "notes.get().to_markdown()",
+            ],
+          ),
+        ),
+        Section::new(
+          "Tables it keeps",
+          "A table, and a block of HTML that is no image, is kept as it is written: a block of its own that the \
+           editor draws as a document does and does not take apart, which Markdown writes back as it was. An edit \
+           around it keeps it. `on_caret` is told each move of the caret and change of the selection, by the mouse \
+           or a key: what a bar of the app's that floats over the selection is drawn again on.",
+          self.frame.demo(
+            8,
+            tabled,
+            ".on_caret(|caret| ..)",
+            &[
+              "let page = ctx.signal(RichText::from_markdown(\"| Service | Port |\\n|---|---|\\n| `api` | 8080 |\"));",
+              "RichTextEditor::new(page.clone())",
+              "    .on_caret(move |caret| bar.place(controller.input().selection_bounds()))",
+              "    .mount(ctx)",
+              "",
+              "// What the app stores: the table as it was written.",
+              "page.get().to_markdown()",
             ],
           ),
         ),

@@ -9,6 +9,38 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-11-30
+
+### A focus that covers its page stays; a selection's release is heard; a table kept in an editor
+
+- **Question.** Orchester's page editor (a `RichTextEditor` that takes a `Markdown` page's place) met three gaps.
+  Focusing an editor taller than the scroll view around it jumps the page to the editor's top (issue #272). A press
+  that drags a selection reaches no `on_mouse_up`, so an app's bar over the selection hears nothing of it (#273).
+  `RichText::from_markdown` drops tables, so the first edit saves a page without them, and the editor wraps a
+  sentence with inline code elsewhere than the document does (#274).
+- **Decision (Ivan).** Fix the three.
+- **Decided by Claude in the work, to be confirmed.**
+  - *Scrolling into view follows CSSOM View's "nearest"*: an element larger than the viewport that covers it moves
+    nothing; one partly out of it is brought in by its edge that is in view. The focus does not scroll to the caret
+    instead of the box: an editor just put in a page's place has its caret at its start, and going to it would be
+    the same jump.
+  - *The release that ends a text-selection drag goes on to what is under the pointer*, as the web's `mouseup`;
+    only the click stays held back after a drag that selected. `RichTextEditor::on_caret` is `TextInput::on_caret`
+    for the editor: told each move of the caret or change of the selection, by the mouse, a key or the app.
+    What the release's handlers render again is laid out before the click is told: an app that draws its bar
+    again on the release rebuilt the editor's input, which then found no link or picture under the click.
+  - *A table, and a block of HTML that is no image, is kept as it is written*: an object of its own paragraph,
+    `InlineObjectKind::Markdown`, whose source is its Markdown. `to_markdown` writes it back as it was; the editor
+    draws it as `Markdown` does, in the editor's type, as wide as its line, with no handle to resize it. It is not
+    edited inside. A child of an input that takes no width by itself is laid out in the line's width.
+  - *Inline code and the words after it are laid out by one rule in both*: the cause was cosmic-text shaping the
+    rest of a word after a mark in the mark's face (a comma after code took the code's monospace width). The text no
+    mark styles is now a span of its own. The two keep their own looks (`ThemeMarkdown` and the editor's recipe or
+    `ThemeTextMarks`); with the same values they give the same lines.
+  - Not done: telling an app what `from_markdown` changes (a `<details>`, an admonition, a nested list, footnotes are
+    still made paragraphs of the editor's kinds). Left until asked.
+- **State.** Built on `fix/issues-272-274`.
+
 ## 2026-11-29
 
 ### A read-only Markdown document's task boxes in the disabled look; a task list's own line height

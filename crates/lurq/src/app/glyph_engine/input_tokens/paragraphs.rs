@@ -39,6 +39,11 @@ impl GlyphEngine {
         first += 1;
       }
       let mut list = AttrsList::new(&defaults);
+      // What no token styles is given the defaults as a span of its own: cosmic-text shapes a word whose spans
+      // agree with its first one's face as one run in that face, and a word's text after a token it starts with
+      // is no span of the list without it, so a comma after inline code would be shaped in the code's face and
+      // take its width (#274).
+      let mut cursor = offset;
       for (token, attrs) in config.styles.iter().zip(&attrs).skip(first) {
         let range = &token.range;
         if range.start >= end {
@@ -47,8 +52,15 @@ impl GlyphEngine {
         let start = range.start.max(offset);
         let stop = range.end.min(end);
         if start < stop {
+          if cursor < start {
+            list.add_span(cursor - offset..start - offset, &defaults);
+          }
           list.add_span(start - offset..stop - offset, attrs);
+          cursor = cursor.max(stop);
         }
+      }
+      if cursor > offset && cursor < end {
+        list.add_span(cursor - offset..end - offset, &defaults);
       }
       line.set_attrs_list(list);
       offset = end + line.ending().as_str().len();

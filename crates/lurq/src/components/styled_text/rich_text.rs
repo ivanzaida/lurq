@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use super::{
-  InlineObject, OBJECT_CHARACTER, ParagraphKind, SpanStyle, StyledSpan, StyledText, WikiLink, normalize,
-  normalize_kinds, normalize_objects, paragraph_ranges, slice_objects, text_with_labels,
+  InlineObject, InlineObjectKind, OBJECT_CHARACTER, ParagraphKind, SpanStyle, StyledSpan, StyledText, WikiLink,
+  normalize, normalize_kinds, normalize_objects, paragraph_ranges, slice_objects, text_with_labels,
 };
 use crate::{
   app::component::{DevtoolsFormatter, DevtoolsInspectable},
@@ -136,7 +136,11 @@ impl RichText {
   /// break inside a paragraph starts a new one; a nested list is flattened;
   /// an image, `![label](source)` or `<img src alt width>`, is an object
   /// ([`InlineObject`]) where it stands, alone in its paragraph or among
-  /// words; a table, a rule and other raw HTML are left out.
+  /// words. A table, and a block of HTML that is no image, is kept as it is
+  /// written, an object of its own paragraph ([`InlineObjectKind::Markdown`])
+  /// that [`Self::to_markdown`] writes back as it was and an editor draws as
+  /// a document does: the editor does not take what it holds apart, and
+  /// loses none of it.
   pub fn from_markdown(source: &str) -> Self {
     Self::read(source, None)
   }
@@ -163,6 +167,11 @@ impl RichText {
     let options = MarkdownOptions::new().wiki_links(wiki_title.is_some());
     let mut reader = Reader {
       wiki_title,
+      tables: crate::markdown::table_ranges(source, options)
+        .into_iter()
+        .map(|range| source[range].trim_end().to_owned())
+        .collect::<Vec<_>>()
+        .into_iter(),
       ..Reader::default()
     };
     for block in &parse_markdown_with(source, options).blocks {
@@ -271,6 +280,14 @@ impl RichText {
         }
         continue;
       }
+      // A block kept as it was written, alone in its paragraph, is written as it was.
+      if let [kept] = objects[index].as_slice()
+        && kept.kind == InlineObjectKind::Markdown
+        && text.text == OBJECT_CHARACTER.to_string()
+      {
+        out.push_str(&kept.source);
+        continue;
+      }
       match kind {
         ParagraphKind::Heading(level) => {
           out.extend(std::iter::repeat_n('#', usize::from((*level).clamp(1, 6))));
@@ -304,6 +321,8 @@ struct Reader<'a> {
   objects: Vec<InlineObject>,
   /// Whether a paragraph is open: what is read next goes on in it.
   open: bool,
+  /// How each table of the source is written, in the order of the document.
+  tables: std::vec::IntoIter<String>,
 }
 
 impl Reader<'_> {
@@ -342,6 +361,7 @@ impl Reader<'_> {
       self.spans.push(StyledSpan::new(at..self.text.len(), style.clone()));
     }
     self.objects.push(InlineObject {
+      kind: InlineObjectKind::Picture,
       at,
       source: image.source.into(),
       label: image.label.into(),
@@ -443,12 +463,26 @@ impl Reader<'_> {
           for image in images {
             self.object(image, &SpanStyle::default());
           }
+        } else if !html.trim().is_empty() {
+          self.kept(html.trim_end());
         }
       }
       MarkdownBlock::ThematicBreak => self.start(ParagraphKind::Divider),
-      MarkdownBlock::Table { .. } => {}
+      MarkdownBlock::Table { .. } => {
+        if let Some(table) = self.tables.next() {
+          self.kept(&table);
+        }
+      }
     }
     self.open = false;
+  }
+
+  /// Keeps a block of Markdown as it is written, an object alone in a paragraph of its own.
+  fn kept(&mut self, markdown: &str) {
+    self.start(ParagraphKind::Body);
+    let at = self.text.len();
+    self.text.push(OBJECT_CHARACTER);
+    self.objects.push(InlineObject::markdown(at, markdown));
   }
 
   fn inlines(&mut self, children: &[MarkdownInline], style: &SpanStyle) {
@@ -639,6 +673,13 @@ fn escape_attribute(out: &mut String, value: &str) {
 /// Writes an object as the image Markdown reads back as it: `![label](source)`, or a tag where it has a width,
 /// which Markdown has no other way to say.
 fn write_object(out: &mut String, object: &InlineObject) {
+  // A block kept as it was written, among words: a block of its own between them.
+  if object.kind == InlineObjectKind::Markdown {
+    out.push_str("\n\n");
+    out.push_str(&object.source);
+    out.push_str("\n\n");
+    return;
+  }
   if let Some(width) = object.width {
     out.push_str("<img src=\"");
     escape_attribute(out, &object.source);

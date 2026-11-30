@@ -2187,3 +2187,213 @@ fn every_empty_block_says_it_where_told_and_an_empty_document_says_its_own_place
   editor.focus();
   assert_eq!(hints(&editor).len(), 1);
 }
+
+#[test]
+fn focusing_an_editor_taller_than_its_page_keeps_the_page_where_it_is_read() {
+  use lurq::{components::ScrollVertical, layout::layout_kind::ScrollState, node::dimension::Dimension};
+  let value = Signal::new(RichText::from_markdown(&"A line of text.\n\n".repeat(150)));
+  let editor = RichTextController::new();
+  let focus_now = Signal::new(false);
+  let scroll = ScrollState::new();
+  let (held, handle, asked, state) = (value.clone(), editor.clone(), focus_now.clone(), scroll.clone());
+  let mut stage = Stage::first_frame_in(App::new(), 640.0, 400.0, move |ctx| {
+    if asked.get() {
+      handle.input().focus(ctx);
+    }
+    ScrollVertical::new(
+      RichTextEditor::new(held.clone())
+        .id(ID)
+        .controller(&handle)
+        .rows(1, 10_000)
+        .full_width(true)
+        .mount(ctx),
+    )
+    .with_scroll_state(state.clone())
+    .width(Dimension::Px(640.0))
+    .height(Dimension::Px(400.0))
+    .into()
+  });
+  stage.pass();
+  let (_, _, _, height) = stage.bounds(ID);
+  assert!(height > 2000.0, "the editor is far taller than the page: {height}");
+  scroll.set_scroll(0.0, 1500.0);
+  stage.pass();
+  assert!(close(scroll.scroll_y(), 1500.0));
+
+  focus_now.set(true);
+  stage.pass();
+  stage.pass();
+  assert!(editor.input().element_ref().focused(), "the editor has the focus");
+  assert!(
+    close(scroll.scroll_y(), 1500.0),
+    "the page stays: {}",
+    scroll.scroll_y()
+  );
+}
+
+#[test]
+fn a_press_that_selects_or_places_the_caret_is_heard_on_its_release_and_by_on_caret() {
+  use lurq::app::events::{MouseButton, MouseEvent};
+  let value = Signal::new(RichText::from_markdown("Select a word of this line."));
+  let ups = Signal::new(0u32);
+  // Each caret told: where it is, and the other end of the selection.
+  type Carets = Arc<Mutex<Vec<(usize, Option<usize>)>>>;
+  let carets: Carets = Arc::default();
+  let (held, heard, told) = (value.clone(), ups.clone(), carets.clone());
+  let mut stage = Stage::first_frame_in(App::new(), 640.0, 300.0, move |ctx| {
+    let (heard, told) = (heard.clone(), told.clone());
+    Column::new()
+      .size(640.0, 300.0)
+      .on_mouse_up(move |_: MouseEvent| heard.update(|n| *n += 1))
+      .child(
+        RichTextEditor::new(held.clone())
+          .id(ID)
+          .on_caret(move |caret| {
+            told
+              .lock()
+              .unwrap()
+              .push((caret.selection.caret, caret.selection.anchor))
+          })
+          .mount(ctx),
+      )
+      .into()
+  });
+  stage.pass();
+  let (x, y, _, height) = stage.bounds(CONTENT);
+  let line = y + height.min(60.0) / 2.0;
+
+  // A drag across the words: the release reaches the column around the editor (#273), and the selection is told.
+  stage.tree.mouse_move(x + 20.0, line);
+  stage.tree.mouse_down(x + 20.0, line, MouseButton::Left);
+  stage.pass();
+  stage.tree.mouse_move(x + 120.0, line);
+  stage.pass();
+  stage.tree.mouse_up(x + 120.0, line, MouseButton::Left);
+  stage.pass();
+  stage.pass();
+  assert_eq!(ups.get(), 1, "the release after a drag that selected");
+  let last = *carets.lock().unwrap().last().expect("on_caret told");
+  assert!(last.1.is_some_and(|anchor| anchor != last.0), "a selection: {last:?}");
+
+  // A click that moves the caret: heard too.
+  stage.tree.mouse_move(x + 60.0, line);
+  stage.tree.mouse_down(x + 60.0, line, MouseButton::Left);
+  stage.tree.mouse_up(x + 60.0, line, MouseButton::Left);
+  stage.pass();
+  stage.pass();
+  assert_eq!(ups.get(), 2, "the release of a click in the text");
+  let last = *carets.lock().unwrap().last().unwrap();
+  assert_eq!(last.1, None, "the caret alone: {last:?}");
+}
+
+#[test]
+fn what_follows_a_mark_in_its_word_is_in_the_sentences_type_and_lays_out_as_markdown_does() {
+  use lurq::{
+    app::theme::TypographyStyle,
+    components::{Markdown, MarkdownProps, Row},
+    ui::RichTextEditorPart,
+  };
+  // The same line in the editor and in a document, with code and bold marks that a comma follows in their word.
+  let source = "x `a`, y **b**, z";
+  let value = Signal::new(RichText::from_markdown(source));
+  let editor = RichTextController::new();
+  let app = App::new();
+  // The editor's code as the document's: its box 5 across, its type the document's.
+  app
+    .theme()
+    .patch_recipe::<RichTextEditor>(|rules| rules.base(RichTextEditorPart::InlineCode, |s| s.padding_x(5.0)));
+  let (held, handle) = (value.clone(), editor.clone());
+  let mut stage = Stage::first_frame_in(app, 900.0, 300.0, move |ctx| {
+    let mut theme = ctx.theme().markdown().clone();
+    theme.box_gap = 0.0;
+    theme.inline_code.text.font_size_scale = ctx.theme().text_marks().code.font_size_scale;
+    let body = ctx.theme().typography_style(TypographyStyle::Body);
+    Column::new()
+      .size(900.0, 300.0)
+      .child(Row::new().id("document").child(Markdown::mount(
+        ctx,
+        MarkdownProps::styled(source, body).fit_content(true).theme(theme),
+      )))
+      .child(RichTextEditor::new(held.clone()).id(ID).controller(&handle).mount(ctx))
+      .into()
+  });
+  stage.pass();
+  stage.pass();
+  let text = value.get().text;
+  let x = |byte: usize| editor.input().caret_point(byte).unwrap().x;
+  // A comma after the code or the bold in their word is in the sentence's face, as the document has it (#274).
+  let (_, _, document, _) = stage.bounds("document");
+  assert!(
+    close(x(text.len()) - x(0), document),
+    "the editor's line {} and the document's {document}",
+    x(text.len()) - x(0)
+  );
+}
+
+#[test]
+fn a_table_is_drawn_in_the_editor_and_kept_by_an_edit() {
+  let table = "| Alpha | Beta |\n|---|---|\n| `x` | Gamma |";
+  let source = format!("Before.\n\n{table}\n\nAfter.");
+  let mut editor = Editor::new(RichText::from_markdown(&source));
+  // The table is drawn as a document draws it, where it stands (#274).
+  let drawn: Vec<String> = editor
+    .stage
+    .quads()
+    .iter()
+    .filter_map(|quad| match &quad.content {
+      QuadContent::Text { text, .. } => Some(text.to_string()),
+      QuadContent::RichText { spans, .. } => Some(spans.iter().map(|span| span.text.as_str()).collect()),
+      _ => None,
+    })
+    .collect();
+  for cell in ["Alpha", "Beta", "Gamma"] {
+    assert!(
+      drawn.iter().any(|text| text.contains(cell)),
+      "the cell {cell} is drawn: {drawn:?}"
+    );
+  }
+  // An edit elsewhere tells a document that still holds the table as it was written.
+  editor.focus();
+  editor.type_text("!");
+  let told = editor.told();
+  let last = told.last().expect("the edit is told");
+  assert_eq!(*last, format!("Before.\n\n{table}\n\nAfter.!"));
+}
+
+#[test]
+fn an_app_that_renders_again_on_the_release_keeps_the_click_on_a_link() {
+  use lurq::app::events::{MouseButton, MouseEvent};
+  let opened = Log::default();
+  let ups = Signal::new(0u32);
+  let value = Signal::new(RichText::new(
+    "docs",
+    vec![span(0..4, SpanStyle::new().link("https://lurq.dev"))],
+    vec![],
+  ));
+  let (held, heard, counted) = (value.clone(), opened.clone(), ups.clone());
+  let mut stage = Stage::first_frame_in(App::new(), 640.0, 300.0, move |ctx| {
+    // The page renders again on every release, as an app's bar over the selection does (#273).
+    let _ = counted.get();
+    let (heard, counted) = (heard.clone(), counted.clone());
+    Column::new()
+      .size(640.0, 300.0)
+      .on_mouse_up(move |_: MouseEvent| counted.update(|n| *n += 1))
+      .child(
+        RichTextEditor::new(held.clone())
+          .id(ID)
+          .on_link_click(move |target| heard.lock().unwrap().push(target.to_owned()))
+          .mount(ctx),
+      )
+      .into()
+  });
+  stage.pass();
+  let (x, y, ..) = stage.bounds(CONTENT);
+  let (ctrl, meta) = (cfg!(not(target_vendor = "apple")), cfg!(target_vendor = "apple"));
+  let tree = &mut stage.tree;
+  tree.mouse_down_with_meta(x + 26.0, y + 24.0, MouseButton::Left, false, ctrl, false, meta);
+  tree.mouse_up_with_meta(x + 26.0, y + 24.0, MouseButton::Left, false, ctrl, false, meta);
+  stage.pass();
+  stage.pass();
+  assert_eq!(ups.get(), 1, "the release is heard");
+  assert_eq!(*opened.lock().unwrap(), ["https://lurq.dev"]);
+}

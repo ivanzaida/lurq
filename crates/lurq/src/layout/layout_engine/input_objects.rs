@@ -37,9 +37,10 @@ impl LayoutEngine {
   /// the width the text is laid out in. `None` for an object no child was built for yet. Empty for an input
   /// without objects.
   ///
-  /// A child is first asked how large it is by itself. One no wider than the room is that large. One that is
-  /// wider is asked again in the room: where it makes itself fit (a picture keeps its shape), it is as large as
-  /// it then says, and where it does not, it is as wide as the room and as high as keeps the shape it had.
+  /// A child is first asked how large it is by itself. One no wider than the room is that large, unless it takes
+  /// no width by itself and has a height (it fills what it is in, as a document of Markdown does): that one, and
+  /// one that is wider, is asked again in the room: where it makes itself fit (a picture keeps its shape), it is as
+  /// large as it then says, and where it does not, it is as wide as the room and as high as keeps the shape it had.
   pub(super) fn measure_input_objects(
     &self,
     glyph_engine: &mut GlyphEngine,
@@ -56,7 +57,8 @@ impl LayoutEngine {
       .map(|child| {
         let child = children.get(child?)?;
         let own = self.layout_node(glyph_engine, child, Constraints::unbounded()).size;
-        if finite(own) && own.width <= room {
+        // One that takes no width by itself fills what it is in, as a document does: it is laid out in the room.
+        if finite(own) && own.width <= room && (own.width > 0.0 || own.height <= 0.0) {
           return Some(own);
         }
         let fitted = self

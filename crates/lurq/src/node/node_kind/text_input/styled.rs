@@ -293,6 +293,10 @@ impl TextInputState {
       .iter()
       .find(|object| object.at == start && object.range().end == end)?
       .clone();
+    // A block kept as it was written has no width of its own to give.
+    if object.kind == crate::components::InlineObjectKind::Markdown {
+      return None;
+    }
     let layout = self.token_layout()?;
     let room = *layout.objects.iter().find(|room| room.byte == object.at)?;
     Some((room, object))

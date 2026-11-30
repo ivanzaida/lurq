@@ -407,3 +407,43 @@ fn what_the_on_screen_keyboard_covers_is_not_in_view() {
   tree.pass_headless(&mut App::new());
   assert_within(bounds(&mut tree, "item-13"), 260.0, 300.0, "over the keyboard");
 }
+
+/// A column of 40 above, an element 300 high that takes the focus, and 40 under it, in a view of 100 scrolled to
+/// `offset`: where the tall element's top is in the view after it is focused.
+fn tall_top_after_focus(offset: f32) -> f32 {
+  use lurq::layout::layout_kind::ScrollState;
+  let state = ScrollState::new();
+  let mut tree = Tree::new();
+  tree.set_root(
+    ScrollVertical::new(
+      Column::new()
+        .child(Rect::new(40.0, 40.0))
+        .child(Rect::new(40.0, 300.0).id("tall").focusable(true))
+        .child(Rect::new(40.0, 40.0)),
+    )
+    .with_scroll_state(state.clone())
+    .height(VIEW),
+  );
+  tree.pass_headless(&mut App::new());
+  state.set_scroll(0.0, offset);
+  tree.pass_headless(&mut App::new());
+  tree.get_element_by_id_mut("tall").expect("the tall element").focus();
+  tree.pass_headless(&mut App::new());
+  tree.pass_headless(&mut App::new());
+  bounds(&mut tree, "tall").y
+}
+
+#[test]
+fn focusing_an_element_taller_than_the_view_that_covers_it_moves_nothing() {
+  // The tall element spans [40..340]; scrolled to 150 the view is [150..250], inside it (#272).
+  assert!((tall_top_after_focus(150.0) - -110.0).abs() < 0.5);
+}
+
+#[test]
+fn an_element_taller_than_the_view_partly_in_it_is_brought_in_by_its_edge_in_view() {
+  // Its top in the view (the view at 0, [0..100]): its top to the view's top.
+  assert!((tall_top_after_focus(0.0) - 0.0).abs() < 0.5);
+  // Its end in the view (at 280, [280..380], the element ending at 340): its end to the view's end.
+  let top = tall_top_after_focus(280.0);
+  assert!((top + 300.0 - VIEW).abs() < 0.5, "its end at the view's end: top {top}");
+}
