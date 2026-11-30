@@ -33,14 +33,20 @@ fn gapped(separators: bool) -> Recipe {
 
 /// `count` tabs of ids `t0`.. in a room as wide as `room` says, in the list mode with `rules`, the first selected.
 fn roomy(count: usize, room: Signal<f32>, rules: Recipe) -> Stage {
+  roomy_in(count, room, rules, WindowTabsOverflow::List, 0)
+}
+
+/// `count` tabs of ids `t0`.. in a room as wide as `room` says, overflowing as `overflow` says with `rules`,
+/// `selected` the selected one.
+fn roomy_in(count: usize, room: Signal<f32>, rules: Recipe, overflow: WindowTabsOverflow, selected: usize) -> Stage {
   wide(move |ctx| {
     let tabs = WindowTabs::controlled(
-      0,
+      selected,
       (0..count).map(|index| WindowTab::new(index, &format!("{index}.rs")).id(format!("t{index}"))),
       |_| {},
     )
     .id("strip")
-    .overflow(WindowTabsOverflow::List)
+    .overflow(overflow)
     .rules(&rules)
     .on_add(|| {})
     .mount(ctx);
@@ -94,10 +100,93 @@ fn tabs_keep_the_lists_gap_and_one_that_left_comes_back_when_the_room_is_there_a
   }
 }
 
+/// The rules of a strip whose tabs are 2 apart with no separators, each from 60 to 128 wide.
+fn shrinking() -> Recipe {
+  gapped(false).base(WindowTabsPart::Tab, |s| s.min_width(60.0).max_width(128.0))
+}
+
+/// The widths of the tabs of `count` that are in the strip.
+fn widths(stage: &mut Stage, count: usize) -> Vec<f32> {
+  in_strip(stage, count)
+    .into_iter()
+    .map(|index| stage.bounds(&format!("t{index}")).2)
+    .collect()
+}
+
+#[test]
+fn tabs_that_shrink_first_share_the_room_down_to_their_least_and_only_then_leave() {
+  // Three tabs from 60 to 128, 2 apart, then 2 before the add button of 30: 420 at their most, 216 at their least.
+  let room = Signal::new(420.0);
+  let mut stage = roomy_in(3, room.clone(), shrinking(), WindowTabsOverflow::ShrinkThenList, 0);
+  assert_eq!(widths(&mut stage, 3), [128.0, 128.0, 128.0], "at their most");
+
+  room.set(300.0);
+  settle(&mut stage);
+  let shared = widths(&mut stage, 3);
+  assert_eq!(shared.len(), 3, "none left while they can shrink: {shared:?}");
+  for width in &shared {
+    assert!(close_to(*width, 88.0), "they share the room: {shared:?}");
+  }
+  assert_eq!(stage.bounds("strip-more").2, 0.0, "no More button");
+
+  room.set(216.0);
+  settle(&mut stage);
+  assert_eq!(widths(&mut stage, 3), [60.0, 60.0, 60.0], "all at their least");
+  assert_eq!(stage.bounds("strip-more").2, 0.0, "no More button");
+
+  room.set(215.0);
+  settle(&mut stage);
+  assert_eq!(in_strip(&mut stage, 3), [0, 1], "the last left");
+  let (more_x, _, more, _) = stage.bounds("strip-more");
+  assert!(more > 0.0, "the More button");
+  let (x1, _, w1, _) = stage.bounds("t1");
+  assert!(
+    close_to(more_x, x1 + w1 + 2.0),
+    "the More button 2 after the tabs: {more_x}"
+  );
+  for width in widths(&mut stage, 3) {
+    assert!(width >= 60.0 - 0.5, "none under its least: {width}");
+  }
+
+  room.set(420.0);
+  settle(&mut stage);
+  assert_eq!(widths(&mut stage, 3), [128.0, 128.0, 128.0], "back with the room");
+  assert_eq!(stage.bounds("strip-more").2, 0.0, "no More button");
+}
+
+#[test]
+fn tabs_that_shrink_first_count_the_separators_before_them() {
+  // As above, with a separator of 1 and its gap between the two plain tabs and before the add button: 6 more.
+  let rules = gapped(true).base(WindowTabsPart::Tab, |s| s.min_width(60.0).max_width(128.0));
+  let room = Signal::new(222.0);
+  let mut stage = roomy_in(3, room.clone(), rules, WindowTabsOverflow::ShrinkThenList, 0);
+  assert_eq!(widths(&mut stage, 3), [60.0, 60.0, 60.0], "all at their least");
+  room.set(221.0);
+  settle(&mut stage);
+  assert_eq!(in_strip(&mut stage, 3), [0, 1], "the last left");
+}
+
+#[test]
+fn tabs_that_shrink_first_never_send_the_selected_one_to_the_list() {
+  let room = Signal::new(150.0);
+  let mut stage = roomy_in(4, room, shrinking(), WindowTabsOverflow::ShrinkThenList, 3);
+  let strip = in_strip(&mut stage, 4);
+  assert!(strip.contains(&3), "the selected one stays: {strip:?}");
+  assert!(strip.len() < 4, "some left: {strip:?}");
+  assert!(stage.bounds("strip-more").2 > 0.0, "the More button");
+  for width in widths(&mut stage, 4) {
+    assert!(width >= 60.0 - 0.5, "none under its least: {width}");
+  }
+}
+
 #[test]
 fn a_tab_that_fits_its_content_is_as_wide_as_what_it_shows_up_to_its_cap() {
   let label = |stage: &Stage, text: &str| stage.text_quad(text).map(|quad| quad.width);
-  for overflow in [WindowTabsOverflow::Scroll, WindowTabsOverflow::List] {
+  for overflow in [
+    WindowTabsOverflow::Scroll,
+    WindowTabsOverflow::List,
+    WindowTabsOverflow::ShrinkThenList,
+  ] {
     let mut stage = wide(move |ctx| {
       let tabs = WindowTabs::controlled(
         0,
