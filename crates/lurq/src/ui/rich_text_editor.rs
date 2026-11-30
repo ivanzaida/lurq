@@ -33,9 +33,9 @@ use crate::{
     theme::{BorderSize, IconSize, OpacityLevel, PaletteColor, RadiusSize, ShadowStyle, Theme, TypographyStyle},
   },
   components::{
-    Column, HeaderLabel, InlineObject, LinkClick, MarkPresence, ParagraphHeader, ParagraphKind, ParagraphMarker,
-    ParagraphStyle, ParagraphStyles, Popup, RichText, Row, SelectionStyle, StyledChange, StyledSpan, StyledText,
-    TextInput, TextInputController, TextMark,
+    Column, HeaderLabel, InlineObject, InlineObjectKind, LinkClick, MarkPresence, ParagraphHeader, ParagraphKind,
+    ParagraphMarker, ParagraphStyle, ParagraphStyles, Popup, RichText, Row, SelectionStyle, StyledChange, StyledSpan,
+    StyledText, TextInput, TextInputController, TextMark,
   },
   core::{ElementRef, Signal},
   layout::{Alignment, layout_kind::Justify, text_style::FontWeight},
@@ -2045,13 +2045,18 @@ impl RichTextEditorView {
         .map_or(0, |selection| selection.range().start),
     };
     let picture = self.picture.clone();
+    // A block kept as it was written (a table) is drawn as a document draws it, in the editor's type.
+    let (block_style, block_theme) = (text.clone(), self.theme().clone());
     let input = TextInput::styled(kept.text.clone(), text)
       .placeholder_style(placeholder)
       .spans(kept.spans.clone())
       .paragraphs(kept.kinds.clone(), self.paragraph_styles())
-      .objects(kept.objects.clone(), move |object| match &picture {
-        Some(picture) => picture(object),
-        None => picture_of(object),
+      .objects(kept.objects.clone(), move |object| match (&picture, object.kind) {
+        (_, InlineObjectKind::Markdown) => {
+          crate::components::MarkdownProps::styled(object.source.clone(), block_style.clone()).build(&block_theme)
+        }
+        (Some(picture), _) => picture(object),
+        (None, _) => picture_of(object),
       })
       // A selected picture is made wider or narrower by the handle on its corner.
       .resizable_objects(self.editable())

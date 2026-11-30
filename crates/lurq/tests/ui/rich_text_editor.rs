@@ -2236,7 +2236,9 @@ fn a_press_that_selects_or_places_the_caret_is_heard_on_its_release_and_by_on_ca
   use lurq::app::events::{MouseButton, MouseEvent};
   let value = Signal::new(RichText::from_markdown("Select a word of this line."));
   let ups = Signal::new(0u32);
-  let carets: Arc<Mutex<Vec<(usize, Option<usize>)>>> = Arc::default();
+  // Each caret told: where it is, and the other end of the selection.
+  type Carets = Arc<Mutex<Vec<(usize, Option<usize>)>>>;
+  let carets: Carets = Arc::default();
   let (held, heard, told) = (value.clone(), ups.clone(), carets.clone());
   let mut stage = Stage::first_frame_in(App::new(), 640.0, 300.0, move |ctx| {
     let (heard, told) = (heard.clone(), told.clone());
@@ -2326,4 +2328,72 @@ fn what_follows_a_mark_in_its_word_is_in_the_sentences_type_and_lays_out_as_mark
     "the editor's line {} and the document's {document}",
     x(text.len()) - x(0)
   );
+}
+
+#[test]
+fn a_table_is_drawn_in_the_editor_and_kept_by_an_edit() {
+  let table = "| Alpha | Beta |\n|---|---|\n| `x` | Gamma |";
+  let source = format!("Before.\n\n{table}\n\nAfter.");
+  let mut editor = Editor::new(RichText::from_markdown(&source));
+  // The table is drawn as a document draws it, where it stands (#274).
+  let drawn: Vec<String> = editor
+    .stage
+    .quads()
+    .iter()
+    .filter_map(|quad| match &quad.content {
+      QuadContent::Text { text, .. } => Some(text.to_string()),
+      QuadContent::RichText { spans, .. } => Some(spans.iter().map(|span| span.text.as_str()).collect()),
+      _ => None,
+    })
+    .collect();
+  for cell in ["Alpha", "Beta", "Gamma"] {
+    assert!(
+      drawn.iter().any(|text| text.contains(cell)),
+      "the cell {cell} is drawn: {drawn:?}"
+    );
+  }
+  // An edit elsewhere tells a document that still holds the table as it was written.
+  editor.focus();
+  editor.type_text("!");
+  let told = editor.told();
+  let last = told.last().expect("the edit is told");
+  assert_eq!(*last, format!("Before.\n\n{table}\n\nAfter.!"));
+}
+
+#[test]
+fn an_app_that_renders_again_on_the_release_keeps_the_click_on_a_link() {
+  use lurq::app::events::{MouseButton, MouseEvent};
+  let opened = Log::default();
+  let ups = Signal::new(0u32);
+  let value = Signal::new(RichText::new(
+    "docs",
+    vec![span(0..4, SpanStyle::new().link("https://lurq.dev"))],
+    vec![],
+  ));
+  let (held, heard, counted) = (value.clone(), opened.clone(), ups.clone());
+  let mut stage = Stage::first_frame_in(App::new(), 640.0, 300.0, move |ctx| {
+    // The page renders again on every release, as an app's bar over the selection does (#273).
+    let _ = counted.get();
+    let (heard, counted) = (heard.clone(), counted.clone());
+    Column::new()
+      .size(640.0, 300.0)
+      .on_mouse_up(move |_: MouseEvent| counted.update(|n| *n += 1))
+      .child(
+        RichTextEditor::new(held.clone())
+          .id(ID)
+          .on_link_click(move |target| heard.lock().unwrap().push(target.to_owned()))
+          .mount(ctx),
+      )
+      .into()
+  });
+  stage.pass();
+  let (x, y, ..) = stage.bounds(CONTENT);
+  let (ctrl, meta) = (cfg!(not(target_vendor = "apple")), cfg!(target_vendor = "apple"));
+  let tree = &mut stage.tree;
+  tree.mouse_down_with_meta(x + 26.0, y + 24.0, MouseButton::Left, false, ctrl, false, meta);
+  tree.mouse_up_with_meta(x + 26.0, y + 24.0, MouseButton::Left, false, ctrl, false, meta);
+  stage.pass();
+  stage.pass();
+  assert_eq!(ups.get(), 1, "the release is heard");
+  assert_eq!(*opened.lock().unwrap(), ["https://lurq.dev"]);
 }

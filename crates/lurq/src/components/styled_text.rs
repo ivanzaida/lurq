@@ -15,7 +15,7 @@ mod objects;
 mod ops;
 mod paragraphs;
 mod rich_text;
-pub use objects::{InlineObject, OBJECT_CHARACTER};
+pub use objects::{InlineObject, InlineObjectKind, OBJECT_CHARACTER};
 pub(crate) use objects::{normalize_objects, place_objects, slice_objects, splice_objects, text_with_labels};
 pub(crate) use ops::{insertion_style, normalize, restyle, slice, splice, style_at, summarize};
 pub use paragraphs::{HeaderLabel, ParagraphHeader, ParagraphKind, ParagraphMarker, ParagraphStyle, ParagraphStyles};

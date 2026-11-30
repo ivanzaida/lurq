@@ -36,6 +36,31 @@ pub fn parse_markdown_with(source: &str, options: MarkdownOptions) -> MarkdownDo
   MarkdownParser::new().parse(source, options)
 }
 
+/// What pulldown-cmark is asked to read for `read`.
+fn pulldown_options(read: MarkdownOptions) -> Options {
+  let mut options = Options::empty();
+  if read.wiki_links {
+    options.insert(Options::ENABLE_WIKILINKS);
+  }
+  options.insert(Options::ENABLE_TABLES);
+  options.insert(Options::ENABLE_STRIKETHROUGH);
+  options.insert(Options::ENABLE_TASKLISTS);
+  options.insert(Options::ENABLE_FOOTNOTES);
+  options.insert(Options::ENABLE_MATH);
+  // GitHub's admonitions: `> [!NOTE]` and the rest.
+  options.insert(Options::ENABLE_GFM);
+  options
+}
+
+/// Where each table of `source` is written, as [`parse_markdown_with`] reads it with `read`: the bytes from its
+/// header row to its last row, in the order of the document's [`MarkdownBlock::Table`](super::MarkdownBlock::Table)s.
+pub(crate) fn table_ranges(source: &str, read: MarkdownOptions) -> Vec<std::ops::Range<usize>> {
+  Parser::new_ext(source, pulldown_options(read))
+    .into_offset_iter()
+    .filter_map(|(event, range)| matches!(event, Event::Start(Tag::Table(_))).then_some(range))
+    .collect()
+}
+
 struct MarkdownParser {
   frames: Vec<Frame>,
 }
@@ -140,19 +165,7 @@ impl MarkdownParser {
   }
 
   fn parse(mut self, source: &str, read: MarkdownOptions) -> MarkdownDocument {
-    let mut options = Options::empty();
-    if read.wiki_links {
-      options.insert(Options::ENABLE_WIKILINKS);
-    }
-    options.insert(Options::ENABLE_TABLES);
-    options.insert(Options::ENABLE_STRIKETHROUGH);
-    options.insert(Options::ENABLE_TASKLISTS);
-    options.insert(Options::ENABLE_FOOTNOTES);
-    options.insert(Options::ENABLE_MATH);
-    // GitHub's admonitions: `> [!NOTE]` and the rest.
-    options.insert(Options::ENABLE_GFM);
-
-    for event in Parser::new_ext(source, options) {
+    for event in Parser::new_ext(source, pulldown_options(read)) {
       self.push_event(event);
     }
 

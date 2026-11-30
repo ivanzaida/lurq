@@ -23,6 +23,8 @@ pub use crate::components::text::OBJECT_CHARACTER;
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct InlineObject {
+  /// What it is: a picture, or a block of Markdown the document keeps as it was written.
+  pub kind: InlineObjectKind,
   /// The byte of the text its character starts at.
   pub at: usize,
   /// What it shows, as the app reads it: where a picture's pixels are, a path or an address.
@@ -38,9 +40,24 @@ impl InlineObject {
   /// An object at the byte `at` that shows `source`, with no label and no width of its own.
   pub fn new(at: usize, source: impl Into<Arc<str>>) -> Self {
     Self {
+      kind: InlineObjectKind::Picture,
       at,
       source: source.into(),
       label: Arc::from(""),
+      width: None,
+    }
+  }
+
+  /// A block of Markdown at the byte `at` that the document keeps as it was written and does not edit, as a
+  /// table: `source` is its Markdown, written back as it is ([`InlineObjectKind::Markdown`]). Its label is its
+  /// Markdown too, which a plain text shows of it.
+  pub fn markdown(at: usize, source: impl Into<Arc<str>>) -> Self {
+    let source = source.into();
+    Self {
+      kind: InlineObjectKind::Markdown,
+      at,
+      label: source.clone(),
+      source,
       width: None,
     }
   }
@@ -65,8 +82,20 @@ impl InlineObject {
   /// Whether it shows the same thing as `other`, wherever each is and however wide: what tells the element
   /// built for one from the element built for another, and stays the same while one is made wider.
   pub(crate) fn same_thing(&self, other: &Self) -> bool {
-    self.source == other.source && self.label == other.label
+    self.kind == other.kind && self.source == other.source && self.label == other.label
   }
+}
+
+/// What an [`InlineObject`] is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum InlineObjectKind {
+  /// A picture: its `source` is where its pixels are, and Markdown writes it as an image.
+  #[default]
+  Picture,
+  /// A block of Markdown the document keeps as it was written and does not edit, in a paragraph of its own: a
+  /// table, a block of HTML. Its `source` is its Markdown, which the document's Markdown writes back as it is,
+  /// and an editor draws it as [`Markdown`](crate::components::Markdown) does. It has no width of its own.
+  Markdown,
 }
 
 impl DevtoolsInspectable for InlineObject {
