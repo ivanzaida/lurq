@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.81.0 — 2026-11-30
+
+Changed:
+
+- **`SidebarItem::on_open_aside` is given the press** ([#275](https://github.com/ivanzaida/lurq/issues/275), decided 2026-11-30, `design/decisions.md`). It takes `impl IntoMouseEventHandler`, as `ListItem::on_open_aside` does, so the app reads `shift` (a tab that is switched to). A handler that took nothing is now written `|_| ..`.
+
+Added:
+
+- **`TreeView::on_open_aside(|row, press|)`** ([#275](https://github.com/ivanzaida/lurq/issues/275)). A middle press, and Ctrl (Cmd on macOS) with a press or Enter in a tree of one selected row, asks for the row beside what is open; such a press neither selects nor activates it. In a tree of any number Ctrl with a press still adds the row to the selection.
+- **`MarkdownProps::on_link_open_aside(|link, press|)`** ([#275](https://github.com/ivanzaida/lurq/issues/275)). A middle click, or Ctrl (Cmd) with a click or Enter, asks for a link beside what is open: the link is not followed, `on_link_select` is not called and the router is not navigated.
+
 ## 0.80.0 — 2026-11-30
 
 Changed:
