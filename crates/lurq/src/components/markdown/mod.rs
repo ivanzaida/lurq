@@ -80,6 +80,7 @@ pub struct MarkdownProps {
   fit_content: bool,
   on_link_select: Option<MarkdownLinkCallback>,
   on_link_activate: Option<MarkdownLinkActivator>,
+  on_link_open_aside: Option<MarkdownLinkActivator>,
   link_presentation: Option<MarkdownLinkPresenter>,
   list_view: Option<MarkdownListView>,
   highlights: Arc<[TextHighlight]>,
@@ -101,6 +102,7 @@ impl PartialEq for MarkdownProps {
       && self.fit_content == other.fit_content
       && same_callback(&self.on_link_select, &other.on_link_select)
       && same_callback(&self.on_link_activate, &other.on_link_activate)
+      && same_callback(&self.on_link_open_aside, &other.on_link_open_aside)
       && same_callback(&self.link_presentation, &other.link_presentation)
       && same_callback(&self.list_view, &other.list_view)
       && same_callback(&self.on_task_change, &other.on_task_change)
@@ -121,6 +123,7 @@ impl MarkdownProps {
       fit_content: false,
       on_link_select: None,
       on_link_activate: None,
+      on_link_open_aside: None,
       link_presentation: None,
       list_view: None,
       highlights: Arc::from([]),
@@ -374,6 +377,29 @@ impl MarkdownProps {
     self
   }
 
+  /// Called when a person asks for a link beside what is open, in place of following it, as
+  /// [`ListItem::on_open_aside`](crate::ui::ListItem::on_open_aside) is: a middle click, or a click with Ctrl held
+  /// (Cmd on macOS) and Ctrl+Enter while the link has the focus. An app with tabs opens the link in a new one. It
+  /// is given the link and the press, whose `shift` asks for a tab that is switched to. Such a press is its alone:
+  /// [`on_link_select`](Self::on_link_select) is not called and the router is not navigated.
+  /// [`on_link_activate`](Self::on_link_activate), where it is set too, is told of the press first, as of every
+  /// one.
+  ///
+  /// ```
+  /// use lurq::components::MarkdownProps;
+  ///
+  /// let page = MarkdownProps::new("See [the roadmap](/roadmap).")
+  ///   .on_link_select(|link| println!("open {}", link.destination()))
+  ///   .on_link_open_aside(|link, press| println!("open {} in a new tab, switched to: {}", link.destination(), press.shift));
+  /// ```
+  pub fn on_link_open_aside(
+    mut self,
+    f: impl Fn(&MarkdownLink, &crate::app::events::MouseEvent) + Send + Sync + 'static,
+  ) -> Self {
+    self.on_link_open_aside = Some(Arc::new(f));
+    self
+  }
+
   /// Decides how each link is shown: as a link with its own looks, trailing
   /// runs and tooltip, or as text ([`MarkdownLinkPresentation`]). It is
   /// called once per link and render with the exact link the document
@@ -544,6 +570,7 @@ impl Component for Markdown {
       self.hover.clone(),
     )
     .with_jump(jump)
+    .with_open_aside(props.on_link_open_aside.clone())
     .with_fills(code_fill, kbd_fill)
     .with_tag_fill(tag_fill(&ui));
     links.set_footnotes(footnote_numbers(&document));

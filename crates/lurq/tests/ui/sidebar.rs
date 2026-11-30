@@ -232,8 +232,11 @@ fn the_item_under_the_pointer_is_veiled_and_a_press_chooses_it() {
 fn an_item_asked_for_aside_is_not_chosen_and_a_plain_press_still_chooses_it() {
   let (chosen, choose) = counter();
   let (aside, open_aside) = counter();
+  // Whether each press asking for it aside held Shift: the press is handed over (#275).
+  let shifted: std::sync::Arc<std::sync::Mutex<Vec<bool>>> = Default::default();
+  let told = shifted.clone();
   let mut stage = stage(move |ctx| {
-    let (choose, open_aside) = (choose.clone(), open_aside.clone());
+    let (choose, open_aside, told) = (choose.clone(), open_aside.clone(), told.clone());
     layout(
       ctx,
       Sidebar::new()
@@ -242,7 +245,10 @@ fn an_item_asked_for_aside_is_not_chosen_and_a_plain_press_still_chooses_it() {
           SidebarItem::new("Overview")
             .id("overview")
             .on_select(move || choose())
-            .on_open_aside(move || open_aside()),
+            .on_open_aside(move |press: lurq::app::events::MouseEvent| {
+              told.lock().unwrap().push(press.shift);
+              open_aside()
+            }),
         )
         // One that says nothing of it: the middle button and the key do nothing more than they did.
         .item(SidebarItem::new("Inbox").id("inbox")),
@@ -273,16 +279,26 @@ fn an_item_asked_for_aside_is_not_chosen_and_a_plain_press_still_chooses_it() {
     (0, 2),
     "a press with the key held asks for it aside"
   );
+  // With Shift too: the handler reads it.
+  stage
+    .tree
+    .mouse_down_with_meta(x, y, MouseButton::Left, true, !mac, false, mac);
+  stage
+    .tree
+    .mouse_up_with_meta(x, y, MouseButton::Left, true, !mac, false, mac);
+  stage.pass();
+  assert_eq!(counts(&chosen, &aside), (0, 3));
+  assert_eq!(*shifted.lock().unwrap(), [false, false, true]);
 
   stage.click("overview");
-  assert_eq!(counts(&chosen, &aside), (1, 2), "a plain press chooses it");
+  assert_eq!(counts(&chosen, &aside), (1, 3), "a plain press chooses it");
 
   let (x, y) = stage.center("inbox");
   stage.tree.mouse_move(x, y);
   stage.tree.mouse_down(x, y, MouseButton::Middle);
   stage.tree.mouse_up(x, y, MouseButton::Middle);
   stage.pass();
-  assert_eq!(counts(&chosen, &aside), (1, 2));
+  assert_eq!(counts(&chosen, &aside), (1, 3));
 }
 
 /// Three pages, the one `open` names selected, and a press of another opens it: a window's own side bar.

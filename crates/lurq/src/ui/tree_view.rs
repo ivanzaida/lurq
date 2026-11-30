@@ -308,6 +308,8 @@ impl<T: 'static> RowSelection<T> for ManySelected {
 
 type Told<T> = Arc<dyn Fn(&T) + Send + Sync>;
 type ToldOpen<T> = Arc<dyn Fn(&T, bool) + Send + Sync>;
+/// What is told of a row asked for beside what is open, with the press that asked.
+type ToldAside<T> = Arc<dyn Fn(&T, &MouseEvent) + Send + Sync>;
 type RowMenuItems<T> = Arc<dyn Fn(&T) -> Vec<MenuItem> + Send + Sync>;
 type ToldMove<T> = Arc<dyn Fn(&T, &T, DropPosition) + Send + Sync>;
 type AskMove<T> = Arc<dyn Fn(&T, &T, DropPosition) -> bool + Send + Sync>;
@@ -379,6 +381,7 @@ pub struct TreeView<T: 'static, M: RowSelection<T> = OneSelected> {
   label: Option<Arc<str>>,
   on_change: Vec<Arc<dyn Fn(&M::Value) + Send + Sync>>,
   on_activate: Vec<Told<T>>,
+  on_open_aside: Vec<ToldAside<T>>,
   on_open_change: Vec<ToldOpen<T>>,
   context_menu: Option<RowMenuItems<T>>,
   on_move: Vec<ToldMove<T>>,
@@ -466,6 +469,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, M: RowSelection<T>> TreeView<
       label: None,
       on_change: Vec::new(),
       on_activate: Vec::new(),
+      on_open_aside: Vec::new(),
       on_open_change: Vec::new(),
       context_menu: None,
       on_move: Vec::new(),
@@ -552,6 +556,17 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, M: RowSelection<T>> TreeView<
   /// Called with the row a double press or Enter activates: open the file.
   pub fn on_activate(mut self, handler: impl Fn(&T) + Send + Sync + 'static) -> Self {
     self.on_activate.push(Arc::new(handler));
+    self
+  }
+
+  /// Called with a row a person asks for beside what is open, in place of pressing it: a press of the middle button,
+  /// or a press with Ctrl held (Cmd on macOS) and Ctrl+Enter while the row has the focus, in a tree of one selected
+  /// row (in a tree of any number Ctrl with a press adds the row to the selection, as it does without this). An
+  /// app with tabs opens the row's place in a new one. Such a press neither selects nor activates the row. It is
+  /// given the press, whose `shift` asks for a tab that is switched to, as
+  /// [`ListItem::on_open_aside`](super::ListItem::on_open_aside) is. A second handler is called after the first.
+  pub fn on_open_aside(mut self, handler: impl Fn(&T, &MouseEvent) + Send + Sync + 'static) -> Self {
+    self.on_open_aside.push(Arc::new(handler));
     self
   }
 
@@ -823,6 +838,14 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, M: RowSelection<T>> TreeView<
                 model.activate(index);
               })
             },
+            aside: (!self.on_open_aside.is_empty()).then(|| {
+              let (told, value) = (self.on_open_aside.clone(), row.value.clone());
+              Arc::new(move |event: &MouseEvent| {
+                for handler in &told {
+                  handler(&value, event);
+                }
+              }) as Arc<dyn Fn(&MouseEvent) + Send + Sync>
+            }),
           })
         });
         TreeRow {
@@ -1321,6 +1344,8 @@ struct RowActions {
   select_all: Arc<dyn Fn() + Send + Sync>,
   activate: Arc<dyn Fn() + Send + Sync>,
   extend: Arc<dyn Fn(Reach) + Send + Sync>,
+  /// What asking for the row beside what is open does: `None` where the tree has no `on_open_aside`.
+  aside: Option<Arc<dyn Fn(&MouseEvent) + Send + Sync>>,
 }
 
 /// A tree as a renderer sees it: its rows, one flat list of what is shown,
@@ -1549,6 +1574,31 @@ impl TreeRow {
       let (index, toggles) = (self.index, self.press_toggles);
       // In the touch form a tap opens the row, as a double press does, and is never held back for a second one.
       let touch = super::touch_form();
+      // Asked for beside what is open: the middle button, and in a tree of one the platform's key with a press or
+      // Enter. Such a press is the handler's alone.
+      if let Some(aside) = actions.aside.clone() {
+        let middle = aside.clone();
+        row = row
+          // A middle press is the start of this click, not of a scroll that follows the pointer.
+          .on_mouse_down(|event: MouseEvent| {
+            if event.button == MouseButton::Middle {
+              event.prevent_default();
+            }
+          })
+          .on_mouse_click(MouseButton::Middle, move |event: MouseEvent| {
+            event.stop_propagation();
+            middle(&event);
+          });
+        if !multiple {
+          row = row.on_click(move |event: MouseEvent| {
+            if super::shared::command_held(&event) && (event.from_keyboard || event.button == MouseButton::Left) {
+              event.prevent_default();
+              event.stop_immediate_propagation();
+              aside(&event);
+            }
+          });
+        }
+      }
       row = row.on_click(move |event: MouseEvent| {
         if event.from_keyboard {
           (press.pick)(Pick::of(&event, multiple));

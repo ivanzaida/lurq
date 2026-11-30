@@ -1448,3 +1448,58 @@ fn an_element_stands_in_a_rows_label() {
   let (_, y, _, height) = stage.bounds("naming");
   assert!(y >= row_y && y + height <= row_y + row_height + 0.5, "in the row");
 }
+
+#[test]
+fn a_row_asked_for_aside_is_told_with_its_press_and_neither_selected_nor_activated() {
+  let held = Held::new(&["crates"], None);
+  let asked: Arc<Mutex<Vec<(Id, bool)>>> = Arc::default();
+  let (scene, told) = (held.clone(), asked.clone());
+  let mut stage = Stage::new(move |_| {
+    let told = told.clone();
+    Column::new()
+      .padding(8.0)
+      .child(
+        scene
+          .tree(files())
+          .on_open_aside(move |id, press| told.lock().unwrap().push((*id, press.shift))),
+      )
+      .into()
+  });
+  let mac = cfg!(any(target_os = "macos", target_os = "ios"));
+  let (x, y) = stage.center("Cargo.toml");
+
+  // The middle button (#275).
+  stage.tree.mouse_move(x, y);
+  stage.tree.mouse_down(x, y, MouseButton::Middle);
+  stage.tree.mouse_up(x, y, MouseButton::Middle);
+  stage.pass();
+  // A press with the platform's key, then with Shift too.
+  for shift in [false, true] {
+    stage
+      .tree
+      .mouse_down_with_meta(x, y, MouseButton::Left, shift, !mac, false, mac);
+    stage
+      .tree
+      .mouse_up_with_meta(x, y, MouseButton::Left, shift, !mac, false, mac);
+    stage.pass();
+  }
+  assert_eq!(
+    *asked.lock().unwrap(),
+    [("Cargo.toml", false), ("Cargo.toml", false), ("Cargo.toml", true)]
+  );
+  assert_eq!(held.selected.get(), None, "asking for it aside selects nothing");
+  assert!(held.activated.lock().unwrap().is_empty());
+
+  // A plain press selects it, as before; Ctrl+Enter on it asks for it aside.
+  press_with(&mut stage, "Cargo.toml", false, false);
+  assert_eq!(held.selected.get(), Some("Cargo.toml"));
+  stage
+    .tree
+    .key_down_with_meta("Enter".into(), "Enter".into(), false, !mac, false, mac);
+  stage
+    .tree
+    .key_up_with_meta("Enter".into(), "Enter".into(), false, !mac, false, mac);
+  stage.pass();
+  assert_eq!(asked.lock().unwrap().len(), 4, "Ctrl+Enter asks for it aside");
+  assert!(held.activated.lock().unwrap().is_empty(), "and does not activate it");
+}

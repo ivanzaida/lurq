@@ -11,6 +11,25 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-11-30
 
+### Opening beside on a tree's rows, a sidebar item with its press, and a document's links
+
+- **Question.** `on_open_aside` (a middle press or Ctrl/Cmd+press opens a place beside what is open, as a browser's
+  new tab) was missing where Orchester opens places: a `TreeView`'s rows had none, `SidebarItem`'s handed over no
+  press so Shift (a tab switched to) could not be read, and a `Markdown` link had no such press of its own
+  (issue #275).
+- **Decision (Ivan).** Do it.
+- **Decided by Claude in the work, to be confirmed.**
+  - *`TreeView::on_open_aside(|row, press|)`*, the rule `ListItem`'s: the middle button, and the platform's key
+    with a press or Enter. In a tree of any number of selected rows Ctrl with a press adds the row to the
+    selection, as it did: there only the middle button asks for a row aside. Such a press neither selects nor
+    activates the row.
+  - *`SidebarItem::on_open_aside` takes the press* (`impl IntoMouseEventHandler`, as `ListItem`'s): a handler that
+    took nothing is now written `|_| ..`. The design system's API is not public, so it changes in place.
+  - *`MarkdownProps::on_link_open_aside(|link, press|)`*: a middle click, or the platform's key with a click or
+    Enter; the link is not followed (`on_link_select` is not called, the router not navigated).
+    `on_link_activate`, where it is set, is still told of every press first.
+- **State.** Built on `feat/issue-275`.
+
 ### A focus that covers its page stays; a selection's release is heard; a table kept in an editor
 
 - **Question.** Orchester's page editor (a `RichTextEditor` that takes a `Markdown` page's place) met three gaps.
