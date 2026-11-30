@@ -11,6 +11,18 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-11-30
 
+### A token input's placeholder after its tokens (issue #285)
+
+- **Question.** A `TokenInput` showed its placeholder only while its text was empty; a list's text holds its items,
+  so after the first chip the prompt for the next one (*Add a task…*) was gone.
+- **Decided by Claude in the work, to be confirmed.** `TokenInput::placeholder_after_tokens(bool)`, off by default
+  so that inputs drawn today stay as they are, over `TextInput::placeholder_after_tokens` for any input with
+  tokens. Where on, the placeholder is drawn where the caret at the end of the text stands, in the placeholder's
+  type, while the text holds a token and nothing but spaces after the last one, and not while an input method
+  composes. It is a mark drawn over the input, no part of the value: not copied, the caret before it, a press on it
+  puts the caret at the end; a test finds it as a text quad after the last chip.
+- **State.** Built on `fix/issue-285`.
+
 ### What `RichText` cannot hold is kept as it is written (issue #280)
 
 - **Question.** `RichText::from_markdown(source).to_markdown()` still changed a stored document: a hard line break,

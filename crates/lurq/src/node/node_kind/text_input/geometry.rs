@@ -447,6 +447,36 @@ impl TextInputState {
     self.mark_layout_dirty_keeping_scroll();
   }
 
+  /// Sets whether the placeholder is drawn after the tokens while nothing is typed after them.
+  pub(crate) fn set_placeholder_after_tokens(&self, after: bool) {
+    let mut inner = self.inner.lock();
+    if inner.placeholder_after_tokens == after {
+      return;
+    }
+    inner.placeholder_after_tokens = after;
+    drop(inner);
+    self.mark_layout_dirty_keeping_scroll();
+  }
+
+  /// The placeholder to draw after the tokens, where told: while the text holds a token and nothing but spaces
+  /// after the last one, neither masked nor composed over. It is drawn where the caret at the end of the text
+  /// stands, and is no part of the value.
+  pub(crate) fn shown_placeholder_after_tokens(&self) -> Option<String> {
+    let value = self.value();
+    {
+      let inner = self.inner.lock();
+      if !inner.placeholder_after_tokens || inner.mask.is_some() || inner.composition.is_some() || value.is_empty() {
+        return None;
+      }
+    }
+    let tokens = self.tokens()?;
+    let last = tokens.tokens.iter().map(|token| token.range.end).max()?;
+    if !value.get(last..).is_some_and(|after| after.trim().is_empty()) {
+      return None;
+    }
+    self.placeholder().filter(|placeholder| !placeholder.is_empty())
+  }
+
   /// What the empty paragraphs say, and those it is drawn in, by their place among the paragraphs and the byte
   /// they are at: the one the caret is in while the input has the focus and nothing is selected, or every empty
   /// one where told. None while the input's own placeholder is drawn, while it is masked or an input method

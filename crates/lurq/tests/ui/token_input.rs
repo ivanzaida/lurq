@@ -969,3 +969,89 @@ fn the_look_of_a_token_under_the_pointer_comes_and_goes_by_degrees() {
   stage.pass();
   assert_eq!(first(&stage), Some(rest));
 }
+
+/// The quads that draw `text`.
+fn texts(stage: &Stage, text: &str) -> Vec<Quad> {
+  stage
+    .quads()
+    .into_iter()
+    .filter(|quad| matches!(&quad.content, QuadContent::Text { text: drawn, .. } if drawn == text))
+    .collect()
+}
+
+#[test]
+fn a_list_told_so_says_its_placeholder_after_its_tokens_while_nothing_is_typed() {
+  let (items, draft, controller) = (
+    Signal::new(strings(&["KON-63"])),
+    Signal::new(String::new()),
+    TextInputController::new(),
+  );
+  let (held, typed, input) = (items.clone(), draft.clone(), controller.clone());
+  let mut stage = Stage::new(move |_| {
+    Column::new()
+      .padding(8.0)
+      .width(360.0)
+      .child(
+        TokenInput::list(held.clone())
+          .query(typed.clone())
+          .separators([',', ' '])
+          .placeholder("Add a task…")
+          .placeholder_after_tokens(true)
+          .controller(input.clone())
+          .full_width(true)
+          .id("tasks"),
+      )
+      .into()
+  });
+  stage.key("Tab");
+
+  // After the chip, on its line, in the placeholder's color.
+  let cross = &crosses(&stage)[0];
+  let prompts = texts(&stage, "Add a task…");
+  assert_eq!(prompts.len(), 1, "the placeholder is drawn once, after the chip");
+  let prompt = &prompts[0];
+  assert!(
+    prompt.x >= cross.x + cross.width,
+    "{} after the cross at {}",
+    prompt.x,
+    cross.x
+  );
+  let (center, chip): (f32, f32) = (prompt.y + prompt.height / 2.0, cross.y + cross.height / 2.0);
+  assert!((center - chip).abs() <= 2.0, "on the chip's line: {center} and {chip}");
+  let muted = light(PaletteColor::MutedForeground);
+  assert!(
+    matches!(&prompt.content, QuadContent::Text { style, .. } if style.color == muted),
+    "in the placeholder's color"
+  );
+  // It is no part of the value: the list is its item and the draft is empty.
+  assert_eq!(items.get(), strings(&["KON-63"]));
+  assert_eq!(draft.get(), "");
+
+  // A press on it puts the caret where the draft starts; a character typed takes it away.
+  press(&mut stage, middle(prompt));
+  type_text(&mut stage, &controller, "K");
+  assert_eq!(draft.get(), "K");
+  assert_eq!(items.get(), strings(&["KON-63"]));
+  assert!(texts(&stage, "Add a task…").is_empty(), "gone while something is typed");
+  stage.key("Backspace");
+  assert_eq!(draft.get(), "");
+  assert_eq!(texts(&stage, "Add a task…").len(), 1, "back once the draft is empty");
+
+  // With the list empty the input's own placeholder is drawn, once.
+  items.set(Vec::new());
+  stage.pass();
+  assert_eq!(texts(&stage, "Add a task…").len(), 1);
+}
+
+#[test]
+fn a_list_says_its_placeholder_only_while_it_is_empty_unless_told() {
+  let items = Signal::new(strings(&["KON-63"]));
+  let held = items.clone();
+  let stage = Stage::new(move |_| {
+    Column::new()
+      .padding(8.0)
+      .child(TokenInput::list(held.clone()).placeholder("Add a task…").id("tasks"))
+      .into()
+  });
+  assert!(texts(&stage, "Add a task…").is_empty());
+}

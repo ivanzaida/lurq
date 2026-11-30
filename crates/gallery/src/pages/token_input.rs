@@ -93,6 +93,7 @@ pub struct TokenInputPage {
   items: Signal<Vec<String>>,
   draft: Signal<String>,
   placeholder: Signal<String>,
+  placeholder_after_tokens: Signal<bool>,
   label: Signal<String>,
   size: Signal<usize>,
   variant: Signal<usize>,
@@ -122,6 +123,7 @@ impl TokenInputPage {
     let (separator_name, separator) = SEPARATORS[self.separator.get().min(SEPARATORS.len() - 1)];
     let (removable, rows) = (self.removable.get(), self.rows.get());
     let (unique, commit_on_blur) = (self.unique.get(), self.commit_on_blur.get());
+    let after_tokens = self.placeholder_after_tokens.get();
     let flags = [
       ("invalid", self.invalid.get()),
       ("warning", self.warning.get()),
@@ -142,6 +144,7 @@ impl TokenInputPage {
           .commit_on_blur(commit_on_blur)
           .dress_token(move |_, token| token.variant(variant).removable(removable))
           .placeholder(&placeholder)
+          .placeholder_after_tokens(after_tokens)
           .size(size)
           .invalid(set[0])
           .warning(set[1])
@@ -186,6 +189,9 @@ impl TokenInputPage {
       )),
     }
     code.push(format!("    .placeholder({placeholder:?})"));
+    if after_tokens {
+      code.push("    .placeholder_after_tokens(true)".to_owned());
+    }
     if !name.is_empty() {
       code.push(format!("    .label({name:?})"));
     }
@@ -211,6 +217,7 @@ impl TokenInputPage {
 
     let (to_items, to_draft) = (self.items.clone(), self.draft.clone());
     let (to_placeholder, to_label) = (self.placeholder.clone(), self.label.clone());
+    let to_after_tokens = self.placeholder_after_tokens.clone();
     let (to_unique, to_commit) = (self.unique.clone(), self.commit_on_blur.clone());
     let (to_size, to_variant, to_separator) = (self.size.clone(), self.variant.clone(), self.separator.clone());
     let (to_removable, to_rows) = (self.removable.clone(), self.rows.clone());
@@ -249,6 +256,7 @@ impl TokenInputPage {
         tree,
         controls: vec![
           prop("placeholder", "&str", field(&self.placeholder)),
+          flag("placeholder_after_tokens", &self.placeholder_after_tokens),
           prop("label", "&str", field(&self.label)),
           prop(
             "size",
@@ -284,6 +292,7 @@ impl TokenInputPage {
         changed: [
           held != first_tags() || !typed_now.is_empty(),
           placeholder != "Add tag",
+          after_tokens,
           !name.is_empty(),
           size != TokenInputSize::Md,
           variant != TagVariant::Neutral,
@@ -303,6 +312,7 @@ impl TokenInputPage {
           to_unique.set(false);
           to_commit.set(false);
           to_placeholder.set("Add tag".to_owned());
+          to_after_tokens.set(false);
           to_label.set(String::new());
           to_size.set(1);
           to_variant.set(0);
@@ -328,6 +338,7 @@ impl Component for TokenInputPage {
       items: ctx.signal(first_tags()),
       draft: ctx.signal(String::new()),
       placeholder: ctx.signal("Add tag".to_owned()),
+      placeholder_after_tokens: ctx.signal(false),
       label: ctx.signal(String::new()),
       size: ctx.signal(1),
       variant: ctx.signal(0),
@@ -515,6 +526,12 @@ impl Component for TokenInputPage {
         "&str",
         "",
         "What it shows while it holds nothing, in the muted foreground.",
+      ),
+      (
+        "placeholder_after_tokens",
+        "bool",
+        "false",
+        "The placeholder also after the tokens while nothing is typed after them, where the caret stands: a          prompt for the next item. It is no part of the value and goes as a character is typed.",
       ),
       (
         "rows",

@@ -151,6 +151,9 @@ struct TextInputInner {
   ghost: Option<crate::components::InputGhost>,
   /// What its empty paragraphs say: see [`crate::components::InputBlockPlaceholder`].
   block_placeholder: Option<crate::components::InputBlockPlaceholder>,
+  /// Whether the placeholder is drawn after the tokens while nothing is typed after them: see
+  /// [`crate::components::TextInput::placeholder_after_tokens`].
+  placeholder_after_tokens: bool,
   /// An input method composition in progress, shown at the caret.
   composition: Option<Composition>,
   undo_stack: Vec<TextInputSnapshot>,
@@ -259,6 +262,7 @@ impl TextInputState {
         squiggles: None,
         ghost: None,
         block_placeholder: None,
+        placeholder_after_tokens: false,
         composition: None,
         undo_stack: Vec::new(),
         redo_stack: Vec::new(),

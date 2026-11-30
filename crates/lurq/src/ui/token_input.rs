@@ -300,6 +300,7 @@ pub struct TokenInput {
   find: Option<FindTokens>,
   rows: Option<(usize, usize)>,
   placeholder: Option<Arc<str>>,
+  placeholder_after_tokens: bool,
   boxed: BoxStates,
   full_width: bool,
   states: Vec<Name>,
@@ -322,6 +323,7 @@ impl TokenInput {
       find: None,
       rows: None,
       placeholder: None,
+      placeholder_after_tokens: false,
       boxed: BoxStates::default(),
       full_width: false,
       states: Vec::new(),
@@ -444,6 +446,15 @@ impl TokenInput {
   /// What the input says while it is empty.
   pub fn placeholder(mut self, placeholder: &str) -> Self {
     self.placeholder = Some(Arc::from(placeholder));
+    self
+  }
+
+  /// Whether the [placeholder](Self::placeholder) is also drawn after the tokens while nothing is typed after
+  /// them: `[KON-63 ×] Add a task…`, a prompt for the next item. It stands where the caret at the end does, in the
+  /// placeholder's part's style, and goes as a character is typed or an input method composes; it is no part of
+  /// the value. Off by default: the placeholder is drawn only while the input is empty.
+  pub fn placeholder_after_tokens(mut self, after: bool) -> Self {
+    self.placeholder_after_tokens = after;
     self
   }
 
@@ -618,6 +629,7 @@ impl TokenInput {
       tokens: tidy(tokens),
       rows: self.rows,
       placeholder: self.placeholder,
+      placeholder_after_tokens: self.placeholder_after_tokens,
       label: self.boxed.label.clone(),
       invalid: self.boxed.judgment() == Some(Judgment::Invalid),
       read_only: self.boxed.read_only,
@@ -695,6 +707,8 @@ pub struct TokenInputView {
   /// The rows it shows and grows to, where its text wraps.
   pub rows: Option<(usize, usize)>,
   pub placeholder: Option<Arc<str>>,
+  /// Whether the placeholder is also drawn after the tokens while nothing is typed after them.
+  pub placeholder_after_tokens: bool,
   /// What it is called to what reads the tree: its own label, or its field's.
   pub label: Option<Arc<str>>,
   /// Whether what it holds is wrong, as the input shows it.
@@ -947,7 +961,9 @@ impl TokenInputView {
       });
     }
     if let Some(placeholder) = &self.placeholder {
-      control = control.placeholder(placeholder);
+      control = control
+        .placeholder(placeholder)
+        .placeholder_after_tokens(self.placeholder_after_tokens);
     }
     #[cfg(feature = "form")]
     if let Some(name) = &self.name {
