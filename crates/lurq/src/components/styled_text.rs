@@ -29,6 +29,9 @@ pub struct SpanStyle {
   pub italic: bool,
   /// Inline code: the theme's monospace face over a background.
   pub code: bool,
+  /// What a run of code is in the document's Markdown, which writes it back so: code, math, a key, or the source
+  /// as it was written. Nothing without `code`: code taken away takes it away.
+  pub code_form: CodeForm,
   pub strikethrough: bool,
   pub underline: bool,
   /// A link and the target the app gave it (a URL, a task key, a path): the
@@ -39,6 +42,25 @@ pub struct SpanStyle {
   /// `[words](target)`: see [`WikiLink`]. Nothing without a link: a change of the link's target makes it a plain
   /// link, and the end of the link ends it.
   pub wiki: Option<WikiLink>,
+  /// The title of the link, which Markdown writes `[words](target "title")`. Nothing without a link: a change of
+  /// the link's target takes it away, and the end of the link ends it.
+  pub link_title: Option<Arc<str>>,
+}
+
+/// What a run of code is in a document's Markdown: how [`super::RichText::to_markdown`] writes it, and
+/// [`super::RichText::from_markdown`] reads it. Each is drawn as inline code.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum CodeForm {
+  /// Inline code: `` `code` ``.
+  #[default]
+  Backticks,
+  /// Inline math: `$x^2$`.
+  Math,
+  /// A key: `<kbd>Ctrl</kbd>`.
+  Kbd,
+  /// Markdown the input does not take apart, written back as it is: a tag of HTML (`<span>`), a reference to a
+  /// footnote (`[^1]`), a line break written `<br>`.
+  Source,
 }
 
 /// How a wiki link's words came to it, which says how it is written back.
@@ -81,6 +103,19 @@ impl SpanStyle {
     self
   }
 
+  /// Code of `form`: math, a key, or Markdown kept as it is written ([`CodeForm`]).
+  pub fn code_form(mut self, form: CodeForm) -> Self {
+    self.code = true;
+    self.code_form = form;
+    self
+  }
+
+  /// The link's title, which Markdown writes after its target.
+  pub fn link_title(mut self, title: impl Into<Arc<str>>) -> Self {
+    self.link_title = Some(title.into());
+    self
+  }
+
   pub fn strikethrough(mut self) -> Self {
     self.strikethrough = true;
     self
@@ -120,7 +155,10 @@ impl SpanStyle {
     match mark {
       TextMark::Bold => self.bold = on,
       TextMark::Italic => self.italic = on,
-      TextMark::Code => self.code = on,
+      TextMark::Code => {
+        self.code = on;
+        self.code_form = CodeForm::default();
+      }
       TextMark::Strikethrough => self.strikethrough = on,
       TextMark::Underline => self.underline = on,
     }

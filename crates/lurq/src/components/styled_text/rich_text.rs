@@ -3,12 +3,15 @@
 use std::sync::Arc;
 
 use super::{
-  InlineObject, InlineObjectKind, OBJECT_CHARACTER, ParagraphKind, SpanStyle, StyledSpan, StyledText, WikiLink,
-  normalize, normalize_kinds, normalize_objects, paragraph_ranges, slice_objects, text_with_labels,
+  CodeForm, InlineObject, InlineObjectKind, OBJECT_CHARACTER, ParagraphKind, SpanStyle, StyledSpan, StyledText,
+  WikiLink, normalize, normalize_kinds, normalize_objects, paragraph_ranges, slice_objects, text_with_labels,
 };
 use crate::{
   app::component::{DevtoolsFormatter, DevtoolsInspectable},
-  markdown::{MarkdownBlock, MarkdownHeadingLevel, MarkdownInline, MarkdownOptions, parse_markdown_with},
+  markdown::{
+    MarkdownBlock, MarkdownCodeBlockKind, MarkdownHeadingLevel, MarkdownInline, MarkdownListItem, MarkdownOptions,
+    MarkdownTableRow, link_definition_ranges, parse_markdown_ranged, parse_markdown_with,
+  },
 };
 
 /// Formatted text: what a styled input with paragraphs holds in its
@@ -24,7 +27,7 @@ use crate::{
 /// assert_eq!(notes.text, "Release notes\nBackdrop blur follows clips.\nFaster shaping");
 /// assert_eq!(
 ///   notes.paragraphs,
-///   [ParagraphKind::Heading(2), ParagraphKind::Body, ParagraphKind::Bullet]
+///   [ParagraphKind::Heading(2), ParagraphKind::Body, ParagraphKind::bullet()]
 /// );
 /// assert_eq!(notes.to_markdown(), "## Release notes\n\nBackdrop blur **follows clips**.\n\n- Faster shaping");
 /// ```
@@ -131,16 +134,25 @@ impl RichText {
   }
 
   /// The document a Markdown source says, as far as a styled input holds it:
-  /// paragraphs, headings, flat lists, quotes and code blocks, with bold,
-  /// italic, strikethrough, inline code, links and `<u>` underlines. A line
-  /// break inside a paragraph starts a new one; a nested list is flattened;
-  /// an image, `![label](source)` or `<img src alt width>`, is an object
-  /// ([`InlineObject`]) where it stands, alone in its paragraph or among
-  /// words. A table, and a block of HTML that is no image, is kept as it is
-  /// written, an object of its own paragraph ([`InlineObjectKind::Markdown`])
-  /// that [`Self::to_markdown`] writes back as it was and an editor draws as
-  /// a document does: the editor does not take what it holds apart, and
-  /// loses none of it.
+  /// paragraphs, headings, lists and lists in their items (each item as deep
+  /// as it is, [`ParagraphKind::depth`]), a numbered list from the number it
+  /// starts at, checklists, quotes and code blocks, with bold, italic,
+  /// strikethrough, inline code, math (`$x$`), keys (`<kbd>`), links with
+  /// their titles and `<u>` underlines. A line break in a paragraph starts a
+  /// line of it ([`ParagraphKind::Line`]). An image, `![label](source)` or
+  /// `<img src alt width>`, is an object ([`InlineObject`]) where it stands,
+  /// alone in its paragraph or among words. A tag of HTML among words, a
+  /// reference to a footnote and `<br>` are code that is written back as it is
+  /// ([`CodeForm::Source`]).
+  ///
+  /// A block the input cannot hold so that [`Self::to_markdown`] writes it
+  /// back as the same block is kept as it is written, an object of its own
+  /// paragraph ([`InlineObjectKind::Markdown`]) that the editor draws as a
+  /// document does and does not take apart: a table, a block of HTML, an item
+  /// of several blocks, a heading in an item, a quote that holds more than
+  /// paragraphs, a list in a quote, a note (`> [!WARNING]`), `<details>`, a
+  /// block of math, a footnote. What the document says is read back from what
+  /// it writes ([`Self::keeps`]).
   pub fn from_markdown(source: &str) -> Self {
     Self::read(source, None)
   }
@@ -163,19 +175,79 @@ impl RichText {
     Self::read(source, Some(&title))
   }
 
-  fn read(source: &str, wiki_title: Option<&dyn Fn(&str) -> Option<String>>) -> Self {
+  /// Whether the document a Markdown source says is kept by [`Self::from_markdown`]: what
+  /// [`Self::to_markdown`] writes of it reads as the same document. A soft break and a space, an indented block of
+  /// code and a fenced one with no language, and an image's tag with its attributes in another order are the
+  /// same. What an app asks before it lets a person edit a stored document, to open it read only where it is not.
+  ///
+  /// ```
+  /// use lurq::components::RichText;
+  ///
+  /// assert!(RichText::keeps("- one\n  - inner\n- two\n\nSee [the plan](/plan \"Plan\")."));
+  /// ```
+  pub fn keeps(source: &str) -> bool {
+    let options = MarkdownOptions::new();
+    let written = Self::from_markdown(source).to_markdown();
+    same_blocks(
+      &parse_markdown_with(source, options).blocks,
+      &parse_markdown_with(&written, options).blocks,
+    )
+  }
+
+  fn read(source: &str, wiki_title: Option<TitleOf<'_>>) -> Self {
     let options = MarkdownOptions::new().wiki_links(wiki_title.is_some());
+    let (document, ranges) = parse_markdown_ranged(source, options);
+    let blocks = &document.blocks;
+    let check = Check::new(source, options, blocks);
+    // A block the input holds so that it is written back as it is, is read; any other is kept as it is written.
+    let mut kept: Vec<bool> = blocks
+      .iter()
+      .map(|block| !check.reads_back(block, wiki_title))
+      .collect();
+    let wanted = canonical_blocks(blocks);
+    let mut read = Self::default();
+    // What two blocks read alone write back may read as another document beside each other (two lists one
+    // after the other are one): the first block that is not read back is kept too, until the whole is.
+    for _ in 0..=blocks.len() {
+      read = Self::assemble(source, blocks, &ranges, &kept, wiki_title, &check);
+      let again = parse_markdown_with(&read.to_markdown(), options);
+      let again = canonical_blocks(&again.blocks);
+      let Some(at) = (0..wanted.len().max(again.len())).find(|&index| wanted.get(index) != again.get(index)) else {
+        break;
+      };
+      let last = blocks.len().saturating_sub(1);
+      match (at.min(last)..blocks.len())
+        .chain((0..blocks.len()).rev())
+        .find(|&index| !kept[index])
+      {
+        Some(index) => kept[index] = true,
+        None => break,
+      }
+    }
+    read
+  }
+
+  /// The document of `blocks`, each read as an input holds it or, where `kept` says, kept as it is written.
+  fn assemble(
+    source: &str,
+    blocks: &[MarkdownBlock],
+    ranges: &[std::ops::Range<usize>],
+    kept: &[bool],
+    wiki_title: Option<TitleOf<'_>>,
+    check: &Check,
+  ) -> Self {
     let mut reader = Reader {
       wiki_title,
-      tables: crate::markdown::table_ranges(source, options)
-        .into_iter()
-        .map(|range| source[range].trim_end().to_owned())
-        .collect::<Vec<_>>()
-        .into_iter(),
       ..Reader::default()
     };
-    for block in &parse_markdown_with(source, options).blocks {
-      reader.block(block, ParagraphKind::Body);
+    for (index, block) in blocks.iter().enumerate() {
+      match ranges.get(index) {
+        Some(range) if kept[index] => {
+          reader.kept(&check.as_written(&source[range.clone()], block));
+          reader.open = false;
+        }
+        _ => reader.block(block, ParagraphKind::Body),
+      }
     }
     reader.finish()
   }
@@ -246,26 +318,59 @@ impl RichText {
       .map(|range| slice_objects(&self.objects, range))
       .collect();
     let mut out = String::new();
-    let mut number = 0;
     let mut fenced = false;
+    // The paragraph the paragraphs so far go on (a line after a line break goes on it), and what a line of it
+    // starts with after a break: the room of its item, `> ` in a quote. None where a line cannot go on it.
+    let mut owner: Option<String> = None;
+    // Of the lists the items so far stand in, from the outermost.
+    let mut lists: Vec<ListLevel> = Vec::new();
+    let mut previous: Option<ParagraphKind> = None;
     for (index, (kind, text)) in blocks.iter().enumerate() {
-      let previous = index.checked_sub(1).map(|before| blocks[before].0);
-      number = if *kind == ParagraphKind::Ordered && previous == Some(ParagraphKind::Ordered) {
-        number + 1
+      // A line after a line break goes on its paragraph; one that has none to go on is a paragraph of body text.
+      if *kind == ParagraphKind::Line
+        && let Some(lead) = &owner
+      {
+        out.push_str("\\\n");
+        out.push_str(lead);
+        write_inline(&mut out, text, &objects[index], true);
+        continue;
+      }
+      let kind = if *kind == ParagraphKind::Line {
+        ParagraphKind::Body
       } else {
-        1
+        *kind
+      };
+      // An item goes on the list before it: one list deeper at most than the item before it.
+      let item = kind.is_item().then(|| {
+        let depth = usize::from(kind.depth());
+        if previous.is_some_and(ParagraphKind::is_item) {
+          depth.min(lists.len())
+        } else {
+          0
+        }
+      });
+      let goes_on_list = match item {
+        Some(0) => {
+          previous.is_some_and(ParagraphKind::is_item)
+            && lists.first().is_some_and(|outer| outer.dashed == dashed(kind))
+        }
+        Some(_) => true,
+        None => false,
       };
       if let Some(previous) = previous {
-        out.push_str(match (previous, *kind) {
+        out.push_str(match (previous, kind) {
           // Lines of one block; a block of another language after it is a fence of its own.
           (previous, kind) if previous.is_code() && previous == kind => "\n",
-          (ParagraphKind::Bullet, ParagraphKind::Bullet)
-          | (ParagraphKind::Ordered, ParagraphKind::Ordered)
-          | (ParagraphKind::Checklist { .. }, ParagraphKind::Checklist { .. }) => "\n",
+          _ if goes_on_list => "\n",
           (ParagraphKind::Quote, ParagraphKind::Quote) => "\n>\n",
           _ => "\n\n",
         });
       }
+      previous = Some(kind);
+      if !goes_on_list {
+        lists.clear();
+      }
+      owner = None;
       if kind.is_code() {
         if !fenced {
           out.push_str("```");
@@ -274,7 +379,7 @@ impl RichText {
           fenced = true;
         }
         out.push_str(&text_with_labels(&text.text, &objects[index]));
-        if blocks.get(index + 1).is_none_or(|next| next.0 != *kind) {
+        if blocks.get(index + 1).is_none_or(|next| next.0 != kind) {
           out.push_str("\n```");
           fenced = false;
         }
@@ -290,39 +395,83 @@ impl RichText {
       }
       match kind {
         ParagraphKind::Heading(level) => {
-          out.extend(std::iter::repeat_n('#', usize::from((*level).clamp(1, 6))));
+          out.extend(std::iter::repeat_n('#', usize::from(level.clamp(1, 6))));
           out.push(' ');
         }
-        ParagraphKind::Bullet => out.push_str("- "),
-        ParagraphKind::Ordered => out.push_str(&format!("{number}. ")),
-        ParagraphKind::Quote => out.push_str("> "),
-        ParagraphKind::Checklist { checked } => out.push_str(if *checked { "- [x] " } else { "- [ ] " }),
+        ParagraphKind::Quote => {
+          out.push_str("> ");
+          owner = Some("> ".to_owned());
+        }
         // A divider holds no text.
         ParagraphKind::Divider => {
           out.push_str("---");
           continue;
         }
-        _ => {}
+        kind if kind.is_item() => {
+          let depth = item.unwrap_or(0);
+          let room = depth.checked_sub(1).map_or(0, |parent| lists[parent].content);
+          let number = match kind {
+            ParagraphKind::Ordered { start, .. } => Some(
+              lists
+                .get(depth)
+                .and_then(|level| level.number)
+                .map_or(start, |last| last.saturating_add(1)),
+            ),
+            _ => None,
+          };
+          let marker = match (kind, number) {
+            (_, Some(number)) => format!("{number}. "),
+            (ParagraphKind::Checklist { checked: true, .. }, _) => "- [x] ".to_owned(),
+            (ParagraphKind::Checklist { .. }, _) => "- [ ] ".to_owned(),
+            _ => "- ".to_owned(),
+          };
+          // What is in an item starts where its text does: after a checklist's `- `, its box is in its text.
+          let content = room + if number.is_some() { marker.len() } else { 2 };
+          lists.truncate(depth);
+          lists.push(ListLevel {
+            content,
+            number,
+            dashed: dashed(kind),
+          });
+          out.extend(std::iter::repeat_n(' ', room));
+          out.push_str(&marker);
+          owner = Some(" ".repeat(content));
+        }
+        _ => owner = Some(String::new()),
       }
-      write_inline(&mut out, text, &objects[index], *kind == ParagraphKind::Body);
+      write_inline(&mut out, text, &objects[index], kind == ParagraphKind::Body);
     }
     out
   }
 }
 
+/// A list an item stands in, as Markdown writes it: where the text of its items starts, the number of its last
+/// item where it is a numbered list, and whether its items are written with a hyphen.
+struct ListLevel {
+  content: usize,
+  number: Option<u32>,
+  dashed: bool,
+}
+
+/// Whether an item is written with a hyphen: a bullet's and a checklist's, which are items of one list.
+fn dashed(kind: ParagraphKind) -> bool {
+  !matches!(kind, ParagraphKind::Ordered { .. })
+}
+
+/// What gives the title of a wiki link's target, where wiki links are read.
+type TitleOf<'a> = &'a dyn Fn(&str) -> Option<String>;
+
 /// Builds a document from the blocks of a parsed Markdown source.
 #[derive(Default)]
 struct Reader<'a> {
   /// The title of a wiki link's target, where wiki links are read.
-  wiki_title: Option<&'a dyn Fn(&str) -> Option<String>>,
+  wiki_title: Option<TitleOf<'a>>,
   text: String,
   spans: Vec<StyledSpan>,
   kinds: Vec<ParagraphKind>,
   objects: Vec<InlineObject>,
   /// Whether a paragraph is open: what is read next goes on in it.
   open: bool,
-  /// How each table of the source is written, in the order of the document.
-  tables: std::vec::IntoIter<String>,
 }
 
 impl Reader<'_> {
@@ -366,6 +515,7 @@ impl Reader<'_> {
       source: image.source.into(),
       label: image.label.into(),
       width: image.width,
+      title: image.title.map(Into::into),
     });
   }
 
@@ -404,11 +554,20 @@ impl Reader<'_> {
           self.block(block, kind);
         }
       }
-      MarkdownBlock::List { ordered, items, .. } => {
-        let item = if *ordered {
-          ParagraphKind::Ordered
+      MarkdownBlock::List { ordered, start, items } => {
+        // A list in an item is one list deeper than it.
+        let depth = if kind.is_item() {
+          kind.depth().saturating_add(1)
         } else {
-          ParagraphKind::Bullet
+          0
+        };
+        let item = if *ordered {
+          ParagraphKind::Ordered {
+            depth,
+            start: start.map_or(1, |start| u32::try_from(start).unwrap_or(u32::MAX)),
+          }
+        } else {
+          ParagraphKind::Bullet { depth }
         };
         for entry in items {
           if entry.blocks.is_empty() {
@@ -421,7 +580,10 @@ impl Reader<'_> {
             && let Some(MarkdownBlock::Paragraph(inlines)) = entry.blocks.first()
             && let Some(MarkdownInline::TaskListMarker(checked)) = inlines.first()
           {
-            kind = ParagraphKind::Checklist { checked: *checked };
+            kind = ParagraphKind::Checklist {
+              checked: *checked,
+              depth,
+            };
             if let Some(MarkdownBlock::Paragraph(inlines)) = blocks.to_mut().first_mut() {
               inlines.remove(0);
               if let Some(MarkdownInline::Text(text)) = inlines.first_mut() {
@@ -468,11 +630,8 @@ impl Reader<'_> {
         }
       }
       MarkdownBlock::ThematicBreak => self.start(ParagraphKind::Divider),
-      MarkdownBlock::Table { .. } => {
-        if let Some(table) = self.tables.next() {
-          self.kept(&table);
-        }
-      }
+      // A table is kept as it is written, where the document is read ([`RichText::read`]).
+      MarkdownBlock::Table { .. } => {}
     }
     self.open = false;
   }
@@ -490,15 +649,23 @@ impl Reader<'_> {
     for child in children {
       match child {
         MarkdownInline::Text(text) => self.push(text, &style),
-        MarkdownInline::Code(text) | MarkdownInline::Math(text) | MarkdownInline::Kbd(text) => {
-          self.push(text, &style.clone().code());
-        }
+        MarkdownInline::Code(text) => self.push(text, &style.clone().code_form(CodeForm::Backticks)),
+        MarkdownInline::Math(text) => self.push(text, &style.clone().code_form(CodeForm::Math)),
+        MarkdownInline::Kbd(text) => self.push(text, &style.clone().code_form(CodeForm::Kbd)),
         MarkdownInline::Emphasis(children) => self.inlines(children, &style.clone().italic()),
         MarkdownInline::Strong(children) => self.inlines(children, &style.clone().bold()),
         MarkdownInline::Strikethrough(children) => self.inlines(children, &style.clone().strikethrough()),
         MarkdownInline::Link {
-          destination, children, ..
-        } => self.inlines(children, &style.clone().link(destination.as_str())),
+          destination,
+          title,
+          children,
+        } => {
+          let mut linked = style.clone().link(destination.as_str());
+          if !title.is_empty() {
+            linked = linked.link_title(title.as_str());
+          }
+          self.inlines(children, &linked);
+        }
         MarkdownInline::WikiLink { target, words } if words.is_empty() => {
           // An empty title would leave the link with nothing to show.
           let title = self
@@ -515,27 +682,34 @@ impl Reader<'_> {
         MarkdownInline::WikiLink { target, words } => {
           self.inlines(words, &style.clone().wiki_link(target.as_str(), WikiLink::Worded));
         }
-        MarkdownInline::Image { destination, alt, .. } => {
+        MarkdownInline::Image {
+          destination,
+          alt,
+          title,
+        } => {
           let image = Image {
             source: destination.clone(),
             label: plain_inlines(alt),
             width: None,
+            title: (!title.is_empty()).then(|| title.clone()),
           };
           self.object(image, &style);
         }
         MarkdownInline::Html(html) => match html.trim().to_ascii_lowercase().as_str() {
           "<u>" => style.underline = true,
           "</u>" => style.underline = false,
-          "<br>" | "<br/>" | "<br />" => self.push("\n", &style),
-          _ => {
-            if let Some(image) = Image::of_tag(html.trim()) {
-              self.object(image, &style);
-            }
-          }
+          _ => match Image::of_tag(html.trim()) {
+            Some(image) => self.object(image, &style),
+            // Any other tag, `<br>` too, is kept as it is written.
+            None => self.push(html, &style.clone().code_form(CodeForm::Source)),
+          },
         },
-        MarkdownInline::FootnoteReference(label) => self.push(&format!("[^{label}]"), &style),
+        MarkdownInline::FootnoteReference(label) => {
+          self.push(&format!("[^{label}]"), &style.clone().code_form(CodeForm::Source));
+        }
         MarkdownInline::SoftBreak => self.push(" ", &style),
-        MarkdownInline::HardBreak => self.push("\n", &style),
+        // A line break starts a line of the paragraph.
+        MarkdownInline::HardBreak => self.start(ParagraphKind::Line),
         MarkdownInline::TaskListMarker(checked) => self.push(if *checked { "[x] " } else { "[ ] " }, &style),
         // A tag is shown beside a range, and is no word of the document.
         MarkdownInline::Tag(_) => {}
@@ -553,6 +727,7 @@ struct Image {
   source: String,
   label: String,
   width: Option<u32>,
+  title: Option<String>,
 }
 
 impl Image {
@@ -565,7 +740,7 @@ impl Image {
     if !inner[..name_end].eq_ignore_ascii_case("img") {
       return None;
     }
-    let (mut source, mut label, mut width) = (None, String::new(), None);
+    let (mut source, mut label, mut width, mut title) = (None, String::new(), None, None);
     let mut rest = inner[name_end..].trim_start();
     while !rest.is_empty() {
       let name_end = rest
@@ -596,6 +771,7 @@ impl Image {
         "src" => source = Some(unescape_attribute(value)),
         "alt" => label = unescape_attribute(value),
         "width" => width = value.trim().trim_end_matches("px").parse().ok(),
+        "title" => title = Some(unescape_attribute(value)),
         _ => {}
       }
     }
@@ -603,6 +779,7 @@ impl Image {
       source: source?,
       label,
       width,
+      title,
     })
   }
 
@@ -685,6 +862,10 @@ fn write_object(out: &mut String, object: &InlineObject) {
     escape_attribute(out, &object.source);
     out.push_str("\" alt=\"");
     escape_attribute(out, &object.label);
+    if let Some(title) = &object.title {
+      out.push_str("\" title=\"");
+      escape_attribute(out, title);
+    }
     out.push_str(&format!("\" width=\"{width}\">"));
     return;
   }
@@ -716,7 +897,22 @@ fn write_object(out: &mut String, object: &InlineObject) {
   if pointed {
     out.push('>');
   }
+  if let Some(title) = &object.title {
+    write_title(out, title);
+  }
   out.push(')');
+}
+
+/// Writes a link's or an image's title after its target: ` "title"`.
+fn write_title(out: &mut String, title: &str) {
+  out.push_str(" \"");
+  for character in title.chars() {
+    if matches!(character, '"' | '\\') {
+      out.push('\\');
+    }
+    out.push(character);
+  }
+  out.push('"');
 }
 
 /// Whether `text`, which starts with `&`, starts with what Markdown reads as a character reference.
@@ -731,14 +927,15 @@ fn reads_as_entity(text: &str) -> bool {
 /// The marks of a run in the order they nest in the source, the outermost first.
 #[derive(Clone, PartialEq)]
 enum Mark {
-  Link(Arc<str>),
+  /// A link: its target and its title.
+  Link(Arc<str>, Option<Arc<str>>),
   /// A wiki link: its target, and how its words came to it.
   Wiki(Arc<str>, WikiLink),
   Bold,
   Italic,
   Strikethrough,
   Underline,
-  Code,
+  Code(CodeForm),
 }
 
 impl Mark {
@@ -746,7 +943,7 @@ impl Mark {
     let mut marks = Vec::new();
     match (&style.link, &style.wiki) {
       (Some(target), Some(wiki)) if wiki_target(target) => marks.push(Self::Wiki(target.clone(), wiki.clone())),
-      (Some(target), _) => marks.push(Self::Link(target.clone())),
+      (Some(target), _) => marks.push(Self::Link(target.clone(), style.link_title.clone())),
       _ => {}
     }
     for (on, mark) in [
@@ -754,7 +951,7 @@ impl Mark {
       (style.italic, Self::Italic),
       (style.strikethrough, Self::Strikethrough),
       (style.underline, Self::Underline),
-      (style.code, Self::Code),
+      (style.code, Self::Code(style.code_form)),
     ] {
       if on {
         marks.push(mark);
@@ -771,24 +968,31 @@ impl Mark {
       return;
     }
     out.push_str(match self {
-      Self::Wiki(..) | Self::Link(_) => "[",
+      Self::Wiki(..) | Self::Link(..) => "[",
       Self::Bold => "**",
       Self::Italic => "*",
       Self::Strikethrough => "~~",
       Self::Underline => "<u>",
-      Self::Code => "`",
+      Self::Code(CodeForm::Backticks) => "`",
+      Self::Code(CodeForm::Math) => "$",
+      Self::Code(CodeForm::Kbd) => "<kbd>",
+      Self::Code(CodeForm::Source) => "",
     });
   }
 
   fn close(&self, out: &mut String) {
     match self {
-      Self::Link(target) => {
+      Self::Link(target, title) => {
         out.push_str("](");
         out.push_str(target);
+        if let Some(title) = title {
+          write_title(out, title);
+        }
         out.push(')');
       }
       Self::Wiki(..) => out.push_str("]]"),
       Self::Underline => out.push_str("</u>"),
+      Self::Code(CodeForm::Kbd) => out.push_str("</kbd>"),
       mark => mark.open(out),
     }
   }
@@ -861,14 +1065,14 @@ fn write_inline(out: &mut String, text: &StyledText, objects: &[InlineObject], b
     }
     for mark in &marks[shared..] {
       // A `!` right before a link would make an image of it.
-      if matches!(mark, Mark::Link(_) | Mark::Wiki(..)) && out.ends_with('!') {
+      if matches!(mark, Mark::Link(..) | Mark::Wiki(..)) && out.ends_with('!') {
         out.pop();
         out.push_str("\\!");
       }
       mark.open(out);
       open.push(mark.clone());
     }
-    if marks.last() == Some(&Mark::Code) {
+    if matches!(marks.last(), Some(Mark::Code(_))) {
       // Code is written as it is and reads no image: an object in it is its label.
       let inside = slice_objects(objects, core_at..core_at + core.len());
       out.push_str(&text_with_labels(core, &inside));
@@ -937,6 +1141,194 @@ fn escape(out: &mut String, text: &str, paragraph_start: bool, at: usize, object
   }
 }
 
+/// What tells whether a block of a source is read as it is written back.
+struct Check {
+  options: MarkdownOptions,
+  /// A definition for each footnote of the source, which a block that refers to one is read with: a reference
+  /// with no definition is text.
+  footnotes: String,
+  /// How many blocks `footnotes` is.
+  footnote_count: usize,
+  /// The source's definitions of links, which a block kept as it is written refers to.
+  link_definitions: String,
+}
+
+impl Check {
+  fn new(source: &str, options: MarkdownOptions, blocks: &[MarkdownBlock]) -> Self {
+    let labels: Vec<&str> = blocks
+      .iter()
+      .filter_map(|block| match block {
+        MarkdownBlock::FootnoteDefinition { label, .. } => Some(label.as_str()),
+        _ => None,
+      })
+      .collect();
+    let footnotes = labels.iter().map(|label| format!("\n\n[^{label}]: .")).collect();
+    let link_definitions = link_definition_ranges(source, options)
+      .into_iter()
+      .map(|range| source[range].trim_end().to_owned())
+      .collect::<Vec<_>>()
+      .join("\n");
+    Self {
+      options,
+      footnotes,
+      footnote_count: labels.len(),
+      link_definitions,
+    }
+  }
+
+  /// Whether `block`, read as an input holds it, is written back as a block that reads as it.
+  fn reads_back(&self, block: &MarkdownBlock, wiki_title: Option<TitleOf<'_>>) -> bool {
+    let mut reader = Reader {
+      wiki_title,
+      ..Reader::default()
+    };
+    reader.block(block, ParagraphKind::Body);
+    let written = reader.finish().to_markdown() + &self.footnotes;
+    let again = parse_markdown_with(&written, self.options).blocks;
+    let again = &again[..again.len().saturating_sub(self.footnote_count)];
+    same_blocks(std::slice::from_ref(block), again)
+  }
+
+  /// How a block kept as it is written is written: its source, with the definitions of the links of the document
+  /// where it refers to one.
+  fn as_written(&self, source: &str, block: &MarkdownBlock) -> String {
+    let source = source.trim_end();
+    if self.link_definitions.is_empty() {
+      return source.to_owned();
+    }
+    let alone = parse_markdown_with(&(source.to_owned() + &self.footnotes), self.options).blocks;
+    let alone = &alone[..alone.len().saturating_sub(self.footnote_count)];
+    if same_blocks(std::slice::from_ref(block), alone) {
+      return source.to_owned();
+    }
+    format!("{source}\n\n{}", self.link_definitions)
+  }
+}
+
+/// Whether two documents' blocks read the same: see [`RichText::keeps`].
+fn same_blocks(a: &[MarkdownBlock], b: &[MarkdownBlock]) -> bool {
+  canonical_blocks(a) == canonical_blocks(b)
+}
+
+/// Blocks in the one form of what reads the same: a soft break is a space, neighbouring runs of text are one, an
+/// indented block of code is a fenced one with no language, a block of HTML has no line end after it, and an
+/// image's tag is the image it says.
+fn canonical_blocks(blocks: &[MarkdownBlock]) -> Vec<MarkdownBlock> {
+  blocks.iter().map(canonical_block).collect()
+}
+
+fn canonical_block(block: &MarkdownBlock) -> MarkdownBlock {
+  match block {
+    MarkdownBlock::Paragraph(inlines) => MarkdownBlock::Paragraph(canonical_inlines(inlines)),
+    MarkdownBlock::Heading { level, children } => MarkdownBlock::Heading {
+      level: *level,
+      children: canonical_inlines(children),
+    },
+    MarkdownBlock::BlockQuote(blocks) => MarkdownBlock::BlockQuote(canonical_blocks(blocks)),
+    MarkdownBlock::Admonition { kind, blocks } => MarkdownBlock::Admonition {
+      kind: *kind,
+      blocks: canonical_blocks(blocks),
+    },
+    MarkdownBlock::Details { summary, open, blocks } => MarkdownBlock::Details {
+      summary: summary.clone(),
+      open: *open,
+      blocks: canonical_blocks(blocks),
+    },
+    MarkdownBlock::List { ordered, start, items } => MarkdownBlock::List {
+      ordered: *ordered,
+      start: *start,
+      items: items
+        .iter()
+        .map(|item| MarkdownListItem::new(canonical_blocks(&item.blocks)))
+        .collect(),
+    },
+    MarkdownBlock::Table { alignments, rows } => MarkdownBlock::Table {
+      alignments: alignments.clone(),
+      rows: rows
+        .iter()
+        .map(|row| {
+          MarkdownTableRow::new(
+            row.header,
+            row.cells.iter().map(|cell| canonical_inlines(cell)).collect(),
+          )
+        })
+        .collect(),
+    },
+    MarkdownBlock::CodeBlock {
+      kind: MarkdownCodeBlockKind::Indented,
+      text,
+    } => MarkdownBlock::CodeBlock {
+      kind: MarkdownCodeBlockKind::Fenced { language: None },
+      text: text.clone(),
+    },
+    MarkdownBlock::FootnoteDefinition { label, blocks } => MarkdownBlock::FootnoteDefinition {
+      label: label.clone(),
+      blocks: canonical_blocks(blocks),
+    },
+    MarkdownBlock::Html(html) => MarkdownBlock::Html(canonical_html(html.trim_end())),
+    other => other.clone(),
+  }
+}
+
+fn canonical_inlines(inlines: &[MarkdownInline]) -> Vec<MarkdownInline> {
+  let mut out: Vec<MarkdownInline> = Vec::with_capacity(inlines.len());
+  for inline in inlines {
+    let inline = match inline {
+      MarkdownInline::SoftBreak => MarkdownInline::Text(" ".to_owned()),
+      MarkdownInline::Emphasis(children) => MarkdownInline::Emphasis(canonical_inlines(children)),
+      MarkdownInline::Strong(children) => MarkdownInline::Strong(canonical_inlines(children)),
+      MarkdownInline::Strikethrough(children) => MarkdownInline::Strikethrough(canonical_inlines(children)),
+      MarkdownInline::Link {
+        destination,
+        title,
+        children,
+      } => MarkdownInline::Link {
+        destination: destination.clone(),
+        title: title.clone(),
+        children: canonical_inlines(children),
+      },
+      MarkdownInline::WikiLink { target, words } => MarkdownInline::WikiLink {
+        target: target.clone(),
+        words: canonical_inlines(words),
+      },
+      MarkdownInline::Image {
+        destination,
+        title,
+        alt,
+      } => MarkdownInline::Image {
+        destination: destination.clone(),
+        title: title.clone(),
+        alt: canonical_inlines(alt),
+      },
+      MarkdownInline::Html(html) => MarkdownInline::Html(canonical_html(html)),
+      other => other.clone(),
+    };
+    if let (Some(MarkdownInline::Text(last)), MarkdownInline::Text(next)) = (out.last_mut(), &inline) {
+      last.push_str(next);
+      continue;
+    }
+    out.push(inline);
+  }
+  out
+}
+
+/// A tag of an image as the image it says, whatever the order and the quotes of its attributes; any other HTML as
+/// it is.
+fn canonical_html(html: &str) -> String {
+  match Image::all_of(html) {
+    Some(images) => images
+      .iter()
+      .map(|image| {
+        format!(
+          "<img {:?} {:?} {:?} {:?}>",
+          image.source, image.label, image.width, image.title
+        )
+      })
+      .collect(),
+    None => html.to_owned(),
+  }
+}
+
 #[cfg(test)]
 #[path = "../../../tests/input/text_input/rich_text_markdown.rs"]
 mod tests;
@@ -948,3 +1340,7 @@ mod object_tests;
 #[cfg(test)]
 #[path = "../../../tests/input/text_input/rich_text_wiki_links.rs"]
 mod wiki_link_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/input/text_input/rich_text_round_trip.rs"]
+mod round_trip_tests;

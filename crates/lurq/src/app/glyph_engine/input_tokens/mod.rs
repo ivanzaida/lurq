@@ -77,6 +77,12 @@ pub(crate) struct TokenChip {
   /// draws nothing and takes the box's width, and the row is as high as its tallest box asks. What an object of
   /// a styled input is laid out as ([`InputObjectBox`]).
   pub(crate) object: Option<(f32, f32)>,
+  /// The room before the text hangs into the margin where the range starts a row, as a document draws a mark of
+  /// code: the row's text starts where every row's does. A mark of a styled input's; a pill keeps its room inside.
+  pub(crate) hangs: bool,
+  /// The box is a block of its own paragraph (a table kept as it is written): a row that holds nothing else is
+  /// exactly as high as the box, with no line of text under it, as a document draws the block.
+  pub(crate) block: bool,
 }
 
 /// An icon at the end of a token, drawn in the room its padding keeps for it.

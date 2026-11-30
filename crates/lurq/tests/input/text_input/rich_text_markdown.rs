@@ -34,7 +34,17 @@ fn rich_text_reads_the_blocks_of_markdown_as_kinds_of_paragraphs() {
   );
   assert_eq!(
     document.paragraphs,
-    vec![Heading(2), Body, Bullet, Bullet, Ordered, Ordered, Quote, CODE, CODE]
+    vec![
+      Heading(2),
+      Body,
+      Bullet { depth: 0 },
+      Bullet { depth: 0 },
+      Ordered { depth: 0, start: 1 },
+      Ordered { depth: 0, start: 1 },
+      Quote,
+      CODE,
+      CODE
+    ]
   );
   assert!(document.spans.is_empty());
 }
@@ -65,7 +75,14 @@ fn rich_text_writes_markdown_with_marks_nested_and_lists_numbered() {
       span(12..17, SpanStyle::new().bold()),
       span(17..21, SpanStyle::new().bold().italic()),
     ],
-    vec![Heading(1), Body, Ordered, Ordered, Quote, Quote],
+    vec![
+      Heading(1),
+      Body,
+      Ordered { depth: 0, start: 1 },
+      Ordered { depth: 0, start: 1 },
+      Quote,
+      Quote,
+    ],
   );
   assert_eq!(
     document.to_markdown(),
@@ -94,9 +111,17 @@ fn rich_text_keeps_the_space_at_the_edge_of_a_mark_outside_it() {
 
 #[test]
 fn rich_text_is_canonical_and_counts_its_words() {
-  let document = RichText::new("one two\nthree", vec![span(0..3, SpanStyle::default())], vec![Bullet]);
+  let document = RichText::new(
+    "one two\nthree",
+    vec![span(0..3, SpanStyle::default())],
+    vec![Bullet { depth: 0 }],
+  );
   assert!(document.spans.is_empty(), "a plain span is no span");
-  assert_eq!(document.paragraphs, vec![Bullet, Body], "one kind for each paragraph");
+  assert_eq!(
+    document.paragraphs,
+    vec![Bullet { depth: 0 }, Body],
+    "one kind for each paragraph"
+  );
   assert_eq!(document.word_count(), 3);
   assert!(RichText::default().is_empty());
   let blocks = document.blocks();
@@ -151,12 +176,32 @@ fn rich_text_reads_a_task_list_as_a_checklist_and_a_thematic_break_as_a_divider(
   assert_eq!(document.text, "Shipped\nTested\n\nAfter");
   assert_eq!(
     document.paragraphs,
-    vec![Checklist { checked: true }, Checklist { checked: false }, Divider, Body]
+    vec![
+      Checklist {
+        checked: true,
+        depth: 0
+      },
+      Checklist {
+        checked: false,
+        depth: 0
+      },
+      Divider,
+      Body
+    ]
   );
   assert_eq!(document.to_markdown(), "- [x] Shipped\n- [ ] Tested\n\n---\n\nAfter");
   // An item that is no task is still a bullet, in the same list as a task.
   let mixed = read("- [ ] task\n- plain");
-  assert_eq!(mixed.paragraphs, vec![Checklist { checked: false }, Bullet]);
+  assert_eq!(
+    mixed.paragraphs,
+    vec![
+      Checklist {
+        checked: false,
+        depth: 0
+      },
+      Bullet { depth: 0 }
+    ]
+  );
   assert_eq!(mixed.text, "task\nplain");
 }
 

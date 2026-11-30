@@ -334,10 +334,13 @@ fn the_tools_of_a_list_and_a_quote_turn_the_paragraphs_the_selection_touches() {
   editor.focus();
   editor.select(1, 6);
   editor.stage.click("editor-bullet");
-  assert_eq!(editor.kinds(), vec![Bullet, Bullet, Body]);
+  assert_eq!(editor.kinds(), vec![Bullet { depth: 0 }, Bullet { depth: 0 }, Body]);
   assert!(editor.on("bullet") && !editor.on("ordered"));
   editor.stage.click("editor-ordered");
-  assert_eq!(editor.kinds(), vec![Ordered, Ordered, Body]);
+  assert_eq!(
+    editor.kinds(),
+    vec![Ordered { depth: 0, start: 1 }, Ordered { depth: 0, start: 1 }, Body]
+  );
   // A second press makes them paragraphs again.
   editor.stage.click("editor-ordered");
   assert_eq!(editor.kinds(), vec![Body, Body, Body]);
@@ -373,9 +376,9 @@ fn the_keys_mark_the_selection_and_turn_its_paragraphs() {
   assert_eq!(editor.kinds(), vec![Body, Body]);
   editor.select(5, 5);
   editor.shortcut("*", "Digit8", true, false);
-  assert_eq!(editor.kinds(), vec![Body, Bullet]);
+  assert_eq!(editor.kinds(), vec![Body, Bullet { depth: 0 }]);
   editor.shortcut("&", "Digit7", true, false);
-  assert_eq!(editor.kinds(), vec![Body, Ordered]);
+  assert_eq!(editor.kinds(), vec![Body, Ordered { depth: 0, start: 1 }]);
   editor.shortcut("(", "Digit9", true, false);
   assert_eq!(editor.kinds(), vec![Body, Quote]);
 }
@@ -448,9 +451,9 @@ fn markdown_typed_at_the_start_of_a_paragraph_makes_it_what_it_says() {
     ("# ", Heading(1)),
     ("## ", Heading(2)),
     ("### ", Heading(3)),
-    ("- ", Bullet),
-    ("* ", Bullet),
-    ("1. ", Ordered),
+    ("- ", Bullet { depth: 0 }),
+    ("* ", Bullet { depth: 0 }),
+    ("1. ", Ordered { depth: 0, start: 1 }),
     ("> ", Quote),
     ("``` ", ParagraphKind::Code { language: None }),
   ] {
@@ -506,18 +509,22 @@ fn markdown_typed_around_words_marks_them_as_its_last_character_is_typed() {
 
 #[test]
 fn enter_ends_a_list_in_an_empty_item_and_starts_a_paragraph_after_a_heading() {
-  let mut editor = Editor::new(RichText::new("Title\nitem", vec![], vec![Heading(2), Bullet]));
+  let mut editor = Editor::new(RichText::new(
+    "Title\nitem",
+    vec![],
+    vec![Heading(2), Bullet { depth: 0 }],
+  ));
   editor.focus();
   editor.stage.key("Enter");
   assert_eq!(
     editor.kinds(),
-    vec![Heading(2), Bullet, Bullet],
+    vec![Heading(2), Bullet { depth: 0 }, Bullet { depth: 0 }],
     "an item after an item"
   );
   editor.stage.key("Enter");
   assert_eq!(
     editor.kinds(),
-    vec![Heading(2), Bullet, Body],
+    vec![Heading(2), Bullet { depth: 0 }, Body],
     "Enter in the empty item ends the list"
   );
   assert_eq!(editor.document().text, "Title\nitem\n", "and adds no line");
@@ -525,7 +532,7 @@ fn enter_ends_a_list_in_an_empty_item_and_starts_a_paragraph_after_a_heading() {
   editor.select(5, 5);
   editor.stage.key("Enter");
   assert_eq!(editor.document().text, "Title\n\nitem\n");
-  assert_eq!(editor.kinds(), vec![Heading(2), Body, Bullet, Body]);
+  assert_eq!(editor.kinds(), vec![Heading(2), Body, Bullet { depth: 0 }, Body]);
   // In the middle of a heading: two headings.
   editor.select(2, 2);
   editor.stage.key("Enter");
@@ -534,7 +541,7 @@ fn enter_ends_a_list_in_an_empty_item_and_starts_a_paragraph_after_a_heading() {
 
 #[test]
 fn backspace_at_the_start_of_an_item_makes_it_a_paragraph_before_it_joins_the_one_above() {
-  let mut editor = Editor::new(RichText::new("one\ntwo", vec![], vec![Body, Bullet]));
+  let mut editor = Editor::new(RichText::new("one\ntwo", vec![], vec![Body, Bullet { depth: 0 }]));
   editor.focus();
   editor.select(4, 4);
   editor.stage.key("Backspace");
@@ -796,7 +803,7 @@ fn the_words_of_the_editor_are_the_apps_to_say() {
 fn a_paragraph_longer_than_the_box_wraps_inside_it() {
   let long = "A sentence that goes on for much longer than one row of the box can hold, so that it has to wrap onto \
               a second row and a third one before it comes to its end at last, some way down the box.";
-  let mut editor = Editor::new(RichText::new(long, vec![], vec![Bullet]));
+  let mut editor = Editor::new(RichText::new(long, vec![], vec![Bullet { depth: 0 }]));
   let input = editor.editor.input();
   let (start, end) = (input.caret_point(0).unwrap(), input.caret_point(long.len()).unwrap());
   assert!(end.y > start.y + 14.0, "it wraps onto more rows");
@@ -1059,7 +1066,7 @@ fn an_empty_editors_placeholder_is_drawn_as_its_first_paragraph_is() {
   );
 
   // An item of a list: its dot, and the placeholder after the item's indent.
-  let mut editor = Editor::with(640.0, RichText::new("", vec![], vec![Bullet]), |editor| {
+  let mut editor = Editor::with(640.0, RichText::new("", vec![], vec![Bullet { depth: 0 }]), |editor| {
     editor.placeholder("An item")
   });
   let item = editor.stage.text_quad("An item").unwrap();
@@ -1149,10 +1156,23 @@ fn what_is_copied_from_the_editor_comes_back_with_its_marks_and_kinds() {
   editor.select(end, end);
   editor.stage.key("Enter");
   editor.stage.key("Enter");
-  assert_eq!(editor.kinds(), [Heading(2), Body, Bullet, Bullet, Body]);
+  assert_eq!(
+    editor.kinds(),
+    [Heading(2), Body, Bullet { depth: 0 }, Bullet { depth: 0 }, Body]
+  );
   let told = editor.told().len();
   editor.shortcut("v", "KeyV", false, false);
-  assert_eq!(editor.kinds(), [Heading(2), Body, Bullet, Bullet, Body, Bullet]);
+  assert_eq!(
+    editor.kinds(),
+    [
+      Heading(2),
+      Body,
+      Bullet { depth: 0 },
+      Bullet { depth: 0 },
+      Body,
+      Bullet { depth: 0 }
+    ]
+  );
   assert!(
     editor
       .document()
@@ -1163,7 +1183,10 @@ fn what_is_copied_from_the_editor_comes_back_with_its_marks_and_kinds() {
   );
   assert_eq!(editor.told().len(), told + 1);
   editor.shortcut("z", "KeyZ", false, false);
-  assert_eq!(editor.kinds(), [Heading(2), Body, Bullet, Bullet, Body]);
+  assert_eq!(
+    editor.kinds(),
+    [Heading(2), Body, Bullet { depth: 0 }, Bullet { depth: 0 }, Body]
+  );
 
   // Text from elsewhere that reads as Markdown is the document it says; any other is the text.
   assert!(
@@ -1659,8 +1682,14 @@ fn a_recipe_spaces_the_items_of_a_list_and_the_room_round_a_quote() {
 
 #[test]
 fn a_checklist_is_typed_checked_and_ended_and_three_hyphens_are_a_divider() {
-  const DONE: ParagraphKind = ParagraphKind::Checklist { checked: true };
-  const TODO: ParagraphKind = ParagraphKind::Checklist { checked: false };
+  const DONE: ParagraphKind = ParagraphKind::Checklist {
+    checked: true,
+    depth: 0,
+  };
+  const TODO: ParagraphKind = ParagraphKind::Checklist {
+    checked: false,
+    depth: 0,
+  };
   let mut editor = Editor::new(RichText::default());
   editor.focus();
   editor.type_text("[ ] ");
@@ -1693,7 +1722,10 @@ fn the_tools_of_a_checklist_and_a_divider_are_the_apps_to_put_on_the_bar() {
   editor.focus();
   editor.select(0, 5);
   editor.stage.click("editor-checklist");
-  let todo = ParagraphKind::Checklist { checked: false };
+  let todo = ParagraphKind::Checklist {
+    checked: false,
+    depth: 0,
+  };
   assert_eq!(editor.kinds(), vec![todo, todo]);
   assert!(editor.on("checklist"));
   editor.select(7, 7);
@@ -1707,7 +1739,8 @@ fn the_tools_of_a_checklist_and_a_divider_are_the_apps_to_put_on_the_bar() {
 
 #[test]
 fn a_recipe_of_inline_code_keeps_room_round_it_and_the_theme_is_kept_without_one() {
-  let document = RichText::from_markdown("`ab` cd");
+  // Code in a sentence: where it starts a row the room before it hangs into the margin instead.
+  let document = RichText::from_markdown("x `ab` cd");
   let after = |editor: &Editor| {
     let text = editor.document().text;
     editor.editor.input().caret_point(text.find("cd").unwrap()).unwrap().x
@@ -2396,4 +2429,269 @@ fn an_app_that_renders_again_on_the_release_keeps_the_click_on_a_link() {
   stage.pass();
   assert_eq!(ups.get(), 1, "the release is heard");
   assert_eq!(*opened.lock().unwrap(), ["https://lurq.dev"]);
+}
+
+/// The first glyph of each row a stage draws inside `within` (x, y, width, height), in rows from the top: its x.
+fn row_starts(stage: &mut Stage, within: (f32, f32, f32, f32)) -> Vec<f32> {
+  let snapshot = crate::support::render_pass_with_app(&mut stage.tree, &mut stage.app);
+  let (left, top, width, height) = within;
+  let mut glyphs: Vec<_> = snapshot
+    .glyphs
+    .iter()
+    .filter(|glyph| glyph.x >= left && glyph.x < left + width && glyph.y >= top && glyph.y < top + height)
+    .cloned()
+    .collect();
+  glyphs.sort_by(|a, b| a.order.cmp(&b.order));
+  let mut rows: Vec<(f32, f32)> = Vec::new();
+  for glyph in glyphs {
+    let bottom = glyph.y + glyph.height;
+    match rows.iter_mut().find(|(row, _)| (row - bottom).abs() < 4.0) {
+      Some((_, x)) => *x = x.min(glyph.x),
+      None => rows.push((bottom, glyph.x)),
+    }
+  }
+  rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+  rows.into_iter().map(|(_, x)| x).collect()
+}
+
+/// A stage with `source` in a document `width` wide, in the type and the room round code the editor has.
+fn read_in(source: &'static str, width: f32) -> Stage {
+  use lurq::{
+    app::theme::TypographyStyle,
+    components::{Markdown, MarkdownProps},
+  };
+  let mut stage = Stage::first_frame_in(coded_app(), 900.0, 300.0, move |ctx| {
+    let mut theme = ctx.theme().markdown().clone();
+    theme.box_gap = 0.0;
+    theme.inline_code.text.font_size_scale = ctx.theme().text_marks().code.font_size_scale;
+    let body = ctx.theme().typography_style(TypographyStyle::Body);
+    Column::new()
+      .size(width, 300.0)
+      .child(Markdown::mount(ctx, MarkdownProps::styled(source, body).theme(theme)))
+      .into()
+  });
+  stage.pass();
+  stage
+}
+
+/// An app whose editor has the document's room round code: 5 across.
+fn coded_app() -> App {
+  let app = App::new();
+  app
+    .theme()
+    .patch_recipe::<RichTextEditor>(|rules| rules.base(RichTextEditorPart::InlineCode, |s| s.padding_x(5.0)));
+  app
+}
+
+/// A stage with an editor of `source` `width` wide, and its controller.
+fn edited_in(source: &str, width: f32) -> (Stage, RichTextController, Signal<RichText>) {
+  let value = Signal::new(RichText::from_markdown(source));
+  let editor = RichTextController::new();
+  let (held, handle) = (value.clone(), editor.clone());
+  let mut stage = Stage::first_frame_in(coded_app(), 900.0, 300.0, move |ctx| {
+    Column::new()
+      .size(width, 300.0)
+      .child(RichTextEditor::new(held.clone()).id(ID).controller(&handle).mount(ctx))
+      .into()
+  });
+  stage.pass();
+  (stage, editor, value)
+}
+
+#[test]
+fn a_row_that_starts_with_code_starts_where_the_document_starts_it() {
+  // A word, and code too wide to stand beside it: the code starts the second row.
+  let source = "w `code_and_more`";
+  let (mut edited, editor, _) = edited_in(source, 150.0);
+  let content = edited.bounds(CONTENT);
+  let written = row_starts(&mut edited, content);
+  // The widest document that puts the code on a row of its own, as the editor does.
+  let read = (40..=150)
+    .rev()
+    .map(|width| row_starts(&mut read_in(source, width as f32), (0.0, 0.0, 900.0, 300.0)))
+    .find(|rows| rows.len() == 2)
+    .unwrap_or_default();
+  let _ = &editor;
+  assert_eq!((read.len(), written.len()), (2, 2), "the code starts a row of its own");
+  assert!(
+    close(read[1] - read[0], written[1] - written[0]),
+    "the row that starts with code starts {} after the first in the document and {} in the editor",
+    read[1] - read[0],
+    written[1] - written[0]
+  );
+}
+
+/// Where the second column of a table's first row starts after its first, among the glyphs a stage draws inside
+/// `within`.
+fn second_column(stage: &mut Stage, within: (f32, f32, f32, f32)) -> f32 {
+  let snapshot = crate::support::render_pass_with_app(&mut stage.tree, &mut stage.app);
+  let (left, top, width, height) = within;
+  let mut glyphs: Vec<_> = snapshot
+    .glyphs
+    .iter()
+    .filter(|glyph| glyph.x >= left && glyph.x < left + width && glyph.y >= top && glyph.y < top + height)
+    .cloned()
+    .collect();
+  glyphs.sort_by(|a, b| a.order.cmp(&b.order));
+  let first = *glyphs.first().expect("the table is drawn");
+  let row: Vec<_> = glyphs.iter().filter(|glyph| (glyph.y - first.y).abs() < 2.0).collect();
+  let next = row
+    .windows(2)
+    .find(|pair| pair[1].x - (pair[0].x + pair[0].width) > 20.0)
+    .map(|pair| pair[1].x)
+    .expect("the row has a second column");
+  next - first.x
+}
+
+#[test]
+fn a_table_in_the_editor_puts_its_columns_where_the_document_does() {
+  let source = "| Alpha | Beta |\n|---|---|\n| one | two |";
+  let (mut edited, editor, _) = edited_in(source, 400.0);
+  // The table fills the editor's line: the document is as wide.
+  let at = |byte: usize| editor.input().caret_point(byte).unwrap();
+  let line = at(lurq::components::OBJECT_CHARACTER.len_utf8()).x - at(0).x;
+  let content = edited.bounds(CONTENT);
+  let written = second_column(&mut edited, content);
+  let mut document = read_in(source, line);
+  let read = second_column(&mut document, (0.0, 0.0, 900.0, 300.0));
+  assert!(
+    close(read, written),
+    "the second column starts {read} after the first in the document ({line} wide) and {written} in the editor"
+  );
+}
+
+/// A key pressed and let go, with Shift held or not.
+fn press_key(editor: &mut Editor, key: &str, shift: bool) {
+  editor.stage.tree.key_down(key.into(), key.into(), shift, false, false);
+  editor.stage.tree.key_up(key.into(), key.into(), shift, false, false);
+  editor.stage.pass();
+}
+
+#[test]
+fn tab_moves_an_item_one_list_in_and_shift_tab_out() {
+  let mut editor = Editor::new(RichText::from_markdown("- one\n- two\n- three"));
+  editor.focus();
+  // The caret in "two".
+  editor.select(5, 5);
+  press_key(&mut editor, "Tab", false);
+  assert_eq!(
+    editor.kinds(),
+    [Bullet { depth: 0 }, Bullet { depth: 1 }, Bullet { depth: 0 }]
+  );
+  assert_eq!(editor.document().to_markdown(), "- one\n  - two\n- three");
+  // No deeper than one list in from the item before it.
+  press_key(&mut editor, "Tab", false);
+  assert_eq!(editor.kinds()[1], Bullet { depth: 1 });
+  assert_eq!(editor.focused().as_deref(), Some(CONTENT), "the key stays in the list");
+  press_key(&mut editor, "Tab", true);
+  assert_eq!(editor.kinds()[1], Bullet { depth: 0 });
+  // Backspace at the start of an item in an item takes it out first.
+  press_key(&mut editor, "Tab", false);
+  editor.select(4, 4);
+  press_key(&mut editor, "Backspace", false);
+  assert_eq!(editor.kinds()[1], Bullet { depth: 0 });
+  // Enter in an empty item in an item takes it out too.
+  let mut editor = Editor::new(RichText::new(
+    "one\n",
+    vec![],
+    vec![Bullet { depth: 0 }, Bullet { depth: 1 }],
+  ));
+  editor.focus();
+  let end = editor.document().text.len();
+  editor.select(end, end);
+  editor.stage.key("Enter");
+  assert_eq!(editor.kinds(), [Bullet { depth: 0 }, Bullet { depth: 0 }]);
+}
+
+#[test]
+fn an_item_in_an_item_stands_where_its_text_starts() {
+  let editor = Editor::new(RichText::from_markdown("- one\n  1. a\n  2. b\n- two\n  1. c"));
+  let text = editor.document().text;
+  let x = |editor: &Editor, word: &str| {
+    let at = text.find(word).unwrap();
+    editor.editor.input().caret_point(at).unwrap().x
+  };
+  assert!(
+    x(&editor, "a") > x(&editor, "one") + 10.0,
+    "the inner item stands further in: {} and {}",
+    x(&editor, "a"),
+    x(&editor, "one")
+  );
+  assert!(close(x(&editor, "a"), x(&editor, "b")));
+  assert!(close(x(&editor, "one"), x(&editor, "two")));
+}
+
+#[test]
+fn shift_enter_breaks_the_line_in_its_paragraph() {
+  let mut editor = Editor::new(RichText::from_markdown("- one\n- two"));
+  editor.focus();
+  editor.select(3, 3);
+  press_key(&mut editor, "Enter", true);
+  editor.type_text("more");
+  assert_eq!(
+    editor.kinds(),
+    [Bullet { depth: 0 }, ParagraphKind::Line, Bullet { depth: 0 }]
+  );
+  assert_eq!(editor.document().to_markdown(), "- one\\\n  more\n- two");
+  let text = editor.document().text;
+  let x = |word: &str| editor.editor.input().caret_point(text.find(word).unwrap()).unwrap().x;
+  assert!(close(x("more"), x("one")), "the line stands where its item's text does");
+  // Enter after the line starts the next item.
+  editor.stage.key("Enter");
+  assert_eq!(
+    editor.kinds(),
+    [
+      Bullet { depth: 0 },
+      ParagraphKind::Line,
+      Bullet { depth: 0 },
+      Bullet { depth: 0 }
+    ]
+  );
+}
+
+/// The bottom of each row of glyphs a stage draws inside `within`, from the top.
+fn row_bottoms(stage: &mut Stage, within: (f32, f32, f32, f32)) -> Vec<f32> {
+  let snapshot = crate::support::render_pass_with_app(&mut stage.tree, &mut stage.app);
+  let (left, top, width, height) = within;
+  let mut rows: Vec<f32> = Vec::new();
+  for glyph in snapshot
+    .glyphs
+    .iter()
+    .filter(|glyph| glyph.x >= left && glyph.x < left + width && glyph.y >= top && glyph.y < top + height)
+  {
+    let bottom = glyph.y + glyph.height;
+    if !rows.iter().any(|row| (row - bottom).abs() < 4.0) {
+      rows.push(bottom);
+    }
+  }
+  rows.sort_by(f32::total_cmp);
+  rows
+}
+
+#[test]
+fn a_block_kept_as_written_moves_what_follows_it_as_far_as_the_document_does() {
+  // How far the last paragraph is from the first, edited and read: what a block between them adds is the same.
+  let span = |source: &'static str| {
+    let (mut edited, ..) = edited_in(source, 400.0);
+    let content = edited.bounds(CONTENT);
+    let written = row_bottoms(&mut edited, content);
+    let read = row_bottoms(&mut read_in(source, 400.0), (0.0, 0.0, 900.0, 900.0));
+    (
+      read.last().unwrap() - read.first().unwrap(),
+      written.last().unwrap() - written.first().unwrap(),
+    )
+  };
+  // Against a paragraph in its place, so that the room between blocks, the document's or the editor's, is out of it.
+  let plain = span("Before\n\nMiddle\n\nAfter");
+  for block in [
+    "Before\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nAfter",
+    "Before\n\n<div>an HTML block</div>\n\nAfter",
+  ] {
+    let held = span(block);
+    let (read, written) = (held.0 - plain.0, held.1 - plain.1);
+    assert!(
+      (read - written).abs() <= 1.5,
+      "the block moves what follows it {read} as read and {written} as edited: {block:?}"
+    );
+  }
 }

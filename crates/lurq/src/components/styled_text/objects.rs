@@ -34,6 +34,8 @@ pub struct InlineObject {
   /// Its width as the document holds it, in logical pixels; with none it is as large as it is by itself, and
   /// never wider than its line.
   pub width: Option<u32>,
+  /// A picture's title, which Markdown writes after its source: `![label](source "title")`.
+  pub title: Option<Arc<str>>,
 }
 
 impl InlineObject {
@@ -45,6 +47,7 @@ impl InlineObject {
       source: source.into(),
       label: Arc::from(""),
       width: None,
+      title: None,
     }
   }
 
@@ -59,12 +62,19 @@ impl InlineObject {
       label: source.clone(),
       source,
       width: None,
+      title: None,
     }
   }
 
   /// What it is in words.
   pub fn label(mut self, label: impl Into<Arc<str>>) -> Self {
     self.label = label.into();
+    self
+  }
+
+  /// A picture's title in the document.
+  pub fn title(mut self, title: impl Into<Arc<str>>) -> Self {
+    self.title = Some(title.into());
     self
   }
 
@@ -82,7 +92,7 @@ impl InlineObject {
   /// Whether it shows the same thing as `other`, wherever each is and however wide: what tells the element
   /// built for one from the element built for another, and stays the same while one is made wider.
   pub(crate) fn same_thing(&self, other: &Self) -> bool {
-    self.kind == other.kind && self.source == other.source && self.label == other.label
+    self.kind == other.kind && self.source == other.source && self.label == other.label && self.title == other.title
   }
 }
 

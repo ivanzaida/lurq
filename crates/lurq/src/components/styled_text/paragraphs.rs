@@ -25,10 +25,13 @@ pub enum ParagraphKind {
   Body,
   /// A heading of a level from 1 to 6.
   Heading(u8),
-  /// An item of a bulleted list.
-  Bullet,
-  /// An item of a numbered list: its number is its place in the run of items it stands in.
-  Ordered,
+  /// An item of a bulleted list, `depth` lists in: 0 for an item of the outermost list, 1 for one of a list in
+  /// its item, and on ([`ParagraphKind::bullet`]).
+  Bullet { depth: u8 },
+  /// An item of a numbered list, `depth` lists in: its number is its place among the items of its list, counted
+  /// from `start`, the number the first item of the list was written with (`5.` in Markdown; 1 for one made in an
+  /// editor). Only the first item's `start` counts ([`ParagraphKind::ordered`]).
+  Ordered { depth: u8, start: u32 },
   /// A paragraph of a quote.
   Quote,
   /// A line of a block of code, in the language a fence of Markdown names (```` ```rust ````), where it names one:
@@ -37,14 +40,63 @@ pub enum ParagraphKind {
   /// ([`ParagraphKind::code`]), so that the kind stays `Copy`.
   Code { language: Option<&'static str> },
   /// An item of a checklist, with a box before it the person checks: written `- [ ]` in Markdown, and `- [x]`
-  /// checked.
-  Checklist { checked: bool },
+  /// checked; `depth` lists in, as a bullet's ([`ParagraphKind::checklist`]).
+  Checklist { checked: bool, depth: u8 },
   /// A line across the text between what is before and after it, a thematic break: `---` in Markdown. Its
   /// paragraph holds no text: an edit that puts text in it makes it body text.
   Divider,
+  /// A line of the paragraph before it, after a line break in it (a hard break: two spaces or `\` at the end of a
+  /// line in Markdown, Shift+Enter in an editor): drawn as that paragraph is, with no marker and no room before
+  /// it. At the start of the text it is body text.
+  Line,
 }
 
 impl ParagraphKind {
+  /// How deep a list goes in a styled input: an item is at most this many lists in.
+  pub const MAX_DEPTH: u8 = 8;
+
+  /// An item of the outermost bulleted list.
+  pub const fn bullet() -> Self {
+    Self::Bullet { depth: 0 }
+  }
+
+  /// An item of the outermost numbered list, its list counted from 1.
+  pub const fn ordered() -> Self {
+    Self::Ordered { depth: 0, start: 1 }
+  }
+
+  /// An item of the outermost checklist, `checked` or not.
+  pub const fn checklist(checked: bool) -> Self {
+    Self::Checklist { checked, depth: 0 }
+  }
+
+  /// Whether this is an item of a list: bulleted, numbered or a checklist.
+  pub fn is_item(self) -> bool {
+    matches!(
+      self,
+      Self::Bullet { .. } | Self::Ordered { .. } | Self::Checklist { .. }
+    )
+  }
+
+  /// How many lists in an item is: 0 for the outermost, and for what is no item.
+  pub fn depth(self) -> u8 {
+    match self {
+      Self::Bullet { depth } | Self::Ordered { depth, .. } | Self::Checklist { depth, .. } => depth,
+      _ => 0,
+    }
+  }
+
+  /// The item `depth` lists in, up to [`Self::MAX_DEPTH`]; what is no item stays what it is.
+  pub fn with_depth(self, depth: u8) -> Self {
+    let depth = depth.min(Self::MAX_DEPTH);
+    match self {
+      Self::Bullet { .. } => Self::Bullet { depth },
+      Self::Ordered { start, .. } => Self::Ordered { depth, start },
+      Self::Checklist { checked, .. } => Self::Checklist { checked, depth },
+      kind => kind,
+    }
+  }
+
   /// A line of a block of code in `language`, the first word of a fence's info string (`rust` of `rust ignore`),
   /// kept once for the app's life: the names of the languages of the documents an app reads. A name that is empty
   /// or longer than 64 bytes is none.
@@ -67,28 +119,36 @@ impl ParagraphKind {
     matches!(self, Self::Code { .. })
   }
 
-  /// The kind as an input keeps it: a heading's level within 1 to 6.
+  /// The kind as an input keeps it: a heading's level within 1 to 6, an item at most [`Self::MAX_DEPTH`] lists in.
   pub(crate) fn canonical(self) -> Self {
     match self {
       Self::Heading(level) => Self::Heading(level.clamp(1, 6)),
+      kind if kind.depth() > Self::MAX_DEPTH => kind.with_depth(Self::MAX_DEPTH),
       kind => kind,
     }
   }
 
   /// Whether a paragraph of this kind goes on from one of `other` as one run: a list, a quote, a block of code.
-  /// The items of a checklist are one run, checked or not.
+  /// The items of a checklist are one run, checked or not; the items of a numbered list whatever their `start`;
+  /// an item of a list in an item, and the item after it, go on the list it is in; a line after a line break
+  /// goes on its paragraph.
   pub fn continues(self, other: Self) -> bool {
     match (self.canonical(), other.canonical()) {
-      (Self::Checklist { .. }, Self::Checklist { .. }) => true,
+      (Self::Line, _) => true,
+      (kind, other) if kind.is_item() && other.is_item() && (kind.depth() > 0 || other.depth() > 0) => true,
+      (Self::Checklist { .. }, Self::Checklist { .. }) | (Self::Ordered { .. }, Self::Ordered { .. }) => true,
       (kind, other) => kind == other,
     }
   }
 
   /// Whether this is a paragraph of the same sort as `other`, what a tool shows on: a heading of its level, an
-  /// item of a checklist checked or not, a line of code in any language.
+  /// item of a list of its sort however deep, of a checklist checked or not, a line of code in any language.
   pub fn is_like(self, other: Self) -> bool {
     match (self.canonical(), other.canonical()) {
-      (Self::Checklist { .. }, Self::Checklist { .. }) | (Self::Code { .. }, Self::Code { .. }) => true,
+      (Self::Bullet { .. }, Self::Bullet { .. })
+      | (Self::Ordered { .. }, Self::Ordered { .. })
+      | (Self::Checklist { .. }, Self::Checklist { .. })
+      | (Self::Code { .. }, Self::Code { .. }) => true,
       (kind, other) => kind == other,
     }
   }
@@ -97,7 +157,7 @@ impl ParagraphKind {
   /// what follows a divider is body text.
   pub(crate) fn split_off(self) -> Self {
     match self {
-      Self::Checklist { .. } => Self::Checklist { checked: false },
+      Self::Checklist { depth, .. } => Self::Checklist { checked: false, depth },
       Self::Divider => Self::Body,
       kind => kind,
     }
@@ -485,13 +545,15 @@ impl ParagraphStyles {
     match kind.canonical() {
       ParagraphKind::Body => self.body = style,
       ParagraphKind::Heading(level) => self.headings[usize::from(level) - 1] = style,
-      ParagraphKind::Bullet => self.bullet = style,
-      ParagraphKind::Ordered => self.ordered = style,
+      ParagraphKind::Bullet { .. } => self.bullet = style,
+      ParagraphKind::Ordered { .. } => self.ordered = style,
       ParagraphKind::Quote => self.quote = style,
       ParagraphKind::Code { .. } => self.code = style,
-      ParagraphKind::Checklist { checked: false } => self.checklist = style,
-      ParagraphKind::Checklist { checked: true } => self.checked = Some(style),
+      ParagraphKind::Checklist { checked: false, .. } => self.checklist = style,
+      ParagraphKind::Checklist { checked: true, .. } => self.checked = Some(style),
       ParagraphKind::Divider => self.divider = style,
+      // A line is drawn as the paragraph it goes on.
+      ParagraphKind::Line => {}
     }
     self
   }
@@ -501,13 +563,15 @@ impl ParagraphStyles {
     match kind.canonical() {
       ParagraphKind::Body => &self.body,
       ParagraphKind::Heading(level) => &self.headings[usize::from(level) - 1],
-      ParagraphKind::Bullet => &self.bullet,
-      ParagraphKind::Ordered => &self.ordered,
+      ParagraphKind::Bullet { .. } => &self.bullet,
+      ParagraphKind::Ordered { .. } => &self.ordered,
       ParagraphKind::Quote => &self.quote,
       ParagraphKind::Code { .. } => &self.code,
-      ParagraphKind::Checklist { checked: false } => &self.checklist,
-      ParagraphKind::Checklist { checked: true } => self.checked.as_ref().unwrap_or(&self.checklist),
+      ParagraphKind::Checklist { checked: false, .. } => &self.checklist,
+      ParagraphKind::Checklist { checked: true, .. } => self.checked.as_ref().unwrap_or(&self.checklist),
       ParagraphKind::Divider => &self.divider,
+      // A line by itself, at the start of the text, is body text.
+      ParagraphKind::Line => &self.body,
     }
   }
 }

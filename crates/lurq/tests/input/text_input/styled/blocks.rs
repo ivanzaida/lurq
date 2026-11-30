@@ -22,8 +22,14 @@ const FILL: Color = Color::new(40, 40, 200, 255);
 const EDGE: Color = Color::new(200, 40, 40, 255);
 const LINE: Color = Color::new(30, 160, 30, 255);
 
-const DONE: ParagraphKind = Checklist { checked: true };
-const TODO: ParagraphKind = Checklist { checked: false };
+const DONE: ParagraphKind = Checklist {
+  checked: true,
+  depth: 0,
+};
+const TODO: ParagraphKind = Checklist {
+  checked: false,
+  depth: 0,
+};
 
 fn looks() -> ParagraphStyles {
   let check = ParagraphMarker::Check {
@@ -38,9 +44,9 @@ fn looks() -> ParagraphStyles {
   };
   ParagraphStyles::new()
     .gap(GAP)
-    .with(Bullet, ParagraphStyle::new().indent(24.0).item_gap(4.0))
+    .with(Bullet { depth: 0 }, ParagraphStyle::new().indent(24.0).item_gap(4.0))
     .with(
-      Ordered,
+      Ordered { depth: 0, start: 1 },
       ParagraphStyle::new()
         .indent(40.0)
         .marker(ParagraphMarker::Number {
@@ -109,7 +115,7 @@ fn boxes(snapshot: &RenderSnapshot) -> Vec<(f32, f32, bool)> {
 
 #[test]
 fn styled_items_of_a_list_stand_closer_than_the_blocks_round_them() {
-  let (editor, _) = document("a\nb\nc\nd", vec![Body, Bullet, Bullet, Body]);
+  let (editor, _) = document("a\nb\nc\nd", vec![Body, Bullet { depth: 0 }, Bullet { depth: 0 }, Body]);
   let pitch = |from: usize, to: usize| top(&editor, to) - top(&editor, from);
   assert!(near(pitch(0, 2), ROW + GAP), "{}", pitch(0, 2));
   assert!(near(pitch(2, 4), ROW + 4.0), "between two items: {}", pitch(2, 4));
@@ -139,7 +145,7 @@ fn styled_a_run_keeps_room_above_and_under_it_inside_its_bar() {
 
 #[test]
 fn styled_a_number_in_a_type_of_its_own_stands_on_the_items_baseline() {
-  let (mut editor, _) = document("ab", vec![Ordered]);
+  let (mut editor, _) = document("ab", vec![Ordered { depth: 0, start: 1 }]);
   let snapshot = editor.render();
   let number = snapshot
     .glyphs
@@ -253,16 +259,30 @@ fn styled_a_divider_is_put_in_after_the_caret_paragraph_as_one_undo_step() {
 
 #[test]
 fn styled_a_marks_padding_moves_the_text_beside_it() {
+  let code = vec![span(2..4, SpanStyle::new().code())];
+  let after = |editor: &Editor| editor.controller.caret_point(5).unwrap().x;
+  let plain = Editor::new("x ab cd", code.clone());
+  let mut marks = ThemeTextMarks::default();
+  marks.code.padding = 5.0;
+  let padded = Editor::with("x ab cd", code.clone(), move |input| input.text_marks(marks.clone()));
+  assert!(
+    near(after(&padded) - after(&plain), 10.0),
+    "the room before and after the code: {}",
+    after(&padded) - after(&plain)
+  );
+  // Code that starts a row hangs the room before it into the margin, as a document draws it: its text starts
+  // where a row's text does.
   let code = vec![span(0..2, SpanStyle::new().code())];
-  let after = |editor: &Editor| editor.controller.caret_point(3).unwrap().x;
+  let start = |editor: &Editor| editor.controller.caret_point(0).unwrap().x;
   let plain = Editor::new("ab cd", code.clone());
   let mut marks = ThemeTextMarks::default();
   marks.code.padding = 5.0;
   let padded = Editor::with("ab cd", code, move |input| input.text_marks(marks.clone()));
   assert!(
-    near(after(&padded) - after(&plain), 10.0),
-    "the room before and after the code: {}",
-    after(&padded) - after(&plain)
+    near(start(&padded), start(&plain)),
+    "{} and {}",
+    start(&padded),
+    start(&plain)
   );
 }
 

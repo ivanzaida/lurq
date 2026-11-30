@@ -156,7 +156,10 @@ fn styled_a_paste_with_markdown_beside_its_text_comes_with_its_marks_and_kinds()
     now.text,
     "First\nRelease notes\nBackdrop blur follows clips.\nFaster shaping\nFewer passes\nLast"
   );
-  assert_eq!(now.paragraphs, [Body, Heading(2), Body, Bullet, Bullet, Body]);
+  assert_eq!(
+    now.paragraphs,
+    [Body, Heading(2), Body, Bullet { depth: 0 }, Bullet { depth: 0 }, Body]
+  );
   let bold_at = "First\nRelease notes\nBackdrop blur ".len();
   assert_eq!(now.spans, vec![span(bold_at..bold_at + "follows clips".len(), bold())]);
   editor.shortcut("z", "KeyZ", false);
@@ -191,7 +194,7 @@ fn styled_a_pasted_paragraph_goes_into_the_line_it_is_put_in() {
   );
   let now = document(&editor);
   assert_eq!(now.text, "abx\ny\nzcd");
-  assert_eq!(now.paragraphs, [Body, Quote, Bullet]);
+  assert_eq!(now.paragraphs, [Body, Quote, Bullet { depth: 0 }]);
 
   // A line that holds nothing else takes the kind of the one paragraph pasted into it.
   let (mut editor, _) = opened(&RichText::plain(""), true);
@@ -215,7 +218,12 @@ fn styled_a_pasted_text_that_reads_as_markdown_with_block_marks_is_markdown() {
   assert_eq!(now.text, "Plan\nShip it\nRest\nLater");
   assert_eq!(
     now.paragraphs,
-    [Heading(1), ParagraphKind::Ordered, ParagraphKind::Ordered, Quote]
+    [
+      Heading(1),
+      ParagraphKind::Ordered { depth: 0, start: 1 },
+      ParagraphKind::Ordered { depth: 0, start: 1 },
+      Quote
+    ]
   );
   assert_eq!(now.spans, vec![span(10..12, bold())]);
 
@@ -295,7 +303,10 @@ fn styled_what_is_copied_from_the_input_is_pasted_with_its_formatting_by_the_sho
     .key_down_with_meta("v".into(), "KeyV".into(), false, ctrl, false, !ctrl);
   let now = document(&editor);
   assert!(now.text.ends_with("Fewer passes\nRelease notes"), "{:?}", now.text);
-  assert_eq!(now.paragraphs, [Heading(2), Body, Bullet, Bullet, Heading(2)]);
+  assert_eq!(
+    now.paragraphs,
+    [Heading(2), Body, Bullet { depth: 0 }, Bullet { depth: 0 }, Heading(2)]
+  );
 
   // What another program copied has no Markdown beside it: it is pasted as text.
   assert!(clipboard.write_text("another"));

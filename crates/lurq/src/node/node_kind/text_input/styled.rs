@@ -541,11 +541,21 @@ impl TextInputState {
     };
     let kind = kind.canonical();
     let (range, _) = self.selected_paragraph_range();
-    if kinds[range.clone()].iter().all(|held| *held == kind) {
+    // An item made an item of another list stays as deep as it was.
+    let made = |held: ParagraphKind| {
+      if kind.is_item() && held.is_item() && kind.depth() == 0 {
+        kind.with_depth(held.depth())
+      } else {
+        kind
+      }
+    };
+    if kinds[range.clone()].iter().all(|held| *held == made(*held)) {
       return false;
     }
     let mut changed = kinds.to_vec();
-    changed[range.clone()].fill(kind);
+    for held in &mut changed[range.clone()] {
+      *held = made(*held);
+    }
     self.push_undo_snapshot();
     self.write_paragraphs(changed);
     if let Some(spans) = self.current_spans() {
@@ -998,6 +1008,42 @@ impl TextInputState {
 
   /// Checks the items of a checklist the selection touches, or unchecks them where they all are checked, as one
   /// undo step. `false` where it touches none.
+  /// Moves the items of lists the selection touches (the one the caret is in with nothing selected) `by` lists in,
+  /// or out where it is less than none, as one undo step: an item goes at most one list deeper than the item
+  /// before it, and never less deep than the outermost list. `false` where none moves.
+  pub(crate) fn shift_selected_items(&self, by: i8) -> bool {
+    let Some(kinds) = self.current_paragraphs() else {
+      return false;
+    };
+    let (range, _) = self.selected_paragraph_range();
+    let range = range.start.min(kinds.len())..range.end.min(kinds.len());
+    let mut changed = kinds.to_vec();
+    for index in range.clone() {
+      let held = changed[index];
+      if !held.is_item() {
+        continue;
+      }
+      // The deepest it may go: one list in from the item before it.
+      let deepest = index
+        .checked_sub(1)
+        .map(|before| changed[before])
+        .filter(|before| before.is_item())
+        .map_or(0, |before| before.depth().saturating_add(1));
+      let depth = (i16::from(held.depth()) + i16::from(by)).clamp(0, i16::from(deepest.min(ParagraphKind::MAX_DEPTH)));
+      changed[index] = held.with_depth(u8::try_from(depth).unwrap_or(0));
+    }
+    if changed == *kinds {
+      return false;
+    }
+    self.push_undo_snapshot();
+    self.write_paragraphs(changed);
+    if let Some(spans) = self.current_spans() {
+      self.commit_spans(spans.to_vec(), StyledEdit::Paragraphs { range });
+    }
+    self.mark_layout_dirty();
+    true
+  }
+
   pub(crate) fn toggle_selected_checks(&self) -> bool {
     let (range, _) = self.selected_paragraph_range();
     self.toggle_checks(range)
@@ -1018,10 +1064,13 @@ impl TextInputState {
     }
     let checked = !items
       .iter()
-      .all(|index| kinds[*index] == ParagraphKind::Checklist { checked: true });
+      .all(|index| matches!(kinds[*index], ParagraphKind::Checklist { checked: true, .. }));
     let mut changed = kinds.to_vec();
     for index in items {
-      changed[index] = ParagraphKind::Checklist { checked };
+      changed[index] = ParagraphKind::Checklist {
+        checked,
+        depth: kinds[index].depth(),
+      };
     }
     self.push_undo_snapshot();
     self.write_paragraphs(changed);

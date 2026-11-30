@@ -49,7 +49,10 @@ impl LayoutEngine {
           underline: resolved.underline,
           strikethrough: resolved.strikethrough,
         },
-        chip: Default::default(),
+        chip: TokenChip {
+          hangs: true,
+          ..TokenChip::default()
+        },
       }
     };
     let Some((kinds, looks)) = state.paragraph_display().filter(|_| kinds_drawn) else {
@@ -80,7 +83,9 @@ impl LayoutEngine {
 
   /// The format of each of `count` paragraphs: its kind's type over `base`
   /// with its color resolved, its indent, the room before it and its marker,
-  /// a numbered item's number counted within its run of items.
+  /// a numbered item's number counted within its list. An item of a list in
+  /// an item stands where the text of that item does, and a line after a line
+  /// break is drawn as its paragraph, with no marker and no room before it.
   fn paragraph_formats(
     &self,
     kinds: &[ParagraphKind],
@@ -90,14 +95,49 @@ impl LayoutEngine {
   ) -> Vec<ParagraphFormat> {
     let palette = self.palette.borrow();
     let finite = |value: f32| if value.is_finite() { value.max(0.0) } else { 0.0 };
-    let mut number = 0;
     let mut formats: Vec<ParagraphFormat> = Vec::with_capacity(count);
     let mut before = None;
+    // Of the lists the items so far stand in, from the outermost: where an item's text starts, and the number of
+    // its last item where it is a numbered one.
+    let mut lists: Vec<(f32, Option<u32>)> = Vec::new();
     for index in 0..count {
       let kind = kinds.get(index).copied().unwrap_or_default();
+      // A line goes on its paragraph: drawn as it is, with no marker, no band and no room before it.
+      if kind == ParagraphKind::Line
+        && let Some(last) = formats.last()
+      {
+        let mut line = last.clone();
+        line.marker = ParagraphMark::None;
+        line.header = None;
+        line.gap_before = 0.0;
+        line.continues = true;
+        formats.push(line);
+        continue;
+      }
       let continues = std::mem::replace(&mut before, Some(kind)).is_some_and(|before| kind.continues(before));
       let look = looks.of(kind);
-      number = if kind == ParagraphKind::Ordered { number + 1 } else { 0 };
+      // An item stands where the text of the item of the list it is in starts, and is numbered in its own list.
+      let mut outer = 0.0;
+      let mut number = 0;
+      if kind.is_item() {
+        let depth = usize::from(kind.depth()).min(lists.len());
+        lists.truncate(depth + 1);
+        outer = depth.checked_sub(1).map_or(0.0, |parent| lists[parent].0);
+        let counted = match kind {
+          ParagraphKind::Ordered { start, .. } => Some(
+            lists
+              .get(depth)
+              .and_then(|(_, last)| *last)
+              .map_or(start, |last| last.saturating_add(1)),
+          ),
+          _ => None,
+        };
+        number = counted.unwrap_or(0);
+        lists.truncate(depth);
+        lists.push((outer + finite(look.indent), counted));
+      } else {
+        lists.clear();
+      }
       let mut text = look.text(base);
       if let Some(color) = look.color.as_ref().and_then(|color| color.resolve(&palette)) {
         text.color = color;
@@ -130,7 +170,7 @@ impl LayoutEngine {
           icon,
         } => {
           let size = finite(*size);
-          let checked = matches!(kind, ParagraphKind::Checklist { checked: true }).then(|| {
+          let checked = matches!(kind, ParagraphKind::Checklist { checked: true, .. }).then(|| {
             let icon = icon.as_ref().map(|icon| {
               let style = TextStyle {
                 font_family: icon.family.clone(),
@@ -211,7 +251,7 @@ impl LayoutEngine {
         header,
         marker_text: look.marker_text(&text),
         base: text,
-        indent: finite(look.indent),
+        indent: outer + finite(look.indent),
         gap_before,
         padding: (finite(look.padding_top), finite(look.padding_bottom)),
         marker,
@@ -249,6 +289,7 @@ fn with_objects<'a>(
       chip: TokenChip {
         atomic: true,
         object: Some((size.width, size.height)),
+        block: object.kind == crate::components::InlineObjectKind::Markdown,
         ..TokenChip::default()
       },
     }

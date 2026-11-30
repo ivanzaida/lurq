@@ -67,7 +67,7 @@ fn a_picture_with_a_width_alone_on_its_line_is_a_paragraph_of_it() {
   // Markdown reads a tag alone on its line as a block of HTML.
   let document = read("Before.\n\n<img src=\"lake.jpg\" alt=\"\" width=\"480\">\n\n- <img src='hill.png' width=64 />");
   assert_eq!(document.text, format!("Before.\n{O}\n{O}"));
-  assert_eq!(document.paragraphs, [Body, Body, Bullet]);
+  assert_eq!(document.paragraphs, [Body, Body, Bullet { depth: 0 }]);
   assert_eq!(
     document.objects,
     [object(8, "lake.jpg").width(480), object(12, "hill.png").width(64)]
@@ -75,10 +75,16 @@ fn a_picture_with_a_width_alone_on_its_line_is_a_paragraph_of_it() {
 }
 
 #[test]
-fn a_tag_that_is_no_image_and_an_image_with_no_source_are_left_out() {
-  let document = RichText::from_markdown("a <span>b</span> <img alt=\"nothing\"> c");
-  assert_eq!(document.text, "a b  c");
+fn a_tag_that_is_no_image_and_an_image_with_no_source_are_kept_as_written() {
+  let document = read("a <span>b</span> <img alt=\"nothing\"> c");
+  assert_eq!(document.text, "a <span>b</span> <img alt=\"nothing\"> c");
   assert!(document.objects.is_empty());
+  assert!(
+    document
+      .spans
+      .iter()
+      .all(|span| span.style.code_form == crate::components::CodeForm::Source)
+  );
 }
 
 #[test]
@@ -105,7 +111,10 @@ fn a_picture_keeps_the_marks_and_the_link_it_stands_in() {
 #[test]
 fn the_kind_of_a_paragraph_holds_for_its_pictures() {
   let document = read("## Title ![mark](m.png)\n\n- ![one](1.png) first\n- second\n\n> ![q](q.png)");
-  assert_eq!(document.paragraphs, [Heading(2), Bullet, Bullet, Quote]);
+  assert_eq!(
+    document.paragraphs,
+    [Heading(2), Bullet { depth: 0 }, Bullet { depth: 0 }, Quote]
+  );
   assert_eq!(document.objects.len(), 3);
   assert_eq!(
     document.to_markdown(),
