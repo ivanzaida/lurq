@@ -446,7 +446,7 @@ fn sidebar(ctx: &mut Ctx, state: &Shell, open: &OpenTabs, current: &str) -> Elem
         .href(page.path)
         .selected(page.path == current)
         // The middle button, or a press with Ctrl: in a tab of its own.
-        .on_open_aside(move || aside.open(path));
+        .on_open_aside(move |_| aside.open(path));
       if let Some(name) = page.icon {
         item = item.icon(name);
       }

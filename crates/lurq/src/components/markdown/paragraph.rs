@@ -88,6 +88,8 @@ pub(super) struct LinkSession {
   presenter: Option<MarkdownLinkPresenter>,
   on_link_select: Option<MarkdownLinkCallback>,
   on_link_activate: Option<MarkdownLinkActivator>,
+  /// What a link asked for beside what is open does.
+  on_link_open_aside: Option<MarkdownLinkActivator>,
   #[cfg(feature = "router")]
   navigator: Option<crate::router::Navigator>,
   hover: TooltipHover,
@@ -126,6 +128,7 @@ impl LinkSession {
       presenter,
       on_link_select,
       on_link_activate,
+      on_link_open_aside: None,
       #[cfg(feature = "router")]
       navigator,
       hover,
@@ -159,6 +162,13 @@ impl LinkSession {
   pub(super) fn with_fills(mut self, code: Option<TextHighlight>, kbd: Option<TextHighlight>) -> Self {
     self.code_fill = code;
     self.kbd_fill = kbd;
+    self
+  }
+
+  /// What a link asked for beside what is open does:
+  /// [`MarkdownProps::on_link_open_aside`](super::MarkdownProps::on_link_open_aside).
+  pub(super) fn with_open_aside(mut self, aside: Option<MarkdownLinkActivator>) -> Self {
+    self.on_link_open_aside = aside;
     self
   }
 
@@ -243,12 +253,21 @@ impl LinkSession {
   fn activation_handler(&self, link: MarkdownLink) -> EventHandler<MouseEvent> {
     let on_link_activate = self.on_link_activate.clone();
     let on_link_select = self.on_link_select.clone();
+    let on_link_open_aside = self.on_link_open_aside.clone();
     let jump = self.jump.clone();
     #[cfg(feature = "router")]
     let navigator = self.navigator.clone();
     EventHandler::new(move |event: &MouseEvent| {
       if let Some(on_link_activate) = &on_link_activate {
         on_link_activate(&link, event);
+      }
+      // Asked for beside what is open: a middle click, or a click or Enter with the platform's key held.
+      if let Some(aside) = &on_link_open_aside
+        && (event.button == MouseButton::Middle || crate::ui::shared::command_held(event))
+      {
+        event.prevent_default();
+        aside(&link, event);
+        return;
       }
       if event.button != MouseButton::Left {
         return;
@@ -279,7 +298,7 @@ impl LinkSession {
   fn follows(&self, node: Node, link: MarkdownLink) -> Node {
     let activate = self.activation_handler(link);
     let node = node.on_click(activate.clone());
-    if self.on_link_activate.is_none() {
+    if self.on_link_activate.is_none() && self.on_link_open_aside.is_none() {
       return node;
     }
     node

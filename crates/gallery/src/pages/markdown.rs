@@ -412,6 +412,12 @@ impl Component for MarkdownPage {
         "A link was followed; a footnote's reference goes to its footnote on its own.",
       ),
       (
+        "on_link_open_aside",
+        "impl Fn(&MarkdownLink, &MouseEvent)",
+        "",
+        "A link asked for beside what is open, with the press: a middle click, or Ctrl (Cmd on macOS) with a click or          Enter. It is not followed; shift asks for a tab that is switched to.",
+      ),
+      (
         "code_blocks",
         "impl Fn(CodeBlock, &MarkdownCode) -> CodeBlock",
         "",

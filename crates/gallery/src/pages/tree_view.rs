@@ -570,6 +570,12 @@ impl Component for TreeViewPage {
         "Told of the row a double press or Enter activates. A row that opens opens or closes as well.",
       ),
       (
+        "on_open_aside",
+        "impl Fn(&T, &MouseEvent)",
+        "",
+        "Told of a row asked for beside what is open, with the press: the middle button, or Ctrl (Cmd on macOS) with          a press or Enter in a tree of one selected row. It neither selects nor activates the row; shift asks for a          tab that is switched to.",
+      ),
+      (
         "on_open_change",
         "impl Fn(&T, bool)",
         "",

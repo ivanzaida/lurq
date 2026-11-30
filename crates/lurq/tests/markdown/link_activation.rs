@@ -456,3 +456,47 @@ fn markdown_middle_click_without_on_link_activate_does_nothing() {
   pointer_click(&mut tree, first.x + 3.0, first.y + 3.0, MouseButton::Left);
   assert_eq!(*clicks.lock().unwrap(), 1);
 }
+
+#[test]
+fn a_link_asked_for_aside_is_told_with_its_press_and_not_followed() {
+  let (asked, record) = recorder();
+  let selected = Arc::new(Mutex::new(Vec::new()));
+  let on_select = {
+    let selected = selected.clone();
+    move |link: &MarkdownLink| selected.lock().unwrap().push(link.destination().to_owned())
+  };
+  let (_app, mut tree) = mount(
+    MarkdownProps::new(TWO_LINKS)
+      .on_link_select(on_select)
+      .on_link_open_aside(record)
+      .width(500.0),
+  );
+  let first = bounds_of(&mut tree, "first");
+  let (x, y) = (first.x + 3.0, first.y + 3.0);
+  let mac = cfg!(any(target_os = "macos", target_os = "ios"));
+
+  // A middle click, then a click with the platform's key, then with Shift too (#275).
+  pointer_click(&mut tree, x, y, MouseButton::Middle);
+  for shift in [false, true] {
+    tree.mouse_down_with_meta(x, y, MouseButton::Left, shift, !mac, false, mac);
+    tree.mouse_up_with_meta(x, y, MouseButton::Left, shift, !mac, false, mac);
+  }
+  let told: Vec<(MouseButton, bool)> = taken(&asked).iter().map(|press| (press.button, press.shift)).collect();
+  assert_eq!(
+    told,
+    [
+      (MouseButton::Middle, false),
+      (MouseButton::Left, false),
+      (MouseButton::Left, true)
+    ]
+  );
+  assert!(
+    selected.lock().unwrap().is_empty(),
+    "a link asked for aside is not followed"
+  );
+
+  // A plain click follows it, as before.
+  pointer_click(&mut tree, x, y, MouseButton::Left);
+  assert!(taken(&asked).is_empty());
+  assert_eq!(*selected.lock().unwrap(), ["/first"]);
+}

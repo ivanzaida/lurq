@@ -187,6 +187,8 @@ names!(SidebarHeadingVariant {
 pub type SidebarRenderer = Arc<dyn Fn(SidebarView) -> Element + Send + Sync>;
 
 type Handler = Arc<dyn Fn() + Send + Sync>;
+/// What asking for an item beside what is open runs, given the press.
+type Aside = Arc<dyn Fn(&MouseEvent) + Send + Sync>;
 
 /// Whether the window is too narrow for a sidebar beside the page: narrower than the `md` breakpoint.
 fn window_is_narrow() -> bool {
@@ -225,7 +227,7 @@ pub struct SidebarItem {
   disabled: bool,
   default_open: Option<bool>,
   on_select: Vec<Handler>,
-  on_open_aside: Vec<Handler>,
+  on_open_aside: Vec<EventHandler<MouseEvent>>,
   href: Option<Arc<str>>,
   children: Vec<SidebarItem>,
   forced: Option<Interaction>,
@@ -308,9 +310,11 @@ impl SidebarItem {
   /// Called when a person asks for it beside what is open, in place of going to it: a press of the middle button on
   /// it, or a press with Ctrl held (Cmd on macOS). An app with tabs opens it in a new one. Such a press does not
   /// choose the item: [`on_select`](Self::on_select) is not called, its path is not gone to, its nested items stay
-  /// as they are and the sidebar over the page stays open. A second handler is called after the first.
-  pub fn on_open_aside(mut self, handler: impl Fn() + Send + Sync + 'static) -> Self {
-    self.on_open_aside.push(Arc::new(handler));
+  /// as they are and the sidebar over the page stays open. It is given the press, whose `shift` asks for a tab that
+  /// is switched to, as [`ListItem::on_open_aside`](super::ListItem::on_open_aside) is. A second handler is called
+  /// after the first.
+  pub fn on_open_aside(mut self, handler: impl IntoMouseEventHandler) -> Self {
+    self.on_open_aside.push(handler.into_event_handler());
     self
   }
 
@@ -1160,15 +1164,15 @@ impl Build<'_> {
     }
     let choose = self.choose(item);
     // Asked for beside what is open: the middle button, or a press with the platform's key held.
-    let aside: Option<Handler> = (!item.disabled && !item.on_open_aside.is_empty()).then(|| {
+    let aside: Option<Aside> = (!item.disabled && !item.on_open_aside.is_empty()).then(|| {
       let handlers = item.on_open_aside.clone();
-      Arc::new(move || handlers.iter().for_each(|handler| handler())) as Handler
+      Arc::new(move |event: &MouseEvent| handlers.iter().for_each(|handler| handler.call(event))) as Aside
     });
     if let Some(aside) = &aside {
       let aside = aside.clone();
       button = button.on_mouse_click(MouseButton::Middle, move |event: MouseEvent| {
         event.stop_propagation();
-        aside();
+        aside(&event);
       });
     }
     let mut menu = None;
@@ -1201,7 +1205,7 @@ impl Build<'_> {
         button = button
           .on_click(move |event: MouseEvent| {
             if let Some(aside) = aside.as_ref().filter(|_| command_held(&event)) {
-              return aside();
+              return aside(&event);
             }
             press.update(|open| *open = !*open);
             if let Some(choose) = &choose {
@@ -1214,7 +1218,7 @@ impl Build<'_> {
     } else if choose.is_some() || aside.is_some() {
       button = button.on_click(move |event: MouseEvent| {
         if let Some(aside) = aside.as_ref().filter(|_| command_held(&event)) {
-          return aside();
+          return aside(&event);
         }
         if let Some(choose) = &choose {
           choose();

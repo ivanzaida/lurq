@@ -156,7 +156,7 @@ mod selection;
 mod selection_marquee;
 mod separator;
 mod settings_card;
-mod shared;
+pub(crate) mod shared;
 mod sheet;
 mod shortcut_recorder;
 mod sidebar;
