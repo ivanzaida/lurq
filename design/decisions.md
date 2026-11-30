@@ -11,6 +11,30 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-11-30
 
+### What `RichText` cannot hold is kept as it is written (issue #280)
+
+- **Question.** `RichText::from_markdown(source).to_markdown()` still changed a stored document: a hard line break,
+  nested lists, an ordered list's start, an item of several blocks, a heading, a list, code or a table in a quote or
+  an item, a footnote, an admonition, `<details>`, math, `<kbd>`, inline HTML, link and image titles (issue #280).
+- **Decision (Ivan).** Fix it ("фікси"), after the plan: first nothing is lost, then nested lists made editable.
+- **Decided by Claude in the work, to be confirmed.**
+  - *Every block is checked.* A top-level block is read into the editor's flat paragraphs only where what that
+    writes back parses as the same block; any other is kept as it is written, an `InlineObjectKind::Markdown`
+    object of its own paragraph, as a table is since 0.80. The whole document is checked the same way after, so
+    two blocks that would run into one (two lists) are kept too. "The same" is Ivan's measure from the issue: a
+    soft break and a space, neighbouring text, an indented and a fenced block with no language, the line end after
+    HTML, and an image tag's attributes in any order.
+  - *What stays editable text.* A link's title (`SpanStyle::link_title`) and a picture's (`InlineObject::title`).
+    Math (`$x$`) and `<kbd>` are inline code of their own form (`SpanStyle::code_form`, `CodeForm::Math`/`Kbd`),
+    drawn as code and written back as they were. An inline HTML tag, a footnote reference and `<br>` are code of
+    the form `CodeForm::Source`, shown as they are written and written back verbatim.
+  - *What is kept whole for now.* A paragraph with a hard break, a nested list (and checklist), a list that starts
+    at another number, an item of several blocks, a quote that holds more than paragraphs, a note, `<details>`,
+    `$$`, a footnote definition. Making nested lists, list starts and hard breaks editable is the second step.
+  - *`RichText::keeps(source)`* says whether the round trip reads the same, for an app to open a document read
+    only where it does not.
+- **State.** Built on `fix/issue-280`.
+
 ### Opening beside on a tree's rows, a sidebar item with its press, and a document's links
 
 - **Question.** `on_open_aside` (a middle press or Ctrl/Cmd+press opens a place beside what is open, as a browser's

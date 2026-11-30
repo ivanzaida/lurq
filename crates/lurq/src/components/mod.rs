@@ -111,7 +111,7 @@ pub use stack_outlet::{
 };
 #[cfg(feature = "markdown")]
 pub use styled_text::{
-  HeaderLabel, InlineObject, InlineObjectKind, LinkClick, MarkPresence, ParagraphHeader, ParagraphKind,
+  CodeForm, HeaderLabel, InlineObject, InlineObjectKind, LinkClick, MarkPresence, ParagraphHeader, ParagraphKind,
   ParagraphMarker, ParagraphStyle, ParagraphStyles, RichText, SelectionStyle, SpanStyle, StyledChange, StyledEdit,
   StyledSpan, StyledText, TextMark, WikiLink,
 };

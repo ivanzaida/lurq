@@ -253,16 +253,30 @@ fn styled_a_divider_is_put_in_after_the_caret_paragraph_as_one_undo_step() {
 
 #[test]
 fn styled_a_marks_padding_moves_the_text_beside_it() {
+  let code = vec![span(2..4, SpanStyle::new().code())];
+  let after = |editor: &Editor| editor.controller.caret_point(5).unwrap().x;
+  let plain = Editor::new("x ab cd", code.clone());
+  let mut marks = ThemeTextMarks::default();
+  marks.code.padding = 5.0;
+  let padded = Editor::with("x ab cd", code.clone(), move |input| input.text_marks(marks.clone()));
+  assert!(
+    near(after(&padded) - after(&plain), 10.0),
+    "the room before and after the code: {}",
+    after(&padded) - after(&plain)
+  );
+  // Code that starts a row hangs the room before it into the margin, as a document draws it: its text starts
+  // where a row's text does.
   let code = vec![span(0..2, SpanStyle::new().code())];
-  let after = |editor: &Editor| editor.controller.caret_point(3).unwrap().x;
+  let start = |editor: &Editor| editor.controller.caret_point(0).unwrap().x;
   let plain = Editor::new("ab cd", code.clone());
   let mut marks = ThemeTextMarks::default();
   marks.code.padding = 5.0;
   let padded = Editor::with("ab cd", code, move |input| input.text_marks(marks.clone()));
   assert!(
-    near(after(&padded) - after(&plain), 10.0),
-    "the room before and after the code: {}",
-    after(&padded) - after(&plain)
+    near(start(&padded), start(&plain)),
+    "{} and {}",
+    start(&padded),
+    start(&plain)
   );
 }
 

@@ -75,10 +75,16 @@ fn a_picture_with_a_width_alone_on_its_line_is_a_paragraph_of_it() {
 }
 
 #[test]
-fn a_tag_that_is_no_image_and_an_image_with_no_source_are_left_out() {
-  let document = RichText::from_markdown("a <span>b</span> <img alt=\"nothing\"> c");
-  assert_eq!(document.text, "a b  c");
+fn a_tag_that_is_no_image_and_an_image_with_no_source_are_kept_as_written() {
+  let document = read("a <span>b</span> <img alt=\"nothing\"> c");
+  assert_eq!(document.text, "a <span>b</span> <img alt=\"nothing\"> c");
   assert!(document.objects.is_empty());
+  assert!(
+    document
+      .spans
+      .iter()
+      .all(|span| span.style.code_form == crate::components::CodeForm::Source)
+  );
 }
 
 #[test]

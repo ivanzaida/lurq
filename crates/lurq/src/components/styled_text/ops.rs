@@ -72,6 +72,9 @@ pub(crate) fn restyle(
     if changed.link != style.link && changed.wiki == style.wiki {
       changed.wiki = None;
     }
+    if changed.link != style.link && changed.link_title == style.link_title {
+      changed.link_title = None;
+    }
     out.push(StyledSpan::new(inside.clone(), changed));
     out.push(StyledSpan::new(inside.end..run.end, style));
   }
@@ -152,6 +155,7 @@ pub(crate) fn insertion_style(text: &str, spans: &[StyledSpan], start: usize, en
     return after.map_or_else(SpanStyle::default, |_| SpanStyle {
       link: None,
       wiki: None,
+      link_title: None,
       ..style_at(spans, start)
     });
   }
@@ -159,6 +163,7 @@ pub(crate) fn insertion_style(text: &str, spans: &[StyledSpan], start: usize, en
   if style.link.is_some() && style_at(spans, start).link != style.link {
     style.link = None;
     style.wiki = None;
+    style.link_title = None;
   }
   style
 }
@@ -209,6 +214,10 @@ fn merge(spans: Vec<StyledSpan>) -> Vec<StyledSpan> {
   for mut span in spans {
     if span.style.link.is_none() {
       span.style.wiki = None;
+      span.style.link_title = None;
+    }
+    if !span.style.code {
+      span.style.code_form = super::CodeForm::default();
     }
     if span.range.is_empty() || span.style.is_plain() {
       continue;

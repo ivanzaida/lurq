@@ -2823,6 +2823,7 @@ fn mark_shortcut(kept: &Kept, key: &str) -> bool {
   }
   // The link of what was marked does not go on either: what follows is plain text of the marks before.
   after.link = None;
+  after.link_title = None;
   let _ = input.set_pending_style(Some(after));
   true
 }

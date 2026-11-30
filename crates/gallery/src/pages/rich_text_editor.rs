@@ -43,7 +43,10 @@ const WIKI_PAGE: &str = "## Sprint 14\n\nStart at [[/onboarding]], then read [[/
 
 /// A page with a table between its paragraphs, code in a cell and in a sentence.
 const TABLED: &str = "The services and where they listen:\n\n| Service | Port |\n|---|---|\n| `api` | 8080 |\n| `web` \
-                      | 3000 |\n\nSee `deploy/compose.yaml` (`ports`), and the table above.";
+                      | 3000 |\n\nSee `deploy/compose.yaml` (`ports`), and the table above.\n\n> [!WARNING]\n> Restart \
+                      both after a change.\n\n- Deploy\n  - build the images\n  - push them\n- Check\n\nPress \
+                      <kbd>Ctrl</kbd>+<kbd>R</kbd> to reload; the load is $n^2$ in the [services](/services \"All \
+                      services\").";
 
 /// The pages of the wiki: their titles, slugs and where they are.
 const PAGES: [(&str, &str, &str); 5] = [
@@ -920,11 +923,14 @@ impl Component for RichTextEditorPage {
           ),
         ),
         Section::new(
-          "Tables it keeps",
-          "A table, and a block of HTML that is no image, is kept as it is written: a block of its own that the \
-           editor draws as a document does and does not take apart, which Markdown writes back as it was. An edit \
-           around it keeps it. `on_caret` is told each move of the caret and change of the selection, by the mouse \
-           or a key: what a bar of the app's that floats over the selection is drawn again on.",
+          "What it keeps",
+          "A block the editor cannot hold so that it is written back the same is kept as it is written: a table, a \
+           block of HTML, a note, a list in a list, `<details>`, a footnote. It is a block of its own that the \
+           editor draws as a document does and does not take apart, which Markdown writes back as it was; an edit \
+           around it keeps it. A key, math and a link's title stay text it edits, written back as they were. \
+           `RichText::keeps(source)` says whether a document is kept whole. `on_caret` is told each move of the \
+           caret and change of the selection, by the mouse or a key: what a bar of the app's that floats over the \
+           selection is drawn again on.",
           self.frame.demo(
             8,
             tabled,
@@ -937,6 +943,9 @@ impl Component for RichTextEditorPage {
               "",
               "// What the app stores: the table as it was written.",
               "page.get().to_markdown()",
+              "",
+              "// Whether a stored document is written back the same.",
+              "RichText::keeps(&source)",
             ],
           ),
         ),

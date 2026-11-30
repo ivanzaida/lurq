@@ -49,7 +49,10 @@ impl LayoutEngine {
           underline: resolved.underline,
           strikethrough: resolved.strikethrough,
         },
-        chip: Default::default(),
+        chip: TokenChip {
+          hangs: true,
+          ..TokenChip::default()
+        },
       }
     };
     let Some((kinds, looks)) = state.paragraph_display().filter(|_| kinds_drawn) else {

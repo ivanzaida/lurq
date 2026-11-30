@@ -83,6 +83,22 @@ impl DecoratedInputLayout {
     let (left, right) = row_extent(&row.glyphs);
     let width = (right - left).max(0.0);
     let shift = 0.0;
+    // Code that starts a row hangs the room before its text into the margin, as a document draws it: the row's
+    // text starts where every other row's does, and the code's fill reaches out before it.
+    let hang = if rtl {
+      0.0
+    } else {
+      row_clusters(&row.glyphs, metrics)
+        .first()
+        .filter(|cluster| {
+          styles[cluster.glyph.metadata]
+            .checked_sub(1)
+            .and_then(|token| self.config.styles.get(token))
+            .is_some_and(|token| token.chip.hangs && !token.chip.atomic)
+        })
+        .and_then(|cluster| padding.edges.get(&cluster.range))
+        .map_or(0.0, |(before, _)| *before)
+    };
     // The caret beside a box is as high as the text's line, not as the box.
     let caret_box = (top + lift, line);
     self.append_clusters(
@@ -134,8 +150,8 @@ impl DecoratedInputLayout {
       height,
       band_top,
       band_height: row.max_ascent + row.max_descent,
-      left,
-      width,
+      left: left + hang,
+      width: width - hang,
       rtl,
       indent: 0.0,
     });

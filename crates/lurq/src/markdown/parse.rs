@@ -52,17 +52,40 @@ fn pulldown_options(read: MarkdownOptions) -> Options {
   options
 }
 
-/// Where each table of `source` is written, as [`parse_markdown_with`] reads it with `read`: the bytes from its
-/// header row to its last row, in the order of the document's [`MarkdownBlock::Table`](super::MarkdownBlock::Table)s.
-pub(crate) fn table_ranges(source: &str, read: MarkdownOptions) -> Vec<std::ops::Range<usize>> {
-  Parser::new_ext(source, pulldown_options(read))
-    .into_offset_iter()
-    .filter_map(|(event, range)| matches!(event, Event::Start(Tag::Table(_))).then_some(range))
-    .collect()
+/// `source` read as [`parse_markdown_with`] reads it with `read`, and where each of the document's blocks is
+/// written: the bytes of the source each of its [`MarkdownDocument::blocks`] was read from, one range for a block,
+/// in their order. A `<details>` element is the bytes from its opening tag to its closing one.
+pub(crate) fn parse_markdown_ranged(
+  source: &str,
+  read: MarkdownOptions,
+) -> (MarkdownDocument, Vec<std::ops::Range<usize>>) {
+  let mut parser = MarkdownParser::new();
+  let document = parser.read(source, read);
+  (document, parser.ranges)
+}
+
+/// Where each definition of a link (`[label]: destination`) of `source` is written, as [`parse_markdown_with`]
+/// reads it with `read`.
+pub(crate) fn link_definition_ranges(source: &str, read: MarkdownOptions) -> Vec<std::ops::Range<usize>> {
+  let mut parser = Parser::new_ext(source, pulldown_options(read));
+  parser.by_ref().for_each(drop);
+  let mut ranges: Vec<_> = parser
+    .reference_definitions()
+    .iter()
+    .map(|(_, definition)| definition.span.clone())
+    .collect();
+  ranges.sort_by_key(|range| range.start);
+  ranges
 }
 
 struct MarkdownParser {
   frames: Vec<Frame>,
+  /// Where the block of the document being read starts in the source, while one is.
+  top_start: Option<usize>,
+  /// Where the event being read ends in the source.
+  event_end: usize,
+  /// Where each block of the document is written.
+  ranges: Vec<std::ops::Range<usize>>,
 }
 
 enum Frame {
@@ -161,12 +184,27 @@ impl MarkdownParser {
   fn new() -> Self {
     Self {
       frames: vec![Frame::Document { blocks: Vec::new() }],
+      top_start: None,
+      event_end: 0,
+      ranges: Vec::new(),
     }
   }
 
   fn parse(mut self, source: &str, read: MarkdownOptions) -> MarkdownDocument {
-    for event in Parser::new_ext(source, pulldown_options(read)) {
+    self.read(source, read)
+  }
+
+  fn read(&mut self, source: &str, read: MarkdownOptions) -> MarkdownDocument {
+    for (event, range) in Parser::new_ext(source, pulldown_options(read)).into_offset_iter() {
+      // An event read at the document's level starts a block of it.
+      if self.frames.len() == 1 && self.top_start.is_none() {
+        self.top_start = Some(range.start);
+      }
+      self.event_end = range.end;
       self.push_event(event);
+      if self.frames.len() == 1 {
+        self.top_start = None;
+      }
     }
 
     match self.frames.pop() {
@@ -573,6 +611,15 @@ impl MarkdownParser {
   }
 
   fn push_block(&mut self, block: MarkdownBlock) {
+    if let Some(Frame::Document { .. }) = self.frames.last() {
+      // A second block of one event starts where the first ended.
+      let start = self
+        .top_start
+        .take()
+        .unwrap_or_else(|| self.ranges.last().map_or(0, |range| range.end))
+        .min(self.event_end);
+      self.ranges.push(start..self.event_end);
+    }
     match self.frames.last_mut() {
       Some(Frame::Document { blocks })
       | Some(Frame::BlockQuote { blocks })

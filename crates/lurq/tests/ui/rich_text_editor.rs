@@ -1707,7 +1707,8 @@ fn the_tools_of_a_checklist_and_a_divider_are_the_apps_to_put_on_the_bar() {
 
 #[test]
 fn a_recipe_of_inline_code_keeps_room_round_it_and_the_theme_is_kept_without_one() {
-  let document = RichText::from_markdown("`ab` cd");
+  // Code in a sentence: where it starts a row the room before it hangs into the margin instead.
+  let document = RichText::from_markdown("x `ab` cd");
   let after = |editor: &Editor| {
     let text = editor.document().text;
     editor.editor.input().caret_point(text.find("cd").unwrap()).unwrap().x
@@ -2396,4 +2397,133 @@ fn an_app_that_renders_again_on_the_release_keeps_the_click_on_a_link() {
   stage.pass();
   assert_eq!(ups.get(), 1, "the release is heard");
   assert_eq!(*opened.lock().unwrap(), ["https://lurq.dev"]);
+}
+
+/// The first glyph of each row a stage draws inside `within` (x, y, width, height), in rows from the top: its x.
+fn row_starts(stage: &mut Stage, within: (f32, f32, f32, f32)) -> Vec<f32> {
+  let snapshot = crate::support::render_pass_with_app(&mut stage.tree, &mut stage.app);
+  let (left, top, width, height) = within;
+  let mut glyphs: Vec<_> = snapshot
+    .glyphs
+    .iter()
+    .filter(|glyph| glyph.x >= left && glyph.x < left + width && glyph.y >= top && glyph.y < top + height)
+    .cloned()
+    .collect();
+  glyphs.sort_by(|a, b| a.order.cmp(&b.order));
+  let mut rows: Vec<(f32, f32)> = Vec::new();
+  for glyph in glyphs {
+    let bottom = glyph.y + glyph.height;
+    match rows.iter_mut().find(|(row, _)| (row - bottom).abs() < 4.0) {
+      Some((_, x)) => *x = x.min(glyph.x),
+      None => rows.push((bottom, glyph.x)),
+    }
+  }
+  rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+  rows.into_iter().map(|(_, x)| x).collect()
+}
+
+/// A stage with `source` in a document `width` wide, in the type and the room round code the editor has.
+fn read_in(source: &'static str, width: f32) -> Stage {
+  use lurq::{
+    app::theme::TypographyStyle,
+    components::{Markdown, MarkdownProps},
+  };
+  let mut stage = Stage::first_frame_in(coded_app(), 900.0, 300.0, move |ctx| {
+    let mut theme = ctx.theme().markdown().clone();
+    theme.box_gap = 0.0;
+    theme.inline_code.text.font_size_scale = ctx.theme().text_marks().code.font_size_scale;
+    let body = ctx.theme().typography_style(TypographyStyle::Body);
+    Column::new()
+      .size(width, 300.0)
+      .child(Markdown::mount(ctx, MarkdownProps::styled(source, body).theme(theme)))
+      .into()
+  });
+  stage.pass();
+  stage
+}
+
+/// An app whose editor has the document's room round code: 5 across.
+fn coded_app() -> App {
+  let app = App::new();
+  app
+    .theme()
+    .patch_recipe::<RichTextEditor>(|rules| rules.base(RichTextEditorPart::InlineCode, |s| s.padding_x(5.0)));
+  app
+}
+
+/// A stage with an editor of `source` `width` wide, and its controller.
+fn edited_in(source: &str, width: f32) -> (Stage, RichTextController, Signal<RichText>) {
+  let value = Signal::new(RichText::from_markdown(source));
+  let editor = RichTextController::new();
+  let (held, handle) = (value.clone(), editor.clone());
+  let mut stage = Stage::first_frame_in(coded_app(), 900.0, 300.0, move |ctx| {
+    Column::new()
+      .size(width, 300.0)
+      .child(RichTextEditor::new(held.clone()).id(ID).controller(&handle).mount(ctx))
+      .into()
+  });
+  stage.pass();
+  (stage, editor, value)
+}
+
+#[test]
+fn a_row_that_starts_with_code_starts_where_the_document_starts_it() {
+  // A word, and code too wide to stand beside it: the code starts the second row.
+  let source = "w `code_and_more`";
+  let (mut edited, editor, _) = edited_in(source, 150.0);
+  let content = edited.bounds(CONTENT);
+  let written = row_starts(&mut edited, content);
+  // The widest document that puts the code on a row of its own, as the editor does.
+  let read = (40..=150)
+    .rev()
+    .map(|width| row_starts(&mut read_in(source, width as f32), (0.0, 0.0, 900.0, 300.0)))
+    .find(|rows| rows.len() == 2)
+    .unwrap_or_default();
+  let _ = &editor;
+  assert_eq!((read.len(), written.len()), (2, 2), "the code starts a row of its own");
+  assert!(
+    close(read[1] - read[0], written[1] - written[0]),
+    "the row that starts with code starts {} after the first in the document and {} in the editor",
+    read[1] - read[0],
+    written[1] - written[0]
+  );
+}
+
+/// Where the second column of a table's first row starts after its first, among the glyphs a stage draws inside
+/// `within`.
+fn second_column(stage: &mut Stage, within: (f32, f32, f32, f32)) -> f32 {
+  let snapshot = crate::support::render_pass_with_app(&mut stage.tree, &mut stage.app);
+  let (left, top, width, height) = within;
+  let mut glyphs: Vec<_> = snapshot
+    .glyphs
+    .iter()
+    .filter(|glyph| glyph.x >= left && glyph.x < left + width && glyph.y >= top && glyph.y < top + height)
+    .cloned()
+    .collect();
+  glyphs.sort_by(|a, b| a.order.cmp(&b.order));
+  let first = glyphs.first().expect("the table is drawn").clone();
+  let row: Vec<_> = glyphs.iter().filter(|glyph| (glyph.y - first.y).abs() < 2.0).collect();
+  let next = row
+    .windows(2)
+    .find(|pair| pair[1].x - (pair[0].x + pair[0].width) > 20.0)
+    .map(|pair| pair[1].x)
+    .expect("the row has a second column");
+  next - first.x
+}
+
+#[test]
+fn a_table_in_the_editor_puts_its_columns_where_the_document_does() {
+  let source = "| Alpha | Beta |\n|---|---|\n| one | two |";
+  let (mut edited, editor, _) = edited_in(source, 400.0);
+  // The table fills the editor's line: the document is as wide.
+  let at = |byte: usize| editor.input().caret_point(byte).unwrap();
+  let line = at(lurq::components::OBJECT_CHARACTER.len_utf8()).x - at(0).x;
+  let content = edited.bounds(CONTENT);
+  let written = second_column(&mut edited, content);
+  let mut document = read_in(source, line);
+  let read = second_column(&mut document, (0.0, 0.0, 900.0, 300.0));
+  assert!(
+    close(read, written),
+    "the second column starts {read} after the first in the document ({line} wide) and {written} in the editor"
+  );
 }
