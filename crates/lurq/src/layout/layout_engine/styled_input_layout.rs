@@ -289,6 +289,7 @@ fn with_objects<'a>(
       chip: TokenChip {
         atomic: true,
         object: Some((size.width, size.height)),
+        block: object.kind == crate::components::InlineObjectKind::Markdown,
         ..TokenChip::default()
       },
     }

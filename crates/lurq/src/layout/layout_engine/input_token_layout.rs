@@ -140,6 +140,7 @@ impl LayoutEngine {
       over_selection: false,
       object: None,
       hangs: false,
+      block: false,
     };
     TokenStyle {
       range,

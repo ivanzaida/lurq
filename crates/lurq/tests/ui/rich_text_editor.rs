@@ -2648,3 +2648,50 @@ fn shift_enter_breaks_the_line_in_its_paragraph() {
     ]
   );
 }
+
+/// The bottom of each row of glyphs a stage draws inside `within`, from the top.
+fn row_bottoms(stage: &mut Stage, within: (f32, f32, f32, f32)) -> Vec<f32> {
+  let snapshot = crate::support::render_pass_with_app(&mut stage.tree, &mut stage.app);
+  let (left, top, width, height) = within;
+  let mut rows: Vec<f32> = Vec::new();
+  for glyph in snapshot
+    .glyphs
+    .iter()
+    .filter(|glyph| glyph.x >= left && glyph.x < left + width && glyph.y >= top && glyph.y < top + height)
+  {
+    let bottom = glyph.y + glyph.height;
+    if !rows.iter().any(|row| (row - bottom).abs() < 4.0) {
+      rows.push(bottom);
+    }
+  }
+  rows.sort_by(f32::total_cmp);
+  rows
+}
+
+#[test]
+fn a_block_kept_as_written_moves_what_follows_it_as_far_as_the_document_does() {
+  // How far the last paragraph is from the first, edited and read: what a block between them adds is the same.
+  let span = |source: &'static str| {
+    let (mut edited, ..) = edited_in(source, 400.0);
+    let content = edited.bounds(CONTENT);
+    let written = row_bottoms(&mut edited, content);
+    let read = row_bottoms(&mut read_in(source, 400.0), (0.0, 0.0, 900.0, 900.0));
+    (
+      read.last().unwrap() - read.first().unwrap(),
+      written.last().unwrap() - written.first().unwrap(),
+    )
+  };
+  // Against a paragraph in its place, so that the room between blocks, the document's or the editor's, is out of it.
+  let plain = span("Before\n\nMiddle\n\nAfter");
+  for block in [
+    "Before\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nAfter",
+    "Before\n\n<div>an HTML block</div>\n\nAfter",
+  ] {
+    let held = span(block);
+    let (read, written) = (held.0 - plain.0, held.1 - plain.1);
+    assert!(
+      (read - written).abs() <= 1.5,
+      "the block moves what follows it {read} as read and {written} as edited: {block:?}"
+    );
+  }
+}
