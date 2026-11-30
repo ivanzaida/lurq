@@ -5834,7 +5834,8 @@ impl Tree {
             self.suppress_click((evt.x, evt.y), button);
           }
           self.needs_redraw = true;
-          return;
+          // The release goes on to what is under the pointer, as the web's `mouseup` after a press that selected:
+          // an app hears a selection made or a caret moved by the mouse (#273). Only the click is held back above.
         }
         _ => {}
       }

@@ -2230,3 +2230,56 @@ fn focusing_an_editor_taller_than_its_page_keeps_the_page_where_it_is_read() {
     scroll.scroll_y()
   );
 }
+
+#[test]
+fn a_press_that_selects_or_places_the_caret_is_heard_on_its_release_and_by_on_caret() {
+  use lurq::app::events::{MouseButton, MouseEvent};
+  let value = Signal::new(RichText::from_markdown("Select a word of this line."));
+  let ups = Signal::new(0u32);
+  let carets: Arc<Mutex<Vec<(usize, Option<usize>)>>> = Arc::default();
+  let (held, heard, told) = (value.clone(), ups.clone(), carets.clone());
+  let mut stage = Stage::first_frame_in(App::new(), 640.0, 300.0, move |ctx| {
+    let (heard, told) = (heard.clone(), told.clone());
+    Column::new()
+      .size(640.0, 300.0)
+      .on_mouse_up(move |_: MouseEvent| heard.update(|n| *n += 1))
+      .child(
+        RichTextEditor::new(held.clone())
+          .id(ID)
+          .on_caret(move |caret| {
+            told
+              .lock()
+              .unwrap()
+              .push((caret.selection.caret, caret.selection.anchor))
+          })
+          .mount(ctx),
+      )
+      .into()
+  });
+  stage.pass();
+  let (x, y, _, height) = stage.bounds(CONTENT);
+  let line = y + height.min(60.0) / 2.0;
+
+  // A drag across the words: the release reaches the column around the editor (#273), and the selection is told.
+  stage.tree.mouse_move(x + 20.0, line);
+  stage.tree.mouse_down(x + 20.0, line, MouseButton::Left);
+  stage.pass();
+  stage.tree.mouse_move(x + 120.0, line);
+  stage.pass();
+  stage.tree.mouse_up(x + 120.0, line, MouseButton::Left);
+  stage.pass();
+  stage.pass();
+  assert_eq!(ups.get(), 1, "the release after a drag that selected");
+  let last = *carets.lock().unwrap().last().expect("on_caret told");
+  assert!(last.1.is_some_and(|anchor| anchor != last.0), "a selection: {last:?}");
+
+  // A click that moves the caret: heard too.
+  stage.tree.mouse_move(x + 60.0, line);
+  stage.tree.mouse_down(x + 60.0, line, MouseButton::Left);
+  stage.tree.mouse_up(x + 60.0, line, MouseButton::Left);
+  stage.pass();
+  stage.pass();
+  assert_eq!(ups.get(), 2, "the release of a click in the text");
+  let last = *carets.lock().unwrap().last().unwrap();
+  assert_eq!(last.1, None, "the caret alone: {last:?}");
+}
