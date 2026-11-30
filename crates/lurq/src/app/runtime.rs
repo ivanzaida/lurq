@@ -6155,7 +6155,12 @@ impl Tree {
           // A press on the box of a checklist's item checks it as the click ends, and leaves the caret and the
           // selection where they were.
           if !state.check_at_point(text_x, text_y) {
-            state.begin_selection_at_point(text_x, text_y);
+            // With Shift in the input that has the focus, the selection is drawn on from where it was.
+            if evt.shift && state.is_focused() {
+              state.extend_selection_to_point(text_x, text_y);
+            } else {
+              state.begin_selection_at_point(text_x, text_y);
+            }
             pending_text_selection_drag = Some(TextSelectionDrag {
               kind: TextSelectionDragKind::Input {
                 target_id: node.node_id(),
@@ -6299,6 +6304,8 @@ impl Tree {
           let checked = text_click_count == 1 && is_left_click && state.press_check_at_point(text_x, text_y);
           if !checked && !(link_modifier && state.click_link_at_point(text_x, text_y)) {
             match text_click_count {
+              // The press with Shift drew the selection on; the click that ends it leaves it so.
+              1 if evt.shift && state.is_focused() => {}
               1 => state.set_caret_from_point(text_x, text_y),
               2 => state.select_word_at_point(text_x, text_y),
               _ => state.select_line_at_point(text_x, text_y),

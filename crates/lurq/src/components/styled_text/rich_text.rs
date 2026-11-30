@@ -439,7 +439,18 @@ impl RichText {
         }
         _ => owner = Some(String::new()),
       }
+      let at = out.len();
       write_inline(&mut out, text, &objects[index], kind == ParagraphKind::Body);
+      // A block kept as written at an edge of body text is a block of its own already: what stands between
+      // paragraphs parts it from the one before and the one after, and no empty paragraph is written there.
+      if kind == ParagraphKind::Body {
+        if out[at..].ends_with("\n\n") {
+          out.truncate(out.len() - 2);
+        }
+        if out[at..].starts_with("\n\n") {
+          out.replace_range(at..at + 2, "");
+        }
+      }
     }
     out
   }

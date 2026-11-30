@@ -428,6 +428,20 @@ impl TextInputState {
     self.mark_layout_dirty();
   }
 
+  /// A press with Shift: the selection runs from where it was anchored (the caret, where nothing was selected) to
+  /// the press, as every text field does. A drag that follows goes on from the same anchor.
+  pub(crate) fn extend_selection_to_point(&self, x: f32, y: f32) {
+    self.break_typing();
+    let caret = self.closest_caret_to_point(x, y);
+    let mut inner = self.inner.lock();
+    let anchor = inner.selection_anchor.unwrap_or(inner.caret);
+    inner.selection_anchor = Some(anchor);
+    inner.caret = caret;
+    drop(inner);
+    self.keep_out_of_tokens(tokens::Toward::AwayFromAnchor);
+    self.mark_layout_dirty();
+  }
+
   pub(crate) fn update_selection_to_point(&self, x: f32, y: f32) {
     self.break_typing();
     if self.drag_object_resize(x) {

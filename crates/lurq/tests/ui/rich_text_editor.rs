@@ -2695,3 +2695,101 @@ fn a_block_kept_as_written_moves_what_follows_it_as_far_as_the_document_does() {
     );
   }
 }
+
+#[test]
+fn a_press_with_shift_selects_from_the_caret_to_it_and_a_drag_goes_on_from_the_same_place() {
+  let value = Signal::new(RichText::from_markdown(
+    "First line of the brief\n\nSecond paragraph of it",
+  ));
+  let controller = RichTextController::new();
+  let (held, handle) = (value.clone(), controller.clone());
+  let mut stage = Stage::first_frame_in(App::new(), 640.0, 480.0, move |ctx| {
+    RichTextEditor::new(held.clone()).id(ID).controller(&handle).mount(ctx)
+  });
+  stage.pass();
+  let selection = || {
+    let selection = controller.input().selection().unwrap();
+    (selection.anchor, selection.caret)
+  };
+  let (x, y, ..) = stage.bounds(CONTENT);
+  let line = y + 18.0;
+  let left = lurq::app::events::MouseButton::Left;
+  let shift_click = |stage: &mut Stage, at: f32, line: f32| {
+    stage.tree.mouse_move(at, line);
+    stage.tree.mouse_down_with_modifiers(at, line, left, true, false, false);
+    stage.tree.mouse_up_with_modifiers(at, line, left, true, false, false);
+    stage.pass();
+  };
+
+  // A click puts the caret.
+  stage.tree.mouse_move(x + 40.0, line);
+  stage.tree.mouse_down(x + 40.0, line, left);
+  stage.tree.mouse_up(x + 40.0, line, left);
+  stage.pass();
+  let (anchor, caret) = selection();
+  assert!(
+    anchor.is_none_or(|anchor| anchor == caret),
+    "a caret: {anchor:?} {caret}"
+  );
+  let first = caret;
+
+  // A press with Shift further on selects from it to the press.
+  shift_click(&mut stage, x + 140.0, line);
+  let (anchor, caret) = selection();
+  assert_eq!(anchor, Some(first), "the anchor stays where the caret was");
+  assert!(caret > first, "the caret at the press: {caret} after {first}");
+  assert!(selected_words(&mut stage).is_some_and(|words| !words.is_empty()));
+
+  // Another, before the anchor, selects from the same anchor back to it.
+  shift_click(&mut stage, x + 4.0, line);
+  let (anchor, caret) = selection();
+  assert_eq!(anchor, Some(first));
+  assert!(caret < first, "{caret} before {first}");
+
+  // A press with Shift that drags on: the selection goes on from the same anchor, down into the second paragraph.
+  let below = line + 60.0;
+  stage.tree.mouse_move(x + 140.0, line);
+  stage
+    .tree
+    .mouse_down_with_modifiers(x + 140.0, line, left, true, false, false);
+  stage.pass();
+  stage.tree.mouse_move(x + 60.0, below);
+  stage.pass();
+  stage
+    .tree
+    .mouse_up_with_modifiers(x + 60.0, below, left, true, false, false);
+  stage.pass();
+  let (anchor, caret) = selection();
+  assert_eq!(anchor, Some(first));
+  assert!(
+    caret > "First line of the brief".len(),
+    "in the second paragraph: {caret}"
+  );
+
+  // A press without Shift puts the caret again (far from the last click, which would make it a double click).
+  stage.tree.mouse_move(x + 200.0, below);
+  stage.tree.mouse_down(x + 200.0, below, left);
+  stage.tree.mouse_up(x + 200.0, below, left);
+  stage.pass();
+  let (anchor, caret) = selection();
+  assert!(anchor.is_none_or(|anchor| anchor == caret), "{anchor:?} {caret}");
+}
+
+#[test]
+fn typing_beside_two_kept_blocks_leaves_no_empty_paragraph_between_them() {
+  let table = "| name | state |\n| --- | --- |\n| beta | queue |";
+  let html = "<div align=\"center\">x</div>";
+  let mut editor = Editor::new(RichText::from_markdown(&format!("{table}\n\n{html}")));
+  editor.focus();
+  // A key before the table, and one after the block of HTML.
+  editor.select(0, 0);
+  editor.type_text("a");
+  assert_eq!(editor.document().to_markdown(), format!("a\n\n{table}\n\n{html}"));
+  let end = editor.document().text.len();
+  editor.select(end, end);
+  editor.type_text("b");
+  let written = editor.document().to_markdown();
+  assert_eq!(written, format!("a\n\n{table}\n\n{html}\n\nb"));
+  // What is written reads back as the same words and blocks, and writes the same again.
+  assert_eq!(RichText::from_markdown(&written).to_markdown(), written);
+}
