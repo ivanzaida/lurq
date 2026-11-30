@@ -53,7 +53,14 @@ impl LayoutEngine {
     let blocks = state
       .shown_block_placeholder()
       .and_then(|blocks| Some((state.painted_layout()?, blocks)));
-    if squiggles.is_none() && ghost.is_none() && kind.is_none() && blocks.is_none() {
+    // The placeholder after the tokens, where the caret at the end of the text stands in the layout that is painted.
+    let after = state.shown_placeholder_after_tokens().and_then(|placeholder| {
+      let layout = state.painted_layout()?;
+      let end = layout.config.source.len();
+      let caret = layout.carets.iter().rev().find(|caret| caret.byte == end).copied()?;
+      Some((placeholder, caret))
+    });
+    if squiggles.is_none() && ghost.is_none() && kind.is_none() && blocks.is_none() && after.is_none() {
       return;
     }
     let padding = self.resolved_padding_for_size(node, result.size);
@@ -153,6 +160,35 @@ impl LayoutEngine {
           transform_origin,
           content: QuadContent::Text {
             text: placeholder.to_string(),
+            style: text,
+            wrap: false,
+            vertical_align: VerticalAlign::LineBox,
+            transform_mode: TextTransformMode::Bitmap,
+          },
+          border_radius: None,
+          border: None,
+          clip: marks_clip,
+        });
+      }
+    }
+    if let Some((placeholder, caret)) = after {
+      let mut text = placeholder_style.unwrap_or(style).clone();
+      text.color = palette.text_color(&text);
+      let x = abs_x + padding.left + caret.x - state.scroll_x();
+      let y = abs_y + padding.top + text_input_vertical_offset(state, content_height) + caret.y - state.scroll_y();
+      let width = (viewport.x + viewport.width - x).max(0.0);
+      if width > 0.0 {
+        let (x, y, transform, transform_origin) = transformed_quad_frame(x, y, transform);
+        quads.push(Quad {
+          x,
+          y,
+          width,
+          height: caret.height.max(1.0),
+          opacity,
+          transform,
+          transform_origin,
+          content: QuadContent::Text {
+            text: placeholder,
             style: text,
             wrap: false,
             vertical_align: VerticalAlign::LineBox,

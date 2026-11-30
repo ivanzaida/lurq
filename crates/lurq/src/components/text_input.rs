@@ -221,6 +221,19 @@ impl TextInput {
     self
   }
 
+  /// Whether the [placeholder](TextInput::placeholder) is drawn after the [tokens](TextInput::tokens) while
+  /// nothing but spaces is typed after the last one, and not only while the input is empty: a prompt after the
+  /// chips of a picker. It stands where the caret at the end of the text does, in the placeholder's type; it is
+  /// no part of the value, so it is not copied, and the caret stands before it.
+  pub fn placeholder_after_tokens(mut self, after: bool) -> Self {
+    self.update_node(|node| {
+      if let crate::node::node_kind::NodeKind::TextInput { state, .. } = node.node_kind() {
+        state.set_placeholder_after_tokens(after);
+      }
+    });
+    self
+  }
+
   /// Draws wavy lines under ranges of the text: see [`InputSquiggles`].
   pub fn squiggles(mut self, squiggles: InputSquiggles) -> Self {
     self.update_node(|node| {
