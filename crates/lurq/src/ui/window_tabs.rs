@@ -186,6 +186,22 @@ pub enum WindowTabsOverflow {
   /// The tabs keep their width, and those that do not fit leave the strip, the last first and never the selected
   /// one, into the menu of a button at the end of the tabs that shows how many left. Choosing one there selects it.
   List,
+  /// The tabs share the room down to their least width, as in [`Scroll`](Self::Scroll), and those that do not fit
+  /// even so leave the strip as in [`List`](Self::List): the last first, never the selected one, into the More
+  /// button's menu.
+  ShrinkThenList,
+}
+
+impl WindowTabsOverflow {
+  /// Whether the tabs that do not fit leave the strip into the More button's menu.
+  pub fn lists(self) -> bool {
+    matches!(self, Self::List | Self::ShrinkThenList)
+  }
+
+  /// Whether the tabs give way down to their least width before they scroll or leave the strip.
+  pub fn shrinks(self) -> bool {
+    matches!(self, Self::Scroll | Self::ShrinkThenList)
+  }
 }
 
 /// What the More button of the list mode opens: what [`WindowTabs::menu`] takes.
@@ -751,8 +767,9 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> WindowTabs<T> {
   }
 
   /// What the tabs do where the strip has less room than they need at their most: share it and then scroll
-  /// ([`WindowTabsOverflow::Scroll`], the default), or keep their width and leave the strip into the menu of a
-  /// button at its end ([`WindowTabsOverflow::List`]). The list needs the tabs [`mount`](Self::mount)ed, which
+  /// ([`WindowTabsOverflow::Scroll`], the default), keep their width and leave the strip into the menu of a
+  /// button at its end ([`WindowTabsOverflow::List`]), or share it and then leave it
+  /// ([`WindowTabsOverflow::ShrinkThenList`]). The list needs the tabs [`mount`](Self::mount)ed, which
   /// learns which left; converted into an element on their own they are cut at the strip's end.
   pub fn overflow(mut self, overflow: WindowTabsOverflow) -> Self {
     self.overflow = overflow;
@@ -1259,7 +1276,7 @@ impl Prepared {
     .state(WindowTabsState::Overflowing, hidden.contains(&true))
     .state(
       WindowTabsState::MenuOpen,
-      kept.revision.is_some() && self.overflow == WindowTabsOverflow::List && kept.open.get(),
+      kept.revision.is_some() && self.overflow.lists() && kept.open.get(),
     )
     .state(WindowTabsState::Searchable, self.searchable());
     let owner = theme
@@ -1300,14 +1317,14 @@ impl Prepared {
 
   /// Whether the list of every tab leads with its search field.
   fn searchable(&self) -> bool {
-    self.overflow == WindowTabsOverflow::List && self.menu == WindowTabsMenu::All && all_tabs::searched(self.tabs.len())
+    self.overflow.lists() && self.menu == WindowTabsMenu::All && all_tabs::searched(self.tabs.len())
   }
 
   /// Which tabs are out of the strip, by index: of mounted tabs that leave it where they do not fit, those the last
   /// layout left out, but the selected one, which stays. None of the others.
   fn hidden(&self, kept: &Kept) -> Vec<bool> {
     let mut dropped = kept.dropped.lock();
-    if self.overflow != WindowTabsOverflow::List || kept.revision.is_none() {
+    if !self.overflow.lists() || kept.revision.is_none() {
       dropped.clear();
       return vec![false; self.tabs.len()];
     }
@@ -1749,7 +1766,7 @@ impl WindowTabsView {
           select();
         }
       });
-    if self.overflow == WindowTabsOverflow::List {
+    if self.overflow.lists() {
       // Some of the tabs may be in the More button's menu: each says where it is among them all.
       tab = tab
         .describe("a11y_posinset", (index + 1).to_string())
@@ -1780,10 +1797,7 @@ impl WindowTabsView {
     if self.fits_content(index) {
       // As wide as what it shows, between its least width and its cap. Where it leaves the strip rather than give
       // way, it keeps that width.
-      let shrink = match self.overflow {
-        WindowTabsOverflow::Scroll => 1.0,
-        WindowTabsOverflow::List => 0.0,
-      };
+      let shrink = if self.overflow.shrinks() { 1.0 } else { 0.0 };
       return tab.flex_full(0.0, shrink, None).min_width(least).max_width(most);
     }
     if entry.width.is_some() || self.overflow == WindowTabsOverflow::List {
@@ -1793,6 +1807,10 @@ impl WindowTabsView {
         .width(most)
         .min_width(most)
         .max_width(most);
+    }
+    if self.overflow == WindowTabsOverflow::ShrinkThenList {
+      // It gives way from its most down to its least, by as much as the others, before a tab leaves the strip.
+      return tab.flex_full(0.0, 1.0, Some(most)).min_width(least).max_width(most);
     }
     // It shares the room of the list with the other tabs: from its least width, growing to its most by as much as
     // it can grow, so that every tab is at its most when the strip has room for all of them so.
@@ -2081,8 +2099,9 @@ impl WindowTabsView {
       return match self.overflow {
         WindowTabsOverflow::Scroll => row.into(),
         // The list is as wide as its tabs, with their gaps and separators, and gives way where the strip has less
-        // room: its tabs leave it where they do not fit, and come back as it is given room again.
-        WindowTabsOverflow::List => row.flex_shrink(1.0).min_width(0.0).into(),
+        // room: its tabs leave it where they do not fit (once at their least, where they shrink), and come back as
+        // it is given room again.
+        WindowTabsOverflow::List | WindowTabsOverflow::ShrinkThenList => row.flex_shrink(1.0).min_width(0.0).into(),
       };
     };
     // The dragged tab is drawn over the others, as wide as it was, where the pointer has it; the list keeps the
@@ -2203,7 +2222,7 @@ impl WindowTabsView {
   /// one, and in the list mode always, shown or not, so that the room of the strip does not change as tabs leave
   /// it. None where the recipe makes a separator 0 wide.
   fn separator_before_add(&self) -> bool {
-    self.separator_width() > 0.0 && (self.overflow == WindowTabsOverflow::List || self.last_plain())
+    self.separator_width() > 0.0 && (self.overflow.lists() || self.last_plain())
   }
 
   /// Whether the last tab in the strip is not the selected one: a separator stands between it and the add button.
@@ -2213,7 +2232,8 @@ impl WindowTabsView {
 
   /// How the default renderer builds window tabs: the list, which scrolls
   /// sideways where its tabs do not fit at their least width, or which they
-  /// leave for the More button's menu ([`WindowTabsOverflow::List`]); and the
+  /// leave for the More button's menu ([`WindowTabsOverflow::List`], and
+  /// [`WindowTabsOverflow::ShrinkThenList`] once they are at their least); and the
   /// add button after it, with a separator before it where the last tab is
   /// not the selected one. The window's keys are heard on the strip.
   pub fn render(self) -> Element {
@@ -2231,7 +2251,7 @@ impl WindowTabsView {
       // As wide as the list, and giving way where the strip has less room. A column and not a row: what the strip
       // takes from it is the room the list is laid out in, which its tabs leave one by one, where a row in a row
       // would be dropped from whole by the strip's line.
-      WindowTabsOverflow::List => Column::new()
+      WindowTabsOverflow::List | WindowTabsOverflow::ShrinkThenList => Column::new()
         .justify(Justify::Center)
         .flex_full(0.0, 1.0, None)
         .min_width(0.0)

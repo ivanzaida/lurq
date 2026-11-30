@@ -29,7 +29,7 @@ impl WindowTabsView {
     let Place::Tab(index) = place else {
       return false;
     };
-    self.overflow == WindowTabsOverflow::List && self.kept.revision.is_some() && !self.tabs[index].selected
+    self.overflow.lists() && self.kept.revision.is_some() && !self.tabs[index].selected
   }
 
   /// The tab at `index`, `element`, with the separator before it, as one that leaves the strip whole where the
@@ -56,15 +56,26 @@ impl WindowTabsView {
       }
       kept.moved();
     });
+    // Where the tabs shrink first, it gives way down to the tab's least width, with the separator and the gap
+    // before it, and leaves once every tab is at its least.
+    let least = (self.overflow == WindowTabsOverflow::ShrinkThenList).then(|| {
+      let before = if separator.is_some() {
+        self.separator_width() + self.list_gap()
+      } else {
+        0.0
+      };
+      self.widths(index).0 + before
+    });
     // The tab and the separator before it are as far apart as two tabs are.
-    Row::new()
+    let row = Row::new()
       .align_items(Alignment::Center)
       .spacing(self.list_gap())
-      .flex_shrink(1.0)
-      .shrink_limit(ShrinkLimit::Drop)
-      .with_children(separator)
-      .child(element)
-      .into()
+      .flex_shrink(1.0);
+    let row = match least {
+      Some(least) => row.shrink_drop_below(least),
+      None => row.shrink_limit(ShrinkLimit::Drop),
+    };
+    row.with_children(separator).child(element).into()
   }
 
   /// How many tabs left the strip for the More button's menu.
@@ -80,7 +91,7 @@ impl WindowTabsView {
   /// tab ([`WindowTabsMenu::All`]); choosing one selects it, which brings it back into the strip, and the focus goes
   /// to it.
   pub fn more(&self) -> Option<Element> {
-    if self.overflow != WindowTabsOverflow::List || self.kept.revision.is_none() {
+    if !self.overflow.lists() || self.kept.revision.is_none() {
       return None;
     }
     let count = self.hidden_count();
@@ -148,7 +159,7 @@ impl WindowTabsView {
   /// The list of every tab while it is open with no tab hidden: the More button is not laid out then, and the list
   /// hangs from the tabs, beside which it takes no room. None otherwise, where it is the button's.
   pub(super) fn list_beside(&self) -> Option<Element> {
-    let beside = self.overflow == WindowTabsOverflow::List
+    let beside = self.overflow.lists()
       && self.kept.revision.is_some()
       && self.menu == WindowTabsMenu::All
       && self.hidden_count() == 0
@@ -186,7 +197,7 @@ impl WindowTabsView {
   /// button's menu, or closes it. The menu of the hidden tabs opens only while a tab is hidden; the list of every tab at
   /// any time, under the tabs where none is hidden.
   pub(super) fn list_keys(&self) -> Option<impl Fn(KeyboardEvent) + Send + Sync + 'static> {
-    if !self.list_shortcut || self.disabled || self.overflow != WindowTabsOverflow::List {
+    if !self.list_shortcut || self.disabled || !self.overflow.lists() {
       return None;
     }
     let toggle = self.toggle_menu();

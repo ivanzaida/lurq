@@ -25,7 +25,7 @@ use lurq::{
 use crate::{
   doc::{Frame, Header, Section},
   kit::{FILL, line, props_table, quiet},
-  playground::{Playground, Shown, Spec, divider, flag},
+  playground::{Playground, Shown, Spec, divider, flag, prop},
 };
 
 /// The names of the files the tabs hold, by their id.
@@ -183,7 +183,8 @@ pub struct WindowTabsPage {
   marks: Signal<bool>,
   capped: Signal<bool>,
   after_label: Signal<bool>,
-  listed: Signal<bool>,
+  /// The overflow, by its place in [`OVERFLOWS`].
+  overflow: Signal<usize>,
   every: Signal<bool>,
   list_shortcut: Signal<bool>,
   fit: Signal<bool>,
@@ -193,6 +194,18 @@ pub struct WindowTabsPage {
   all: Files,
   /// Whether the list of every open tab is open: the page's signal, which its button sets too.
   all_listed: Signal<bool>,
+}
+
+/// What the playground's overflow select offers.
+const OVERFLOWS: [(&str, usize); 3] = [("Scroll", 0), ("List", 1), ("ShrinkThenList", 2)];
+
+/// The overflow at `index` of [`OVERFLOWS`].
+fn overflow_at(index: usize) -> WindowTabsOverflow {
+  match index {
+    1 => WindowTabsOverflow::List,
+    2 => WindowTabsOverflow::ShrinkThenList,
+    _ => WindowTabsOverflow::Scroll,
+  }
 }
 
 /// The rules of a strip whose tabs are 2 apart, and 2 before the add button, with no line between them.
@@ -210,7 +223,10 @@ impl WindowTabsPage {
     let (add, shortcuts, disabled) = (self.add.get(), self.shortcuts.get(), self.disabled.get());
     let (disabled_tab, long) = (self.disabled_tab.get(), self.long.get());
     let (home, marks, capped) = (self.home.get(), self.marks.get(), self.capped.get());
-    let (after_label, listed, tab_stop) = (self.after_label.get(), self.listed.get(), self.tab_stop.get());
+    let (after_label, tab_stop) = (self.after_label.get(), self.tab_stop.get());
+    let overflow_index = self.overflow.get();
+    let overflow = overflow_at(overflow_index);
+    let listed = overflow.lists();
     let (every, list_shortcut, fit) = (self.every.get(), self.list_shortcut.get(), self.fit.get());
     let menu = if every {
       WindowTabsMenu::All
@@ -250,11 +266,6 @@ impl WindowTabsPage {
         tab
       });
       home.into_iter().chain(files).collect()
-    };
-    let overflow = if listed {
-      WindowTabsOverflow::List
-    } else {
-      WindowTabsOverflow::Scroll
     };
     let dirty_mark = if after_label {
       WindowTabsDirtyMark::AfterLabel
@@ -361,8 +372,8 @@ impl WindowTabsPage {
     }
     code.push(if home { "})))" } else { "}))" }.to_owned());
     code.push("    .label(\"Open files\")".to_owned());
-    if listed {
-      code.push("    .overflow(WindowTabsOverflow::List)".to_owned());
+    if overflow != WindowTabsOverflow::Scroll {
+      code.push(format!("    .overflow(WindowTabsOverflow::{overflow:?})"));
     }
     if every {
       code.push("    .menu(WindowTabsMenu::All)".to_owned());
@@ -448,20 +459,21 @@ impl WindowTabsPage {
       (self.marks.clone(), false),
       (self.capped.clone(), false),
       (self.after_label.clone(), false),
-      (self.listed.clone(), false),
       (self.every.clone(), false),
       (self.list_shortcut.clone(), false),
       (self.fit.clone(), false),
       (self.tab_stop.clone(), true),
     ];
     let changed = defaults.iter().filter(|(flag, default)| flag.get() != *default).count()
-      + usize::from(open != [0, 1, 2] || selected != 0);
+      + usize::from(open != [0, 1, 2] || selected != 0)
+      + usize::from(overflow_index != 0);
     let reset = {
-      let files = self.play.clone();
+      let (files, overflow) = (self.play.clone(), self.overflow.clone());
       Arc::new(move || {
         for (flag, default) in &defaults {
           flag.set(*default);
         }
+        overflow.set(0);
         files.open.set(vec![0, 1, 2]);
         files.selected.set(0);
       })
@@ -484,7 +496,11 @@ impl WindowTabsPage {
           "{} tabs{}{}",
           open.len() + usize::from(home),
           if add { " · add" } else { "" },
-          if listed { " · list" } else { "" }
+          match overflow {
+            WindowTabsOverflow::Scroll => "",
+            WindowTabsOverflow::List => " · list",
+            WindowTabsOverflow::ShrinkThenList => " · shrink, then list",
+          }
         ),
         event: "on_change",
         code,
@@ -501,7 +517,12 @@ impl WindowTabsPage {
           flag("fit_content(200)", &self.fit),
           divider(),
           flag("on_add", &self.add),
-          flag("overflow: List", &self.listed),
+          prop("overflow", "WindowTabsOverflow", {
+            let set = self.overflow.clone();
+            self
+              .playground
+              .select(0, &OVERFLOWS, &overflow_index, move |index| set.set(index))
+          }),
           flag("menu: All", &self.every),
           flag("list_shortcut", &self.list_shortcut),
           flag("dirty_mark: AfterLabel", &self.after_label),
@@ -522,7 +543,7 @@ impl Component for WindowTabsPage {
   fn create(ctx: &mut Ctx) -> Self {
     Self {
       frame: Frame::new(ctx),
-      playground: Playground::new(ctx, 0),
+      playground: Playground::new(ctx, 1),
       play: Files {
         open: ctx.signal(vec![0, 1, 2]),
         selected: ctx.signal(0),
@@ -539,7 +560,7 @@ impl Component for WindowTabsPage {
       marks: ctx.signal(false),
       capped: ctx.signal(false),
       after_label: ctx.signal(false),
-      listed: ctx.signal(false),
+      overflow: ctx.signal(0),
       every: ctx.signal(false),
       list_shortcut: ctx.signal(false),
       fit: ctx.signal(false),
@@ -834,7 +855,7 @@ impl Component for WindowTabsPage {
         "Scroll",
         "Scroll: the tabs share the room down to 72 and then the strip scrolls. List: they keep their width, and \
          those that do not fit leave the strip, the last first and never the selected one, into the menu of a \
-         button at the end of the tabs that shows how many left. Mounted only.",
+         button at the end of the tabs that shows how many left. ShrinkThenList: they share the room down to 72, \n         and those that do not fit even so leave the strip as in List. Mounted only.",
       ),
       (
         "menu",
