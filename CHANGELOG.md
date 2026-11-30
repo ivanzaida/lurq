@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.80.0 — 2026-11-30
+
+Changed:
+
+- **Scrolling into view follows CSSOM View's "nearest"** ([#272](https://github.com/ivanzaida/lurq/issues/272), decided 2026-11-30, `design/decisions.md`). An element larger than the viewport that covers it moves nothing, so focusing a text editor taller than its page keeps the page where it is read; one partly out of the viewport is brought in by its edge that is in view (before, a larger element was always aligned to the viewport's start).
+- **The release that ends a text-selection drag reaches `on_mouse_up`** ([#273](https://github.com/ivanzaida/lurq/issues/273)). It goes on to the elements under the pointer, as the web's `mouseup`; only the click is still held back after a drag that selected. What a release's handlers render again is laid out before the click is told.
+- **A table is kept by `RichText`** ([#274](https://github.com/ivanzaida/lurq/issues/274)). `RichText::from_markdown` keeps a table, and a block of HTML that is no image, as an object of its own paragraph of the new kind `InlineObjectKind::Markdown`, whose source is its Markdown: `to_markdown` writes it back as it was, so an edit in `RichTextEditor` no longer drops a page's tables, and the editor draws it as `Markdown` does. `InlineObject` has a new public field, `kind`.
+
+Added:
+
+- **`RichTextEditor::on_caret`** ([#273](https://github.com/ivanzaida/lurq/issues/273)): told each move of the caret or change of the selection, by the mouse, a key, a tool or the controller, as `TextInput::on_caret` is.
+
+Fixed:
+
+- **What follows a mark in its word keeps the sentence's face in a text input** ([#274](https://github.com/ivanzaida/lurq/issues/274)). A comma right after inline code took the code's monospace width, and one after bold the bold's, so the editor wrapped a sentence elsewhere than `Markdown` does.
+
 ## 0.79.0 — 2026-11-29
 
 Changed:
