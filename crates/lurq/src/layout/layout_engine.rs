@@ -2548,6 +2548,7 @@ impl LayoutEngine {
     } = *frame;
     #[cfg(feature = "markdown")]
     self.push_input_object_veils(node, result, (abs_x, abs_y), transform, clip, quads);
+    self.push_input_run_edges(node, result, (abs_x, abs_y), transform, clip, opacity, quads);
     // An input's children, the objects of its text, stand where a caret can: it is drawn over them.
     if let NodeKind::TextInput { state, style, .. } = node.node_kind()
       && !node.children().is_empty()

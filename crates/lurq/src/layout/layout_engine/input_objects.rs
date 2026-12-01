@@ -97,6 +97,19 @@ impl LayoutEngine {
     #[cfg(feature = "markdown")]
     if let Some(layout) = state.painted_layout() {
       self.place_input_links(node, state, &layout, result.size, origin, &mut placed);
+      // The elements over and under the runs drawn as blocks, each in the room its run keeps for it.
+      for slot in &layout.slots {
+        if placed.get(slot.child).is_some_and(Option::is_none) {
+          let size = Size::new(slot.width.max(0.0), slot.height.max(0.0));
+          placed[slot.child] = Some(ChildLayout {
+            offset: Offset {
+              x: origin.0 + slot.x,
+              y: origin.1 + slot.y,
+            },
+            result: self.layout_node(glyph_engine, &children[slot.child], Constraints::tight(size)),
+          });
+        }
+      }
     }
     if let (Some(layout), Some(objects)) = (state.painted_layout(), state.shown_objects()) {
       for (object, child) in objects.iter().zip(state.object_children()) {

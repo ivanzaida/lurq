@@ -237,11 +237,45 @@ pub struct CodeBlock {
   framed: bool,
   row_height: f32,
   header: Option<bool>,
+  /// What of the block is drawn: all of it, or one piece of it for a rich text editor.
+  piece: CodePiece,
   states: Vec<Name>,
   rules: Recipe,
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+}
+
+/// What of a block is drawn. A rich text editor draws a block of code that is its own text
+/// ([`RichTextEditor::code_blocks`](super::RichTextEditor::code_blocks)): the lines are the editor's, and the
+/// block gives its bar and the button under its fold, each mounted on its own over the room the editor keeps
+/// for it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum CodePiece {
+  #[default]
+  Whole,
+  /// The bar alone: the title, the meta and the copy button.
+  Bar,
+  /// The button under a folded block alone.
+  Fold,
+}
+
+/// How a rich text editor draws a run of code that is its own text as a block draws its code: what the block's
+/// recipe and the app's hook say of it.
+pub(crate) struct CodeLook {
+  /// How high the bar is, where the block has one.
+  pub(crate) header: Option<f32>,
+  /// Where the block folds: how many lines it shows folded, whether it is folded now, and how high the button
+  /// under it is.
+  pub(crate) fold: Option<(usize, bool, f32)>,
+  /// The code's type, in its color, a line as high as a row of the block.
+  pub(crate) text: TextStyle,
+  /// The room around the lines: at the start, at the end, above and under.
+  pub(crate) padding: (f32, f32, f32, f32),
+  /// The block's frame: its fill, its edge and its corners.
+  pub(crate) root: PartStyle,
+  /// The style of each token of the code that is not drawn as the code is, in bytes of the code.
+  pub(crate) tokens: Vec<(Range<usize>, TextStyle)>,
 }
 
 /// How high a line of code is unless told: 17, the family of code's own line at 13, and 4 between two, as the
@@ -285,6 +319,7 @@ impl CodeBlock {
       framed: true,
       row_height: CODE_BLOCK_ROW_HEIGHT,
       header: None,
+      piece: CodePiece::Whole,
       states: Vec::new(),
       rules: Recipe::new(),
       forced: None,
@@ -647,7 +682,65 @@ impl CodeBlock {
     self.code.match_indices('\n').nth(lines - 1).map(|(at, _)| at)
   }
 
+  /// One piece of the block mounted on its own under `key`, for a rich text editor that draws the block's lines
+  /// itself: the bar, whose copy button shows that it copied, or the button under the fold.
+  pub(crate) fn piece(mut self, piece: CodePiece, key: String) -> Element {
+    self.piece = piece;
+    Element::component_keyed::<CodeBlockHost>(key, CodeBlockProps(Arc::new(self)))
+  }
+
+  /// Whether the app holds the fold's state itself ([`folded`](Self::folded)).
+  pub(crate) fn holds_fold(&self) -> bool {
+    self.fold_state.is_some()
+  }
+
+  /// Whether a block that folds starts with all its lines shown.
+  pub(crate) fn starts_unfolded(&self) -> bool {
+    self.fold_open
+  }
+
+  /// What a rich text editor draws a run of this block's code by, in `theme`: see [`CodeLook`].
+  pub(crate) fn look(&self, theme: &Theme) -> CodeLook {
+    let view = self.clone().view_with(theme, None);
+    let px = |length: Option<Length>| match length {
+      Some(Length::Px(px)) => Some(px),
+      _ => None,
+    };
+    let styles = view.token_styles();
+    let tokens = view
+      .tokens
+      .iter()
+      .filter_map(|token| Some((token.range.clone(), styles.style(token.kind)?)))
+      .collect();
+    CodeLook {
+      header: view
+        .has_header
+        .then(|| px(view.part(CodeBlockPart::Header).rest().height).unwrap_or(0.0)),
+      fold: view.fold.map(|lines| {
+        (
+          lines,
+          view.folded,
+          px(view.part(CodeBlockPart::Fold).rest().height).unwrap_or(0.0),
+        )
+      }),
+      text: view.code_style(),
+      padding: view.code_padding(),
+      root: view.part(CodeBlockPart::Root).rest(),
+      tokens,
+    }
+  }
+
   fn build_with(self, theme: &Theme, host: Option<&CodeBlockHost>) -> Element {
+    let view = self.view_with(theme, host);
+    // A piece of a block is the block's own: a theme's renderer draws a whole one.
+    match theme.renderer::<CodeBlock>().filter(|_| view.piece == CodePiece::Whole) {
+      Some(renderer) => renderer(view),
+      None => view.render(),
+    }
+  }
+
+  /// The block as a renderer sees it, in `theme`, with what `host` keeps of it where it is mounted.
+  fn view_with(self, theme: &Theme, host: Option<&CodeBlockHost>) -> CodeBlockView {
     let copied = host.map(|host| host.copied.clone());
     let has_header = self
       .header
@@ -718,7 +811,8 @@ impl CodeBlock {
         .and_then(|host| host.follow.screen_height())
         .filter(|height| *height > 0.0),
     });
-    let view = CodeBlockView {
+    CodeBlockView {
+      piece: self.piece,
       code,
       whole_code: self.code,
       language: self.language,
@@ -763,10 +857,6 @@ impl CodeBlock {
       shown_copied: copied,
       id: self.id,
       key: self.key,
-    };
-    match theme.renderer::<CodeBlock>() {
-      Some(renderer) => renderer(view),
-      None => view.render(),
     }
   }
 }
@@ -977,6 +1067,8 @@ pub struct CodeBlockView {
   /// The window that puts the code on the clipboard: the one it is built in.
   window: Option<Window>,
   shown_copied: Option<Copied>,
+  /// What of the block is drawn.
+  piece: CodePiece,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
 }
@@ -1709,6 +1801,12 @@ impl CodeBlockView {
 
   /// How the default renderer builds a code block: its bar over its code, and the button that unfolds it under.
   pub fn render(self) -> Element {
+    // One piece of the block, for a rich text editor that draws its lines itself.
+    match self.piece {
+      CodePiece::Whole => {}
+      CodePiece::Bar => return self.header().unwrap_or_else(|| Column::new().into()),
+      CodePiece::Fold => return self.fold_control().unwrap_or_else(|| Column::new().into()),
+    }
     let mut root = self.root();
     if let Some(header) = self.header() {
       root = root.child(header);

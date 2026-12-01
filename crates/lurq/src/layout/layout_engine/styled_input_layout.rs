@@ -9,7 +9,7 @@ use crate::{
   app::glyph_engine::input_tokens::{ParagraphBand, ParagraphFormat, ParagraphMark, TextLines, TokenChip, TokenStyle},
   components::{
     InlineObject, ParagraphKind, ParagraphMarker, ParagraphStyles, StyledSpan,
-    styled_text::{paragraph_of, paragraph_ranges},
+    styled_text::{InputBlock, paragraph_of, paragraph_ranges},
   },
   layout::{Size, text_style::TextStyle},
   node::node_kind::TextInputState,
@@ -110,7 +110,10 @@ impl LayoutEngine {
       return Some((text, with_objects(styles, &objects, sizes, |_| base), Vec::new()));
     };
     let ranges = paragraph_ranges(&text);
-    let formats = self.paragraph_formats(&kinds, &looks, base, ranges.len());
+    // The runs drawn as blocks of their own, where they are still what the input was built with.
+    let blocks = state.blocks();
+    let blocks: Vec<&InputBlock> = blocks.iter().filter(|block| block.holds(&kinds)).collect();
+    let formats = self.paragraph_formats(&kinds, &looks, base, ranges.len(), &blocks);
     // A mark is drawn over the type of the paragraph it is in: a span that runs over several is cut at each.
     let mut styles = Vec::with_capacity(spans.len());
     for span in spans.iter() {
@@ -126,6 +129,48 @@ impl LayoutEngine {
         }
       }
     }
+    // The colors of a block's tokens, over the type of the line each is in, while the block's text is the one
+    // they were found in. A mark's own style stands over a token's color.
+    let mut colored = Vec::new();
+    for block in &blocks {
+      let (Some(first), Some(last)) = (ranges.get(block.paragraphs.start), ranges.get(block.paragraphs.end - 1)) else {
+        continue;
+      };
+      if last.end - first.start != block.len {
+        continue;
+      }
+      for (range, style) in block.tokens.iter() {
+        let (from, to) = (first.start + range.start, (first.start + range.end).min(last.end));
+        for (index, paragraph) in ranges.iter().enumerate().skip(paragraph_of(&ranges, from)) {
+          if paragraph.start >= to {
+            break;
+          }
+          let (start, end) = (from.max(paragraph.start), to.min(paragraph.end));
+          if start >= end || block.hides(index) {
+            continue;
+          }
+          let mut text = formats[index].base.clone();
+          (text.color, text.weight, text.style) = (style.color, style.weight, style.style);
+          colored.push(TokenStyle {
+            range: start..end,
+            text,
+            padding: 0.0,
+            fill: None,
+            lines: TextLines::default(),
+            chip: TokenChip::default(),
+          });
+        }
+      }
+    }
+    if !colored.is_empty() {
+      colored.retain(|token| {
+        !styles
+          .iter()
+          .any(|style| style.range.start < token.range.end && token.range.start < style.range.end)
+      });
+      styles.extend(colored);
+      styles.sort_by_key(|style| style.range.start);
+    }
     // A box stands in the type of the paragraph it is in.
     let styles = with_objects(styles, &objects, sizes, |at| &formats[paragraph_of(&ranges, at)].base);
     Some((text, styles, formats))
@@ -136,12 +181,16 @@ impl LayoutEngine {
   /// a numbered item's number counted within its list. An item of a list in
   /// an item stands where the text of that item does, and a line after a line
   /// break is drawn as its paragraph, with no marker and no room before it.
+  ///
+  /// A paragraph of one of `blocks` is drawn in the block's look in place of its kind's: the block's first keeps
+  /// the room of its header, its last shown the room of its footer, and those past its fold take none.
   fn paragraph_formats(
     &self,
     kinds: &[ParagraphKind],
     looks: &ParagraphStyles,
     base: &TextStyle,
     count: usize,
+    blocks: &[&InputBlock],
   ) -> Vec<ParagraphFormat> {
     let palette = self.palette.borrow();
     let finite = |value: f32| if value.is_finite() { value.max(0.0) } else { 0.0 };
@@ -159,13 +208,17 @@ impl LayoutEngine {
         let mut line = last.clone();
         line.marker = ParagraphMark::None;
         line.header = None;
+        (line.header_slot, line.footer) = (None, None);
         line.gap_before = 0.0;
         line.continues = true;
         formats.push(line);
         continue;
       }
       let continues = std::mem::replace(&mut before, Some(kind)).is_some_and(|before| kind.continues(before));
-      let look = looks.of(kind);
+      // A block is one run from its first paragraph, in its own look.
+      let block = blocks.iter().copied().find(|block| block.paragraphs.contains(&index));
+      let continues = block.map_or(continues, |block| index != block.paragraphs.start);
+      let look = block.map_or_else(|| looks.of(kind), |block| &block.style);
       // An item stands where the text of the item of the list it is in starts, and is numbered in its own list.
       let mut outer = 0.0;
       let mut number = 0;
@@ -256,11 +309,21 @@ impl LayoutEngine {
         (true, false, Some(gap)) => finite(gap),
         _ => finite(looks.gap),
       };
+      // The room a block keeps over its first paragraph for the element that is its bar.
+      let slot = block.and_then(|block| block.header.filter(|_| index == block.paragraphs.start));
+      let slotted = slot.map(|(height, _)| ParagraphBand {
+        text: "".into(),
+        style: text.clone(),
+        height: finite(height),
+        padding_x: 0.0,
+        fill: None,
+        line: None,
+      });
       // The band that names the run this paragraph starts: a block of code's language.
       let header = look
         .header
         .as_ref()
-        .filter(|_| !continues)
+        .filter(|_| !continues && block.is_none())
         .zip(kind.language())
         .map(|(header, language)| {
           let mut style = text.clone();
@@ -298,7 +361,10 @@ impl LayoutEngine {
         .map(|(width, edge)| (finite(*width), color(edge)))
         .filter(|(width, _)| *width > 0.0);
       formats.push(ParagraphFormat {
-        header,
+        header: slotted.or(header),
+        header_slot: slot.map(|(_, child)| child),
+        footer: block.and_then(|block| block.footer.filter(|_| index == block.last_shown())),
+        hidden: block.is_some_and(|block| block.hides(index)),
         marker_text: look.marker_text(&text),
         base: text,
         indent: outer + finite(look.indent),

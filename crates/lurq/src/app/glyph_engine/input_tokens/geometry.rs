@@ -47,6 +47,36 @@ impl DecoratedInputLayout {
     self.line_height = self.line_height.max(height);
   }
 
+  /// A paragraph that takes no room and draws nothing, from the byte `start` to the byte `end`: a row of no
+  /// height where the layout has come to, which the carets of its ends stand on. A line of a block past its fold.
+  pub(super) fn append_hidden_row(&mut self, start: usize, end: usize) {
+    let (row, y) = (self.rows.len(), self.size.height);
+    let caret = |byte| InputCaret {
+      byte,
+      x: 0.0,
+      y,
+      height: 0.0,
+      font_size: self.config.base.font_size,
+      row,
+    };
+    let ends = [caret(start), caret(end)];
+    self
+      .carets
+      .extend(ends.into_iter().take(if start == end { 1 } else { 2 }));
+    self.rows.push(InputRow {
+      range: start..end,
+      ending: None,
+      y,
+      height: 0.0,
+      band_top: 0.0,
+      band_height: 0.0,
+      left: 0.0,
+      width: 0.0,
+      rtl: false,
+      indent: 0.0,
+    });
+  }
+
   pub(super) fn append_row(
     &mut self,
     row: LayoutLine,
@@ -542,6 +572,7 @@ impl DecoratedInputLayout {
       + self.fragments.capacity() * size_of::<InputFragment>()
       + self.carets.capacity() * size_of::<InputCaret>()
       + self.objects.capacity() * size_of::<InputObjectBox>()
+      + self.slots.capacity() * size_of::<InputSlot>()
       + self.intervals.capacity() * size_of::<ClusterInterval>()
       + self.rows.capacity() * size_of::<InputRow>()
       + self.config.styles.capacity() * size_of::<TokenStyle>()

@@ -65,6 +65,9 @@ pub(super) struct StyledState {
   /// The look of each link the input was built with, in the order of its text: empty where its links are drawn
   /// as the marks they are.
   link_looks: Arc<[spans_ops::InputLinkLook]>,
+  /// The runs of paragraphs drawn as blocks of their own, as the input was built: see
+  /// [`spans_ops::InputBlock`].
+  blocks: Arc<[spans_ops::InputBlock]>,
 }
 
 impl StyledState {
@@ -973,6 +976,21 @@ impl TextInputState {
   /// The look of the marks of this input where it has one of its own.
   pub(crate) fn text_marks(&self) -> Option<Arc<crate::app::theme::ThemeTextMarks>> {
     self.inner.lock().styled.text_marks.clone()
+  }
+
+  /// Sets the runs of paragraphs that are drawn as blocks of their own.
+  pub(crate) fn set_blocks(&self, blocks: Vec<spans_ops::InputBlock>) {
+    let mut inner = self.inner.lock();
+    if inner.styled.blocks.as_ref() == blocks.as_slice() {
+      return;
+    }
+    inner.styled.blocks = blocks.into();
+    drop(inner);
+    self.mark_layout_dirty_keeping_scroll();
+  }
+
+  pub(crate) fn blocks(&self) -> Arc<[spans_ops::InputBlock]> {
+    self.inner.lock().styled.blocks.clone()
   }
 
   /// Sets the look of each link of the text the input was built with, in its order.

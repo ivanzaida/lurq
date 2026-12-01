@@ -46,6 +46,9 @@ impl DecoratedInputLayout {
     for object in &mut self.objects {
       object.x += shifts[object.row];
     }
+    for slot in &mut self.slots {
+      slot.x += shifts[slot.row];
+    }
     for interval in &mut self.intervals {
       let row = self.rows.partition_point(|row| row.y <= interval.y).saturating_sub(1);
       interval.x += shifts[row];

@@ -10,7 +10,7 @@ use std::{
 
 use cosmic_text::LineIter;
 
-use super::{DecoratedInputLayout, GlyphEngine, InputConfig, ParagraphFormat, ParagraphMark, TokenStyle};
+use super::{DecoratedInputLayout, GlyphEngine, InputConfig, InputSlot, ParagraphFormat, ParagraphMark, TokenStyle};
 
 /// At most this many paragraphs, and this many bytes of them, are kept.
 const MAX_PARAGRAPHS: usize = 2048;
@@ -93,8 +93,17 @@ impl GlyphEngine {
       while first_style < styles.len() && styles[first_style].range.end <= range.start {
         first_style += 1;
       }
-      let local = local_styles(&styles[first_style..], range.clone());
       let format = output.config.paragraphs.get(index).cloned();
+      // A line of a block past its fold: no room, nothing drawn, its carets where the layout has come to.
+      if format.as_ref().is_some_and(|format| format.hidden) {
+        output.append_hidden_row(range.start, range.end);
+        let ending = ending.as_str().len();
+        if ending > 0 {
+          output.append_ending(range.end..range.end + ending);
+        }
+        continue;
+      }
+      let local = local_styles(&styles[first_style..], range.clone());
       let indent = format.as_ref().map_or(0.0, |format| format.indent.max(0.0));
       let config = InputConfig {
         source: source[range.clone()].into(),
@@ -117,10 +126,13 @@ impl GlyphEngine {
       let (top, first_row) = (output.size.height, output.rows_len());
       // The room a run keeps above its first paragraph and under its last, inside its fill and its bar.
       let (padding_top, padding_bottom) = format.as_ref().map_or((0.0, 0.0), |format| {
+        // The run ends where the next paragraph that is shown does not go on from it.
         let ends = output
           .config
           .paragraphs
-          .get(index + 1)
+          .iter()
+          .skip(index + 1)
+          .find(|next| !next.hidden)
           .is_none_or(|next| !next.continues);
         (
           if format.continues {
@@ -172,8 +184,20 @@ impl GlyphEngine {
         .filter(|format| !format.continues)
         .and_then(|format| format.header.as_ref())
       {
+        let band_top = output.size.height;
         if let Some(rule) = self.append_band(output, band, indent, first_row) {
           fills.extend(rule);
+        }
+        // The band is an element's: the input places its child node over the room.
+        if let Some(child) = format.as_ref().and_then(|format| format.header_slot) {
+          output.slots.push(InputSlot {
+            child,
+            x: -indent,
+            y: band_top,
+            width: 0.0,
+            height: band.height.max(0.0),
+            row: first_row,
+          });
         }
       }
       // The run's edge, over its band: an empty box with an edge, in the fill's corners, which grows with the run.
@@ -203,6 +227,19 @@ impl GlyphEngine {
       output.size.height += padding_top;
       output.append_piece(&piece, range.start, indent);
       output.size.height += padding_bottom;
+      // The room under the run for an element, inside its fill: the input places its child node there.
+      if let Some((height, child)) = format.as_ref().and_then(|format| format.footer) {
+        let height = height.max(0.0);
+        output.slots.push(InputSlot {
+          child,
+          x: -indent,
+          y: output.size.height,
+          width: 0.0,
+          height,
+          row: first_row,
+        });
+        output.size.height += height;
+      }
       for grown in [run_fill, run_bar, run_edge].into_iter().flatten() {
         output.fragments[grown].height = output.size.height - output.fragments[grown].y;
       }
@@ -223,6 +260,9 @@ impl GlyphEngine {
       let width = output.size.width.max(output.config.min_width).min(output.config.width);
       for fill in fills {
         output.fragments[fill].width = width;
+      }
+      for slot in &mut output.slots {
+        slot.width = width;
       }
     }
   }
@@ -259,6 +299,11 @@ impl GlyphEngine {
     if let Some((thickness, color)) = band.line.filter(|(thickness, _)| *thickness > 0.0) {
       fills.push(output.fragments.len());
       output.fragments.push(rect(top + height - thickness, thickness, color));
+    }
+    // A band with no name keeps its room and draws no text: an element stands in it.
+    if band.text.is_empty() {
+      output.size.height += height;
+      return (!fills.is_empty()).then_some(fills);
     }
     let piece = self.paragraph_piece(InputConfig {
       source: band.text.clone(),

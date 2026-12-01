@@ -118,7 +118,7 @@ pub use styled_text::{
   StyledSpan, StyledText, TextMark, WikiLink,
 };
 #[cfg(feature = "markdown")]
-pub(crate) use styled_text::{InputLinks, LinkAside, LinkPresenter};
+pub(crate) use styled_text::{InputBlock, InputLinks, LinkAside, LinkPresenter};
 #[cfg(feature = "canvas")]
 pub use svg::Svg;
 pub use swipe_row::{SwipeAction, SwipeRow, SwipeRowPart, SwipeRowProps, SwipeRowStyle};

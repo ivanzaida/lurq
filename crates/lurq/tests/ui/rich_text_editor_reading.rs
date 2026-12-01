@@ -9,11 +9,11 @@ use lurq::{
     events::MouseButton,
     theme::{MarkdownInlineStyle, MarkdownLinkState, PaletteColor, ThemePalette},
   },
-  components::{Column, MarkdownLinkPresentation, RichText, TextHighlight},
+  components::{Column, Markdown, MarkdownCode, MarkdownLinkPresentation, MarkdownProps, RichText, TextHighlight},
   core::Signal,
   layout::quad::{Quad, QuadContent},
   node::{CursorIcon, TextColor, color::Color},
-  ui::{RichTextController, RichTextEditor},
+  ui::{CodeBlock, RichTextController, RichTextEditor},
 };
 
 use super::stage::Stage;
@@ -143,6 +143,11 @@ impl Reader {
         element.text_content().unwrap_or_default().to_owned(),
       )
     })
+  }
+
+  /// The frame of the block of code: the box of its edge, x, y, width and height.
+  fn code_frame(&mut self) -> (f32, f32, f32, f32) {
+    code_frame(&mut self.stage, CONTENT)
   }
 
   /// The rectangles filled with `color`, in the order they are painted.
@@ -495,4 +500,185 @@ fn a_link_under_the_pointer_takes_its_hovered_look_and_shows_its_tooltip() {
   let start = here.0 - (reader.point(0).0 + reader.point(4).0) / 2.0;
   reader.click((start + words, here.1));
   assert_eq!(reader.heard(), ["follow /deleted-page", "around"]);
+}
+
+/// The box of the edge of the block of code drawn in the element `within`: an empty rectangle with an edge and
+/// round corners, narrower than what it is in.
+fn code_frame(stage: &mut Stage, within: &str) -> (f32, f32, f32, f32) {
+  let (x, y, width, height) = stage.bounds(within);
+  stage
+    .quads()
+    .into_iter()
+    .filter(|quad| {
+      matches!(&quad.content, QuadContent::Rect { color, .. } if color.a() == 0)
+        && quad.border.is_some()
+        && quad.border_radius.is_some()
+        && quad.x >= x
+        && quad.y >= y
+        && quad.x + quad.width <= x + width
+        && quad.y + quad.height <= y + height
+        && quad.width < width
+        && quad.height > 40.0
+    })
+    .map(|quad| (quad.x, quad.y, quad.width, quad.height))
+    .next()
+    .expect("the block's frame is painted")
+}
+
+const SCRIPT: &str =
+  "Run it:\n\n```bash\ncargo build\n# a comment\nexport FLAG=1\ncargo test\ncargo doc\n```\n\nThen read on.";
+
+/// What the tests give a block of code: a title for its language, how many lines it has, and an id to find its
+/// parts by.
+fn carded(block: CodeBlock, code: &MarkdownCode<'_>) -> CodeBlock {
+  block
+    .id("snippet")
+    .title(if code.language == Some("bash") { "Bash" } else { "Code" })
+    .bar_meta(&format!("{} lines", code.lines()))
+}
+
+/// How high a `Markdown` document draws the block of code of `source`, given what `blocks` gives it.
+fn document_block_height(
+  source: &'static str,
+  blocks: impl Fn(CodeBlock, &MarkdownCode<'_>) -> CodeBlock + Send + Sync + Clone + 'static,
+) -> f32 {
+  let mut stage = Stage::first_frame_in(lurq::app::App::new(), 640.0, 480.0, move |ctx| {
+    let document = Markdown::mount(ctx, MarkdownProps::new(source).code_blocks(blocks.clone()));
+    Column::new().size(640.0, 480.0).child(document).into()
+  });
+  stage.pass();
+  stage.bounds("snippet").3
+}
+
+#[test]
+fn a_block_of_code_is_as_high_as_a_document_draws_it_from_the_same_values() {
+  let document = document_block_height(SCRIPT, carded);
+  for read_only in [true, false] {
+    let mut reader = Reader::new(SCRIPT, move |editor| editor.read_only(read_only).code_blocks(carded));
+    let (.., height) = reader.code_frame();
+    assert!(
+      (height - document).abs() < 0.5,
+      "the editor's block is {height} high, the document's {document} (read only: {read_only})"
+    );
+    assert!(reader.stage.paints("Bash"), "the bar names it by its title");
+    assert!(reader.stage.paints("5 lines"), "and says what the app says of it");
+    // The bar stands at the top of the frame, as wide as it.
+    let (x, y, width, _) = reader.code_frame();
+    let (title_x, title_y, ..) = reader.stage.bounds("snippet-title");
+    let (copy_x, copy_y, copy_width, copy_height) = reader.stage.bounds("snippet-copy");
+    assert!(
+      title_x > x && title_y > y && title_y < y + 36.0,
+      "the title is in the bar"
+    );
+    assert!(copy_x + copy_width <= x + width && copy_y >= y && copy_y + copy_height <= y + 36.0);
+  }
+  // Without the hook the editor draws its own bar, with no button.
+  let reader = Reader::new(SCRIPT, |editor| editor);
+  assert!(!reader.stage.paints("Bash"));
+  assert!(!reader.stage.ids().iter().any(|id| id == "snippet-copy"));
+}
+
+#[test]
+fn the_button_of_the_bar_copies_the_code_and_leaves_the_caret() {
+  let mut reader = Reader::telling(SCRIPT, |editor, told| {
+    editor.code_blocks(move |block, code| {
+      let told = told.clone();
+      carded(block, code).on_copy(move |code| told.lock().unwrap().push(code.to_owned()))
+    })
+  });
+  reader.stage.tree.get_element_by_id_mut(CONTENT).unwrap().focus();
+  reader.stage.pass();
+  assert!(reader.editor.select(3, 3));
+  reader.stage.pass();
+  let before = reader.selection();
+  reader.stage.click("snippet-copy");
+  assert!(
+    reader
+      .heard()
+      .contains(&"cargo build\n# a comment\nexport FLAG=1\ncargo test\ncargo doc".to_owned()),
+    "the whole of the run is copied: {:?}",
+    reader.heard()
+  );
+  assert_eq!(
+    reader.selection(),
+    before,
+    "a press on the bar is not a press on the text"
+  );
+}
+
+#[test]
+fn the_tokens_of_a_block_are_colored_as_the_code_is_typed() {
+  // A paragraph before the block: the bytes of its code are no bytes of its bar's name.
+  const SNIPPET: &str = "Sum:\n\n```rust\nlet x = 1;\n```";
+  let mut reader = Reader::new(SNIPPET, |editor| editor.code_blocks(|block, _| block));
+  let text = reader.value.get().text;
+  let (word, name) = (text.find("let").unwrap(), text.find('x').unwrap());
+  let keyword = reader.ink(word);
+  assert_ne!(keyword, reader.ink(name), "a word of the language is in its own color");
+  // Typed, the code is colored again.
+  reader.stage.tree.get_element_by_id_mut(CONTENT).unwrap().focus();
+  reader.stage.pass();
+  let end = text.find(';').unwrap() + 1;
+  assert!(reader.editor.select(end, end));
+  reader.stage.pass();
+  for key in [" ", "f", "n"] {
+    reader.stage.key(key);
+  }
+  let text = reader.value.get().text;
+  assert!(text.contains("; fn"), "typed into the block: {text:?}");
+  assert_eq!(
+    reader.ink(text.find("fn").unwrap()),
+    keyword,
+    "the word typed is colored as it is"
+  );
+  // Without the hook the code is in one color.
+  let plain = Reader::new(SNIPPET, |editor| editor);
+  assert_eq!(plain.ink(word), plain.ink(name));
+}
+
+/// A block that folds past two lines, with a button that says how many it has.
+fn folded(block: CodeBlock, code: &MarkdownCode<'_>) -> CodeBlock {
+  carded(block, code)
+    .fold(2)
+    .show_all_text(&format!("Show all {} lines", code.lines()))
+}
+
+#[test]
+fn a_block_folds_where_the_editor_takes_no_change() {
+  let whole = document_block_height(SCRIPT, carded);
+  let short = document_block_height(SCRIPT, folded);
+  assert!(short < whole);
+  let mut reader = Reader::new(SCRIPT, |editor| editor.read_only(true).code_blocks(folded));
+  let (.., height) = reader.code_frame();
+  assert!(
+    (height - short).abs() < 0.5,
+    "folded, the block is {height} high, the document's {short}"
+  );
+  assert!(reader.stage.paints("Show all 5 lines"));
+  let after = reader.point(reader.value.get().text.find("Then").unwrap());
+  // Its button shows every line, and the text after the block moves down by them.
+  reader.stage.click("snippet-fold");
+  let (.., height) = reader.code_frame();
+  assert!(
+    height > whole,
+    "unfolded, it has every line and the button under them: {height} over {whole}"
+  );
+  assert!(reader.stage.paints("Show less"));
+  let moved = reader.point(reader.value.get().text.find("Then").unwrap());
+  assert!(
+    (moved.1 - after.1 - 3.0 * 21.0).abs() < 0.5,
+    "three rows more: from {} to {}",
+    after.1,
+    moved.1
+  );
+  // Folded again by the same button.
+  reader.stage.click("snippet-fold");
+  assert!((reader.code_frame().3 - short).abs() < 0.5);
+  // An editor that takes changes shows every line and has no such button.
+  let mut editor = Reader::new(SCRIPT, |editor| editor.code_blocks(folded));
+  assert!(
+    (editor.code_frame().3 - whole).abs() < 0.5,
+    "every line is shown where they are edited"
+  );
+  assert!(!editor.stage.paints("Show all 5 lines"));
 }

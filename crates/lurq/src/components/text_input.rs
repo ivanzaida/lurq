@@ -659,6 +659,43 @@ impl TextInput {
     self
   }
 
+  /// Draws runs of paragraphs of a styled input as blocks of their own ([`super::InputBlock`]): each in a look
+  /// of its own, with an element over it and one under it, in the room the run keeps for them inside its fill,
+  /// its paragraphs past a fold taking no room, and its text in the colors given. Each block comes with the
+  /// element of its header and of its footer, where it has them: they are children of the input that the
+  /// pointer and the focus reach, and a press on one is not the input's. Called after [`Self::objects`], which
+  /// builds the input's children anew.
+  #[cfg(feature = "markdown")]
+  pub(crate) fn blocks(
+    mut self,
+    blocks: Vec<(
+      super::InputBlock,
+      Option<crate::node::Element>,
+      Option<crate::node::Element>,
+    )>,
+  ) -> Self {
+    self.update_node(|node| {
+      let crate::node::node_kind::NodeKind::TextInput { state, .. } = node.node_kind() else {
+        return;
+      };
+      let state = state.clone();
+      let mut built = Vec::with_capacity(blocks.len());
+      for (mut block, header, footer) in blocks {
+        let mut place = |room: Option<(f32, usize)>, element: Option<crate::node::Element>| {
+          let ((height, _), element) = room.zip(element)?;
+          let at = node.children().len();
+          node.push_child_element(element);
+          Some((height, at))
+        };
+        block.header = place(block.header, header);
+        block.footer = place(block.footer, footer);
+        built.push(block);
+      }
+      state.set_blocks(built);
+    });
+    self
+  }
+
   /// Retained selection/edit control for this input; use one controller per keyed value.
   pub fn controller(mut self, controller: super::TextInputController) -> Self {
     self.update_node(|node| {
