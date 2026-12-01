@@ -6,7 +6,9 @@ use std::{ops::Range, sync::Arc};
 
 use super::LayoutEngine;
 use crate::{
-  app::glyph_engine::input_tokens::{ParagraphBand, ParagraphFormat, ParagraphMark, TextLines, TokenChip, TokenStyle},
+  app::glyph_engine::input_tokens::{
+    CellFormat, ParagraphBand, ParagraphFormat, ParagraphMark, TextLines, TokenChip, TokenStyle,
+  },
   components::{
     InlineObject, ParagraphKind, ParagraphMarker, ParagraphStyles, StyledSpan,
     styled_text::{InputBlock, paragraph_of, paragraph_ranges},
@@ -196,6 +198,8 @@ impl LayoutEngine {
     // Of the lists the items so far stand in, from the outermost: where an item's text starts, and the number of
     // its last item where it is a numbered one.
     let mut lists: Vec<(f32, Option<u32>)> = Vec::new();
+    // The table the cells being read are of: where it starts, and how many columns and rows it has.
+    let mut table = (0, 1, 1);
     for index in 0..count {
       let kind = kinds.get(index).copied().unwrap_or_default();
       // A line goes on its paragraph: drawn as it is, with no marker, no band and no room before it.
@@ -212,6 +216,79 @@ impl LayoutEngine {
         continue;
       }
       let continues = std::mem::replace(&mut before, Some(kind)).is_some_and(|before| kind.continues(before));
+      // A cell stands in its table: the engine lays the cells of a row out beside each other.
+      if let ParagraphKind::Cell { column, header, align } = kind {
+        lists.clear();
+        if kind.starts_table() {
+          let cells = 1
+            + (index + 1..count)
+              .take_while(|at| {
+                kinds
+                  .get(*at)
+                  .is_some_and(|next| next.is_cell() && !next.starts_table())
+              })
+              .count();
+          let columns = (index..index + cells)
+            .take_while(|at| matches!(kinds.get(*at), Some(ParagraphKind::Cell { header: true, .. })))
+            .count()
+            .max(1);
+          table = (index, columns, cells.div_ceil(columns));
+        }
+        let (start, columns, rows) = table;
+        let row = index.saturating_sub(start) / columns.max(1);
+        let look = looks.of(kind);
+        let mut text = look.text(base);
+        if let Some(color) = look.color.as_ref().and_then(|color| color.resolve(&palette)) {
+          text.color = color;
+        }
+        let align = match align {
+          crate::components::styled_text::CellAlign::Start | crate::components::styled_text::CellAlign::Left => {
+            crate::layout::text_style::TextAlign::Left
+          }
+          crate::components::styled_text::CellAlign::Center => crate::layout::text_style::TextAlign::Center,
+          crate::components::styled_text::CellAlign::Right => crate::layout::text_style::TextAlign::Right,
+        };
+        text.text_align = align;
+        let resolve = |color: &crate::node::TextColor| color.resolve(&palette);
+        let fill = if !header && row % 2 == 0 && looks.stripe.is_some() {
+          looks.stripe.as_ref().and_then(resolve)
+        } else {
+          look.background.as_ref().and_then(resolve)
+        };
+        formats.push(ParagraphFormat {
+          base: text,
+          indent: 0.0,
+          gap_before: finite(looks.gap),
+          padding: (0.0, 0.0),
+          marker: ParagraphMark::None,
+          marker_text: None,
+          fill: None,
+          edge: None,
+          continues,
+          header: None,
+          header_slot: None,
+          footer: None,
+          hidden: false,
+          cell: Some(CellFormat {
+            column: usize::from(column),
+            columns,
+            first_row: row == 0,
+            last_row: row + 1 >= rows,
+            align,
+            padding: (finite(look.indent), finite(look.padding_top)),
+            fill,
+            line: looks
+              .cell
+              .edge
+              .as_ref()
+              .and_then(|(width, edge)| Some((finite(*width), resolve(edge)?)))
+              .filter(|(width, _)| *width > 0.0),
+            radius: finite(looks.cell.background_radius),
+            min_width: finite(looks.column_min_width),
+          }),
+        });
+        continue;
+      }
       // A block is one run from its first paragraph, in its own look.
       let block = blocks.iter().copied().find(|block| block.paragraphs.contains(&index));
       let continues = block.map_or(continues, |block| index != block.paragraphs.start);
@@ -362,6 +439,7 @@ impl LayoutEngine {
         header_slot: slot.map(|(_, child)| child),
         footer: block.and_then(|block| block.footer.filter(|_| index == block.last_shown())),
         hidden: block.is_some_and(|block| block.hides(index)),
+        cell: None,
         marker_text: look.marker_text(&text),
         base: text,
         indent: outer + finite(look.indent),

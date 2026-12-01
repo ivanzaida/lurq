@@ -12,7 +12,10 @@ use lurq::{
     events::ClipboardImage,
     theme::{MarkdownInlineStyle, PaletteColor},
   },
-  components::{Column, InlineObject, MarkdownLinkPresentation, ParagraphKind, RichText, Row, TextHighlight, TextMark},
+  components::{
+    CellAlign, Column, InlineObject, MarkdownLinkPresentation, ParagraphKind, RichText, Row, TableChange,
+    TextHighlight, TextMark,
+  },
   core::Signal,
   images::ImageData,
   layout::Alignment,
@@ -46,6 +49,11 @@ const TASKS: &str = "### Acceptance\n\n- [x] The brief reads as it is edited\n- 
 /// A page of a wiki that links others by wiki links: one shows its page's title, one words of its own.
 const WIKI_PAGE: &str = "## Sprint 14\n\nStart at [[/onboarding]], then read [[/roadmap|the plan for the year]].\n\nType \
                          `[[` for a page, or `KON-` for a task.";
+
+/// A page with a table that is edited: a head and three rows, a column aligned to its end.
+const SERVICES: &str = "The services and where they listen:\n\n| Service | Owner | Port |\n|---|---|--:|\n| `api` | \
+                        Ada | 8080 |\n| `web` | Grace | 3000 |\n| `jobs` | Linus | 9090 |\n\nRestart them after a \
+                        change of a port.";
 
 /// A page with a table between its paragraphs, code in a cell and in a sentence.
 const TABLED: &str = "The services and where they listen:\n\n| Service | Port |\n|---|---|\n| `api` | 8080 |\n| `web` \
@@ -194,8 +202,12 @@ pub struct RichTextEditorPage {
   tasks: Signal<RichText>,
   /// The page of the wiki, and the target of the link last opened in it.
   wiki: Signal<RichText>,
-  /// A page with a table the editor keeps as it is written, and where its caret was last told to be.
+  /// A page with a table and the blocks the editor keeps as they are written, and where its caret was last told
+  /// to be.
   tabled: Signal<RichText>,
+  /// A page whose table the app's buttons change, and what works its editor.
+  services: Signal<RichText>,
+  tabling: RichTextController,
   caret: Signal<String>,
   opened: Signal<String>,
   /// A document that is read in an editor that takes no change, whether it is read or edited now, and what it
@@ -402,6 +414,8 @@ impl Component for RichTextEditorPage {
       tasks: ctx.signal(RichText::from_markdown(TASKS)),
       wiki: ctx.signal(RichText::from_markdown_with_wiki_links(WIKI_PAGE, page_title)),
       tabled: ctx.signal(RichText::from_markdown(TABLED)),
+      services: ctx.signal(RichText::from_markdown(SERVICES)),
+      tabling: RichTextController::new(),
       caret: ctx.signal(String::new()),
       opened: ctx.signal(String::new()),
       read: ctx.signal(RichText::from_markdown(READ)),
@@ -522,7 +536,92 @@ impl Component for RichTextEditorPage {
           .child(plain_block(&tasks)),
       );
 
-    // A page with a table: kept as it is written, drawn as a document draws it; where the caret is, as it is told.
+    // A table that is edited: its cells typed in, and the app's buttons adding and removing its rows and columns.
+    let services: Vec<String> = self.services.get().to_markdown().lines().map(str::to_owned).collect();
+    let place = self.tabling.caret_cell();
+    let change = |label: &str, icon: &'static str, change: TableChange| {
+      let controller = self.tabling.clone();
+      Button::new(label)
+        .icon(icon)
+        .variant(ButtonVariant::Outline)
+        .size(ButtonSize::Sm)
+        .disabled(place.is_none())
+        .focuses(&controller.input().element_ref())
+        .on_click(move |_| {
+          controller.change_table(change);
+        })
+    };
+    let aligned = |label: &str, align: CellAlign| {
+      let controller = self.tabling.clone();
+      Button::new(label)
+        .variant(ButtonVariant::Outline)
+        .size(ButtonSize::Sm)
+        .disabled(place.is_none())
+        .focuses(&controller.input().element_ref())
+        .on_click(move |_| {
+          controller.change_table(TableChange::Align(align));
+        })
+    };
+    let tables = stack()
+      .child(
+        RichTextEditor::new(self.services.clone())
+          .label("Services")
+          .controller(&self.tabling)
+          .tools([
+            RichTextTool::Bold,
+            RichTextTool::Italic,
+            RichTextTool::Code,
+            RichTextTool::Table,
+            RichTextTool::Undo,
+            RichTextTool::Redo,
+          ])
+          .rows(6, 24)
+          .key("tables")
+          .mount(ctx),
+      )
+      .child(
+        Row::new()
+          .spacing(8.0)
+          .wrap()
+          .child(change("Row above", icons::ARROW_UP, TableChange::RowAbove))
+          .child(change("Row below", icons::ARROW_DOWN, TableChange::RowBelow))
+          .child(change("Column before", icons::ARROW_LEFT, TableChange::ColumnBefore))
+          .child(change("Column after", icons::ARROW_RIGHT, TableChange::ColumnAfter))
+          .child(change("Remove row", icons::MINUS, TableChange::RemoveRow))
+          .child(change("Remove column", icons::MINUS, TableChange::RemoveColumn))
+          .child(change("Remove table", icons::TRASH, TableChange::Remove)),
+      )
+      .child(
+        Row::new()
+          .spacing(8.0)
+          .wrap()
+          .child(aligned("Align start", CellAlign::Left))
+          .child(aligned("Align center", CellAlign::Center))
+          .child(aligned("Align end", CellAlign::Right)),
+      )
+      .child(quiet(
+        &match place {
+          Some(place) => format!(
+            "caret_cell(): row {} of {}, column {} of {}",
+            place.row + 1,
+            place.rows,
+            place.column + 1,
+            place.columns
+          ),
+          None => "caret_cell(): None, the caret is in no cell".to_owned(),
+        },
+        12.0,
+      ))
+      .child(
+        Column::new()
+          .width(560.0)
+          .max_width(FILL)
+          .spacing(8.0)
+          .child(quiet("document.to_markdown()", 12.0))
+          .child(plain_block(&services)),
+      );
+
+    // A page with a table and blocks kept as they are written; where the caret is, as it is told.
     let written: Vec<String> = self.tabled.get().to_markdown().lines().map(str::to_owned).collect();
     let told = self.caret.clone();
     let tabled = stack()
@@ -1042,11 +1141,49 @@ impl Component for RichTextEditorPage {
           ),
         ),
         Section::new(
+          "Tables",
+          "A table of a document is edited in place: a cell is a paragraph of the text, so the caret, the \
+           selection, the undo and a mark go through a table as through any text. Tab goes to the next cell and \
+           Shift+Tab to the one before; Tab in the last cell adds a row. Enter goes to the cell under, and from \
+           the last row to the paragraph after the table. Up and Down stay in the column. A table stays whole: \
+           Backspace at the start of a cell removes nothing, a selection through cells clears them and keeps them, \
+           and a table selected whole goes with the selection. Its columns are of one width and fill the editor's. \
+           The tool of a table is not on the bar unless the app names it; an app's buttons or its `/` menu run \
+           `insert_table` and `change_table`, and `caret_cell` says where the caret is. A table no one changed is \
+           written back as it was written, a changed one as `| a | b |` under `| --- | --: |`.",
+          self.frame.demo(
+            10,
+            tables,
+            ".tools([.., RichTextTool::Table]) / controller.change_table(..)",
+            &[
+              "let page = ctx.signal(RichText::from_markdown(\"| Service | Owner | Port |\\n|---|---|--:|\\n| `api` | Ada | 8080 |\"));",
+              "RichTextEditor::new(page.clone())",
+              "    .controller(&controller)",
+              "    .tools([RichTextTool::Bold, RichTextTool::Code, RichTextTool::Table, RichTextTool::Undo])",
+              "    .mount(ctx)",
+              "",
+              "// A table of a head and two rows, three columns, after the caret's paragraph.",
+              "controller.insert_table(3, 3);",
+              "",
+              "// By the cell the caret is in.",
+              "controller.change_table(TableChange::RowBelow);",
+              "controller.change_table(TableChange::ColumnAfter);",
+              "controller.change_table(TableChange::Align(CellAlign::Right));",
+              "controller.change_table(TableChange::RemoveRow);",
+              "",
+              "// Where the caret is in its table: `None` outside one.",
+              "if let Some(place) = controller.caret_cell() {",
+              "    status.set(format!(\"row {} of {}\", place.row + 1, place.rows));",
+              "}",
+            ],
+          ),
+        ),
+        Section::new(
           "What it keeps",
-          "A block the editor cannot hold so that it is written back the same is kept as it is written: a table, a \
-           block of HTML, a note, `<details>`, a footnote. It is a block of its own that the editor draws as a \
-           document does and does not take apart, which Markdown writes back as it was; an edit around it keeps it. \
-           A list in an item, a key, math and a link's title stay text it edits, written back as they were. \
+          "A block the editor cannot hold so that it is written back the same is kept as it is written: a block of \
+           HTML, a note, `<details>`, a footnote. It is a block of its own that the editor draws as a document \
+           does and does not take apart, which Markdown writes back as it was; an edit around it keeps it. A \
+           table, a list in an item, a key, math and a link's title stay text it edits, written back as they were. \
            `RichText::keeps(source)` says whether a document is kept whole. `on_caret` is told each move of the \
            caret and change of the selection, by the mouse or a key: what a bar of the app's that floats over the \
            selection is drawn again on.",
@@ -1060,7 +1197,7 @@ impl Component for RichTextEditorPage {
               "    .on_caret(move |caret| bar.place(controller.input().selection_bounds()))",
               "    .mount(ctx)",
               "",
-              "// What the app stores: the table as it was written.",
+              "// What the app stores: the note and the table as they were written.",
               "page.get().to_markdown()",
               "",
               "// Whether a stored document is written back the same.",

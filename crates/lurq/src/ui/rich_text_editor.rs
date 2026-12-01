@@ -37,8 +37,8 @@ use crate::{
     BuiltBlock, Column, HeaderLabel, InlineObject, InlineObjectKind, InputBlock, InputLinks, LinkAside, LinkClick,
     LinkPresenter, LinkTooltip, LinkTooltips, LinkTooltipsProps, MarkPresence, MarkdownCode, MarkdownCodeBlocks,
     MarkdownLink, MarkdownLinkPresentation, ParagraphHeader, ParagraphKind, ParagraphMarker, ParagraphStyle,
-    ParagraphStyles, Popup, RichText, Row, SelectionStyle, StyledChange, StyledSpan, StyledText, TextHighlight,
-    TextInput, TextInputController, TextMark, TooltipHover,
+    ParagraphStyles, Popup, RichText, Row, SelectionStyle, StyledChange, StyledSpan, StyledText, TableChange,
+    TablePlace, TextHighlight, TextInput, TextInputController, TextMark, TooltipHover, styled_text::TableStep,
   },
   core::{ElementRef, Signal},
   layout::{Alignment, layout_kind::Justify, text_style::FontWeight},
@@ -110,6 +110,19 @@ pub enum RichTextEditorPart {
   /// A divider: its height is its line's, its fill the line's color, and its vertical padding the room above and
   /// under it.
   Divider,
+  /// A table: its edge is the lines between its cells and its rows and the line round it, its radius that of its
+  /// corners, and its minimum width the least a column is wide. Its columns are of one width and fill the
+  /// content's.
+  Table,
+  /// A cell of a table's head: its type and its color, the room round its text (its padding), and its fill the
+  /// head's. Where it says no size, its type is the content's at the scale the theme's Markdown gives a table's
+  /// head (`ThemeMarkdown::table_header`), so that a table is as high edited as it is read.
+  TableHeader,
+  /// A cell of a table under its head: its type and its color, the room round its text, and its fill its row's.
+  /// Where it says no size, its type is the content's at the scale of `ThemeMarkdown::table_cell`.
+  TableCell,
+  /// Every other row under a table's head, the second first: its fill, in place of the cell's.
+  TableStripe,
   /// Code in a sentence: its fill, the fill's radius, its horizontal padding (which the text beside it is moved
   /// by) and its color, over the theme's mark of code (`ThemeTextMarks::code`). Nothing unless told: the theme's.
   InlineCode,
@@ -158,6 +171,10 @@ names!(RichTextEditorPart {
   ChecklistMark => "checklist_mark",
   ChecklistMarkChecked => "checklist_mark_checked",
   Divider => "divider",
+  Table => "table",
+  TableHeader => "table_header",
+  TableCell => "table_cell",
+  TableStripe => "table_stripe",
   InlineCode => "inline_code",
   Footer => "footer",
   FooterText => "footer_text",
@@ -226,6 +243,9 @@ pub enum RichTextTool {
   /// Puts a divider after the paragraph the caret is in ([`RichTextController::insert_divider`]). Not among the
   /// default tools.
   Divider,
+  /// Puts a table of three columns, its head and two rows, after the paragraph the caret is in
+  /// ([`RichTextController::insert_table`]). Not among the default tools.
+  Table,
   /// Inline code.
   Code,
   /// Opens the panel a link's target is typed in.
@@ -259,7 +279,7 @@ impl RichTextTool {
     match self {
       Self::Style => 0,
       Self::Bold | Self::Italic | Self::Underline | Self::Strikethrough => 1,
-      Self::Bullet | Self::Ordered | Self::Quote | Self::Checklist | Self::Divider | Self::Code => 2,
+      Self::Bullet | Self::Ordered | Self::Quote | Self::Checklist | Self::Divider | Self::Table | Self::Code => 2,
       Self::Link | Self::Image => 3,
       Self::Undo | Self::Redo => 4,
     }
@@ -304,6 +324,7 @@ struct Words {
   quote: Arc<str>,
   checklist: Arc<str>,
   divider: Arc<str>,
+  table: Arc<str>,
   code: Arc<str>,
   link: Arc<str>,
   image: Arc<str>,
@@ -340,6 +361,7 @@ impl Default for Words {
       quote: words.quote.clone(),
       checklist: words.checklist.clone(),
       divider: words.divider.clone(),
+      table: words.table.clone(),
       code: words.code.clone(),
       link: words.link.clone(),
       image: words.image.clone(),
@@ -442,6 +464,30 @@ impl RichTextController {
     let done = self.input.insert_divider().unwrap_or(false);
     self.redraw();
     done
+  }
+
+  /// Puts a table of `rows` rows, its head among them, and `columns` columns after the paragraph the caret is
+  /// in, or in its place where it is empty, and the caret in its first cell, as one step of the undo: what a
+  /// `/` menu or a tool of an app runs. `false` where the caret is in a cell: a table holds no table.
+  pub fn insert_table(&self, rows: usize, columns: usize) -> bool {
+    let done = self.input.insert_table(rows, columns).unwrap_or(false);
+    self.redraw();
+    done
+  }
+
+  /// Changes the table the caret is in by the caret's cell: a row over or under it, a column before or after
+  /// it, its row or its column removed, how its column is aligned, the table removed. One step of the undo.
+  /// `false` where the caret is in no cell.
+  pub fn change_table(&self, change: TableChange) -> bool {
+    let done = self.input.change_table(change).unwrap_or(false);
+    self.redraw();
+    done
+  }
+
+  /// Where the caret is in a table: the row and the column of its cell and how many of each the table has, for
+  /// an app's tools of a table to show. `None` where the caret is in no cell.
+  pub fn caret_cell(&self) -> Option<TablePlace> {
+    self.input.caret_cell().ok().flatten()
   }
 
   /// Links the selection to `target`, or unlinks it with `None`; with nothing selected, the link the caret is in.
@@ -1154,6 +1200,8 @@ impl RichTextEditor {
     checklist_label => checklist,
     /// What the tool that puts in a divider is called: "Divider" by default.
     divider_label => divider,
+    /// What the tool that puts in a table is called: "Table" by default.
+    table_label => table,
     /// What the tool of inline code is called: "Code" by default.
     code_label => code,
     /// What the tool of a link is called: "Link" by default.
@@ -1920,6 +1968,16 @@ impl RichTextEditorView {
           editor.insert_divider();
         }),
       )),
+      // In a cell there is no table to put in: a table holds no table.
+      RichTextTool::Table => ToolbarItem::from(self.button(
+        &words.table,
+        icons::TABLE,
+        "table",
+        self.format.paragraphs.iter().any(|kind| kind.is_cell()),
+        self.run(|editor| {
+          editor.insert_table(3, 3);
+        }),
+      )),
       RichTextTool::Code => {
         ToolbarItem::from(self.toggle(&words.code, icons::CODE, "code", all(marks.code), mark(TextMark::Code)))
           .shortcut(&keys("E"))
@@ -2110,6 +2168,39 @@ impl RichTextEditorView {
       },
       color: tint(&divider_part.background).unwrap_or(TextColor::Palette(PaletteColor::Border)),
     });
+    // A table's cells: the room round the text of each is its part's padding, and what the table's part says is
+    // told with the cells under the head.
+    let table_part = self.part(RichTextEditorPart::Table).rest();
+    let written = content.text.resolve(theme).font_size;
+    let cell_of = |part: RichTextEditorPart| {
+      let (style, over) = kind(part);
+      // A part that says no size is in the document's: the content's at the scale of the theme's Markdown.
+      let scale = match part {
+        RichTextEditorPart::TableHeader => theme.markdown().table_header.text.font_size_scale,
+        _ => theme.markdown().table_cell.text.font_size_scale,
+      }
+      .filter(|scale| over.text.size.is_none() && over.text.role.is_none() && scale.is_finite() && *scale > 0.0);
+      let style = match scale {
+        Some(scale) => style.font_size(written * scale),
+        None => style,
+      };
+      let style = style
+        .indent(room(over.padding_start.as_ref().or(over.padding_x.as_ref())))
+        .padding_y(room(over.padding_top.as_ref().or(over.padding_y.as_ref())), 0.0);
+      let mut style = match tint(&over.background) {
+        Some(fill) => style.background(fill, 0.0),
+        None => style,
+      };
+      style.background_radius = corner(&table_part);
+      style
+    };
+    let header_cell = cell_of(RichTextEditorPart::TableHeader);
+    let cell = match edge_of(&table_part) {
+      (width, color) if width > 0.0 => cell_of(RichTextEditorPart::TableCell).edge(width, color),
+      _ => cell_of(RichTextEditorPart::TableCell),
+    };
+    let stripe = tint(&self.part(RichTextEditorPart::TableStripe).rest().background);
+    let column_min_width = length(table_part.min_width);
     let bar = self.part(RichTextEditorPart::QuoteMark).rest();
     let (code, code_part) = kind(RichTextEditorPart::CodeBlock);
     let code = match tint(&code_part.background) {
@@ -2152,8 +2243,13 @@ impl RichTextEditorView {
         code.header(header)
       }
     };
-    ParagraphStyles::new()
+    let mut styles = ParagraphStyles::new()
       .gap(px(&content.gap))
+      .column_min_width(column_min_width)
+      .with(ParagraphKind::cell(0, false), cell)
+      .with(ParagraphKind::cell(0, true), header_cell);
+    styles.stripe = stripe;
+    styles
       .with(ParagraphKind::Heading(1), kind(RichTextEditorPart::Heading1).0)
       .with(ParagraphKind::Heading(2), kind(RichTextEditorPart::Heading2).0)
       .with(ParagraphKind::Heading(3), kind(RichTextEditorPart::Heading3).0)
@@ -3030,6 +3126,10 @@ fn caret_paragraph(input: &TextInputController) -> Option<(ParagraphKind, std::o
 /// three backticks it starts a block of code. Anywhere else it is the text input's own.
 fn enter_key(kept: &Kept, shortcuts: bool) -> bool {
   let input = &kept.controller.input;
+  // In a cell of a table Enter goes to the cell under, and from the last row out of the table.
+  if input.step_in_table(TableStep::Down).unwrap_or(false) {
+    return true;
+  }
   // A picture selected alone is not what Enter takes the place of: the paragraph starts after it.
   if let Ok(selection) = input.selection() {
     let range = selection.range();
@@ -3127,6 +3227,11 @@ fn backspace_key(editor: &RichTextController) -> bool {
 /// Tab in an item of a list moves the items the selection touches one list in, and Shift+Tab one list out.
 /// Anywhere else Tab moves the focus, as it does in any field.
 fn tab_key(editor: &RichTextController, out: bool) -> bool {
+  // In a cell of a table Tab goes to the next cell and Shift+Tab to the one before.
+  let step = if out { TableStep::Previous } else { TableStep::Next };
+  if editor.input.step_in_table(step).unwrap_or(false) {
+    return true;
+  }
   let touches_item = editor
     .input
     .selected_paragraphs()
@@ -3146,6 +3251,10 @@ fn line_break_key(editor: &RichTextController) -> bool {
   let Ok(Some((kind, _))) = editor.input.caret_paragraph() else {
     return false;
   };
+  // A cell is one line: the key is taken and breaks none.
+  if kind.is_cell() {
+    return true;
+  }
   if kind.is_code() || matches!(kind, ParagraphKind::Heading(_) | ParagraphKind::Divider) {
     return false;
   }
@@ -3411,6 +3520,21 @@ impl Themed for RichTextEditor {
           .foreground(PaletteColor::PrimaryForeground)
       })
       .base(Divider, |s| s.height(1.0).background(PaletteColor::Border))
+      // A document's table, as `Markdown` draws it: an edge of `Border` with corners of 6, a line between two
+      // cells and two rows, the head at 600 on the bar's fill, the cells in the mono face, each padded 12 by 8,
+      // and every other row on the muted fill. The sizes of the two are the theme's Markdown's (14 and 13 in a
+      // document of 15).
+      .base(Table, |s| {
+        s.border(edge(PaletteColor::Border)).radius(6.0).min_width(40.0)
+      })
+      .base(TableHeader, |s| {
+        s.padding_x(12.0)
+          .padding_y(8.0)
+          .weight(FontWeight::SemiBold)
+          .background(PaletteColor::Bar)
+      })
+      .base(TableCell, |s| s.padding_x(12.0).padding_y(8.0).font_family(FontFamily::Mono))
+      .base(TableStripe, |s| s.background(Muted))
       .base(Footer, |s| {
         s.height(28.0)
           .padding_x(12.0)

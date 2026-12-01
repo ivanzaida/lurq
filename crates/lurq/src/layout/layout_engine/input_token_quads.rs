@@ -13,7 +13,7 @@ use crate::{
   },
   node::{
     TextTransformMode,
-    border::{BorderPlacement, BorderRadius, ResolvedBorder, ResolvedBorders},
+    border::{BorderPlacement, ResolvedBorder, ResolvedBorders},
     node::Node,
     node_kind::{NodeKind, TextInputOverflow, TextInputState},
     transform::Transform2D,
@@ -182,7 +182,7 @@ impl LayoutEngine {
           color: part.color,
           gradient: None,
         },
-        border_radius: Some(BorderRadius::all(part.radius).clamped_to_rect(part.width, part.height)),
+        border_radius: Some(part.corners()),
         border: Some(ResolvedBorders {
           top: side,
           right: side,
@@ -267,7 +267,7 @@ impl LayoutEngine {
           color: part.color,
           gradient: None,
         },
-        border_radius: Some(BorderRadius::all(part.radius).clamped_to_rect(part.width, part.height)),
+        border_radius: Some(part.corners()),
         border: edge,
         clip,
       });

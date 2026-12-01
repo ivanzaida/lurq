@@ -1,6 +1,5 @@
 //! Final input width changes only placement; it never reshapes cached rows.
 use super::*;
-use crate::layout::text_style::TextAlign;
 
 impl DecoratedInputLayout {
   pub(super) fn align_viewport(&mut self) {
@@ -9,11 +8,13 @@ impl DecoratedInputLayout {
       .rows
       .iter()
       .map(|row| {
-        // A row is aligned in the room its paragraph's indent leaves.
-        let width = if self.viewport_width.is_finite() {
-          (self.viewport_width - row.indent).max(0.0)
-        } else {
-          row.width
+        // A row is aligned in the room its paragraph's indent leaves; a cell's row in its cell, as the cell says.
+        let (width, align) = match row.room {
+          Some((room, align)) => (room, align),
+          None if self.viewport_width.is_finite() => {
+            ((self.viewport_width - row.indent).max(0.0), self.config.base.text_align)
+          }
+          None => (row.width, self.config.base.text_align),
         };
         let extra = (width - row.width).max(0.0);
         // These are cosmic's public alignment semantics, including directional End.
@@ -22,7 +23,7 @@ impl DecoratedInputLayout {
           // to a nonnegative content domain; viewport/anchors reveal either edge.
           0.0
         } else {
-          match (self.config.base.text_align, row.rtl) {
+          match (align, row.rtl) {
             (TextAlign::Left, false) | (TextAlign::Justified, false) => 0.0,
             (TextAlign::Left, true) | (TextAlign::End, true) => width - row.width - extra,
             (TextAlign::Right, false) | (TextAlign::End, false) => extra,
@@ -37,8 +38,9 @@ impl DecoratedInputLayout {
     for glyph in &mut self.glyphs {
       glyph.glyph.x += shifts[glyph.row];
     }
+    // What a table draws stands where it was put: it is of no row.
     for fragment in &mut self.fragments {
-      fragment.x += shifts[fragment.row];
+      fragment.x += shifts.get(fragment.row).copied().unwrap_or(0.0);
     }
     for caret in &mut self.carets {
       caret.x += shifts[caret.row];
@@ -50,11 +52,11 @@ impl DecoratedInputLayout {
       slot.x += shifts[slot.row];
     }
     for interval in &mut self.intervals {
-      let row = self.rows.partition_point(|row| row.y <= interval.y).saturating_sub(1);
-      interval.x += shifts[row];
-      interval.right += shifts[row];
-      interval.body.0 += shifts[row];
-      interval.body.1 += shifts[row];
+      let shift = shifts[interval.row];
+      interval.x += shift;
+      interval.right += shift;
+      interval.body.0 += shift;
+      interval.body.1 += shift;
     }
     for (row, shift) in self.rows.iter_mut().zip(shifts) {
       row.left += shift;

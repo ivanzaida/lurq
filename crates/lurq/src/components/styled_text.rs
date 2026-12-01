@@ -17,14 +17,21 @@ mod objects;
 mod ops;
 mod paragraphs;
 mod rich_text;
+mod tables;
 pub(crate) use blocks::{BuiltBlock, InputBlock};
 pub(crate) use links::{FoundLink, InputLinkLook, InputLinks, LinkAside, LinkPresenter, link_ranges, looks_of};
 pub use objects::{InlineObject, InlineObjectKind, OBJECT_CHARACTER};
 pub(crate) use objects::{normalize_objects, place_objects, slice_objects, splice_objects, text_with_labels};
 pub(crate) use ops::{insertion_style, normalize, restyle, slice, splice, style_at, summarize};
-pub use paragraphs::{HeaderLabel, ParagraphHeader, ParagraphKind, ParagraphMarker, ParagraphStyle, ParagraphStyles};
+pub use paragraphs::{
+  CellAlign, HeaderLabel, ParagraphHeader, ParagraphKind, ParagraphMarker, ParagraphStyle, ParagraphStyles,
+};
 pub(crate) use paragraphs::{normalize_kinds, paragraph_of, paragraph_ranges, place_kinds, splice_kinds};
 pub use rich_text::RichText;
+pub(crate) use tables::{
+  TableCaret, TablePlan, TableStep, change_table, insert_table, keep_tables, step_in_table, table_at,
+};
+pub use tables::{TableChange, TablePlace};
 
 /// The marks of one run of text. The default is plain text.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

@@ -3,14 +3,16 @@
 use std::sync::Arc;
 
 use super::{
-  CodeForm, InlineObject, InlineObjectKind, OBJECT_CHARACTER, ParagraphKind, SpanStyle, StyledSpan, StyledText,
-  WikiLink, normalize, normalize_kinds, normalize_objects, paragraph_ranges, slice_objects, text_with_labels,
+  CellAlign, CodeForm, InlineObject, InlineObjectKind, OBJECT_CHARACTER, ParagraphKind, SpanStyle, StyledSpan,
+  StyledText, WikiLink, normalize, normalize_kinds, normalize_objects, paragraph_ranges, slice_objects,
+  text_with_labels,
 };
 use crate::{
   app::component::{DevtoolsFormatter, DevtoolsInspectable},
   markdown::{
     MarkdownBlock, MarkdownCodeBlockKind, MarkdownHeadingLevel, MarkdownInline, MarkdownListItem, MarkdownOptions,
-    MarkdownTableRow, hard_breaks, link_definition_ranges, parse_markdown_ranged, parse_markdown_with,
+    MarkdownTableAlignment, MarkdownTableRow, hard_breaks, link_definition_ranges, parse_markdown_ranged,
+    parse_markdown_with,
   },
 };
 
@@ -224,6 +226,18 @@ impl RichText {
         None => break,
       }
     }
+    // A table read into cells is remembered as its source wrote it: while its cells say what they said, it is
+    // written back so, its bars and its spaces where they were.
+    for (index, block) in blocks.iter().enumerate() {
+      if let (MarkdownBlock::Table { .. }, false, Some(range)) = (block, kept[index], ranges.get(index)) {
+        let mut reader = Reader {
+          wiki_title,
+          ..Reader::default()
+        };
+        reader.block(block, ParagraphKind::Body);
+        remember_table(reader.finish().to_markdown(), source[range.clone()].trim_end());
+      }
+    }
     read
   }
 
@@ -358,6 +372,26 @@ impl RichText {
         continue;
       }
       let kind = if kind.is_line() { ParagraphKind::Body } else { *kind };
+      // A table is written whole at its first cell: its other cells are written with it.
+      if kind.is_cell() {
+        if previous.is_some_and(|previous| kind.continues(previous)) {
+          continue;
+        }
+        if previous.is_some() {
+          out.push_str("\n\n");
+        }
+        let end = (index + 1..blocks.len())
+          .find(|&next| !blocks[next].0.continues(blocks[next - 1].0))
+          .unwrap_or(blocks.len());
+        let mut table = String::new();
+        write_table(&mut table, &blocks[index..end], &objects[index..end]);
+        // A table that says what a source said is written as that source wrote it.
+        out.push_str(&table_as_written(&table).unwrap_or(table.into()));
+        previous = Some(blocks[end - 1].0);
+        lists.clear();
+        owner = None;
+        continue;
+      }
       // An item goes on the list before it: one list deeper at most than the item before it.
       let item = kind.is_item().then(|| {
         let depth = usize::from(kind.depth());
@@ -472,6 +506,84 @@ impl RichText {
     }
     out
   }
+}
+
+/// Writes a table: the cells of its head in a line, the line that says each column's alignment, and a line for
+/// each of its rows, as many cells as the head has (a row an edit left short is filled with empty cells). A bar
+/// in a cell is written `\|`, which is a bar of the cell to Markdown and not the end of it.
+fn write_table(out: &mut String, cells: &[(ParagraphKind, StyledText)], objects: &[Vec<InlineObject>]) {
+  let columns = cells
+    .iter()
+    .take_while(|(kind, _)| matches!(kind, ParagraphKind::Cell { header: true, .. }))
+    .count()
+    .max(1);
+  let mut written = 0;
+  let cell = |out: &mut String, index: Option<usize>| {
+    out.push_str("| ");
+    if let Some(index) = index {
+      let mut text = String::new();
+      write_inline(&mut text, &cells[index].1, &objects[index], false);
+      out.push_str(&text.replace('|', "\\|"));
+    }
+    out.push(' ');
+  };
+  while written < cells.len() {
+    if written > 0 {
+      out.push('\n');
+    }
+    for column in 0..columns {
+      cell(out, (written + column < cells.len()).then_some(written + column));
+    }
+    out.push('|');
+    // Under the head, how each column is aligned.
+    if written == 0 {
+      out.push('\n');
+      for (kind, _) in &cells[..columns.min(cells.len())] {
+        out.push_str(match kind {
+          ParagraphKind::Cell {
+            align: CellAlign::Left, ..
+          } => "| :-- ",
+          ParagraphKind::Cell {
+            align: CellAlign::Center,
+            ..
+          } => "| :-: ",
+          ParagraphKind::Cell {
+            align: CellAlign::Right,
+            ..
+          } => "| --: ",
+          _ => "| --- ",
+        });
+      }
+      out.push('|');
+    }
+    written += columns;
+  }
+}
+
+/// The tables read from sources, each by what the input writes of its cells: how its source wrote it. Kept for
+/// the app's life, the newest few hundred: a document saved with a table no one changed has the table as it was.
+static TABLES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, Arc<str>>>> =
+  std::sync::LazyLock::new(std::sync::Mutex::default);
+
+/// How many tables are remembered as they were written.
+const REMEMBERED_TABLES: usize = 512;
+
+fn remember_table(canonical: String, written: &str) {
+  // A table already written as the input writes it needs no memory.
+  if canonical == written {
+    return;
+  }
+  let mut tables = TABLES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+  if tables.len() >= REMEMBERED_TABLES && !tables.contains_key(&canonical) {
+    tables.clear();
+  }
+  tables.insert(canonical, Arc::from(written));
+}
+
+/// How a source wrote the table the input writes as `canonical`, where one was read that says the same.
+fn table_as_written(canonical: &str) -> Option<String> {
+  let tables = TABLES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+  tables.get(canonical).map(|written| written.to_string())
 }
 
 /// A list an item stands in, as Markdown writes it: where the text of its items starts, the number of its last
@@ -661,8 +773,26 @@ impl Reader<'_> {
         }
       }
       MarkdownBlock::ThematicBreak => self.start(ParagraphKind::Divider),
-      // A table is kept as it is written, where the document is read ([`RichText::read`]).
-      MarkdownBlock::Table { .. } => {}
+      // A table is its cells, a paragraph each: the head's, then each row's, in the alignments of its columns.
+      // One the input does not write back as it is (a line break in a cell, more cells in a row than the head
+      // has) is kept as it is written, where the document is read ([`RichText::read`]).
+      MarkdownBlock::Table { alignments, rows } => {
+        for row in rows {
+          for (column, cell) in row.cells.iter().enumerate() {
+            self.start(ParagraphKind::Cell {
+              column: u8::try_from(column).unwrap_or(u8::MAX),
+              header: row.header,
+              align: match alignments.get(column) {
+                Some(MarkdownTableAlignment::Left) => CellAlign::Left,
+                Some(MarkdownTableAlignment::Center) => CellAlign::Center,
+                Some(MarkdownTableAlignment::Right) => CellAlign::Right,
+                _ => CellAlign::Start,
+              },
+            });
+            self.inlines(cell, &SpanStyle::default());
+          }
+        }
+      }
     }
     self.open = false;
   }
@@ -1412,3 +1542,7 @@ mod wiki_link_tests;
 #[cfg(test)]
 #[path = "../../../tests/input/text_input/rich_text_round_trip.rs"]
 mod round_trip_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/input/text_input/rich_text_tables.rs"]
+mod table_tests;
