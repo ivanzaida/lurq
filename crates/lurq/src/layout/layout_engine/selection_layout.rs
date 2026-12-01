@@ -71,6 +71,18 @@ impl LayoutEngine {
         let text = output.display_text.as_deref().unwrap_or(content);
         self.painted_text(glyph_engine, text, &style, output.render_wrap, result.size)
       }
+      // Set by the input's engine, its carets are those of the layout it is painted from, in logical pixels,
+      // from the top its lines are centered at.
+      NodeKind::RichText { state, .. } if state.measures_carets() && output.typeset.is_some() => {
+        let layout = output.typeset.as_ref().expect("checked by the guard");
+        PaintedText {
+          carets: PaintedCarets {
+            positions: layout.positions(),
+            scale: 1.0,
+          },
+          top: (result.size.height - layout.size.height) * 0.5,
+        }
+      }
       NodeKind::RichText { state, spans, .. } if state.measures_carets() => {
         let wrap = node.text_wrap && node.text_overflow == crate::node::node_kind::TextOverflow::Clip;
         // A paragraph's objects are as wide in its carets as in its paint: a selection and a highlight past one

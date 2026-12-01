@@ -77,9 +77,10 @@ pub(crate) struct TokenChip {
   /// draws nothing and takes the box's width, and the row is as high as its tallest box asks. What an object of
   /// a styled input is laid out as ([`InputObjectBox`]).
   pub(crate) object: Option<(f32, f32)>,
-  /// The room before the text hangs into the margin where the range starts a row, as a document draws a mark of
-  /// code: the row's text starts where every row's does. A mark of a styled input's; a pill keeps its room inside.
-  pub(crate) hangs: bool,
+  /// How much of the room before the text and of the room after it is outside the fill: the box stands that far
+  /// from the word beside it, as a key stands the design's gap from the sentence around it. The room is part of
+  /// the padding, which the row counts whole.
+  pub(crate) margin: (f32, f32),
   /// The box is a block of its own paragraph (a table kept as it is written): a row that holds nothing else is
   /// exactly as high as the box, with no line of text under it, as a document draws the block.
   pub(crate) block: bool,
@@ -100,6 +101,21 @@ pub(crate) struct TokenIcon {
 pub(crate) struct TextLines {
   pub(crate) underline: bool,
   pub(crate) strikethrough: bool,
+}
+
+/// Where a span of the text lies on one of its rows: see [`DecoratedInputLayout::span_rows`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SpanRow {
+  pub(crate) span: usize,
+  pub(crate) row: usize,
+  pub(crate) x: f32,
+  pub(crate) width: f32,
+  /// The row's top, its height and its baseline.
+  pub(crate) top: f32,
+  pub(crate) height: f32,
+  pub(crate) baseline: f32,
+  /// A glyph the span draws on the row, by its place among the layout's.
+  pub(crate) glyph: Option<usize>,
 }
 
 /// The room a row keeps after a box that is as wide as it can be, for the caret that stands there.
@@ -290,6 +306,8 @@ pub(crate) struct ClusterInterval {
   x: f32,
   right: f32,
   y: f32,
+  /// Where the cluster's own glyphs stand, inside the room its style keeps before and after it.
+  body: (f32, f32),
 }
 
 /// Opaque validated input paint geometry. Only the toolkit can construct or change it.
@@ -418,6 +436,46 @@ impl InputCache {
 }
 
 impl GlyphEngine {
+  /// The boxes of `spans` (ranges of bytes of the layout's text, in its order) on the rows of `layout`, as rich
+  /// text gives the boxes of its spans: each with its row's baseline and the underline and strikeout of its font.
+  /// What a paragraph set by this engine places its links and draws its lines by.
+  pub(crate) fn typeset_span_boxes(
+    &mut self,
+    layout: &DecoratedInputLayout,
+    spans: &[Range<usize>],
+  ) -> Arc<[super::SpanBox]> {
+    layout
+      .span_rows(spans)
+      .into_iter()
+      .map(|held| {
+        // A span that draws no glyph on the row (spaces alone) has the lines of the row's own type.
+        let lines = held
+          .glyph
+          .and_then(|index| layout.shaped_glyph(index))
+          .map(|glyph| self.underline_metrics.of(&mut self.font_system, glyph));
+        let size = layout.config.base.font_size;
+        let [
+          underline_offset,
+          underline_thickness,
+          strikethrough_offset,
+          strikethrough_thickness,
+        ] = lines.unwrap_or([0.125 * size, size / 14.0, -0.3 * size, size / 14.0]);
+        super::SpanBox {
+          span: u32::try_from(held.span).unwrap_or(u32::MAX),
+          x: held.x,
+          width: held.width,
+          top: held.top,
+          height: held.height,
+          baseline: held.baseline,
+          underline_offset,
+          underline_thickness,
+          strikethrough_offset,
+          strikethrough_thickness,
+        }
+      })
+      .collect()
+  }
+
   pub(crate) fn decorated_input(&mut self, config: InputConfig) -> Arc<DecoratedInputLayout> {
     if let Some(layout) = self.input_cache.find(&config) {
       return layout;

@@ -129,7 +129,7 @@ impl Reader {
       .quads()
       .into_iter()
       .find_map(|quad| match &quad.content {
-        QuadContent::DecoratedInput { layout } => layout.ink_at(at),
+        QuadContent::DecoratedInput { layout, .. } => layout.ink_at(at),
         _ => None,
       })
       .expect("a glyph is drawn for the byte")

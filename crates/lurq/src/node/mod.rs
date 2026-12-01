@@ -39,6 +39,7 @@ pub mod text_color;
 pub mod text_highlight;
 pub(crate) mod text_selection;
 pub mod transform;
+pub(crate) mod typeset;
 
 /// Whether what a node says of itself to tooling (`NodeUpdate::describe`) is kept: with the `devtools` or the `mcp`
 /// feature. Without either a component skips the work of saying it.

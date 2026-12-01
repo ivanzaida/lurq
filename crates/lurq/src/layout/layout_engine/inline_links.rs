@@ -121,8 +121,11 @@ impl LayoutEngine {
     let NodeKind::RichText { spans, generated, .. } = node.node_kind() else {
       return;
     };
+    // A paragraph set by the input's engine is painted from that layout: where its text lies is always kept.
+    let typeset = Self::typeset_layout(result).cloned();
     #[cfg(feature = "markdown")]
-    let nothing = node.children().is_empty()
+    let nothing = typeset.is_none()
+      && node.children().is_empty()
       && generated.is_empty()
       && !spans
         .iter()
@@ -131,16 +134,26 @@ impl LayoutEngine {
     #[cfg(not(feature = "markdown"))]
     let nothing = {
       let _ = generated;
-      node.children().is_empty()
+      typeset.is_none() && node.children().is_empty()
     };
     if nothing {
       return;
     }
-    let objects = self.object_spans(glyph_engine, node, spans, result.size.width);
+    // The input's engine places no objects: such a paragraph's children are its links.
+    let objects = match &typeset {
+      Some(_) => None,
+      None => self.object_spans(glyph_engine, node, spans, result.size.width),
+    };
     let laid_out = objects
       .as_ref()
       .map_or(spans.as_slice(), |(widened, _)| widened.as_slice());
-    let (text_size, span_boxes) = self.painted_span_boxes(glyph_engine, node, laid_out, result.size.width);
+    let (text_size, span_boxes) = match &typeset {
+      Some(layout) => (
+        layout.size,
+        glyph_engine.typeset_span_boxes(layout, &Self::span_ranges(spans)),
+      ),
+      None => self.painted_span_boxes(glyph_engine, node, laid_out, result.size.width),
+    };
     let top = (result.size.height - text_size.height) * 0.5;
     let objects = objects.map(|(widened, objects)| (Arc::<[RichTextSpan]>::from(widened), objects));
     result.children = node
@@ -264,10 +277,16 @@ impl LayoutEngine {
     #[cfg(not(feature = "markdown"))]
     let _ = node;
     #[cfg(feature = "markdown")]
+    self.color_link_spans(node, &mut painted);
+    painted
+  }
+
+  /// Gives the spans of each link of the paragraph `node` that is under the pointer or has the keyboard's focus the
+  /// colors of that state: its words and their underline, and its trailing runs.
+  #[cfg(feature = "markdown")]
+  pub(super) fn color_link_spans(&self, node: &Node, painted: &mut [RichTextSpan]) {
     let palette = self.palette.borrow();
-    #[cfg(feature = "markdown")]
     let resolved = |color: &Option<crate::node::TextColor>| color.as_ref().and_then(|color| color.resolve(&palette));
-    #[cfg(feature = "markdown")]
     for (link, state) in link_states(node) {
       for span in painted.get_mut(link.label.clone()).unwrap_or_default() {
         if let Some(color) = resolved(&state.color) {
@@ -283,7 +302,6 @@ impl LayoutEngine {
         }
       }
     }
-    painted
   }
 
   #[cfg(feature = "markdown")]

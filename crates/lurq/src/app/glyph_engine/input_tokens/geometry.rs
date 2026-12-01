@@ -125,22 +125,6 @@ impl DecoratedInputLayout {
     let (left, right) = row_extent(&row.glyphs);
     let width = (right - left).max(0.0);
     let shift = 0.0;
-    // Code that starts a row hangs the room before its text into the margin, as a document draws it: the row's
-    // text starts where every other row's does, and the code's fill reaches out before it.
-    let hang = if rtl {
-      0.0
-    } else {
-      row_clusters(&row.glyphs, metrics)
-        .first()
-        .filter(|cluster| {
-          styles[cluster.glyph.metadata]
-            .checked_sub(1)
-            .and_then(|token| self.config.styles.get(token))
-            .is_some_and(|token| token.chip.hangs && !token.chip.atomic)
-        })
-        .and_then(|cluster| padding.edges.get(&cluster.range))
-        .map_or(0.0, |(before, _)| *before)
-    };
     // The caret beside a box is as high as the text's line, not as the box.
     let caret_box = if block && tallest > 0.0 {
       (top + (tallest - line).max(0.0), line.min(tallest))
@@ -183,7 +167,8 @@ impl DecoratedInputLayout {
       glyph.end += offset;
       self.glyphs.push(InputGlyph {
         glyph,
-        baseline,
+        // A type raised over its line (a footnote's number) is drawn that much above the row's baseline.
+        baseline: baseline - text.baseline_shift,
         row: self.rows.len(),
         color: text.color,
         shadow: text.shadow,
@@ -196,8 +181,8 @@ impl DecoratedInputLayout {
       height,
       band_top,
       band_height: row.max_ascent + row.max_descent,
-      left: left + hang,
-      width: width - hang,
+      left,
+      width,
       rtl,
       indent: 0.0,
     });
@@ -229,6 +214,14 @@ impl DecoratedInputLayout {
     {
       let token = styles[glyph.metadata].checked_sub(1);
       let (left_pad, right_pad) = padding.edges.get(&range).copied().unwrap_or((0.0, 0.0));
+      // The part of the room at an end of a box that is outside its fill.
+      let (margin_left, margin_right) = token.map_or((0.0, 0.0), |token| {
+        let margin = self.config.styles[token].chip.margin;
+        (
+          if left_pad > 0.0 { margin.0.min(left_pad) } else { 0.0 },
+          if right_pad > 0.0 { margin.1.min(right_pad) } else { 0.0 },
+        )
+      });
       // The caret at an end of a token stands where its text ends, inside its padding: what is typed there is
       // the token's. An atomic token takes no caret in: the caret at its end is past its fill, clear of the room
       // it keeps there for its icon.
@@ -269,6 +262,7 @@ impl DecoratedInputLayout {
         x: left + shift,
         right: right + shift,
         y: top,
+        body: (body_left.min(body_right), body_left.max(body_right)),
       });
       if fragment.as_ref().map(|part| part.0) != token
         && let Some(part) = fragment.take()
@@ -277,17 +271,16 @@ impl DecoratedInputLayout {
       }
       if let Some(token) = token {
         let (ascent, descent) = band;
-        fragment = Some(
-          fragment.map_or((token, left + shift, right + shift, ascent, descent), |old| {
-            (
-              token,
-              old.1.min(left + shift),
-              old.2.max(right + shift),
-              old.3.max(ascent),
-              old.4.max(descent),
-            )
-          }),
-        );
+        let (fill_left, fill_right) = (left + shift + margin_left, right + shift - margin_right);
+        fragment = Some(fragment.map_or((token, fill_left, fill_right, ascent, descent), |old| {
+          (
+            token,
+            old.1.min(fill_left),
+            old.2.max(fill_right),
+            old.3.max(ascent),
+            old.4.max(descent),
+          )
+        }));
       }
     }
     if let Some(part) = fragment {
@@ -314,6 +307,7 @@ impl DecoratedInputLayout {
       x: edge.x,
       right: edge.x,
       y: self.rows[row].y,
+      body: (edge.x, edge.x),
     });
     self.rows[row].ending = Some(ending);
   }
@@ -518,6 +512,41 @@ impl DecoratedInputLayout {
     }
     result
   }
+  /// Where the glyphs of the bytes `range` are drawn, a rectangle a row and a run: as [`Self::selection`], but
+  /// each cluster by its own glyphs and not by the room its style keeps beside them. What a paragraph set by
+  /// this engine highlights and selects: the room of a box is no part of the words on either side of it.
+  pub(crate) fn body_rows(&self, range: Range<usize>) -> Vec<TextSelectionRange> {
+    let ink = self.row_ink();
+    let mut covered: Vec<(f32, f32, f32)> = self
+      .intervals
+      .iter()
+      .filter(|part| part.range.start < range.end && part.range.end > range.start)
+      .filter_map(|part| {
+        let row = self.rows.partition_point(|row| row.y <= part.y).saturating_sub(1);
+        // Within the ink of its row: a space past the row's last glyph hangs there, and is not shown.
+        let (low, high, _) = (*ink.get(row)?)?;
+        let (left, right) = (part.body.0.max(low), part.body.1.min(high));
+        (right > left).then_some((part.y, left, right))
+      })
+      .collect();
+    covered.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let mut rows: Vec<TextSelectionRange> = Vec::new();
+    for (y, left, right) in covered {
+      match rows
+        .last_mut()
+        .filter(|row| row.y == y && left <= row.x + row.width + 0.01)
+      {
+        Some(row) => row.width = row.width.max(right - row.x),
+        None => rows.push(TextSelectionRange {
+          x: left,
+          y,
+          width: right - left,
+        }),
+      }
+    }
+    rows
+  }
+
   /// Where the band of the text is in the row `y` is in, from `y` down, and how high it is. `y` is the top of
   /// a row, or of the line a caret stands in: in a row that a box made higher than its line the two differ, and
   /// the band is given from the one that was asked.
@@ -548,6 +577,125 @@ impl DecoratedInputLayout {
             .is_some_and(|row| row.range.start <= byte && byte < row.range.end)
       })
       .map(|glyph| glyph.color)
+  }
+
+  /// The text that was laid out: what a test finds a paragraph's words by.
+  #[doc(hidden)]
+  pub fn text(&self) -> &str {
+    &self.config.source
+  }
+
+  /// The text that was laid out as runs of one style each, in its order: what a test reads the type and the
+  /// color of a paragraph's words by, as it reads a rich text's spans.
+  #[doc(hidden)]
+  pub fn spans(&self) -> Vec<crate::layout::quad::RichTextSpan> {
+    let source = &self.config.source;
+    let mut spans = Vec::new();
+    let mut at = 0;
+    let mut push = |range: Range<usize>, style: &crate::layout::text_style::TextStyle| {
+      if let Some(text) = source.get(range).filter(|text| !text.is_empty()) {
+        spans.push(crate::layout::quad::RichTextSpan {
+          text: text.to_owned(),
+          style: style.clone(),
+        });
+      }
+    };
+    for style in &self.config.styles {
+      push(at..style.range.start, &self.config.base);
+      push(style.range.clone(), &style.text);
+      at = at.max(style.range.end);
+    }
+    push(at..source.len(), &self.config.base);
+    spans
+  }
+
+  /// Where each of `spans` (ranges of bytes of the text, in its order) lies on each row it is on: the span's
+  /// place among them, the row's top, its height and its baseline, the box's left and its width, and a glyph of
+  /// the span on that row where it draws one. A box runs from the span's first ink on the row to its last, with
+  /// the spaces of the span that stand among the row's ink: not the space a wrapped row ends with.
+  pub(crate) fn span_rows(&self, spans: &[Range<usize>]) -> Vec<SpanRow> {
+    let span_of = |byte: usize| {
+      let index = spans.partition_point(|range| range.end <= byte);
+      spans
+        .get(index)
+        .is_some_and(|range| range.start <= byte)
+        .then_some(index)
+    };
+    let ink = self.row_ink();
+    let mut found: Vec<SpanRow> = Vec::new();
+    let mut extend = |span: usize, row: usize, left: f32, right: f32, glyph: Option<usize>| match found
+      .iter_mut()
+      .rev()
+      .find(|held| held.span == span && held.row == row)
+    {
+      Some(held) => {
+        let end = (held.x + held.width).max(right);
+        held.x = held.x.min(left);
+        held.width = end - held.x;
+        held.glyph = held.glyph.or(glyph);
+      }
+      None => {
+        let (top, height) = (self.rows[row].y, self.rows[row].height);
+        let baseline = ink[row].map_or(top + height, |(.., baseline)| baseline);
+        found.push(SpanRow {
+          span,
+          row,
+          x: left,
+          width: right - left,
+          top,
+          height,
+          baseline,
+          glyph,
+        });
+      }
+    };
+    for (index, input) in self.glyphs.iter().enumerate() {
+      if let Some(span) = span_of(input.glyph.start).filter(|_| input.row < self.rows.len()) {
+        let (left, right) = (
+          input.glyph.x.min(input.glyph.x + input.glyph.w),
+          input.glyph.x.max(input.glyph.x + input.glyph.w),
+        );
+        extend(span, input.row, left, right, Some(index));
+      }
+    }
+    // The spaces of a span that stand among the ink of their row are part of its box: a line under a link of
+    // several words runs under the spaces between them.
+    for part in self.intervals.iter().filter(|part| part.right > part.x) {
+      let row = self.rows.partition_point(|row| row.y <= part.y).saturating_sub(1);
+      let (Some(span), Some(Some((low, high, _)))) = (span_of(part.range.start), ink.get(row)) else {
+        continue;
+      };
+      if part.x >= *low - 0.01 && part.right <= *high + 0.01 {
+        extend(span, row, part.x, part.right, None);
+      }
+    }
+    found.sort_by(|a, b| a.row.cmp(&b.row).then(a.x.total_cmp(&b.x)));
+    found
+  }
+
+  /// The ink of each row: from where to where its glyphs are drawn, and its baseline. None for a row that draws
+  /// no glyph.
+  fn row_ink(&self) -> Vec<Option<(f32, f32, f32)>> {
+    let mut ink: Vec<Option<(f32, f32, f32)>> = vec![None; self.rows.len()];
+    // A glyph of no width (a joiner, a mark of direction) draws nothing: it is no ink, wherever it stands.
+    for input in self.glyphs.iter().filter(|input| input.glyph.w != 0.0) {
+      let (left, right) = (
+        input.glyph.x.min(input.glyph.x + input.glyph.w),
+        input.glyph.x.max(input.glyph.x + input.glyph.w),
+      );
+      let Some(row) = ink.get_mut(input.row) else {
+        continue;
+      };
+      *row = Some(row.map_or((left, right, input.baseline), |(low, high, baseline)| {
+        (low.min(left), high.max(right), baseline)
+      }));
+    }
+    ink
+  }
+
+  /// The glyph at `index` of the layout's, as it was shaped.
+  pub(crate) fn shaped_glyph(&self, index: usize) -> Option<&LayoutGlyph> {
+    self.glyphs.get(index).map(|input| &input.glyph)
   }
 
   /// How high the row is whose top is `y`.

@@ -457,6 +457,8 @@ struct TextInner {
   render_wrap: bool,
   /// Fills behind ranges of the text (`Text::highlights`).
   highlights: Arc<[crate::node::text_highlight::TextHighlight]>,
+  /// How a rich text is set by the engine of a text input, where it is: see [`crate::node::typeset`].
+  typeset: Option<Arc<crate::node::typeset::Typeset>>,
 }
 
 impl TextInner {
@@ -488,8 +490,19 @@ impl TextState {
         display_text: None,
         render_wrap: false,
         highlights: Arc::from([]),
+        typeset: None,
       })),
     }
+  }
+
+  /// Sets the rich text by the engine of a text input, or by the glyph engine's rich text again.
+  pub(crate) fn set_typeset(&self, typeset: Option<Arc<crate::node::typeset::Typeset>>) {
+    self.inner.lock().unwrap().typeset = typeset;
+  }
+
+  /// How the rich text is set by the engine of a text input, where it is.
+  pub(crate) fn typeset(&self) -> Option<Arc<crate::node::typeset::Typeset>> {
+    self.inner.lock().unwrap().typeset.clone()
   }
 
   pub(crate) fn set_selectable(&self, selectable: bool) {

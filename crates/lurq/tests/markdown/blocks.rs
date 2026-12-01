@@ -36,9 +36,12 @@ fn fills(tree: &Tree, color: lurq::node::color::Color) -> Vec<(f32, f32, f32, f3
 /// The color the words `text` are drawn in, among the document's runs.
 fn color_of(tree: &Tree, text: &str) -> Option<lurq::node::color::Color> {
   quads(tree).into_iter().find_map(|quad| match quad.content {
-    QuadContent::RichText { spans, .. } => spans.iter().find(|span| span.text == text).map(|span| span.style.color),
     QuadContent::Text { text: words, style, .. } if words == text => Some(style.color),
-    _ => None,
+    content => content
+      .rich_spans()?
+      .iter()
+      .find(|span| span.text == text)
+      .map(|span| span.style.color),
   })
 }
 

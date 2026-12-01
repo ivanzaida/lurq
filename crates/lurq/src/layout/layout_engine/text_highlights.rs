@@ -75,9 +75,16 @@ impl LayoutEngine {
     let Some((state, value, line_height)) = self.highlighted_text(node) else {
       return;
     };
-    let highlights = state.highlight_ranges(&value);
+    let mut highlights = state.highlight_ranges(&value);
     if highlights.is_empty() {
       return;
+    }
+    // A paragraph set by the engine of a text input is highlighted where that layout drew its glyphs.
+    for (highlight, lines) in &mut highlights {
+      let end = highlight.range.end.min(value.len());
+      if let Some(rows) = Self::typeset_rows(result, highlight.range.start.min(end)..end) {
+        *lines = rows;
+      }
     }
     let height = line_height.min(result.size.height).max(1.0);
     let generated = Self::generated_span_rects(node, result);

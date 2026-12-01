@@ -457,10 +457,43 @@ pub struct GlassQuadShape {
   pub transform_origin: Option<[f32; 2]>,
 }
 
+impl QuadContent {
+  /// The runs of the text a quad paints, each in its style: a rich text's spans, or those of a text laid out by
+  /// the engine of a text input (a paragraph of a `Markdown` document, a styled input). What a test reads the
+  /// words a quad paints by, whichever of the two paints them.
+  #[doc(hidden)]
+  pub fn rich_spans(&self) -> Option<Vec<RichTextSpan>> {
+    match self {
+      Self::RichText { spans, .. } => Some(spans.clone()),
+      Self::DecoratedInput { layout, ink } => {
+        let mut spans = layout.spans();
+        // A run a state of its link colors is read in that color.
+        let mut at = 0;
+        for span in &mut spans {
+          let range = at..at + span.text.len();
+          at = range.end;
+          if let Some((_, color)) = ink
+            .iter()
+            .flat_map(|ink| ink.iter())
+            .find(|(inked, _)| inked.start <= range.start && range.end <= inked.end)
+          {
+            span.style.color = *color;
+          }
+        }
+        Some(spans)
+      }
+      _ => None,
+    }
+  }
+}
+
 pub enum QuadContent {
   #[doc(hidden)]
   DecoratedInput {
     layout: std::sync::Arc<DecoratedInputLayout>,
+    /// Colors that ranges of the text are painted in, in place of the layout's own: the words of a link under
+    /// the pointer or with the focus, whose state changes what is painted and not what is laid out.
+    ink: Option<std::sync::Arc<[(std::ops::Range<usize>, Color)]>>,
   },
   Rect {
     color: Color,

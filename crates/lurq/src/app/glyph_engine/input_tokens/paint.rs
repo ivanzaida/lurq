@@ -3,8 +3,9 @@ use std::collections::VecDeque;
 use super::*;
 use crate::layout::render_list::GlyphCmd;
 
-/// How many decorated layouts keep their glyph commands.
-const RASTER_ENTRIES: usize = 8;
+/// How many decorated layouts keep their glyph commands: the inputs on a screen, and the paragraphs of the
+/// documents on it, which are set by this engine too (`node::typeset`).
+const RASTER_ENTRIES: usize = 256;
 
 /// The glyph commands of one decorated layout, drawn at one scale from an
 /// origin with one subpixel offset, relative to the origin's whole pixels.

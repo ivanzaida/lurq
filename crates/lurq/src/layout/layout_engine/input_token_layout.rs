@@ -137,9 +137,9 @@ impl LayoutEngine {
       }),
       icon: icon.map(|(icon, _)| icon),
       atomic: false,
+      margin: (0.0, 0.0),
       over_selection: false,
       object: None,
-      hangs: false,
       block: false,
     };
     TokenStyle {

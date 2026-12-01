@@ -51,7 +51,7 @@ fn markdown_component_renders_rich_inline_spans() {
   );
   tree.pass(&mut app, &TestSurface);
 
-  let quads = tree.resolve_quads(tree.last_layout().expect("layout should be available"));
+  let quads = crate::markdown::as_rich(tree.resolve_quads(tree.last_layout().expect("layout should be available")));
   let spans = quads
     .iter()
     .find_map(|quad| match &quad.content {
@@ -100,7 +100,7 @@ fn markdown_inline_code_font_features_shape_their_span() {
         .width(320.0),
     );
     let glyphs = render_pass_with_app(&mut tree, &mut app).glyphs.len();
-    let quads = tree.resolve_quads(tree.last_layout().expect("layout"));
+    let quads = crate::markdown::as_rich(tree.resolve_quads(tree.last_layout().expect("layout")));
     let features = quads
       .iter()
       .find_map(|quad| match &quad.content {
@@ -160,7 +160,7 @@ fn text_without_markdown_renders_source_text() {
   tree.set_root(Text::new("Hello **bold**"));
   tree.pass(&mut App::new(), &TestSurface);
 
-  let quads = tree.resolve_quads(tree.last_layout().expect("layout should be available"));
+  let quads = crate::markdown::as_rich(tree.resolve_quads(tree.last_layout().expect("layout should be available")));
   assert!(quads.iter().any(|quad| {
     matches!(
       &quad.content,
@@ -282,7 +282,7 @@ fn markdown_plain_text_keeps_intrinsic_height_in_chat_like_layout() {
     "single-line markdown text layout should stay near its 21px line height, got {layout_height}px"
   );
 
-  let quads = tree.resolve_quads(&layout);
+  let quads = crate::markdown::as_rich(tree.resolve_quads(&layout));
   let text = quads
     .iter()
     .find(|quad| {
@@ -367,7 +367,7 @@ fn markdown_component_renders_code_block_box() {
   );
   tree.pass(&mut app, &TestSurface);
 
-  let quads = tree.resolve_quads(tree.last_layout().expect("layout should be available"));
+  let quads = crate::markdown::as_rich(tree.resolve_quads(tree.last_layout().expect("layout should be available")));
   // The box's bar of 36 is on the bar's fill of the app's theme.
   let bar = app.theme().palette().get(lurq::app::theme::PaletteColor::Bar);
   assert!(quads.iter().any(|quad| {
@@ -406,7 +406,7 @@ fn markdown_component_uses_theme_markdown_overrides() {
   tree.mount_root::<MarkdownRoot>(&mut app, MarkdownProps::new("Hello **danger**").width(320.0));
   tree.pass(&mut app, &TestSurface);
 
-  let quads = tree.resolve_quads(tree.last_layout().expect("layout should be available"));
+  let quads = crate::markdown::as_rich(tree.resolve_quads(tree.last_layout().expect("layout should be available")));
   let spans = quads
     .iter()
     .find_map(|quad| match &quad.content {
@@ -458,7 +458,7 @@ fn markdown_image_falls_back_to_alt_text_without_resource_images() {
   tree.mount_root::<MarkdownRoot>(&mut app, MarkdownProps::new("![Alt **image**](demo.png)").width(320.0));
   tree.pass(&mut app, &TestSurface);
 
-  let quads = tree.resolve_quads(tree.last_layout().expect("layout should be available"));
+  let quads = crate::markdown::as_rich(tree.resolve_quads(tree.last_layout().expect("layout should be available")));
   assert!(quads.iter().any(|quad| {
     matches!(
       &quad.content,
@@ -474,7 +474,7 @@ fn markdown_math_renders_as_code_styled_text() {
   tree.mount_root::<MarkdownRoot>(&mut app, MarkdownProps::new("Inline $x + y$").width(320.0));
   tree.pass(&mut app, &TestSurface);
 
-  let quads = tree.resolve_quads(tree.last_layout().expect("layout should be available"));
+  let quads = crate::markdown::as_rich(tree.resolve_quads(tree.last_layout().expect("layout should be available")));
   let spans = quads
     .iter()
     .find_map(|quad| match &quad.content {
@@ -499,7 +499,7 @@ fn markdown_html_renders_as_readable_text() {
   );
   tree.pass(&mut app, &TestSurface);
 
-  let quads = tree.resolve_quads(tree.last_layout().expect("layout should be available"));
+  let quads = crate::markdown::as_rich(tree.resolve_quads(tree.last_layout().expect("layout should be available")));
   assert!(quads.iter().any(|quad| {
     matches!(
       &quad.content,

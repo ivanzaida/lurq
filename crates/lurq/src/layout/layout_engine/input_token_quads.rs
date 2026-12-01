@@ -70,7 +70,7 @@ impl LayoutEngine {
     placeholder: Option<&TextStyle>,
   ) -> QuadContent {
     if let Some(layout) = state.painted_layout() {
-      return QuadContent::DecoratedInput { layout };
+      return QuadContent::DecoratedInput { layout, ink: None };
     }
     let mut display = super::text_input_display_style(state, style, placeholder).clone();
     display.color = self.palette.borrow().text_color(&display);

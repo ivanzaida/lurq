@@ -42,7 +42,10 @@ fn fixture() -> (GlyphEngine, std::sync::Arc<DecoratedInputLayout>, Quad) {
     opacity: 0.5,
     transform: Transform2D::IDENTITY,
     transform_origin: None,
-    content: QuadContent::DecoratedInput { layout: layout.clone() },
+    content: QuadContent::DecoratedInput {
+      layout: layout.clone(),
+      ink: None,
+    },
     border_radius: None,
     border: None,
     clip: ClipRect::default(),
@@ -64,8 +67,8 @@ fn input_tokens_rtl_paint_exact_scale_clip_order_shadow_and_opacity_once() {
   let mut one = Vec::new();
   let mut two = Vec::new();
   let before = layout.positions();
-  resolve_input_quad(&mut engine, &layout, &quad, 1.0, 7, clip, &mut one);
-  resolve_input_quad(&mut engine, &layout, &quad, 2.0, 7, clip, &mut two);
+  resolve_input_quad(&mut engine, &layout, None, &quad, 1.0, 7, clip, &mut one);
+  resolve_input_quad(&mut engine, &layout, None, &quad, 2.0, 7, clip, &mut two);
   assert!(!one.is_empty());
   assert_eq!(one.len(), two.len());
   assert_scale(&mut engine, &layout, &quad, clip, 1.0, &one);
@@ -167,7 +170,7 @@ fn input_tokens_rtl_transformed_exact_glyphs_retain_logical_rows_and_clip() {
     active: true,
     ..ClipRect::default()
   };
-  let range = resolve_input_quad(&mut engine, &layout, &quad, 2.0, 11, clip, &mut out);
+  let range = resolve_input_quad(&mut engine, &layout, None, &quad, 2.0, 11, clip, &mut out);
   assert_eq!(range, 0..out.len());
   assert!(
     out
@@ -199,7 +202,7 @@ fn input_tokens_rtl_actual_glyph_redaction_range_includes_shadow_and_transform()
   let (mut engine, layout, mut quad) = fixture();
   quad.transform = Transform2D::scale(1.3, 1.3);
   let mut out = Vec::new();
-  let range = resolve_input_quad(&mut engine, &layout, &quad, 2.0, 3, ClipRect::default(), &mut out);
+  let range = resolve_input_quad(&mut engine, &layout, None, &quad, 2.0, 3, ClipRect::default(), &mut out);
   let area = crate::app::capture_redaction::RedactedArea::of_glyph_run(&out[range]).unwrap();
   assert!(area.x0 < area.x1 && area.y0 < area.y1);
   let without_shadow: Vec<_> = out.iter().filter(|glyph| glyph.shadow_sigma == 0.0).cloned().collect();
