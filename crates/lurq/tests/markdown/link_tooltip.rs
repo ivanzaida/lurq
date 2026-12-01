@@ -123,3 +123,32 @@ fn markdown_link_tooltip_longer_than_the_window_wraps_inside_its_padding() {
   );
   assert_insets((tooltip_box, words), [8.0, 4.0, 8.0, 4.0]);
 }
+
+#[test]
+fn a_link_shown_as_going_nowhere_keeps_its_tooltip_under_the_cursor_it_asks_for() {
+  // Issue #290: muted, with a tooltip that says so, and no pointer.
+  let theme = ThemeMarkdown {
+    link_tooltip_box: MarkdownBlockStyle {
+      background: Some(Color::from_hex(BOX).into()),
+      ..MarkdownBlockStyle::default()
+    },
+    link_tooltip_delay: Duration::ZERO,
+    ..ThemeMarkdown::default()
+  };
+  let (mut app, mut tree) = mount(
+    MarkdownProps::new("See [KON-1](/tasks/1) for details.")
+      .theme(theme)
+      .link_presentation(|_| {
+        MarkdownLinkPresentation::link()
+          .tooltip("No such task")
+          .cursor(lurq::node::CursorIcon::Default)
+      })
+      .width(400.0),
+  );
+  let link = bounds_of(&mut tree, "KON-1");
+  tree.mouse_move(link.x + 2.0, link.y + 2.0);
+  pass(&mut app, &mut tree);
+  pass(&mut app, &mut tree);
+  assert_eq!(tree.cursor(), lurq::node::CursorIcon::Default);
+  shown(&tree, "No such task");
+}

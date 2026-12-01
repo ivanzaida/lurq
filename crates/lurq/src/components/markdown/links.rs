@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::{
   app::theme::{MarkdownFocusRing, MarkdownInlineStyle, MarkdownLinkState, ThemeMarkdown},
-  node::{border::BorderRadius, inline_link::InlineLinkLook},
+  node::{CursorIcon, border::BorderRadius, inline_link::InlineLinkLook},
 };
 
 /// A link of a Markdown document, as the document's presentation hook
@@ -122,6 +122,7 @@ pub struct MarkdownLinkPresentation {
   pub(super) trailing: Vec<MarkdownRun>,
   pub(super) tooltip: Option<Arc<str>>,
   pub(super) pointer_only: bool,
+  pub(super) cursor: Option<CursorIcon>,
 }
 
 impl std::fmt::Debug for MarkdownLinkPresentation {
@@ -136,6 +137,7 @@ impl std::fmt::Debug for MarkdownLinkPresentation {
       .field("trailing", &self.trailing)
       .field("tooltip", &self.tooltip)
       .field("pointer_only", &self.pointer_only)
+      .field("cursor", &self.cursor)
       .finish()
   }
 }
@@ -207,6 +209,13 @@ impl MarkdownLinkPresentation {
   /// order. Ignored for [`text`](Self::text).
   pub fn pointer_only(mut self) -> Self {
     self.pointer_only = true;
+    self
+  }
+
+  /// The cursor over the link: the pointer where none is given. A link shown as going nowhere, muted with a
+  /// tooltip that says so, takes [`CursorIcon::Default`] and keeps its tooltip. Ignored for [`text`](Self::text).
+  pub fn cursor(mut self, cursor: CursorIcon) -> Self {
+    self.cursor = Some(cursor);
     self
   }
 

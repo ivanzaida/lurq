@@ -1,9 +1,7 @@
 //! The list mode of window tabs ([`WindowTabsOverflow::List`]): the tabs that do not fit leave the strip, and the
 //! More button at the end of those that stay opens the menu of them.
 
-use std::sync::atomic::Ordering;
-
-use std::sync::Arc;
+use std::sync::{Arc, atomic::Ordering};
 
 use super::{OpenChange, Place, WindowTabsMenu, WindowTabsOverflow, WindowTabsPart, WindowTabsView};
 use crate::{
@@ -128,12 +126,16 @@ impl WindowTabsView {
     if let Some(id) = &self.id {
       button = button.id(format!("{id}-more"));
     }
-    let mut tooltip = Tooltip::new(&says)
-      .placement(Placement::Bottom)
-      .disabled(open);
-    if self.list_shortcut {
-      tooltip = tooltip.shortcut(&list_keys());
-    }
+    // Its tooltip only while it is laid out, with a tab hidden: none is built for a button that is not there.
+    let button: crate::node::Element = if count > 0 {
+      let mut tooltip = Tooltip::new(&says).placement(Placement::Bottom).disabled(open);
+      if self.list_shortcut {
+        tooltip = tooltip.shortcut(&list_keys());
+      }
+      tooltip.declared(button)
+    } else {
+      button.into()
+    };
     // With no tab hidden the button is not laid out, and the list of every tab hangs from the tabs (`list_beside`).
     let menu = match (all, self.hidden_count()) {
       (true, 0) => None,
@@ -150,7 +152,7 @@ impl WindowTabsView {
         // Known by its key: a tab closed before it does not hand it the node of a tab that left the strip, which
         // the last layout dropped and which would refuse the focus its menu takes.
         .key("more")
-        .child(tooltip.declared(button))
+        .child(button)
         .with_children(menu)
         .into(),
     )
@@ -194,8 +196,8 @@ impl WindowTabsView {
   }
 
   /// The handler of Ctrl+Shift+A (Cmd+Shift+A on macOS), where the strip has the list shortcut: it opens the More
-  /// button's menu, or closes it. The menu of the hidden tabs opens only while a tab is hidden; the list of every tab at
-  /// any time, under the tabs where none is hidden.
+  /// button's menu, or closes it. The menu of the hidden tabs opens only while a tab is hidden; the list of every tab
+  /// at any time, under the tabs where none is hidden.
   pub(super) fn list_keys(&self) -> Option<impl Fn(KeyboardEvent) + Send + Sync + 'static> {
     if !self.list_shortcut || self.disabled || !self.overflow.lists() {
       return None;

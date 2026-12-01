@@ -599,7 +599,7 @@ impl<'a> Paragraph<'a> {
       target: block.target,
       look: presentation.look(self.theme),
     };
-    let node = Node::inline_link(inline_link, link.text()).cursor(CursorIcon::Pointer);
+    let node = Node::inline_link(inline_link, link.text()).cursor(presentation.cursor.unwrap_or(CursorIcon::Pointer));
     let node = if presentation.pointer_only {
       node.focusable(false)
     } else {

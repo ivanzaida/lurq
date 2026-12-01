@@ -76,7 +76,11 @@ fn tabs_keep_the_lists_gap_and_one_that_left_comes_back_when_the_room_is_there_a
   for separators in [false, true] {
     // Three tabs of 128, 2 apart, then 2 before the add button of 30: all three fit in 420 with no separators. A
     // separator of 1 stands between the two plain tabs, with its gap, and one before the add button.
-    let all = if separators { 420.0 + 1.0 + 2.0 + 1.0 + 2.0 } else { 420.0 };
+    let all = if separators {
+      420.0 + 1.0 + 2.0 + 1.0 + 2.0
+    } else {
+      420.0
+    };
     let room = Signal::new(all);
     let mut stage = roomy(3, room.clone(), gapped(separators));
     assert_eq!(in_strip(&mut stage, 3), [0, 1, 2], "all fit: {separators}");
@@ -84,14 +88,20 @@ fn tabs_keep_the_lists_gap_and_one_that_left_comes_back_when_the_room_is_there_a
     let (x1, ..) = stage.bounds("t1");
     assert!(close_to(x1, x0 + 128.0 + 2.0), "2 apart: {x0} {x1}");
     let (_, _, strip, _) = stage.bounds("strip");
-    assert!(close_to(strip, all), "the strip as wide as they are with their gaps: {strip}");
+    assert!(
+      close_to(strip, all),
+      "the strip as wide as they are with their gaps: {strip}"
+    );
 
     room.set(all - 1.0);
     settle(&mut stage);
     assert_eq!(in_strip(&mut stage, 3), [0, 1], "the last left: {separators}");
     let (more_x, ..) = stage.bounds("strip-more");
     let (x1, _, w1, _) = stage.bounds("t1");
-    assert!(close_to(more_x, x1 + w1 + 2.0), "the More button 2 after the tabs: {more_x}");
+    assert!(
+      close_to(more_x, x1 + w1 + 2.0),
+      "the More button 2 after the tabs: {more_x}"
+    );
 
     room.set(all);
     settle(&mut stage);
@@ -355,7 +365,11 @@ fn the_keys_open_the_list_move_through_it_and_close_a_rows_tab() {
   command(&mut stage, "a", true);
   assert!(shown(&mut stage, "t0-item"), "Ctrl+Shift+A opens it");
   stage.key("ArrowDown");
-  assert_eq!(focused(&stage).as_deref(), Some("t0-item"), "Down from the search field");
+  assert_eq!(
+    focused(&stage).as_deref(),
+    Some("t0-item"),
+    "Down from the search field"
+  );
   stage.key("ArrowDown");
   assert_eq!(focused(&stage).as_deref(), Some("t1-item"));
   // Ctrl+W (Cmd+W) closes the row's tab and not the selected one, and the keys go on to the next row.
@@ -401,6 +415,38 @@ fn the_more_buttons_tooltip_says_how_many_are_hidden_and_the_keys() {
   stage.tick_timers(Duration::from_millis(600));
   stage.pass();
   assert!(stage.paints("8 hidden tabs"));
-  let keys = if cfg!(target_os = "macos") { "⇧⌘A" } else { "Ctrl+Shift+A" };
+  let keys = if cfg!(target_os = "macos") {
+    "⇧⌘A"
+  } else {
+    "Ctrl+Shift+A"
+  };
   assert!(stage.paints(keys));
+}
+
+#[test]
+fn the_add_button_follows_more_by_the_roots_gap_whatever_room_the_tabs_that_left_freed() {
+  // Issue #290: sixteen tabs alike, at their least near their most, so the room a tab that left freed is wider
+  // than the tabs that stay can take.
+  let rules = gapped(false).base(WindowTabsPart::Tab, |s| s.min_width(88.0).max_width(91.0));
+  for overflow in [WindowTabsOverflow::ShrinkThenList, WindowTabsOverflow::List] {
+    let room = Signal::new(1320.0);
+    let mut stage = roomy_in(16, room.clone(), rules.clone(), overflow, 0);
+    let mut seen = 0;
+    for width in (600..=1400).step_by(7) {
+      room.set(width as f32);
+      settle(&mut stage);
+      let (more_x, _, more, _) = stage.bounds("strip-more");
+      if more <= 0.0 {
+        continue;
+      }
+      seen += 1;
+      let (add_x, ..) = stage.bounds("strip-add");
+      assert!(
+        close_to(add_x, more_x + more + 2.0),
+        "{overflow:?} in {width}: the add button at {add_x}, More ends at {}",
+        more_x + more
+      );
+    }
+    assert!(seen > 10, "{overflow:?}: More shown in {seen} rooms");
+  }
 }

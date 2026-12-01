@@ -2058,6 +2058,12 @@ impl WindowTabsView {
   /// Where the tabs leave the strip into a list, each but the selected one
   /// leaves it with the separator before it, and the More button follows them.
   pub fn list(&self) -> Element {
+    self.list_then(None)
+  }
+
+  /// The list, with `end` after the tabs and the More button, in its line: where the tabs leave the strip, what
+  /// follows them stands after those that stay, and the room they freed is after it.
+  fn list_then(&self, end: Option<Element>) -> Element {
     let places = self.places();
     let separated = self.separated(&places);
     let mut row = Row::new()
@@ -2095,6 +2101,7 @@ impl WindowTabsView {
     if let Some(list) = self.list_beside() {
       row = row.child(list);
     }
+    row = row.with_children(end);
     let Some(drag) = self.drag else {
       return match self.overflow {
         WindowTabsOverflow::Scroll => row.into(),
@@ -2230,6 +2237,25 @@ impl WindowTabsView {
     self.shown().last().is_some_and(|last| !self.tabs[*last].selected)
   }
 
+  /// The separator and the add button, one thing after the list, the root's gap between them too: none without an
+  /// add button.
+  fn end(&self) -> Option<Row> {
+    let add = self.add_control()?;
+    let mut end = Row::new()
+      .align_items(Alignment::Center)
+      .flex_shrink(0.0)
+      .spacing(self.root_gap());
+    if self.separator_before_add() {
+      let shown = self.last_plain();
+      end = end.child(
+        Row::new()
+          .opacity(if shown { 1.0 } else { 0.0 })
+          .child(self.separator()),
+      );
+    }
+    Some(end.child(add))
+  }
+
   /// How the default renderer builds window tabs: the list, which scrolls
   /// sideways where its tabs do not fit at their least width, or which they
   /// leave for the More button's menu ([`WindowTabsOverflow::List`], and
@@ -2237,6 +2263,16 @@ impl WindowTabsView {
   /// add button after it, with a separator before it where the last tab is
   /// not the selected one. The window's keys are heard on the strip.
   pub fn render(self) -> Element {
+    let end = self.end();
+    // In the list modes the add button is in the list's line, after the More button: the room the tabs that left
+    // freed is after it, and not between it and the tabs that stay (#290).
+    let (end, inside) = match self.overflow {
+      WindowTabsOverflow::Scroll => (end, None),
+      WindowTabsOverflow::List | WindowTabsOverflow::ShrinkThenList => {
+        let lead = (self.root_gap() - self.list_gap()).max(0.0);
+        (None, end.map(|end| end.flex_shrink(0.0).padding_left(lead).into()))
+      }
+    };
     let list: Element = match self.overflow {
       // The tabs share the room the strip is given, down to their least width, and past that the list scrolls.
       // A wheel turned up and down over it scrolls it sideways, as a browser's strip of tabs.
@@ -2255,7 +2291,7 @@ impl WindowTabsView {
         .justify(Justify::Center)
         .flex_full(0.0, 1.0, None)
         .min_width(0.0)
-        .child(self.list())
+        .child(self.list_then(inside))
         .into(),
     };
     // The strip is as wide as its tabs at their most and the add button, and gives way where it has less room. In
@@ -2272,23 +2308,8 @@ impl WindowTabsView {
       // Never wider than what holds it: a row gives way by the shrink, a column by this.
       .max_width(Dimension::Pct(100.0))
       .ref_element(self.kept.root.clone())
-      .child(list);
-    if let Some(add) = self.add_control() {
-      // The separator and the add button are one thing after the list, the root's gap between them too.
-      let mut end = Row::new()
-        .align_items(Alignment::Center)
-        .flex_shrink(0.0)
-        .spacing(self.root_gap());
-      if self.separator_before_add() {
-        let shown = self.last_plain();
-        end = end.child(
-          Row::new()
-            .opacity(if shown { 1.0 } else { 0.0 })
-            .child(self.separator()),
-        );
-      }
-      root = root.child(end.child(add));
-    }
+      .child(list)
+      .with_children(end);
     if !self.disabled && self.shortcuts {
       root = root.on_key_down(self.shortcut());
     }
