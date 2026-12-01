@@ -10,7 +10,7 @@ use crate::{
   app::component::{DevtoolsFormatter, DevtoolsInspectable},
   markdown::{
     MarkdownBlock, MarkdownCodeBlockKind, MarkdownHeadingLevel, MarkdownInline, MarkdownListItem, MarkdownOptions,
-    MarkdownTableRow, link_definition_ranges, parse_markdown_ranged, parse_markdown_with,
+    MarkdownTableRow, hard_breaks, link_definition_ranges, parse_markdown_ranged, parse_markdown_with,
   },
 };
 
@@ -198,7 +198,7 @@ impl RichText {
     let options = MarkdownOptions::new().wiki_links(wiki_title.is_some());
     let (document, ranges) = parse_markdown_ranged(source, options);
     let blocks = &document.blocks;
-    let check = Check::new(source, options, blocks);
+    let check = Check::new(source, options, blocks, &ranges);
     // A block the input holds so that it is written back as it is, is read; any other is kept as it is written.
     let mut kept: Vec<bool> = blocks
       .iter()
@@ -240,14 +240,35 @@ impl RichText {
       wiki_title,
       ..Reader::default()
     };
+    let mut unused = check.unused_definitions.iter().peekable();
     for (index, block) in blocks.iter().enumerate() {
-      match ranges.get(index) {
+      let range = ranges.get(index);
+      // The definitions of links no link uses before the block, kept as they are written.
+      while let Some(definitions) =
+        unused.next_if(|definitions| range.is_none_or(|range| definitions.start < range.start))
+      {
+        reader.kept(source[definitions.clone()].trim_end());
+        reader.open = false;
+      }
+      match range {
         Some(range) if kept[index] => {
           reader.kept(&check.as_written(&source[range.clone()], block));
           reader.open = false;
         }
-        _ => reader.block(block, ParagraphKind::Body),
+        _ => {
+          reader.spaced_breaks = check
+            .hard_breaks
+            .iter()
+            .filter(|(at, _)| range.is_none_or(|range| range.contains(at)))
+            .map(|(_, spaces)| *spaces)
+            .collect();
+          reader.block(block, ParagraphKind::Body);
+        }
       }
+    }
+    for definitions in unused {
+      reader.kept(source[definitions.clone()].trim_end());
+      reader.open = false;
     }
     reader.finish()
   }
@@ -327,19 +348,16 @@ impl RichText {
     let mut previous: Option<ParagraphKind> = None;
     for (index, (kind, text)) in blocks.iter().enumerate() {
       // A line after a line break goes on its paragraph; one that has none to go on is a paragraph of body text.
-      if *kind == ParagraphKind::Line
+      if let ParagraphKind::Line { spaces } = *kind
         && let Some(lead) = &owner
       {
-        out.push_str("\\\n");
+        // In the spelling it was read with.
+        out.push_str(if spaces { "  \n" } else { "\\\n" });
         out.push_str(lead);
         write_inline(&mut out, text, &objects[index], true);
         continue;
       }
-      let kind = if *kind == ParagraphKind::Line {
-        ParagraphKind::Body
-      } else {
-        *kind
-      };
+      let kind = if kind.is_line() { ParagraphKind::Body } else { *kind };
       // An item goes on the list before it: one list deeper at most than the item before it.
       let item = kind.is_item().then(|| {
         let depth = usize::from(kind.depth());
@@ -483,6 +501,8 @@ struct Reader<'a> {
   objects: Vec<InlineObject>,
   /// Whether a paragraph is open: what is read next goes on in it.
   open: bool,
+  /// Whether each line break of the block being read is written as spaces, in its order.
+  spaced_breaks: std::collections::VecDeque<bool>,
 }
 
 impl Reader<'_> {
@@ -720,7 +740,10 @@ impl Reader<'_> {
         }
         MarkdownInline::SoftBreak => self.push(" ", &style),
         // A line break starts a line of the paragraph.
-        MarkdownInline::HardBreak => self.start(ParagraphKind::Line),
+        MarkdownInline::HardBreak => {
+          let spaces = self.spaced_breaks.pop_front().unwrap_or(false);
+          self.start(ParagraphKind::Line { spaces });
+        }
         MarkdownInline::TaskListMarker(checked) => self.push(if *checked { "[x] " } else { "[ ] " }, &style),
         // A tag is shown beside a range, and is no word of the document.
         MarkdownInline::Tag(_) => {}
@@ -1160,12 +1183,17 @@ struct Check {
   footnotes: String,
   /// How many blocks `footnotes` is.
   footnote_count: usize,
-  /// The source's definitions of links, which a block kept as it is written refers to.
+  /// The source's definitions of links that a link uses, which a block kept as it is written refers to.
   link_definitions: String,
+  /// The source's definitions of links that no link uses, outside its blocks: each run of them on lines one
+  /// after the other, kept as they are written (a parse of the source has none of them).
+  unused_definitions: Vec<std::ops::Range<usize>>,
+  /// Where each line break of the source is, and whether it is written as spaces.
+  hard_breaks: Vec<(usize, bool)>,
 }
 
 impl Check {
-  fn new(source: &str, options: MarkdownOptions, blocks: &[MarkdownBlock]) -> Self {
+  fn new(source: &str, options: MarkdownOptions, blocks: &[MarkdownBlock], ranges: &[std::ops::Range<usize>]) -> Self {
     let labels: Vec<&str> = blocks
       .iter()
       .filter_map(|block| match block {
@@ -1174,16 +1202,40 @@ impl Check {
       })
       .collect();
     let footnotes = labels.iter().map(|label| format!("\n\n[^{label}]: .")).collect();
-    let link_definitions = link_definition_ranges(source, options)
+    // A definition no link uses is one the source reads the same without.
+    let (used, unused): (Vec<_>, Vec<_>) = link_definition_ranges(source, options).into_iter().partition(|range| {
+      let without = format!("{}{}", &source[..range.start], &source[range.end..]);
+      !same_blocks(blocks, &parse_markdown_with(&without, options).blocks)
+    });
+    let link_definitions = used
       .into_iter()
       .map(|range| source[range].trim_end().to_owned())
       .collect::<Vec<_>>()
       .join("\n");
+    let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
+    // Those in a block go with it.
+    for range in unused
+      .into_iter()
+      .filter(|range| !ranges.iter().any(|block| block.contains(&range.start)))
+    {
+      match runs.last_mut() {
+        // On the next line: one run, written as it is.
+        Some(last)
+          if source[last.end..range.start].trim().is_empty()
+            && source[last.end..range.start].matches('\n').count() <= 1 =>
+        {
+          last.end = range.end;
+        }
+        _ => runs.push(range),
+      }
+    }
     Self {
       options,
       footnotes,
       footnote_count: labels.len(),
       link_definitions,
+      unused_definitions: runs,
+      hard_breaks: hard_breaks(source, options),
     }
   }
 

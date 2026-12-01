@@ -2656,7 +2656,7 @@ fn enter_key(kept: &Kept, shortcuts: bool) -> bool {
       input.set_paragraphs(ParagraphKind::Body).unwrap_or(false)
     }
     // After a line break, Enter starts a paragraph of what the line goes on: the next item of a list.
-    ParagraphKind::Line => {
+    ParagraphKind::Line { .. } => {
       let owner = kept.kinds.with_untracked(|kinds| {
         let at = kept
           .text
@@ -2664,7 +2664,7 @@ fn enter_key(kept: &Kept, shortcuts: bool) -> bool {
         kinds[..at.min(kinds.len())]
           .iter()
           .rev()
-          .find(|kind| **kind != ParagraphKind::Line)
+          .find(|kind| !kind.is_line())
           .copied()
           .unwrap_or_default()
       });
@@ -2723,9 +2723,7 @@ fn backspace_key(editor: &RichTextController) -> bool {
     Some((kind, range, caret)) if kind.is_item() && kind.depth() > 0 && caret == range.start => {
       editor.input.indent_items(false).unwrap_or(false)
     }
-    Some((kind, range, caret))
-      if kind != ParagraphKind::Body && kind != ParagraphKind::Line && caret == range.start =>
-    {
+    Some((kind, range, caret)) if kind != ParagraphKind::Body && !kind.is_line() && caret == range.start => {
       editor.input.set_paragraphs(ParagraphKind::Body).unwrap_or(false)
     }
     _ => false,
@@ -2758,7 +2756,7 @@ fn line_break_key(editor: &RichTextController) -> bool {
     return false;
   }
   editor.input.replace_selection("\n").unwrap_or(false) && {
-    let _ = editor.input.set_paragraphs(ParagraphKind::Line);
+    let _ = editor.input.set_paragraphs(ParagraphKind::line());
     true
   }
 }
