@@ -269,3 +269,34 @@ fn two_lists_written_one_after_the_other_stay_two() {
   read("- a\n- b\n\n* c\n* d");
   read("1. a\n\n<!-- -->\n\n1. b");
 }
+
+#[test]
+fn an_indented_code_block_at_the_end_stays_code() {
+  // Issue #291: the last block, with no line end after it, is code the editor edits, written fenced.
+  for (source, written) in [
+    ("    indented", "```\nindented\n```"),
+    ("text\n\n    code", "text\n\n```\ncode\n```"),
+    ("    code\n\ntext", "```\ncode\n```\n\ntext"),
+    ("text\n\n    one\n    two", "text\n\n```\none\ntwo\n```"),
+    ("text\n\n```\nfenced", "text\n\n```\nfenced\n```"),
+  ] {
+    let document = read(source);
+    assert!(
+      document.objects.is_empty(),
+      "{source:?} is read: {:?}",
+      document.objects
+    );
+    assert!(document.paragraphs.iter().any(|kind| kind.is_code()), "{source:?}");
+    assert_eq!(document.to_markdown(), written, "{source:?}");
+  }
+}
+
+#[test]
+fn a_block_kept_as_written_keeps_the_spaces_before_it() {
+  // An indented block of code in a block that is kept whole after it starts at its line, spaces and all.
+  let source = "> [!NOTE]\n> n\n\n    code";
+  let document = read(source);
+  assert_eq!(document.to_markdown(), "> [!NOTE]\n> n\n\n```\ncode\n```");
+  let (_, ranges) = crate::markdown::parse_markdown_ranged("a\n\n    code", Default::default());
+  assert_eq!(ranges[1].start, 3, "{ranges:?}");
+}
