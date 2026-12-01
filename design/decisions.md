@@ -11,6 +11,47 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-01
 
+### A read-only rich text editor stands in for `Markdown` (issues #294 to #297)
+
+- **Question.** Orchester reads a document in `Markdown` and edits it in `RichTextEditor`, and the two draw the same
+  Markdown differently, so the page moves when the caret comes in. One component for both, the editor with
+  `read_only(true)` while the document is read, lacks four things `Markdown` has: a link followed by a plain press
+  (#294), a link's look by its target (#295), a block of code drawn as `ui::CodeBlock` draws it (#296), and fills
+  behind ranges of the text (#297).
+- **Decision (Ivan).** Fix the four ("ось ці треба пофіксити").
+- **Decided by Claude in the work, to be confirmed.**
+  - *The editor's hooks are `Markdown`'s, with the same signatures*, so that an app gives both one closure:
+    `link_presentation(Fn(&MarkdownLink) -> MarkdownLinkPresentation)`, `on_link_open_aside(Fn(&MarkdownLink,
+    &MouseEvent))`, `code_blocks(Fn(CodeBlock, &MarkdownCode) -> CodeBlock)` and `highlights(TextHighlight..)`.
+    `on_link_click(Fn(&str))` stays what follows a link.
+  - *Links (#294).* In an editor that takes no change each link is a node of the input, as a `Markdown` link is a
+    node of its paragraph (`NodeKind::InlineLink`, placed on the link's rows): a stop of Tab that a plain press and
+    Enter follow, with the pointer cursor, `link` to what reads the tree. A followed press is the link's alone: it
+    moves neither the caret nor the selection, and goes no further up (an `on_click` around the editor is not
+    told). A middle press, or a press or Enter with Ctrl/Cmd or Shift, is told to `on_link_open_aside` with its
+    press where the app gave one, and follows nothing. An editor that takes changes keeps Ctrl+click, and the
+    caret a plain press places.
+  - *A link's look (#295).* The presentation's style is the link's in both editors, read only or not, over the
+    paragraph's type in place of `ThemeTextMarks::link`; its hovered and focused states, its ring, its tooltip, its
+    cursor and `pointer_only` are of the link's node, so of the editor that takes no change. What it leaves unsaid
+    is the theme's Markdown's (`link_hovered`, `link_focused`, `link_focus_ring`, `link_radius`). `text()` draws the
+    words as the text around them with nothing to press. Trailing runs are not drawn: an editor's text is its
+    value, and a run after a link is no part of it. A state's `underline_color` is not drawn apart: an input's
+    line is in its text's color.
+  - *Code (#296).* This takes back "no copy button, no fold and no `bar_meta` in the editor" of the entry on a
+    block of code's language (#245). With `code_blocks`, a run of code is drawn from the `CodeBlock` the hook
+    answers with: its frame, its row height, its code's type and room, its tokens' colors (kept in step as the
+    code is typed), and its own bar (title, meta, copy button, with the check after a copy) as an element of the
+    input over the room the run keeps for it. The lines stay the input's text. The fold is the read-only
+    editor's: past its lines the run's paragraphs take no room, and the block's own *Show all* row stands under
+    them; an editor that takes changes shows every line. Line numbers, picked lines, `wrap(false)` and a greatest
+    height are a `CodeBlock`'s own and are not drawn: the editor's lines wrap. Without the hook a run is drawn as
+    before, from the editor's `CodeBlock` and `CodeBar` parts.
+  - *Fills (#297).* `TextInput::highlights` and `RichTextEditor::highlights`, in bytes of the text: a fill per row
+    a range covers, as high as the row's line, over a mark's own fill and a block's, under the selection and the
+    glyphs. Not drawn while the text is masked or an input method composes over it.
+- **State.** In work on `feat/issues-294-297`.
+
 ### A round trip keeps unused link definitions and a line break's spelling (issue #288)
 
 - **Question.** After #280 two things still changed on a save: a definition of a link no link uses

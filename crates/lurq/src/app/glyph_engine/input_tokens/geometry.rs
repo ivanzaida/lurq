@@ -502,6 +502,12 @@ impl DecoratedInputLayout {
     };
     (top, row.band_height)
   }
+  /// How high the row is whose top is `y`.
+  pub(crate) fn row_height(&self, y: f32) -> f32 {
+    let index = self.rows.partition_point(|row| row.y <= y + 0.01).saturating_sub(1);
+    self.rows.get(index).map_or(self.line_height, |row| row.height)
+  }
+
   pub(crate) fn allocated_bytes(&self) -> usize {
     size_of::<Self>()
       + self.config.source.len()

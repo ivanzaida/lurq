@@ -410,6 +410,36 @@ impl TextInputState {
     inner.squiggles.clone()
   }
 
+  /// Sets the fills drawn behind ranges of the text.
+  pub(crate) fn set_highlights(&self, highlights: Arc<[crate::node::text_highlight::TextHighlight]>) {
+    let mut inner = self.inner.lock();
+    if inner.highlights == highlights {
+      return;
+    }
+    inner.highlights = highlights;
+    drop(inner);
+    self.mark_layout_dirty_keeping_scroll();
+  }
+
+  /// The fills to draw behind ranges of the text: none while the text is masked or an input method composes over
+  /// it, as the ranges are of the value.
+  pub(crate) fn highlights(&self) -> Arc<[crate::node::text_highlight::TextHighlight]> {
+    let inner = self.inner.lock();
+    if inner.mask.is_some() || inner.composition.is_some() {
+      return Arc::from([]);
+    }
+    inner.highlights.clone()
+  }
+
+  /// How high the row is that a rectangle of [`Self::range_rects`] at `y` is in: the row's own in a layout of
+  /// styled text, where a heading's rows are higher than body text's, and the input's line otherwise.
+  pub(crate) fn row_height_at(&self, y: f32) -> f32 {
+    match self.token_layout() {
+      Some(layout) => layout.row_height(y + self.scroll_y()),
+      None => self.inner.lock().caret_height,
+    }
+  }
+
   /// Sets what is drawn after the end of the text while the caret is there.
   pub(crate) fn set_ghost(&self, ghost: Option<crate::components::InputGhost>) {
     let mut inner = self.inner.lock();

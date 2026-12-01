@@ -148,6 +148,8 @@ mod rows_and_forms;
 mod rich_text_editor;
 #[cfg(feature = "markdown")]
 mod rich_text_editor_links;
+#[cfg(feature = "markdown")]
+mod rich_text_editor_reading;
 #[cfg(feature = "canvas")]
 mod scatter_chart;
 mod scroll_area;

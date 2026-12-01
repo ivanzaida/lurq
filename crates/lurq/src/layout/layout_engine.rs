@@ -1789,6 +1789,7 @@ impl LayoutEngine {
             false,
             quads,
           );
+          self.push_text_input_highlights(node, state, result, (abs_x, abs_y), transform, clip, opacity, quads);
         }
 
         self.push_text_highlights(node, result, (abs_x, abs_y), transform, clip, opacity, quads);

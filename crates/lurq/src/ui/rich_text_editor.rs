@@ -35,7 +35,7 @@ use crate::{
   components::{
     Column, HeaderLabel, InlineObject, InlineObjectKind, LinkClick, MarkPresence, ParagraphHeader, ParagraphKind,
     ParagraphMarker, ParagraphStyle, ParagraphStyles, Popup, RichText, Row, SelectionStyle, StyledChange, StyledSpan,
-    StyledText, TextInput, TextInputController, TextMark,
+    StyledText, TextHighlight, TextInput, TextInputController, TextMark,
   },
   core::{ElementRef, Signal},
   layout::{Alignment, layout_kind::Justify, text_style::FontWeight},
@@ -597,6 +597,7 @@ pub struct RichTextEditor {
   code_bar_label: Option<HeaderLabel>,
   link_triggers: Vec<LinkTrigger>,
   wiki_links: Option<WikiTitle>,
+  highlights: Arc<[TextHighlight]>,
   words: Words,
   states: Vec<Name>,
   rules: Recipe,
@@ -668,6 +669,7 @@ impl RichTextEditor {
       code_bar_label: None,
       link_triggers: Vec::new(),
       wiki_links: None,
+      highlights: Arc::from([]),
       words: Words::default(),
       states: Vec::new(),
       rules: Recipe::new(),
@@ -914,6 +916,35 @@ impl RichTextEditor {
   /// back as they were: a link whose words are still the title it was read with as `[[target]]`.
   pub fn wiki_links(mut self, title: impl Fn(&str) -> Option<String> + Send + Sync + 'static) -> Self {
     self.wiki_links = Some(Arc::new(title));
+    self
+  }
+
+  /// Fills behind ranges of the document's text, as
+  /// [`MarkdownProps::highlights`](crate::components::MarkdownProps::highlights) gives a document that is read: what
+  /// a teammate's version changed, the matches of a search. One fill per laid-out row a range covers, each in its own
+  /// color, with its padding, its radius and its edge, over a mark's own fill and a block of code's and under the
+  /// selection and the glyphs; the text is not moved. Ranges are in bytes of the editor's text ([`RichText::text`]),
+  /// and may run over several paragraphs. They are the app's to find again after an edit: see
+  /// [`TextInput::highlights`](crate::components::TextInput::highlights).
+  ///
+  /// ```
+  /// use lurq::{
+  ///   app::theme::PaletteColor,
+  ///   components::{RichText, TextHighlight},
+  ///   core::Signal,
+  ///   ui::RichTextEditor,
+  /// };
+  ///
+  /// # fn build(page: Signal<RichText>) -> RichTextEditor {
+  /// // The words a teammate's version added, over the document as it reads.
+  /// let added = page.with(|page| page.text.find("in March").map(|at| at..at + "in March".len()));
+  /// RichTextEditor::new(page)
+  ///   .read_only(true)
+  ///   .highlights(added.map(|range| TextHighlight::new(range, PaletteColor::Highlight).radius(3.0)).into_iter().collect::<Vec<_>>())
+  /// # }
+  /// ```
+  pub fn highlights(mut self, highlights: impl Into<Arc<[TextHighlight]>>) -> Self {
+    self.highlights = highlights.into();
     self
   }
 
@@ -1170,6 +1201,7 @@ impl RichTextEditor {
       pending,
       link_triggers: self.link_triggers,
       wiki_links: self.wiki_links,
+      highlights: self.highlights,
       rules: self.rules,
       forced: self.forced,
       kept,
@@ -1482,6 +1514,8 @@ pub struct RichTextEditorView {
   pending: Option<PendingTrigger>,
   link_triggers: Vec<LinkTrigger>,
   wiki_links: Option<WikiTitle>,
+  /// The fills behind ranges of the text.
+  pub highlights: Arc<[TextHighlight]>,
   /// The rules the editor was given over the theme's recipe, which an offer is resolved with.
   rules: Recipe,
   forced: Option<Interaction>,
@@ -2060,6 +2094,7 @@ impl RichTextEditorView {
       // A press on the box of a checklist's item checks it, where the editor takes changes.
       .checks_on_press(self.editable())
       .keep_selection(self.keep_selection)
+      .highlights(self.highlights.clone())
       .multiline()
       .rows(self.min_rows, self.max_rows)
       .part(&part)

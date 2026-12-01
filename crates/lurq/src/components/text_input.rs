@@ -244,6 +244,36 @@ impl TextInput {
     self
   }
 
+  /// Fills behind ranges of the text, such as what a teammate's version of a document changed or the matches of a
+  /// search: one per laid-out row a range covers, as high as the row's line, each in its own color, with its
+  /// padding, its radius and its edge ([`TextHighlight`](super::TextHighlight)). They are drawn over the fills the
+  /// input's marks and paragraphs draw and under its selection and its glyphs, and do not move the text. Ranges
+  /// are UTF-8 bytes of the value as it is when the input is built, and may run over several paragraphs; an end
+  /// inside a character is moved back to its start, and a range past the end is cut at it. The app finds them
+  /// again after an edit. They are not part of the value: nothing of them is selected or copied, and none is
+  /// drawn while the text is masked or an input method composes over it.
+  ///
+  /// ```
+  /// use lurq::{app::theme::PaletteColor, components::{TextHighlight, TextInput}, core::Signal};
+  ///
+  /// let text = Signal::new("The plan ships in March.".to_owned());
+  /// let input = TextInput::new(text)
+  ///   .multiline()
+  ///   .highlights([TextHighlight::new(18..23, PaletteColor::Highlight).radius(3.0)]);
+  /// ```
+  pub fn highlights(
+    mut self,
+    highlights: impl Into<std::sync::Arc<[crate::node::text_highlight::TextHighlight]>>,
+  ) -> Self {
+    let highlights = highlights.into();
+    self.update_node(|node| {
+      if let crate::node::node_kind::NodeKind::TextInput { state, .. } = node.node_kind() {
+        state.set_highlights(highlights.clone());
+      }
+    });
+    self
+  }
+
   /// Draws a suggestion after the end of the text while the caret is there: see [`InputGhost`]. A plain input's:
   /// one with tokens or styled spans draws none.
   pub fn ghost(mut self, ghost: InputGhost) -> Self {
