@@ -270,8 +270,8 @@ fn styled_a_marks_padding_moves_the_text_beside_it() {
     "the room before and after the code: {}",
     after(&padded) - after(&plain)
   );
-  // Code that starts a row hangs the room before it into the margin, as a document draws it: its text starts
-  // where a row's text does.
+  // Code that starts a row keeps its room inside the row, as a document draws it: its fill starts where a row's
+  // text does, and its text the room after that.
   let code = vec![span(0..2, SpanStyle::new().code())];
   let start = |editor: &Editor| editor.controller.caret_point(0).unwrap().x;
   let plain = Editor::new("ab cd", code.clone());
@@ -279,7 +279,7 @@ fn styled_a_marks_padding_moves_the_text_beside_it() {
   marks.code.padding = 5.0;
   let padded = Editor::with("ab cd", code, move |input| input.text_marks(marks.clone()));
   assert!(
-    near(start(&padded), start(&plain)),
+    near(start(&padded), start(&plain) + 5.0),
     "{} and {}",
     start(&padded),
     start(&plain)

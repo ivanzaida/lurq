@@ -6,9 +6,13 @@ use crate::{app::glyph_engine::GlyphEngine, layout::quad::DecoratedInputLayout};
 #[path = "../../../tests/input/text_input/token_paint.rs"]
 mod tests;
 
+/// `ink` are colors that ranges of the layout's text are painted in, in place of its own: see
+/// `QuadContent::DecoratedInput`.
+#[allow(clippy::too_many_arguments)]
 fn paint_input_glyphs(
   engine: &mut GlyphEngine,
   layout: &std::sync::Arc<DecoratedInputLayout>,
+  ink: Option<&[(std::ops::Range<usize>, crate::node::color::Color)]>,
   quad: &Quad,
   scale: f32,
   order: usize,
@@ -23,7 +27,8 @@ fn paint_input_glyphs(
   let origin = (quad.x, quad.y);
   // The common case, an untransformed input without text shadows, reuses
   // the glyph commands of the frame before.
-  if quad.transform.is_identity() && layout.glyphs.iter().all(|glyph| glyph.shadow.is_none()) {
+  let ink = ink.filter(|ink| !ink.is_empty());
+  if ink.is_none() && quad.transform.is_identity() && layout.glyphs.iter().all(|glyph| glyph.shadow.is_none()) {
     let start = out.len();
     engine.rasterize_input_glyphs(layout, origin, scale, out);
     for command in &mut out[start..] {
@@ -45,7 +50,17 @@ fn paint_input_glyphs(
   for glyph in &layout.glyphs {
     let start = out.len();
     engine.rasterize_input_glyph(glyph, origin, scale * raster, out);
+    let inked = ink.and_then(|ink| {
+      let at = glyph.glyph.start;
+      ink
+        .iter()
+        .find(|(range, _)| range.contains(&at))
+        .map(|(_, color)| *color)
+    });
     for command in &mut out[start..] {
+      if let Some(color) = inked {
+        command.color = color.to_linear_f32_array();
+      }
       command.x /= raster;
       command.y /= raster;
       command.width /= raster;
@@ -68,9 +83,11 @@ fn paint_input_glyphs(
   }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn resolve_input_quad(
   engine: &mut GlyphEngine,
   layout: &std::sync::Arc<DecoratedInputLayout>,
+  ink: Option<&[(std::ops::Range<usize>, crate::node::color::Color)]>,
   quad: &Quad,
   scale: f32,
   order: usize,
@@ -78,6 +95,6 @@ pub(super) fn resolve_input_quad(
   out: &mut Vec<GlyphCmd>,
 ) -> std::ops::Range<usize> {
   let start = out.len();
-  paint_input_glyphs(engine, layout, quad, scale, order, clip, out);
+  paint_input_glyphs(engine, layout, ink, quad, scale, order, clip, out);
   start..out.len()
 }

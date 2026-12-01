@@ -75,6 +75,7 @@ mod text_layout_output;
 pub(crate) mod text_objects;
 mod theme_scope;
 mod track_layout;
+mod typeset_text;
 
 use flex_shrink::{DroppedRoom, FlexShrinkLine, FreeRoom, LineOverflow, main_size, occupies_line};
 pub(crate) use selection_layout::painted_max_width;
@@ -1581,6 +1582,10 @@ impl LayoutEngine {
           transform_mode: *transform_mode,
         }
       }
+      // Set by the engine of a text input, it is painted from the layout that engine made.
+      NodeKind::RichText { .. } if Self::typeset_layout(result).is_some() => {
+        self.typeset_content(node, result).expect("checked by the guard")
+      }
       NodeKind::RichText {
         spans, transform_mode, ..
       } => QuadContent::RichText {
@@ -1792,6 +1797,7 @@ impl LayoutEngine {
           self.push_text_input_highlights(node, state, result, (abs_x, abs_y), transform, clip, opacity, quads);
         }
 
+        self.push_typeset_fills(result, (abs_x, abs_y), transform, clip, opacity, quads);
         self.push_text_highlights(node, result, (abs_x, abs_y), transform, clip, opacity, quads);
 
         #[cfg(feature = "markdown")]
@@ -1857,14 +1863,17 @@ impl LayoutEngine {
             .max(1.0);
           let selection_clip = clip;
           let generated = Self::generated_span_rects(node, result);
-          let pieces = state
-            .selection_ranges(&node.rich_text_value().unwrap_or_default())
-            .into_iter()
-            .flat_map(|selection| {
-              inline_links::without_rects(selection.x, selection.y, selection.width, selection_height, &generated)
-                .into_iter()
-                .map(move |(x, width)| (x, selection.y, width))
-            });
+          let value = node.rich_text_value().unwrap_or_default();
+          // A paragraph set by the engine of a text input is selected where that layout drew its glyphs.
+          let selected = state
+            .selected_range(&value)
+            .and_then(|range| Self::typeset_rows(result, range))
+            .unwrap_or_else(|| state.selection_ranges(&value));
+          let pieces = selected.into_iter().flat_map(|selection| {
+            inline_links::without_rects(selection.x, selection.y, selection.width, selection_height, &generated)
+              .into_iter()
+              .map(move |(x, width)| (x, selection.y, width))
+          });
           for (x, y, width) in pieces {
             let selection_x = abs_x + x;
             let selection_y = abs_y + y;
@@ -2080,6 +2089,15 @@ impl LayoutEngine {
         #[cfg(feature = "markdown")]
         let underlines = match &content {
           QuadContent::RichText { spans, .. } => Self::inline_underlines(result, spans, inline_paint),
+          // A paragraph set by the input's engine draws its lines from its spans as any does, in the colors of
+          // its links' states.
+          QuadContent::DecoratedInput { .. } => match node.node_kind() {
+            NodeKind::RichText { spans, .. } => {
+              let painted = self.painted_rich_text_spans(node, spans, result);
+              Self::inline_underlines(result, &painted, inline_paint)
+            }
+            _ => Vec::new(),
+          },
           _ => Vec::new(),
         };
         let text_lines = match &content {
@@ -3403,6 +3421,10 @@ impl LayoutEngine {
         );
       }
       NodeKind::RichText { state, spans, .. } => {
+        // Set by the engine of a text input, it breaks its rows where an input does.
+        if let Some(typeset) = Self::typeset_of(node) {
+          return self.layout_typeset_text(glyph_engine, node, spans, state, &typeset, constraints);
+        }
         // A paragraph's objects take the width of their elements in its lines.
         if let Some((spans, _)) = self.object_spans(glyph_engine, node, spans, constraints.max_width) {
           return self.layout_rich_text_node(
@@ -3722,6 +3744,7 @@ impl LayoutEngine {
       text_top: 0.0,
       decoration: None,
       inline: None,
+      typeset: None,
     };
     Self::text_result(state, size, output)
   }
@@ -3759,6 +3782,7 @@ impl LayoutEngine {
       text_top: 0.0,
       decoration: None,
       inline: None,
+      typeset: None,
     };
     Self::text_result(state, size, output)
   }

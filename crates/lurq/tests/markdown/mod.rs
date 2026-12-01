@@ -24,3 +24,28 @@ mod table_cells;
 mod text;
 mod theme_scope;
 mod wiki_and_tags;
+
+/// `quads` with the words a document's paragraphs paint as runs of rich text. A paragraph is set by the engine a
+/// text input sets its text with, and painted from that layout: here its quad says what it paints as a rich
+/// text's does, each run in its style, so that a test reads the words and their type in one way.
+pub(crate) fn as_rich(quads: Vec<lurq::layout::quad::Quad>) -> Vec<lurq::layout::quad::Quad> {
+  use lurq::layout::quad::QuadContent;
+  quads
+    .into_iter()
+    .map(|mut quad| {
+      if let Some(spans) = quad
+        .content
+        .rich_spans()
+        .filter(|_| matches!(quad.content, QuadContent::DecoratedInput { .. }))
+      {
+        quad.content = QuadContent::RichText {
+          spans,
+          wrap: true,
+          vertical_align: lurq::layout::text_style::VerticalAlign::LineBox,
+          transform_mode: Default::default(),
+        };
+      }
+      quad
+    })
+    .collect()
+}

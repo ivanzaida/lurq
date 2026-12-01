@@ -59,12 +59,11 @@ impl Painted {
     for quad in tree.painted_quads() {
       match quad.content {
         QuadContent::Text { text, style, .. } => painted.push(&text, style),
-        QuadContent::RichText { spans, .. } => {
-          for span in spans {
+        content => {
+          for span in content.rich_spans().unwrap_or_default() {
             painted.push(&span.text, span.style);
           }
         }
-        _ => {}
       }
     }
     painted

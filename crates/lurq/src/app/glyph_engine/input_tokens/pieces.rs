@@ -537,8 +537,10 @@ impl DecoratedInputLayout {
       .intervals
       .extend(piece.intervals.iter().map(|part| super::ClusterInterval {
         range: part.range.start + offset..part.range.end + offset,
+        x: part.x,
+        right: part.right,
         y: part.y + top,
-        ..*part
+        body: part.body,
       }));
     self.rows.extend(piece.rows.iter().map(|row| super::InputRow {
       range: row.range.start + offset..row.range.end + offset,

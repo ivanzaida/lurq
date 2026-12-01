@@ -3764,10 +3764,11 @@ impl Tree {
             ));
           }
         }
-        QuadContent::DecoratedInput { layout } => {
+        QuadContent::DecoratedInput { layout, ink } => {
           let range = input_token_paint::resolve_input_quad(
             &mut glyph_engine,
             layout,
+            ink.as_deref(),
             quad,
             scale,
             order,

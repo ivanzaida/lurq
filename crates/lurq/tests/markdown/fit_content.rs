@@ -181,7 +181,7 @@ fn markdown_fit_content_takes_the_widest_block() {
     .theme()
     .palette()
     .get(lurq::app::theme::PaletteColor::Background);
-  let quads = tree.resolve_quads(tree.last_layout().expect("laid out"));
+  let quads = crate::markdown::as_rich(tree.resolve_quads(tree.last_layout().expect("laid out")));
   let code = quads
     .iter()
     .find(

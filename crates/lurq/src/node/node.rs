@@ -4839,6 +4839,14 @@ impl Node {
   /// All of a rich text's spans, the presentation ones included: the text its
   /// caret positions and selection index. Its [`Self::text_content`] leaves
   /// the presentation out.
+  /// Sets a `RichText` leaf by the engine a text input sets its text with ([`crate::node::typeset`]); nothing
+  /// for any other node.
+  pub(crate) fn set_typeset(&mut self, typeset: crate::node::typeset::Typeset) {
+    if let NodeKind::RichText { state, .. } = &self.node_kind {
+      state.set_typeset(Some(std::sync::Arc::new(typeset)));
+    }
+  }
+
   /// Fills behind ranges of a `Text` or `RichText` leaf; nothing for any
   /// other node.
   pub(crate) fn set_text_highlights(
@@ -6854,6 +6862,7 @@ impl Node {
           && state.measures_carets() == old_state.measures_carets()
           && transform_mode == old_transform_mode
           && generated == old_generated
+          && state.typeset() == old_state.typeset()
       }
       #[cfg(feature = "markdown")]
       (NodeKind::InlineLink { link }, NodeKind::InlineLink { link: old_link }) => {

@@ -11,6 +11,39 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-01
 
+### `Markdown` is drawn by the editor's engine, a step at a time
+
+- **Question.** After #294 to #297 a page still moved in Orchester as the caret came in: `Markdown` and
+  `RichTextEditor` are two renderers of one Markdown. Ivan: "both work with Markdown, why do they look otherwise?",
+  and then: do the rework inside lurq, on the editor's render, since everything is to be editable, tables too.
+- **Decision (Ivan).** One renderer, the editor's. Rework `Markdown` inside lurq, not the app round it.
+- **Decided by Claude in the work, to be confirmed.**
+  - *In steps, each merged by itself.* (1) One engine for a paragraph's text. (2) What the editor only keeps as
+    it is written becomes editable in it: tables first, then `<details>`, notes, footnotes. (3) `Markdown` is the
+    editor that takes no change, and its own renderer goes. Not in one step: the editor draws a table through
+    `Markdown` today, and a document that is a text input takes the focus, a caret and a selection of its own,
+    and is a `textbox` to what reads the tree, which every app that shows a document would feel.
+  - *Step 1, what it is.* A paragraph of a document (a paragraph, a heading, an item's text, a quote's, a cell's)
+    stays a `RichText` leaf, and is laid out and painted by the engine a styled input lays its text out with
+    (`node::typeset`): the same rows, the same room round code. Measured before: plain paragraphs already broke
+    alike at every width; those with code in them did not. The leaf keeps what it was to everything else:
+    selected across leaves, highlighted, copied and read as text, its links nodes on their words.
+  - *A box at the start of a row stands inside the row, in both.* The editor hung the room before code that
+    starts a row into the margin, "as a document draws it" (#280); a document does not, and the board's keys
+    stand inside their line. The editor now does as the document: this is what moved the row in Orchester's
+    screenshots. The engine's `hangs` is gone.
+  - *A box's room.* A box (code, a key, a tag) is a style's padding in the engine; the room that the theme's
+    `box_gap` adds beside a space is outside its fill (`TokenChip::margin`). No joiners or spaces of no width are
+    put in the text for it any more.
+  - *A link's state is painted, not laid out,* as before: the quad carries the colors of its words
+    (`QuadContent::DecoratedInput::ink`). Its underline and the line through text are drawn from the boxes of
+    its spans, with the font's own metrics, as they were.
+  - *A highlight and a selection cover glyphs:* not the room of a box beside them, and not the space a wrapped
+    row ends with.
+  - Not done in this step: a paragraph cut with an ellipsis is still rich text; markers, indents and a quote's
+    bar are still `Markdown`'s own nodes, in its theme's values, which an app keeps equal to its editor's.
+- **State.** Step 1 built on `feat/markdown-text-on-the-input-engine`.
+
 ### A read-only rich text editor stands in for `Markdown` (issues #294 to #297)
 
 - **Question.** Orchester reads a document in `Markdown` and edits it in `RichTextEditor`, and the two draw the same

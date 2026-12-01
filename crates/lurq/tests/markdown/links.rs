@@ -49,7 +49,7 @@ pub(super) fn pass(app: &mut App, tree: &mut Tree) {
 }
 
 pub(super) fn quads(tree: &Tree) -> Vec<Quad> {
-  tree.resolve_quads(tree.last_layout().expect("a layout"))
+  crate::markdown::as_rich(tree.resolve_quads(tree.last_layout().expect("a layout")))
 }
 
 pub(super) fn rich_text_quads(quads: &[Quad]) -> Vec<&Vec<RichTextSpan>> {

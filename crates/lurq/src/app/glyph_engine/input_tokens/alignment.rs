@@ -53,6 +53,8 @@ impl DecoratedInputLayout {
       let row = self.rows.partition_point(|row| row.y <= interval.y).saturating_sub(1);
       interval.x += shifts[row];
       interval.right += shifts[row];
+      interval.body.0 += shifts[row];
+      interval.body.1 += shifts[row];
     }
     for (row, shift) in self.rows.iter_mut().zip(shifts) {
       row.left += shift;

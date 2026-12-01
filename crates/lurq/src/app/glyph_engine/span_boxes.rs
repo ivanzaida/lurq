@@ -59,7 +59,7 @@ const FALLBACK_LINES: FaceLines = [
 impl UnderlineMetrics {
   /// In pixels, from the baseline down: the underline's offset and thickness,
   /// then the strikeout's.
-  fn of(&mut self, font_system: &mut FontSystem, glyph: &LayoutGlyph) -> FaceLines {
+  pub(super) fn of(&mut self, font_system: &mut FontSystem, glyph: &LayoutGlyph) -> FaceLines {
     let key = (glyph.font_id, glyph.font_weight.0);
     let [underline, underline_thickness, strikeout, strikeout_thickness] =
       *self.faces.entry(key).or_insert_with(|| {

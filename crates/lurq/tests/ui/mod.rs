@@ -97,6 +97,8 @@ mod link_preview;
 mod list_item;
 mod listbox;
 mod locale;
+#[cfg(feature = "markdown")]
+mod markdown_editor_parity;
 mod media_captions;
 #[cfg(feature = "media")]
 mod media_events;
@@ -143,13 +145,13 @@ mod radar_chart;
 mod radio;
 mod rating;
 mod reopened_layers;
-mod rows_and_forms;
 #[cfg(feature = "markdown")]
 mod rich_text_editor;
 #[cfg(feature = "markdown")]
 mod rich_text_editor_links;
 #[cfg(feature = "markdown")]
 mod rich_text_editor_reading;
+mod rows_and_forms;
 #[cfg(feature = "canvas")]
 mod scatter_chart;
 mod scroll_area;

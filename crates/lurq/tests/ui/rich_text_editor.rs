@@ -2508,7 +2508,8 @@ fn a_row_that_starts_with_code_starts_where_the_document_starts_it() {
   // The widest document that puts the code on a row of its own, as the editor does.
   let read = (40..=150)
     .rev()
-    .map(|width| row_starts(&mut read_in(source, width as f32), (0.0, 0.0, 900.0, 300.0)))
+    // A glyph's box starts a little before its pen: the row's first is looked for from before the document.
+    .map(|width| row_starts(&mut read_in(source, width as f32), (-8.0, 0.0, 900.0, 300.0)))
     .find(|rows| rows.len() == 2)
     .unwrap_or_default();
   let _ = &editor;

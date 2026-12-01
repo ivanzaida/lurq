@@ -49,24 +49,31 @@ use crate::{
     Direction, FIRST_STRONG_ISOLATE, MarkdownInline, POP_DIRECTIONAL_ISOLATE, is_invisible, markdown_inline_rich_text,
     paragraph_breaks_as_line_feeds, paragraph_breaks_as_spaces, strip_bidi_controls,
   },
-  node::{CursorIcon, EventHandler, Node, NodeUpdate, inline_link::InlineLink, text_highlight::TextHighlight},
+  node::{
+    CursorIcon, EventHandler, Node, NodeUpdate,
+    inline_link::InlineLink,
+    text_highlight::TextHighlight,
+    typeset::{InlineBox, Typeset},
+  },
 };
 
-/// Where a footnote's way leads: to the footnote, from the paragraph that refers to it.
-/// What a box's side is drawn as: a word joiner, which takes no room of its own and allows no break.
-const ROOM: char = '\u{2060}';
-/// Where a line may break before a box: a space of no width.
-const BREAK: char = '\u{200b}';
 /// A space of a sentence, in its ems: about what the platform's sans face gives it, for the room a box adds beside
 /// it to reach the design's gap. San Francisco, on Apple's platforms, gives 0.205; Segoe UI 0.27 and Inter 0.28.
 const SPACE_EM: f32 = if cfg!(target_vendor = "apple") { 0.205 } else { 0.27 };
 
-/// The room beside a box: its span, the side it stands on, and what it widens by beside a space.
-struct Room {
-  index: usize,
-  before: bool,
+/// A span of the paragraph that is drawn in a box (code in a sentence, a key, a tag): its place among the
+/// paragraph's spans, the box's look, how high it is, whether the span is the box's first and its last, and what
+/// the room beside it widens by where a space of the sentence stands there.
+struct Boxed {
+  span: usize,
+  fill: TextHighlight,
+  height: f32,
+  first: bool,
+  last: bool,
   extra: f32,
 }
+
+/// Where a footnote's way leads: to the footnote, from the paragraph that refers to it.
 
 pub(super) const FOOTNOTE_ANCHOR: &str = "#fn:";
 /// Back from a footnote to where the text refers to it.
@@ -363,12 +370,14 @@ pub(super) struct Paragraph<'a> {
   links: Vec<Node>,
   theme: &'a ThemeMarkdown,
   session: &'a LinkSession,
-  /// The fills behind its code and its keys, in bytes of its text.
-  fills: Vec<TextHighlight>,
+  /// The spans drawn in boxes: its code, its keys and its tags.
+  boxes: Vec<Boxed>,
+  /// What the room beside the box being built widens by beside a space.
+  box_extra: f32,
+  /// The paragraph's own type: that of the first inlines it was given.
+  base: Option<TextStyle>,
   /// The footnotes it refers to: the way back from each leads to it.
   references: Vec<String>,
-  /// The rooms beside its boxes, widened where a space stands beside them once the paragraph is whole.
-  rooms: Vec<Room>,
 }
 
 impl<'a> Paragraph<'a> {
@@ -395,9 +404,10 @@ impl<'a> Paragraph<'a> {
       links: Vec::new(),
       theme,
       session,
-      fills: Vec::new(),
+      boxes: Vec::new(),
+      box_extra: 0.0,
+      base: None,
       references: Vec::new(),
-      rooms: Vec::new(),
     }
   }
 
@@ -406,22 +416,21 @@ impl<'a> Paragraph<'a> {
     self.spans.iter().map(|span| span.text.len()).sum()
   }
 
-  /// Puts `fill` behind the bytes of its text from `start` to its end so
-  /// far, as a box `height` high: a fill is drawn at the paragraph's line
-  /// height, and its vertical padding takes it to the box's.
+  /// Draws the spans added since the room before them ([`Self::push_room`]) in a box of `fill`, `height` high:
+  /// the box's room stands before the first of them and after the last.
   fn fill_from(&mut self, start: usize, fill: Option<&TextHighlight>, height: f32) {
-    let end = self.text_len();
-    let line = self
-      .spans
-      .first()
-      .map_or(height, |span| span.style.font_size * span.style.line_height);
-    if let Some(fill) = fill
-      && end > start
-    {
-      self.fills.push(TextHighlight {
-        range: start..end,
-        padding: (fill.padding.0, (height - line) / 2.0),
-        ..fill.clone()
+    let (first, end) = (self.sealed, self.spans.len());
+    let Some(fill) = fill.filter(|_| self.text_len() > start && end > first) else {
+      return;
+    };
+    for span in first..end {
+      self.boxes.push(Boxed {
+        span,
+        fill: fill.clone(),
+        height,
+        first: span == first,
+        last: span + 1 == end,
+        extra: self.box_extra,
       });
     }
   }
@@ -430,19 +439,23 @@ impl<'a> Paragraph<'a> {
     self.spans.is_empty()
   }
 
-  /// The paragraph so far as one rich-text node; the builder starts over.
+  /// The paragraph so far as one rich-text node, set by the engine a text input sets its text with
+  /// ([`crate::node::typeset`]): it breaks its rows where an editor of the same document breaks them. The builder
+  /// starts over.
   pub(super) fn take_node(&mut self) -> Node {
-    self.widen_rooms();
+    let boxes = self.inline_boxes();
     self.sealed = 0;
+    let base = self
+      .base
+      .clone()
+      .or_else(|| self.spans.first().map(|span| span.style.clone()))
+      .unwrap_or_default();
     let mut node = Node::rich_text_with_links(
       std::mem::take(&mut self.spans),
       std::mem::take(&mut self.links),
       std::mem::take(&mut self.generated),
     );
-    let fills = std::mem::take(&mut self.fills);
-    if !fills.is_empty() {
-      node.set_text_highlights(fills);
-    }
+    node.set_typeset(Typeset { base, boxes });
     // The way back from a footnote leads to the paragraph that first refers to it.
     let references = std::mem::take(&mut self.references);
     let fresh: Vec<String> = references
@@ -472,6 +485,10 @@ impl<'a> Paragraph<'a> {
     style: &TextStyle,
     flow: &mut Option<&mut Vec<FlowItem<'i>>>,
   ) {
+    // The paragraph's type is that of what it is first given: a mark's own comes over it.
+    if self.base.is_none() {
+      self.base = Some(style.clone());
+    }
     for inline in inlines {
       match inline {
         MarkdownInline::Link {
@@ -652,70 +669,59 @@ impl<'a> Paragraph<'a> {
     }
   }
 
-  /// The room a box's side takes in the line, beside its words: as wide as the box's padding across, so that the box
-  /// stands between the spaces of the sentence around it and not over them. It is presentation, a joiner spaced to
-  /// that width: never copied or selected, and no line breaks between it and the box, so a box goes to the next line
-  /// whole, as a word does. Before the box a break may come first, where the sentence breaks before a word: a space
-  /// of no width allows it, which the joiner after it alone would not.
-  /// Where a space of the sentence `around` stands beside the box, the room is wider by what the space lacks of the
-  /// theme's `box_gap` (the design's 6): see [`Self::widen_rooms`].
-  fn push_room(&mut self, fill: Option<&TextHighlight>, style: &TextStyle, around: &TextStyle, before: bool) {
-    let Some(width) = fill.map(|fill| fill.padding.0).filter(|width| *width > 0.0) else {
-      return;
-    };
-    let extra = (self.theme.box_gap - SPACE_EM * around.font_size).max(0.0);
-    if before {
-      let index = self.seal();
-      self.spans.push(RichTextSpan {
-        text: BREAK.to_string(),
-        style: style.clone(),
-      });
-      self.generated.push(index..index + 1);
-    }
-    let index = self.seal();
-    self.spans.push(RichTextSpan {
-      text: ROOM.to_string(),
-      style: TextStyle {
-        letter_spacing: width,
-        ..style.clone()
-      },
-    });
-    self.generated.push(index..index + 1);
-    self.rooms.push(Room { index, before, extra });
+  /// Stands at a side of a box: the spans between the room before a box and the room after it are the box's own,
+  /// which no words beside them merge into. The room itself is the box's padding, which the engine that sets the
+  /// paragraph counts in the row: the box stands between the spaces of the sentence and not over them, and goes
+  /// to the next row with its room. Where a space of the sentence `around` stands beside the box, the room is
+  /// wider by what the space lacks of the theme's `box_gap` (the design's 6): see [`Self::inline_boxes`].
+  fn push_room(&mut self, fill: Option<&TextHighlight>, _style: &TextStyle, around: &TextStyle, before: bool) {
     self.seal();
+    if before {
+      let padded = fill.is_some_and(|fill| fill.padding.0 > 0.0);
+      self.box_extra = if padded {
+        (self.theme.box_gap - SPACE_EM * around.font_size).max(0.0)
+      } else {
+        0.0
+      };
+    }
   }
 
-  /// Widens the room of each box on a side where a space of the sentence stands, so that from the box to the word
-  /// beside it is the theme's `box_gap`, as the design spaces a run of keys: the space stays the sentence's, and the
-  /// room makes up what it lacks. Between two boxes with a space between them only the first box's room widens, so
-  /// they are that gap apart too. Beside a comma or a word with no space, the box keeps to its padding.
-  fn widen_rooms(&mut self) {
-    let rooms = std::mem::take(&mut self.rooms);
-    let ends_a_box = |index: usize| rooms.iter().any(|room| !room.before && room.index == index);
-    let mut widen = Vec::new();
-    for room in &rooms {
-      if room.extra <= 0.0 {
-        continue;
-      }
-      let spaced = if room.before {
-        // Before the box: its break, then the sentence's text, which ends with a space not right after a box.
-        room.index.checked_sub(2).is_some_and(|text| {
+  /// The box of each span of the paragraph, by the span's place: its fill, its height, and the room before and
+  /// after its words. The room is the box's padding across, and wider beside a space of the sentence, so that
+  /// from the box to the word beside it is the theme's `box_gap`, as the design spaces a run of keys: the space
+  /// stays the sentence's, and the room makes up what it lacks. Between two boxes with a space between them only
+  /// the first box's room widens, so they are that gap apart too. Beside a comma or a word with no space, the box
+  /// keeps to its padding.
+  fn inline_boxes(&mut self) -> Vec<Option<InlineBox>> {
+    let boxes = std::mem::take(&mut self.boxes);
+    let ends_a_box = |index: usize| boxes.iter().any(|held| held.last && held.span == index);
+    let mut placed: Vec<Option<InlineBox>> = vec![None; self.spans.len()];
+    for held in &boxes {
+      // Before the box: the sentence's text, which ends with a space not right after another box.
+      let before = held.first
+        && held.span.checked_sub(1).is_some_and(|text| {
           let words = &self.spans[text].text;
           words.ends_with(' ') && !(words == " " && text.checked_sub(1).is_some_and(ends_a_box))
-        })
-      } else {
-        self
+        });
+      let after = held.last
+        && self
           .spans
-          .get(room.index + 1)
-          .is_some_and(|next| next.text.starts_with(' '))
-      };
-      if spaced {
-        widen.push((room.index, room.extra));
+          .get(held.span + 1)
+          .is_some_and(|next| next.text.starts_with(' '));
+      let room = |at_edge: bool| if at_edge { held.fill.padding.0 } else { 0.0 };
+      let apart = |spaced: bool| if spaced { held.extra } else { 0.0 };
+      if let Some(slot) = placed.get_mut(held.span) {
+        *slot = Some(InlineBox {
+          padding: (room(held.first), room(held.last)),
+          margin: (apart(before), apart(after)),
+          fill: held.fill.color.clone(),
+          radius: held.fill.radius,
+          height: Some(held.height),
+          border: held.fill.border.clone(),
+        });
       }
     }
-    for (index, extra) in widen {
-      self.spans[index].style.letter_spacing += extra;
-    }
+    placed
   }
 
   /// An isolate mark: a span of its own, never merged, never copied.

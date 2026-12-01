@@ -54,6 +54,8 @@ pub(crate) struct TextOutput {
   pub(super) decoration: Option<Arc<super::text_decorations::TextDecorationLayout>>,
   /// Rich text that paints underlines, links or objects: where its text lies.
   pub(super) inline: Option<Arc<super::inline_links::InlineTextLayout>>,
+  /// Rich text set by the engine of a text input ([`crate::node::typeset`]): the layout it is painted from.
+  pub(super) typeset: Option<Arc<super::input_token_layout::TokenLayout>>,
 }
 
 impl TextLayoutOutput {
@@ -98,6 +100,7 @@ impl TextOutput {
       text_top: inline.top,
       decoration: self.decoration.clone(),
       inline: Some(inline),
+      typeset: self.typeset.clone(),
     }
   }
 
@@ -110,6 +113,7 @@ impl TextOutput {
       text_top: self.text_top,
       decoration: Some(decoration),
       inline: self.inline.clone(),
+      typeset: self.typeset.clone(),
     }
   }
 
@@ -123,6 +127,7 @@ impl TextOutput {
       text_top,
       decoration: self.decoration.clone(),
       inline: self.inline.clone(),
+      typeset: self.typeset.clone(),
     }
   }
 
