@@ -251,6 +251,7 @@ pub struct CodeBlock {
 /// block gives its bar and the button under its fold, each mounted on its own over the room the editor keeps
 /// for it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "markdown"), allow(dead_code))]
 pub(crate) enum CodePiece {
   #[default]
   Whole,
@@ -262,6 +263,7 @@ pub(crate) enum CodePiece {
 
 /// How a rich text editor draws a run of code that is its own text as a block draws its code: what the block's
 /// recipe and the app's hook say of it.
+#[cfg(feature = "markdown")]
 pub(crate) struct CodeLook {
   /// How high the bar is, where the block has one.
   pub(crate) header: Option<f32>,
@@ -684,22 +686,26 @@ impl CodeBlock {
 
   /// One piece of the block mounted on its own under `key`, for a rich text editor that draws the block's lines
   /// itself: the bar, whose copy button shows that it copied, or the button under the fold.
+  #[cfg(feature = "markdown")]
   pub(crate) fn piece(mut self, piece: CodePiece, key: String) -> Element {
     self.piece = piece;
     Element::component_keyed::<CodeBlockHost>(key, CodeBlockProps(Arc::new(self)))
   }
 
   /// Whether the app holds the fold's state itself ([`folded`](Self::folded)).
+  #[cfg(feature = "markdown")]
   pub(crate) fn holds_fold(&self) -> bool {
     self.fold_state.is_some()
   }
 
   /// Whether a block that folds starts with all its lines shown.
+  #[cfg(feature = "markdown")]
   pub(crate) fn starts_unfolded(&self) -> bool {
     self.fold_open
   }
 
   /// What a rich text editor draws a run of this block's code by, in `theme`: see [`CodeLook`].
+  #[cfg(feature = "markdown")]
   pub(crate) fn look(&self, theme: &Theme) -> CodeLook {
     let view = self.clone().view_with(theme, None);
     let px = |length: Option<Length>| match length {
@@ -784,12 +790,16 @@ impl CodeBlock {
     }
     // A block that is kept between renders re-tokenizes a code that changed from its first changed line.
     let kept = self.kept.clone().or_else(|| host.map(|host| host.lines.clone()));
-    let tokens = code_tokens_kept(
-      &self.code,
-      self.language.as_deref(),
-      self.tokenizer.as_ref(),
-      kept.as_deref(),
-    );
+    // A piece of a block draws no code: its bar and the button under it have no tokens to find.
+    let tokens = match self.piece {
+      CodePiece::Whole => code_tokens_kept(
+        &self.code,
+        self.language.as_deref(),
+        self.tokenizer.as_ref(),
+        kept.as_deref(),
+      ),
+      CodePiece::Bar | CodePiece::Fold => Arc::from([]),
+    };
     // Folded, it shows its first lines alone, in the colors they have in the whole code.
     let (code, tokens) = match fold_at.filter(|_| folded) {
       Some(at) => (

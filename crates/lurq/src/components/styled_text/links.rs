@@ -53,10 +53,13 @@ pub(crate) struct InputLinkLook {
   pub(crate) child: Option<usize>,
 }
 
+/// A link of a styled input's text: its bytes, its target and its title.
+pub(crate) type FoundLink = (Range<usize>, Arc<str>, Option<Arc<str>>);
+
 /// The links of `spans`, in the order of the text: the bytes of each, its target and its title. Spans one after
 /// another with one target are one link, whatever their other marks.
-pub(crate) fn link_ranges(spans: &[StyledSpan]) -> Vec<(Range<usize>, Arc<str>, Option<Arc<str>>)> {
-  let mut links: Vec<(Range<usize>, Arc<str>, Option<Arc<str>>)> = Vec::new();
+pub(crate) fn link_ranges(spans: &[StyledSpan]) -> Vec<FoundLink> {
+  let mut links: Vec<FoundLink> = Vec::new();
   for span in spans {
     let Some(target) = &span.style.link else {
       continue;
@@ -72,10 +75,7 @@ pub(crate) fn link_ranges(spans: &[StyledSpan]) -> Vec<(Range<usize>, Arc<str>, 
 /// The look each of `links` (the links of the text as it is now) has among `looks` (those the input was built
 /// with): the one at its place where the target is the same, or else the first of its target. An edit the input
 /// was not built again after may have moved the links.
-pub(crate) fn looks_of<'a>(
-  links: &[(Range<usize>, Arc<str>, Option<Arc<str>>)],
-  looks: &'a [InputLinkLook],
-) -> Vec<Option<&'a InputLinkLook>> {
+pub(crate) fn looks_of<'a>(links: &[FoundLink], looks: &'a [InputLinkLook]) -> Vec<Option<&'a InputLinkLook>> {
   links
     .iter()
     .enumerate()

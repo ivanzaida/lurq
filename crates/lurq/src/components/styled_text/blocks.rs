@@ -29,6 +29,10 @@ pub(crate) struct InputBlock {
   pub(crate) len: usize,
 }
 
+/// A block as an input is built with it: the block, and the elements of its header and of its footer, where it
+/// has them.
+pub(crate) type BuiltBlock = (InputBlock, Option<crate::node::Element>, Option<crate::node::Element>);
+
 impl InputBlock {
   /// Whether the run is still there among paragraphs of `kinds`: all of its paragraphs, each a line of code. An
   /// edit the input was not built again after may have moved it.

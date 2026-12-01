@@ -34,11 +34,11 @@ use crate::{
     theme::{BorderSize, IconSize, OpacityLevel, PaletteColor, RadiusSize, ShadowStyle, Theme, TypographyStyle},
   },
   components::{
-    Column, HeaderLabel, InlineObject, InlineObjectKind, InputBlock, InputLinks, LinkAside, LinkClick, LinkPresenter,
-    LinkTooltip, LinkTooltips, LinkTooltipsProps, MarkPresence, MarkdownCode, MarkdownCodeBlocks, MarkdownLink,
-    MarkdownLinkPresentation, ParagraphHeader, ParagraphKind, ParagraphMarker, ParagraphStyle, ParagraphStyles, Popup,
-    RichText, Row, SelectionStyle, StyledChange, StyledSpan, StyledText, TextHighlight, TextInput, TextInputController,
-    TextMark, TooltipHover,
+    BuiltBlock, Column, HeaderLabel, InlineObject, InlineObjectKind, InputBlock, InputLinks, LinkAside, LinkClick,
+    LinkPresenter, LinkTooltip, LinkTooltips, LinkTooltipsProps, MarkPresence, MarkdownCode, MarkdownCodeBlocks,
+    MarkdownLink, MarkdownLinkPresentation, ParagraphHeader, ParagraphKind, ParagraphMarker, ParagraphStyle,
+    ParagraphStyles, Popup, RichText, Row, SelectionStyle, StyledChange, StyledSpan, StyledText, TextHighlight,
+    TextInput, TextInputController, TextMark, TooltipHover,
   },
   core::{ElementRef, Signal},
   layout::{Alignment, layout_kind::Justify, text_style::FontWeight},
@@ -1273,6 +1273,7 @@ impl RichTextEditor {
       link_hover: None,
       link_tooltips: Arc::default(),
       code_folds: Arc::default(),
+      code_lines: Arc::default(),
     };
     self.view(theme, kept, None)
   }
@@ -1486,6 +1487,8 @@ struct Kept {
   /// Whether each block of code that folds is folded, by its place among the document's blocks: what a press of
   /// the button under it sets, where the app does not hold it itself.
   code_folds: Arc<Mutex<Vec<Option<Signal<bool>>>>>,
+  /// What was tokenized of the lines of each block of code, by its place among the document's blocks.
+  code_lines: Arc<Mutex<Vec<Arc<std::sync::Mutex<crate::code::LineCache>>>>>,
 }
 
 /// What the list of a link trigger keeps from one render to the next.
@@ -1541,6 +1544,7 @@ impl Component for RichTextEditorHost {
         })),
         link_tooltips: Arc::default(),
         code_folds: Arc::default(),
+        code_lines: Arc::default(),
       },
       link_was_open: AtomicBool::new(false),
     }
@@ -2217,7 +2221,7 @@ impl RichTextEditorView {
   /// ([`RichTextEditor::code_blocks`]): the look of the run from the block, the block's bar over it and the
   /// button of its fold under it, each a piece of the block mounted by itself, the lines past a fold hidden
   /// where the editor takes no change, and the colors of the code's tokens.
-  fn code_runs(&self) -> Vec<(InputBlock, Option<Element>, Option<Element>)> {
+  fn code_runs(&self) -> Vec<BuiltBlock> {
     let Some(blocks) = &self.code_blocks else {
       return Vec::new();
     };
@@ -2247,6 +2251,15 @@ impl RichTextEditorView {
         block = block.language(language);
       }
       block = blocks(block, &MarkdownCode { code, language });
+      // What was tokenized of the run's lines is kept: a keystroke tokenizes again from the line it changed.
+      let lines = {
+        let mut kept = kept.code_lines.lock();
+        if kept.len() <= ordinal {
+          kept.resize_with(ordinal + 1, Arc::default);
+        }
+        kept[ordinal].clone()
+      };
+      block = block.kept_lines(lines);
       // Folded as the app holds it, or as the person left it here.
       if !block.holds_fold() {
         let folded = {

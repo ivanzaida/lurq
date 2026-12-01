@@ -1009,7 +1009,7 @@ impl TextInputState {
   }
 
   /// The links of the text as it is now, in its order: the bytes of each, its target and its title.
-  pub(crate) fn current_links(&self) -> Vec<(Range<usize>, Arc<str>, Option<Arc<str>>)> {
+  pub(crate) fn current_links(&self) -> Vec<spans_ops::FoundLink> {
     self
       .current_spans()
       .map(|spans| spans_ops::link_ranges(&spans))
@@ -1017,7 +1017,7 @@ impl TextInputState {
   }
 
   /// The links of the text, read so that what is being rendered is rendered again when the app writes the spans.
-  pub(crate) fn tracked_links(&self) -> Vec<(Range<usize>, Arc<str>, Option<Arc<str>>)> {
+  pub(crate) fn tracked_links(&self) -> Vec<spans_ops::FoundLink> {
     let spans = self.inner.lock().styled.spans.clone();
     if let Some(spans) = spans {
       spans.with(|_| ());

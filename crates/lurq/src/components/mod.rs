@@ -112,13 +112,13 @@ pub use stack_outlet::{
   NavigationSearch, StackMotion, StackOutlet, StackOutletProps, StackPart,
 };
 #[cfg(feature = "markdown")]
+pub(crate) use styled_text::{BuiltBlock, InputBlock, InputLinks, LinkAside, LinkPresenter};
+#[cfg(feature = "markdown")]
 pub use styled_text::{
   CodeForm, HeaderLabel, InlineObject, InlineObjectKind, LinkClick, MarkPresence, ParagraphHeader, ParagraphKind,
   ParagraphMarker, ParagraphStyle, ParagraphStyles, RichText, SelectionStyle, SpanStyle, StyledChange, StyledEdit,
   StyledSpan, StyledText, TextMark, WikiLink,
 };
-#[cfg(feature = "markdown")]
-pub(crate) use styled_text::{InputBlock, InputLinks, LinkAside, LinkPresenter};
 #[cfg(feature = "canvas")]
 pub use svg::Svg;
 pub use swipe_row::{SwipeAction, SwipeRow, SwipeRowPart, SwipeRowProps, SwipeRowStyle};

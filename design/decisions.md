@@ -50,7 +50,10 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   - *Fills (#297).* `TextInput::highlights` and `RichTextEditor::highlights`, in bytes of the text: a fill per row
     a range covers, as high as the row's line, over a mark's own fill and a block's, under the selection and the
     glyphs. Not drawn while the text is masked or an input method composes over it.
-- **State.** In work on `feat/issues-294-297`.
+  - *The order of Tab in an editor that is read*: the box, then its links in the order of the text, then the
+    buttons of its blocks of code (copy, the fold), not each where it stands in the document. They are the
+    input's children in the order they are built; left so until asked.
+- **State.** Built on `feat/issues-294-297`.
 
 ### A round trip keeps unused link definitions and a line break's spelling (issue #288)
 

@@ -666,14 +666,7 @@ impl TextInput {
   /// pointer and the focus reach, and a press on one is not the input's. Called after [`Self::objects`], which
   /// builds the input's children anew.
   #[cfg(feature = "markdown")]
-  pub(crate) fn blocks(
-    mut self,
-    blocks: Vec<(
-      super::InputBlock,
-      Option<crate::node::Element>,
-      Option<crate::node::Element>,
-    )>,
-  ) -> Self {
+  pub(crate) fn blocks(mut self, blocks: Vec<super::BuiltBlock>) -> Self {
     self.update_node(|node| {
       let crate::node::node_kind::NodeKind::TextInput { state, .. } = node.node_kind() else {
         return;
