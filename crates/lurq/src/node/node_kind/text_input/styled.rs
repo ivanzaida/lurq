@@ -75,6 +75,9 @@ pub(super) struct StyledState {
   /// The runs of paragraphs drawn as blocks of their own, as the input was built: see
   /// [`spans_ops::InputBlock`].
   blocks: Arc<[spans_ops::InputBlock]>,
+  /// The input is a document: read, with no focus and no caret of its own. Its selection is this state's, which
+  /// the selectable texts of the page share, where the document is selectable.
+  document: Option<crate::node::node_kind::TextState>,
 }
 
 impl StyledState {
@@ -110,6 +113,10 @@ impl StyledState {
     self.handle_hovered = old.handle_hovered;
     // What a person opened stays open over a render.
     self.turned_details = old.turned_details.clone();
+    // What is selected of a document stays selected over a render.
+    if let (Some(new), Some(previous)) = (&self.document, &old.document) {
+      new.copy_selection_from(previous);
+    }
   }
 }
 
@@ -1116,6 +1123,62 @@ impl TextInputState {
     inner.styled.folds_details = on;
     drop(inner);
     self.mark_layout_dirty_keeping_scroll();
+  }
+
+  /// Makes the input a document: what it shows is read, it takes no focus and no caret, and where `selectable`
+  /// its text is one of the selectable texts of the page, selected through with the texts round it and copied
+  /// with them. Its selection is drawn while it is not focused, which it never is.
+  pub(crate) fn set_document(&self, selectable: bool) {
+    let text = crate::node::node_kind::TextState::new();
+    text.set_selectable(selectable);
+    // The byte at a point is the input's to say: it knows its rows, its boxes and its tables. Held weakly, as
+    // the state of the text is the input's own.
+    let (value, inner, dirty, subscribers) = (
+      self.value.clone(),
+      Arc::downgrade(&self.inner),
+      self.layout_dirty.clone(),
+      self.layout_subscribers.clone(),
+    );
+    text.set_locator(Some(Arc::new(move |x, y| {
+      let state = TextInputState {
+        value: value.clone(),
+        inner: inner.upgrade()?,
+        on_input: Arc::default(),
+        layout_dirty: dirty.clone(),
+        layout_subscribers: subscribers.clone(),
+      };
+      Some(state.closest_caret_to_point(x, y))
+    })));
+    let mut inner = self.inner.lock();
+    inner.styled.document = Some(text);
+    inner.kept_selection = Some(None);
+  }
+
+  /// Whether the input is a document ([`Self::set_document`]).
+  pub(crate) fn is_document(&self) -> bool {
+    self.inner.lock().styled.document.is_some()
+  }
+
+  /// The state of a document's selection, where the document is selectable: what the page's selection of texts
+  /// reads and writes.
+  pub(crate) fn document_text(&self) -> Option<crate::node::node_kind::TextState> {
+    self
+      .inner
+      .lock()
+      .styled
+      .document
+      .clone()
+      .filter(|text| text.selectable())
+  }
+
+  /// Takes the selection the page made in a document as the input's own, which is what it draws.
+  pub(super) fn sync_document_selection(&self) {
+    let Some(text) = self.inner.lock().styled.document.clone() else {
+      return;
+    };
+    let (caret, anchor) = text.selection_ends();
+    let mut inner = self.inner.lock();
+    (inner.caret, inner.selection_anchor) = (caret, anchor);
   }
 
   /// Where the paragraph starts whose box is under a point of the content box, the box of an item of a

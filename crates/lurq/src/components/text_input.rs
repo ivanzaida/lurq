@@ -499,6 +499,21 @@ impl TextInput {
     self
   }
 
+  /// Makes the input a document: what it shows is read. It takes no change, no focus and no caret, and a press
+  /// on it places none; it is a `document` to what reads the tree. Where `selectable`, its text is one of the
+  /// selectable texts of the page ([`Text::selectable`](super::Text::selectable)): a drag selects through it and
+  /// the texts round it, and a copy takes them together. The links, the boxes of a checklist and the chevrons of
+  /// its `<details>` blocks still take a press. What [`Markdown`](super::Markdown) is drawn as.
+  #[cfg(feature = "markdown")]
+  pub fn document(mut self, selectable: bool) -> Self {
+    self.update_node(|node| {
+      if let crate::node::node_kind::NodeKind::TextInput { state, .. } = node.node_kind() {
+        state.set_document(selectable);
+      }
+    });
+    self.focusable(false).describe("a11y_role", "document")
+  }
+
   /// Whether what a `<details>` block holds ([`ParagraphKind::Detail`](super::ParagraphKind)) is folded while the
   /// block is not open, and a press on the chevron of its summary opens and closes it for this input alone, the
   /// text left as it is: what an input that is read does. Off unless told: every block is then shown open, and

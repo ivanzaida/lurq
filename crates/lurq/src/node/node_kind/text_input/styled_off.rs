@@ -19,6 +19,15 @@ impl StyledState {
   pub(super) fn copy_runtime_state_from(&mut self, _old: &Self) {}
 }
 
+impl TextInputState {
+  /// No input is a document without the `markdown` feature.
+  pub(crate) fn is_document(&self) -> bool {
+    false
+  }
+
+  pub(super) fn sync_document_selection(&self) {}
+}
+
 pub(super) enum SpansBeforeEdit {}
 
 pub(super) type SnapshotSpans = Infallible;

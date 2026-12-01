@@ -459,7 +459,13 @@ struct TextInner {
   highlights: Arc<[crate::node::text_highlight::TextHighlight]>,
   /// How a rich text is set by the engine of a text input, where it is: see [`crate::node::typeset`].
   typeset: Option<Arc<crate::node::typeset::Typeset>>,
+  /// What says the byte of the text at a point of its box, in place of the painted carets: the text is drawn by
+  /// something that knows its own rows, a text input that is a document.
+  locator: Option<TextLocator>,
 }
+
+/// The byte of a text at a point of its box, where what draws the text can say it.
+pub(crate) type TextLocator = Arc<dyn Fn(f32, f32) -> Option<usize> + Send + Sync>;
 
 impl TextInner {
   /// The parts of the lines that bytes `start..end` of `value` cover, in
@@ -491,8 +497,35 @@ impl TextState {
         render_wrap: false,
         highlights: Arc::from([]),
         typeset: None,
+        locator: None,
       })),
     }
+  }
+
+  /// What says the byte at a point of the text's box, in place of the painted carets.
+  pub(crate) fn set_locator(&self, locator: Option<TextLocator>) {
+    self.inner.lock().unwrap().locator = locator;
+  }
+
+  /// Takes the selection `old` has, where this text is selectable: the text drawn again keeps what was selected.
+  pub(crate) fn copy_selection_from(&self, old: &Self) {
+    if Arc::ptr_eq(&self.inner, &old.inner) {
+      return;
+    }
+    let (caret, anchor) = {
+      let old = old.inner.lock().unwrap();
+      (old.caret, old.selection_anchor)
+    };
+    let mut inner = self.inner.lock().unwrap();
+    if inner.selectable {
+      (inner.caret, inner.selection_anchor) = (caret, anchor);
+    }
+  }
+
+  /// The caret and where the selection started, as they are.
+  pub(crate) fn selection_ends(&self) -> (usize, Option<usize>) {
+    let inner = self.inner.lock().unwrap();
+    (inner.caret, inner.selection_anchor)
   }
 
   /// Sets the rich text by the engine of a text input, or by the glyph engine's rich text again.
@@ -716,6 +749,11 @@ impl TextState {
 
   /// The caret nearest to `(x, y)` in the text's box, in logical pixels.
   pub(crate) fn caret_index_at_point(&self, value: &str, x: f32, y: f32) -> usize {
+    // Asked with the state unlocked: what draws the text reads its own.
+    let locator = self.inner.lock().unwrap().locator.clone();
+    if let Some(byte) = locator.and_then(|locate| locate(x, y)) {
+      return clamp_to_char_boundary(value, byte.min(value.len()));
+    }
     let inner = self.inner.lock().unwrap();
     let scale = inner.carets.scale;
     clamp_to_char_boundary(

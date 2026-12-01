@@ -351,6 +351,8 @@ impl TextInputState {
   }
 
   pub(crate) fn selection_ranges(&self) -> Vec<TextSelectionRange> {
+    // A document draws the selection the page made in it.
+    self.sync_document_selection();
     let value = self.value();
     let inner = self.inner.lock();
     // A composition is shown in place of the selection.
