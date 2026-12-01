@@ -502,6 +502,24 @@ impl DecoratedInputLayout {
     };
     (top, row.band_height)
   }
+  /// The color the glyph of the byte `byte` of the text is drawn in, where a glyph is drawn for it: what a test
+  /// reads a mark's or a link's color by.
+  #[doc(hidden)]
+  pub fn ink_at(&self, byte: usize) -> Option<Color> {
+    self
+      .glyphs
+      .iter()
+      .find(|glyph| {
+        glyph.glyph.start <= byte
+          && byte < glyph.glyph.end
+          && self
+            .rows
+            .get(glyph.row)
+            .is_some_and(|row| row.range.start <= byte && byte < row.range.end)
+      })
+      .map(|glyph| glyph.color)
+  }
+
   /// How high the row is whose top is `y`.
   pub(crate) fn row_height(&self, y: f32) -> f32 {
     let index = self.rows.partition_point(|row| row.y <= y + 0.01).saturating_sub(1);

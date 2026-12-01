@@ -62,6 +62,9 @@ pub(super) struct StyledState {
   text_marks: Option<Arc<crate::app::theme::ThemeTextMarks>>,
   /// Whether a press on the box of an item of a checklist checks it or unchecks it.
   checks_on_press: bool,
+  /// The look of each link the input was built with, in the order of its text: empty where its links are drawn
+  /// as the marks they are.
+  link_looks: Arc<[spans_ops::InputLinkLook]>,
 }
 
 impl StyledState {
@@ -970,6 +973,52 @@ impl TextInputState {
   /// The look of the marks of this input where it has one of its own.
   pub(crate) fn text_marks(&self) -> Option<Arc<crate::app::theme::ThemeTextMarks>> {
     self.inner.lock().styled.text_marks.clone()
+  }
+
+  /// Sets the look of each link of the text the input was built with, in its order.
+  pub(crate) fn set_link_looks(&self, looks: Vec<spans_ops::InputLinkLook>) {
+    let mut inner = self.inner.lock();
+    if inner.styled.link_looks.as_ref() == looks.as_slice() {
+      return;
+    }
+    inner.styled.link_looks = looks.into();
+    drop(inner);
+    self.mark_layout_dirty_keeping_scroll();
+  }
+
+  pub(crate) fn link_looks(&self) -> Arc<[spans_ops::InputLinkLook]> {
+    self.inner.lock().styled.link_looks.clone()
+  }
+
+  /// The links of the text as it is now, in its order: the bytes of each, its target and its title.
+  pub(crate) fn current_links(&self) -> Vec<(Range<usize>, Arc<str>, Option<Arc<str>>)> {
+    self
+      .current_spans()
+      .map(|spans| spans_ops::link_ranges(&spans))
+      .unwrap_or_default()
+  }
+
+  /// The links of the text, read so that what is being rendered is rendered again when the app writes the spans.
+  pub(crate) fn tracked_links(&self) -> Vec<(Range<usize>, Arc<str>, Option<Arc<str>>)> {
+    let spans = self.inner.lock().styled.spans.clone();
+    if let Some(spans) = spans {
+      spans.with(|_| ());
+    }
+    self.current_links()
+  }
+
+  /// A link's node came under the pointer or left it, or took the focus or lost it: the link is drawn again in
+  /// the look of its state.
+  pub(crate) fn link_state_changed(&self) {
+    self.mark_layout_dirty_keeping_scroll();
+  }
+
+  /// Tells the input's link handlers that `click`'s link is followed.
+  pub(crate) fn follow_link(&self, click: &LinkClick) {
+    let handlers = self.inner.lock().styled.on_link_click.clone();
+    for handler in handlers {
+      handler(click);
+    }
   }
 
   pub(crate) fn set_checks_on_press(&self, on: bool) {

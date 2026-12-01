@@ -81,6 +81,8 @@ pub use image::Image;
 #[cfg(feature = "router")]
 pub use link::Link;
 #[cfg(feature = "markdown")]
+pub(crate) use markdown::{LinkTooltip, LinkTooltips, LinkTooltipsProps, TooltipHover};
+#[cfg(feature = "markdown")]
 pub use markdown::{
   Markdown, MarkdownCode, MarkdownCodeBlocks, MarkdownLink, MarkdownLinkPresentation, MarkdownList, MarkdownProps,
   MarkdownRun,
@@ -115,6 +117,8 @@ pub use styled_text::{
   ParagraphMarker, ParagraphStyle, ParagraphStyles, RichText, SelectionStyle, SpanStyle, StyledChange, StyledEdit,
   StyledSpan, StyledText, TextMark, WikiLink,
 };
+#[cfg(feature = "markdown")]
+pub(crate) use styled_text::{InputLinks, LinkAside, LinkPresenter};
 #[cfg(feature = "canvas")]
 pub use svg::Svg;
 pub use swipe_row::{SwipeAction, SwipeRow, SwipeRowPart, SwipeRowProps, SwipeRowStyle};

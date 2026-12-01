@@ -230,7 +230,8 @@ impl PullToRefreshStyle {
   /// 0.62's color: the recipe [`UiDefinition::legacy`](crate::ui::UiDefinition::legacy) gives the pull to refresh.
   pub(crate) fn legacy_recipe() -> Recipe {
     Recipe::new().base(PullToRefreshPart::Spinner, |s| s.foreground(LEGACY_SPINNER))
-  }}
+  }
+}
 
 #[derive(Clone)]
 pub struct PullToRefreshProps {

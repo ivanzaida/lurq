@@ -3436,6 +3436,23 @@ impl LayoutEngine {
         };
         #[cfg(not(feature = "markdown"))]
         let objects: Vec<Option<Size>> = Vec::new();
+        // A link that is a node of the input is colored by its state.
+        #[cfg(feature = "markdown")]
+        let link_states: Vec<(bool, bool)> = if node
+          .children()
+          .iter()
+          .any(|child| matches!(child.node_kind(), NodeKind::InlineLink { .. }))
+        {
+          node
+            .children()
+            .iter()
+            .map(|child| (child.is_style_hovered(), child.is_style_focus_visible()))
+            .collect()
+        } else {
+          Vec::new()
+        };
+        #[cfg(not(feature = "markdown"))]
+        let link_states: Vec<(bool, bool)> = Vec::new();
         return self.layout_text_input(
           glyph_engine,
           state,
@@ -3445,6 +3462,7 @@ impl LayoutEngine {
           constraints,
           padding,
           &objects,
+          &link_states,
         );
       }
       NodeKind::Checkbox { .. } => {

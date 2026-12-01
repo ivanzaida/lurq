@@ -11,10 +11,12 @@ use crate::{
   core::Signal,
 };
 
+mod links;
 mod objects;
 mod ops;
 mod paragraphs;
 mod rich_text;
+pub(crate) use links::{InputLinkLook, InputLinks, LinkAside, LinkPresenter, link_ranges, looks_of};
 pub use objects::{InlineObject, InlineObjectKind, OBJECT_CHARACTER};
 pub(crate) use objects::{normalize_objects, place_objects, slice_objects, splice_objects, text_with_labels};
 pub(crate) use ops::{insertion_style, normalize, restyle, slice, splice, style_at, summarize};

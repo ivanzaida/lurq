@@ -16,13 +16,24 @@ use crate::{
 /// destination it opens.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MarkdownLink {
-  pub(super) destination: Arc<str>,
+  pub(crate) destination: Arc<str>,
   pub(super) title: Arc<str>,
   pub(super) text: Arc<str>,
   pub(super) index: usize,
 }
 
 impl MarkdownLink {
+  /// A link to `destination` with its title and the words it shows, the `index`th of what draws it: what a rich
+  /// text editor tells its hooks of a link of its document, as a document tells its own.
+  pub(crate) fn new(destination: Arc<str>, title: &str, text: &str, index: usize) -> Self {
+    Self {
+      destination,
+      title: Arc::from(title),
+      text: Arc::from(text),
+      index,
+    }
+  }
+
   /// The destination as the source gives it (a reference link's definition
   /// resolved), not checked or normalized.
   pub fn destination(&self) -> &str {
@@ -113,16 +124,16 @@ impl MarkdownRun {
 /// nothing to press.
 #[derive(Clone, Default, PartialEq)]
 pub struct MarkdownLinkPresentation {
-  pub(super) as_text: bool,
-  pub(super) style: Option<MarkdownInlineStyle>,
-  pub(super) hovered: Option<MarkdownLinkState>,
-  pub(super) focused: Option<MarkdownLinkState>,
+  pub(crate) as_text: bool,
+  pub(crate) style: Option<MarkdownInlineStyle>,
+  pub(crate) hovered: Option<MarkdownLinkState>,
+  pub(crate) focused: Option<MarkdownLinkState>,
   pub(super) focus_ring: Option<Option<MarkdownFocusRing>>,
   pub(super) radius: Option<BorderRadius>,
   pub(super) trailing: Vec<MarkdownRun>,
-  pub(super) tooltip: Option<Arc<str>>,
-  pub(super) pointer_only: bool,
-  pub(super) cursor: Option<CursorIcon>,
+  pub(crate) tooltip: Option<Arc<str>>,
+  pub(crate) pointer_only: bool,
+  pub(crate) cursor: Option<CursorIcon>,
 }
 
 impl std::fmt::Debug for MarkdownLinkPresentation {
@@ -219,7 +230,7 @@ impl MarkdownLinkPresentation {
     self
   }
 
-  pub(super) fn look(&self, theme: &ThemeMarkdown) -> Arc<InlineLinkLook> {
+  pub(crate) fn look(&self, theme: &ThemeMarkdown) -> Arc<InlineLinkLook> {
     Arc::new(InlineLinkLook {
       hovered: self.hovered.clone().unwrap_or_else(|| theme.link_hovered.clone()),
       focused: self.focused.clone().unwrap_or_else(|| theme.link_focused.clone()),

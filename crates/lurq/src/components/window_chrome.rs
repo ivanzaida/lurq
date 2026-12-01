@@ -219,7 +219,11 @@ impl WindowChrome {
       metrics.height = 0.0;
     }
     // What is laid over the whole window keeps clear of the title bar by this.
-    window.set_title_bar_inset(if metrics.enabled && !full_screen { metrics.height } else { 0.0 });
+    window.set_title_bar_inset(if metrics.enabled && !full_screen {
+      metrics.height
+    } else {
+      0.0
+    });
     if !metrics.enabled {
       return self.content;
     }

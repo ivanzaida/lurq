@@ -24,11 +24,15 @@ impl LayoutEngine {
   /// The character of each object the input shows has a style of its own,
   /// a box of the size `sizes` gives for it, in the order of the text: one
   /// with no size yet is a square of its line.
+  ///
+  /// `link_states` says of each child node of the input whether it is under the pointer and whether it shows the
+  /// keyboard's focus: a link that is a node is drawn in the color of its state.
   pub(super) fn styled_input_styles(
     &self,
     state: &TextInputState,
     base: &TextStyle,
     sizes: &[Option<Size>],
+    link_states: &[(bool, bool)],
   ) -> Option<(Arc<str>, Vec<TokenStyle>, Vec<ParagraphFormat>)> {
     let objects = state.shown_objects().unwrap_or_default();
     let own_marks = state.text_marks();
@@ -38,8 +42,54 @@ impl LayoutEngine {
     let (text, spans) = state.styled_display(kinds_drawn)?;
     let marks = own_marks.unwrap_or_else(|| self.text_marks.borrow().clone());
     let palette = self.palette.borrow();
+    // The look each link has of its own, where the input was given looks: by the bytes of the link.
+    let looks = state.link_looks();
+    let links = if looks.is_empty() {
+      Vec::new()
+    } else {
+      let links = crate::components::styled_text::link_ranges(&spans);
+      let matched = crate::components::styled_text::looks_of(&links, &looks);
+      links
+        .into_iter()
+        .zip(matched)
+        .filter_map(|((range, ..), look)| Some((range, look?)))
+        .collect()
+    };
     let token = |range: Range<usize>, span: &StyledSpan, base: &TextStyle| {
-      let resolved = marks.resolve(&span.style, base, &palette);
+      let look = links
+        .iter()
+        .find(|(link, _)| link.start <= range.start && range.start < link.end)
+        .map(|(_, look)| *look);
+      let mut resolved = match look {
+        // A link in a look of its own is drawn over what its other marks make of the paragraph's type, in
+        // place of the theme's mark of a link; one shown as text is its other marks alone.
+        Some(look) if look.as_text || look.style.is_some() => {
+          let mut plain = span.style.clone();
+          plain.link = None;
+          let mut resolved = marks.resolve(&plain, base, &palette);
+          if let Some(style) = &look.style {
+            // An input draws its lines itself, in the text's color: the style's own are told to it.
+            let (under, through) = (resolved.text.underline.take(), resolved.text.strikethrough.take());
+            resolved.text = style.resolve(&palette).apply(&resolved.text);
+            resolved.underline |= resolved.text.underline.take().is_some();
+            resolved.strikethrough |= resolved.text.strikethrough.take().is_some();
+            (resolved.text.underline, resolved.text.strikethrough) = (under, through);
+          }
+          resolved
+        }
+        _ => marks.resolve(&span.style, base, &palette),
+      };
+      // The color of the link's state, the focus over the pointer.
+      if let Some(look) = look
+        && let Some((hovered, focused)) = look.child.and_then(|child| link_states.get(child))
+      {
+        let color = [(*focused, &look.focused), (*hovered, &look.hovered)]
+          .into_iter()
+          .find_map(|(on, color)| color.as_ref().filter(|_| on)?.resolve(&palette));
+        if let Some(color) = color {
+          resolved.text.color = color;
+        }
+      }
       TokenStyle {
         range,
         text: resolved.text,

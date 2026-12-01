@@ -33,9 +33,10 @@ use crate::{
     theme::{BorderSize, IconSize, OpacityLevel, PaletteColor, RadiusSize, ShadowStyle, Theme, TypographyStyle},
   },
   components::{
-    Column, HeaderLabel, InlineObject, InlineObjectKind, LinkClick, MarkPresence, ParagraphHeader, ParagraphKind,
-    ParagraphMarker, ParagraphStyle, ParagraphStyles, Popup, RichText, Row, SelectionStyle, StyledChange, StyledSpan,
-    StyledText, TextHighlight, TextInput, TextInputController, TextMark,
+    Column, HeaderLabel, InlineObject, InlineObjectKind, InputLinks, LinkAside, LinkClick, LinkPresenter, LinkTooltip,
+    LinkTooltips, LinkTooltipsProps, MarkPresence, MarkdownLink, MarkdownLinkPresentation, ParagraphHeader,
+    ParagraphKind, ParagraphMarker, ParagraphStyle, ParagraphStyles, Popup, RichText, Row, SelectionStyle,
+    StyledChange, StyledSpan, StyledText, TextHighlight, TextInput, TextInputController, TextMark, TooltipHover,
   },
   core::{ElementRef, Signal},
   layout::{Alignment, layout_kind::Justify, text_style::FontWeight},
@@ -598,6 +599,8 @@ pub struct RichTextEditor {
   link_triggers: Vec<LinkTrigger>,
   wiki_links: Option<WikiTitle>,
   highlights: Arc<[TextHighlight]>,
+  link_presentation: Option<LinkPresenter>,
+  on_link_open_aside: Option<LinkAside>,
   words: Words,
   states: Vec<Name>,
   rules: Recipe,
@@ -670,6 +673,8 @@ impl RichTextEditor {
       link_triggers: Vec::new(),
       wiki_links: None,
       highlights: Arc::from([]),
+      link_presentation: None,
+      on_link_open_aside: None,
       words: Words::default(),
       states: Vec::new(),
       rules: Recipe::new(),
@@ -699,10 +704,103 @@ impl RichTextEditor {
     self
   }
 
-  /// Called with a link's target when it is clicked with Ctrl held (Cmd on a Mac): the app opens it. A plain
-  /// click places the caret.
+  /// Called with a link's target when the link is followed: the app opens it. In an editor that takes changes a
+  /// link is followed by a click with Ctrl held (Cmd on a Mac), and a plain click places the caret. In one that
+  /// takes none ([`read_only`](Self::read_only)) a link is followed as a `Markdown` document's is: by a plain
+  /// press, and by Enter while it has the focus. There each link is a stop of Tab under the pointer's cursor, and
+  /// a press on it is the link's alone: it moves neither the caret nor the selection, and what is around the
+  /// editor is not told of the click. The handler runs inside the input's dispatch, so
+  /// [`is_synthetic_input`](crate::app::events::is_synthetic_input) tells a person's press from synthetic input.
+  ///
+  /// ```
+  /// use lurq::{components::RichText, core::Signal, ui::RichTextEditor};
+  ///
+  /// # fn build(page: Signal<RichText>) -> RichTextEditor {
+  /// // Read: a plain press on "the roadmap" opens it.
+  /// RichTextEditor::new(page)
+  ///   .read_only(true)
+  ///   .on_link_click(|target| println!("open {target}"))
+  /// # }
+  /// ```
   pub fn on_link_click(mut self, handler: impl Fn(&str) + Send + Sync + 'static) -> Self {
     self.on_link_click.push(Arc::new(handler));
+    self
+  }
+
+  /// Called when a person asks for a link beside what is open, in place of following it, in an editor that takes
+  /// no change, as [`MarkdownProps::on_link_open_aside`](crate::components::MarkdownProps::on_link_open_aside) is
+  /// for a document: a middle press, or a press or Enter with Ctrl (Cmd on a Mac) or Shift held. An app with tabs
+  /// opens the link in a new one. It is given the link (its [`destination`](MarkdownLink::destination) is the
+  /// target, its [`text`](MarkdownLink::text) the words, its [`index`](MarkdownLink::index) its place among the
+  /// document's links) and the press, with its button and its keys. Such a press is its alone:
+  /// [`on_link_click`](Self::on_link_click) is not called. Without it a middle press does nothing, and a press
+  /// with a key follows the link. A second call takes the place of the first.
+  ///
+  /// ```
+  /// use lurq::{components::RichText, core::Signal, ui::RichTextEditor};
+  ///
+  /// # fn build(page: Signal<RichText>) -> RichTextEditor {
+  /// RichTextEditor::new(page)
+  ///   .read_only(true)
+  ///   .on_link_click(|target| println!("open {target}"))
+  ///   .on_link_open_aside(|link, press| {
+  ///     println!("open {} in a new tab, switched to: {}", link.destination(), press.shift)
+  ///   })
+  /// # }
+  /// ```
+  pub fn on_link_open_aside(mut self, handler: impl Fn(&MarkdownLink, &MouseEvent) + Send + Sync + 'static) -> Self {
+    self.on_link_open_aside = Some(Arc::new(handler));
+    self
+  }
+
+  /// Decides how each link is shown, by the link, as
+  /// [`MarkdownProps::link_presentation`](crate::components::MarkdownProps::link_presentation) does for a
+  /// document: one closure serves both. It is called once for each link as the editor is built, with the link's
+  /// target ([`destination`](MarkdownLink::destination)), its title, its words and its place among the
+  /// document's links; wiki links go through it as the others do. Without it every link is in the theme's look
+  /// ([`ThemeTextMarks::link`](crate::app::theme::ThemeTextMarks)).
+  ///
+  /// The presentation's [`style`](MarkdownLinkPresentation::style) is the link's over its paragraph's type, in an
+  /// editor that takes changes too, and [`text`](MarkdownLinkPresentation::text) draws the words as the text
+  /// around them, with nothing to press. In an editor that takes no change, where a link is followed by a plain
+  /// press, the rest of it holds as well: the hovered and focused looks (the words' color and a fill behind
+  /// them), the focus ring, the [`tooltip`](MarkdownLinkPresentation::tooltip) (of a mounted editor), the
+  /// [`cursor`](MarkdownLinkPresentation::cursor), and
+  /// [`pointer_only`](MarkdownLinkPresentation::pointer_only), which takes the link out of the stops of Tab. What
+  /// a presentation leaves unsaid of those is the theme's Markdown's (`link_hovered`, `link_focused`,
+  /// `link_focus_ring`, `link_radius`). Trailing runs are not drawn: an editor's text is its value. An
+  /// underline is in the words' color in every state.
+  ///
+  /// ```
+  /// use lurq::{
+  ///   app::theme::{MarkdownInlineStyle, PaletteColor},
+  ///   components::{MarkdownLinkPresentation, RichText},
+  ///   core::Signal,
+  ///   node::{CursorIcon, TextColor},
+  ///   ui::RichTextEditor,
+  /// };
+  ///
+  /// # fn build(page: Signal<RichText>) -> RichTextEditor {
+  /// RichTextEditor::new(page).read_only(true).link_presentation(|link| {
+  ///   if link.destination() != "/deleted-page" {
+  ///     return MarkdownLinkPresentation::link();
+  ///   }
+  ///   // A link that goes nowhere: muted, the same under the pointer, and no stop of Tab.
+  ///   let mut muted = MarkdownInlineStyle::new();
+  ///   muted.text.color = Some(TextColor::Palette(PaletteColor::MutedForeground));
+  ///   MarkdownLinkPresentation::link()
+  ///     .style(muted)
+  ///     .tooltip("This page was deleted")
+  ///     .cursor(CursorIcon::Default)
+  ///     .pointer_only()
+  /// })
+  /// # }
+  /// ```
+  pub fn link_presentation(
+    mut self,
+    presentation: impl Fn(&MarkdownLink) -> MarkdownLinkPresentation + Send + Sync + 'static,
+  ) -> Self {
+    self.link_presentation = Some(Arc::new(presentation));
     self
   }
 
@@ -1127,6 +1225,8 @@ impl RichTextEditor {
       link_field: ElementRef::new(),
       refocus: Arc::default(),
       offers: Arc::default(),
+      link_hover: None,
+      link_tooltips: Arc::default(),
     };
     self.view(theme, kept, None)
   }
@@ -1202,6 +1302,8 @@ impl RichTextEditor {
       link_triggers: self.link_triggers,
       wiki_links: self.wiki_links,
       highlights: self.highlights,
+      link_presentation: self.link_presentation,
+      on_link_open_aside: self.on_link_open_aside,
       rules: self.rules,
       forced: self.forced,
       kept,
@@ -1330,6 +1432,10 @@ struct Kept {
   refocus: Arc<AtomicBool>,
   /// The list of a link trigger: the offer Enter chooses, and whether Escape put it away.
   offers: Arc<Mutex<Offering>>,
+  /// Which link's tooltip the pointer shows, where the editor is mounted: the still form shows none.
+  link_hover: Option<TooltipHover>,
+  /// The tooltips of the links of the box as it was last built.
+  link_tooltips: Arc<Mutex<Vec<LinkTooltip>>>,
 }
 
 /// What the list of a link trigger keeps from one render to the next.
@@ -1365,7 +1471,7 @@ struct RichTextEditorHost {
 impl Component for RichTextEditorHost {
   type Props = RichTextEditorProps;
 
-  fn create(_: &mut Ctx) -> Self {
+  fn create(ctx: &mut Ctx) -> Self {
     Self {
       kept: Kept {
         text: Signal::new(String::new()),
@@ -1380,6 +1486,10 @@ impl Component for RichTextEditorHost {
         link_field: ElementRef::new(),
         refocus: Arc::default(),
         offers: Arc::default(),
+        link_hover: Some(TooltipHover::new(|fire| {
+          ctx.create_timeout(std::time::Duration::ZERO, fire)
+        })),
+        link_tooltips: Arc::default(),
       },
       link_was_open: AtomicBool::new(false),
     }
@@ -1516,6 +1626,8 @@ pub struct RichTextEditorView {
   wiki_links: Option<WikiTitle>,
   /// The fills behind ranges of the text.
   pub highlights: Arc<[TextHighlight]>,
+  link_presentation: Option<LinkPresenter>,
+  on_link_open_aside: Option<LinkAside>,
   /// The rules the editor was given over the theme's recipe, which an offer is resolved with.
   rules: Recipe,
   forced: Option<Interaction>,
@@ -2049,6 +2161,49 @@ impl RichTextEditorView {
     Some(marks)
   }
 
+  /// How the box shows and follows its links: each in the look the app gives its target, and, where the editor
+  /// takes no change, followed by a plain press as a document's are. The tooltips of the links are kept for
+  /// [`link_tooltips`](Self::link_tooltips), which shows them.
+  fn links(&self) -> InputLinks {
+    let theme = self.theme();
+    self.kept.link_tooltips.lock().clear();
+    let markdown = theme.markdown().resolve(&theme.palette());
+    if let Some(hover) = &self.kept.link_hover {
+      hover.set_delay(markdown.link_tooltip_delay);
+    }
+    InputLinks {
+      presenter: self.link_presentation.clone(),
+      follow: self.read_only && !self.disabled,
+      on_open_aside: self.on_link_open_aside.clone(),
+      theme: Arc::new(markdown),
+      tooltips: self
+        .kept
+        .link_hover
+        .clone()
+        .map(|hover| (hover, self.kept.link_tooltips.clone())),
+    }
+  }
+
+  /// The tooltip of the link the pointer rests on or the focus is on, a layer of its own: nothing where no link
+  /// of the box has one. Built after [`content`](Self::content), which finds the links.
+  pub fn link_tooltips(&self) -> Option<Element> {
+    let hover = self.kept.link_hover.as_ref()?;
+    let tooltips = std::mem::take(&mut *self.kept.link_tooltips.lock());
+    if tooltips.is_empty() {
+      return None;
+    }
+    let theme = self.theme();
+    let markdown = theme.markdown().resolve(&theme.palette());
+    let part = self.part(RichTextEditorPart::Content);
+    Some(Element::component::<LinkTooltips>(LinkTooltipsProps {
+      tooltips: tooltips.into(),
+      shown: hover.shown(),
+      style: text_box::ink(theme, &part.rest()),
+      text: markdown.link_tooltip.clone(),
+      panel: markdown.link_tooltip_box.clone(),
+    }))
+  }
+
   /// The box that is typed in: the engine's styled text input with kinds of paragraphs and objects, bound to
   /// what the editor keeps, with the editor's keys. Each change it makes is written to the app's signal and told
   /// to its handlers. It is a `textbox` of several lines to what reads the tree, and each picture in it a child
@@ -2086,6 +2241,8 @@ impl RichTextEditorView {
         (Some(picture), _) => picture(object),
         (None, _) => picture_of(object),
       })
+      // Each link in the look its target has; where the editor takes no change, a node a plain press follows.
+      .links(self.links())
       // A selected picture is made wider or narrower by the handle on its corner.
       .resizable_objects(self.editable())
       // What is copied keeps its marks and kinds beside its text, and comes back with them.
@@ -2578,6 +2735,9 @@ impl RichTextEditorView {
     root = root.child(self.content());
     if self.has_footer {
       root = root.child(self.footer());
+    }
+    if let Some(tooltips) = self.link_tooltips() {
+      root = root.child(tooltips);
     }
     root.child(self.link_panel()).child(self.offer_panel()).into()
   }

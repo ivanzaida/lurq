@@ -88,13 +88,17 @@ impl LayoutEngine {
       return;
     }
     let mut placed: Vec<Option<ChildLayout>> = children.iter().map(|_| None).collect();
+    let padding = self.resolved_padding_for_size(node, result.size);
+    let content_height = (result.size.height - padding.top - padding.bottom).max(0.0);
+    let origin = (
+      padding.left - state.scroll_x(),
+      padding.top + text_input_vertical_offset(state, content_height) - state.scroll_y(),
+    );
+    #[cfg(feature = "markdown")]
+    if let Some(layout) = state.painted_layout() {
+      self.place_input_links(node, state, &layout, result.size, origin, &mut placed);
+    }
     if let (Some(layout), Some(objects)) = (state.painted_layout(), state.shown_objects()) {
-      let padding = self.resolved_padding_for_size(node, result.size);
-      let content_height = (result.size.height - padding.top - padding.bottom).max(0.0);
-      let origin = (
-        padding.left - state.scroll_x(),
-        padding.top + text_input_vertical_offset(state, content_height) - state.scroll_y(),
-      );
       for (object, child) in objects.iter().zip(state.object_children()) {
         let Some(index) = child.filter(|index| *index < children.len()) else {
           continue;
@@ -135,6 +139,62 @@ impl LayoutEngine {
         })
       })
       .collect();
+  }
+
+  /// Places the nodes of the input's links ([`crate::components::TextInput::links`]) on the rows of their words:
+  /// a rectangle for each row a link is on, as high as the row, in the input's box, cut where the input shows its
+  /// text. The links are those of the text as it is now, each on the node it was built with; a link no node was
+  /// built for, and a node whose link is gone or out of sight, is left out.
+  #[cfg(feature = "markdown")]
+  fn place_input_links(
+    &self,
+    node: &Node,
+    state: &TextInputState,
+    layout: &crate::app::glyph_engine::input_tokens::DecoratedInputLayout,
+    size: Size,
+    origin: (f32, f32),
+    placed: &mut [Option<ChildLayout>],
+  ) {
+    use super::inline_links::{InlineRect, placed_link};
+    let looks = state.link_looks();
+    if !looks.iter().any(|look| look.child.is_some()) {
+      return;
+    }
+    let children = node.children();
+    let links = state.current_links();
+    let matched = crate::components::styled_text::looks_of(&links, &looks);
+    for ((range, ..), look) in links.iter().zip(matched) {
+      let Some(index) = look.and_then(|look| look.child).filter(|index| {
+        placed.get(*index).is_some_and(Option::is_none)
+          && matches!(children[*index].node_kind(), NodeKind::InlineLink { .. })
+      }) else {
+        continue;
+      };
+      let rows: Vec<InlineRect> = layout
+        .selection(range.clone(), (0.0, 0.0))
+        .into_iter()
+        .filter_map(|row| {
+          let height = layout.row_height(row.y);
+          // Cut by the input's box: what is scrolled out of it is not under the pointer.
+          let (left, top) = ((origin.0 + row.x).max(0.0), (origin.1 + row.y).max(0.0));
+          let right = (origin.0 + row.x + row.width).min(size.width);
+          let bottom = (origin.1 + row.y + height).min(size.height);
+          (right > left && bottom > top).then_some(InlineRect {
+            x: left,
+            y: top,
+            width: right - left,
+            height: bottom - top,
+          })
+        })
+        .collect();
+      if rows.is_empty() {
+        continue;
+      }
+      let rows: Box<[InlineRect]> = rows.into();
+      // The input places it: nothing lays it out by itself.
+      children[index].layout_cache.mark_placed_by_parent();
+      placed[index] = Some(placed_link(rows.clone(), rows));
+    }
   }
 
   /// The veil over each object the selection covers, in the selection's color: drawn over the input's children,
