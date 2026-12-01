@@ -154,9 +154,9 @@ impl GlyphEngine {
           .iter()
           .skip(index + 1)
           .find(|next| !next.hidden)
-          .is_none_or(|next| !next.continues);
+          .is_none_or(|next| !next.continues || next.opens);
         (
-          if format.continues {
+          if format.continues && !format.opens {
             0.0
           } else {
             format.padding.0.max(0.0)
@@ -189,7 +189,12 @@ impl GlyphEngine {
             output.fragments.push(part(-indent, 0.0, color, radius));
           }
           Some(_) => {}
-          None => run_fill = None,
+          // The run goes on past its fill (a summary's, over what its block holds): the fill is square under.
+          None => {
+            if let Some(fill) = run_fill.take().filter(|_| format.continues) {
+              output.fragments[fill].flat.1 = true;
+            }
+          }
         }
         match format.marker {
           ParagraphMark::Bar { width, color } if run_bar.is_none() => {
@@ -329,20 +334,40 @@ impl GlyphEngine {
       output.size.height += height;
       return (!fills.is_empty()).then_some(fills);
     }
-    let piece = self.paragraph_piece(InputConfig {
-      source: band.text.clone(),
-      base: band.style.clone(),
+    let one_row = |source: Arc<str>, base: &crate::layout::text_style::TextStyle| InputConfig {
+      source,
+      base: base.clone(),
       styles: Vec::new(),
       width: f32::MAX,
       min_width: 0.0,
       wrap: false,
       paragraphs: Vec::new(),
       exact_rows: true,
-    });
-    let (left, offset) = (
-      band.padding_x - indent,
-      top + (height - band.style.font_size * band.style.line_height) * 0.5,
+    };
+    // The name stands in the middle of the band's height, inside the room the band keeps over and under it.
+    let (inner_top, inner) = (
+      top + band.padding_y.0.max(0.0),
+      (height - band.padding_y.0.max(0.0) - band.padding_y.1.max(0.0)).max(0.0),
     );
+    let mut left = band.padding_x - indent;
+    if let Some((style, glyph, gap)) = &band.icon {
+      let piece = self.paragraph_piece(one_row(glyph.to_string().into(), style));
+      let offset = inner_top + (inner - piece.size.height) * 0.5;
+      output.glyphs.extend(piece.glyphs.iter().map(|glyph| {
+        let mut layout = glyph.glyph.clone();
+        layout.x += left;
+        super::InputGlyph {
+          glyph: layout,
+          baseline: glyph.baseline + offset,
+          row: first_row,
+          color: glyph.color,
+          shadow: glyph.shadow,
+        }
+      }));
+      left += style.font_size + gap.max(0.0);
+    }
+    let piece = self.paragraph_piece(one_row(band.text.clone(), &band.style));
+    let offset = inner_top + (inner - band.style.font_size * band.style.line_height) * 0.5;
     output.glyphs.extend(piece.glyphs.iter().map(|glyph| {
       let mut layout = glyph.glyph.clone();
       layout.x += left;

@@ -12,6 +12,10 @@ impl StyledState {
     false
   }
 
+  pub(super) fn folds(&self) -> bool {
+    false
+  }
+
   pub(super) fn copy_runtime_state_from(&mut self, _old: &Self) {}
 }
 

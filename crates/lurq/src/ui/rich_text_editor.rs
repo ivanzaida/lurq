@@ -8,6 +8,7 @@ use std::sync::{
 use parking_lot::Mutex;
 
 use super::{
+  alert::AlertVariant,
   button::{Button, ButtonPart, ButtonSize, ButtonVariant},
   code_block::{CodeBlock, CodePiece},
   field::{FieldControl, InField},
@@ -36,7 +37,7 @@ use crate::{
   components::{
     BuiltBlock, Column, HeaderLabel, InlineObject, InlineObjectKind, InputBlock, InputLinks, LinkAside, LinkClick,
     LinkPresenter, LinkTooltip, LinkTooltips, LinkTooltipsProps, MarkPresence, MarkdownCode, MarkdownCodeBlocks,
-    MarkdownLink, MarkdownLinkPresentation, ParagraphHeader, ParagraphKind, ParagraphMarker, ParagraphStyle,
+    MarkdownLink, MarkdownLinkPresentation, NoteKind, ParagraphHeader, ParagraphKind, ParagraphMarker, ParagraphStyle,
     ParagraphStyles, Popup, RichText, Row, SelectionStyle, StyledChange, StyledSpan, StyledText, TableChange,
     TablePlace, TextHighlight, TextInput, TextInputController, TextMark, TooltipHover, styled_text::TableStep,
   },
@@ -123,6 +124,31 @@ pub enum RichTextEditorPart {
   TableCell,
   /// Every other row under a table's head, the second first: its fill, in place of the cell's.
   TableStripe,
+  /// A paragraph of a note (`> [!NOTE]`): its type, the room before its text (its horizontal padding) and above
+  /// and under the note (its vertical padding), the room between two paragraphs of it (its gap), the radius of
+  /// its fill. Its fill is the muted form of the color of its sort and the bar down its start the color itself,
+  /// as a callout's are. Where it says no size, its type is the content's at 14 in 15, as the theme's Markdown
+  /// draws what a note holds.
+  Note,
+  /// The title of a note, over it: its type, and its gap the room under it. Its color is the note's sort's.
+  NoteTitle,
+  /// The bar down the start of a note and the icon before its title: its width is the bar's, its height the
+  /// icon's side, its gap the room between the icon and the title.
+  NoteMark,
+  /// A `<details>` block: its edge and the radius of its corners.
+  Details,
+  /// The summary of a `<details>` block: its type and its color, the room round its text (its padding), its fill.
+  DetailsSummary,
+  /// The chevron before a summary, which a press turns: its width is its side, its gap the room to the text, its
+  /// foreground the color.
+  DetailsMark,
+  /// A paragraph of what a `<details>` block holds: its type, the room round the block's text (its padding), and
+  /// its gap the room between two paragraphs.
+  DetailsContent,
+  /// The text of a footnote: its type, and the room before its text (its start padding), where its label stands.
+  Footnote,
+  /// The label before a footnote (`[^1]`): its gap the room to the text, its foreground the color, and its type.
+  FootnoteMark,
   /// Code in a sentence: its fill, the fill's radius, its horizontal padding (which the text beside it is moved
   /// by) and its color, over the theme's mark of code (`ThemeTextMarks::code`). Nothing unless told: the theme's.
   InlineCode,
@@ -175,6 +201,15 @@ names!(RichTextEditorPart {
   TableHeader => "table_header",
   TableCell => "table_cell",
   TableStripe => "table_stripe",
+  Note => "note",
+  NoteTitle => "note_title",
+  NoteMark => "note_mark",
+  Details => "details",
+  DetailsSummary => "details_summary",
+  DetailsMark => "details_mark",
+  DetailsContent => "details_content",
+  Footnote => "footnote",
+  FootnoteMark => "footnote_mark",
   InlineCode => "inline_code",
   Footer => "footer",
   FooterText => "footer_text",
@@ -2249,6 +2284,125 @@ impl RichTextEditorView {
       .with(ParagraphKind::cell(0, false), cell)
       .with(ParagraphKind::cell(0, true), header_cell);
     styles.stripe = stripe;
+    // The type of a part that says no size: the content's at the scale the theme's Markdown gives what a note and
+    // a `<details>` block hold (14 in a document of 15).
+    let in_document = |style: ParagraphStyle, over: &PartStyle| {
+      if over.text.size.is_none() && over.text.role.is_none() {
+        style.font_size(written * 14.0 / 15.0)
+      } else {
+        style
+      }
+    };
+    let across = |over: &PartStyle| room(over.padding_start.as_ref().or(over.padding_x.as_ref()));
+    let (above, under) = (
+      |over: &PartStyle| room(over.padding_top.as_ref().or(over.padding_y.as_ref())),
+      |over: &PartStyle| room(over.padding_bottom.as_ref().or(over.padding_y.as_ref())),
+    );
+    // A note of each sort: its fill and its bar in the color of the sort, its title in the locale's word.
+    let locale = super::current_locale();
+    let words = &locale.editing;
+    let note_title = self.part(RichTextEditorPart::NoteTitle).rest();
+    let note_mark = self.part(RichTextEditorPart::NoteMark).rest();
+    for sort in NoteKind::ALL {
+      let (variant, icon, title) = match sort {
+        NoteKind::Note => (AlertVariant::Info, icons::INFO, &words.note),
+        NoteKind::Tip => (AlertVariant::Success, icons::LIGHTBULB, &words.tip),
+        NoteKind::Important => (AlertVariant::Neutral, icons::MEGAPHONE, &words.important),
+        NoteKind::Warning => (AlertVariant::Warning, icons::WARNING, &words.warning),
+        NoteKind::Caution => (AlertVariant::Destructive, icons::ALERT_OCTAGON, &words.caution),
+      };
+      let (style, over) = kind(RichTextEditorPart::Note);
+      let titled = content.clone().merged(&note_title).text.resolve(theme);
+      let title_size = titled.font_size;
+      let side = match length(note_mark.height) {
+        0.0 => 16.0,
+        side => side,
+      };
+      // The band: the room over the note, its title's line and the room under the title.
+      let line = (title_size * titled.line_height).max(side);
+      let mut header = ParagraphHeader::new(above(&over) + line + px(&note_title.gap), across(&over))
+        .font_family(titled.font_family.clone())
+        .font_size(title_size)
+        .weight(titled.weight)
+        .color(TextColor::Palette(variant.accent()))
+        .title(title.clone())
+        .padding_y(above(&over), px(&note_title.gap));
+      if let Some(icon) = theme.icon(icon) {
+        header = header.icon(icon, side, px(&note_mark.gap));
+      }
+      let style = in_document(style, &over)
+        .indent(across(&over))
+        .padding_y(0.0, under(&over))
+        .background(TextColor::Palette(variant.tint()), corner(&over))
+        .marker(ParagraphMarker::Bar {
+          width: length(note_mark.width),
+          color: TextColor::Palette(variant.accent()),
+        })
+        .header(header);
+      styles = styles.with(ParagraphKind::Note(sort), style);
+    }
+    // A `<details>` block: its summary on its fill with the chevron before it, what it holds under it, one edge
+    // round both.
+    let details = self.part(RichTextEditorPart::Details).rest();
+    let details_mark = self.part(RichTextEditorPart::DetailsMark).rest();
+    let chevron = match length(details_mark.width) {
+      0.0 => 16.0,
+      side => side,
+    };
+    let boxed = |style: ParagraphStyle| match edge_of(&details) {
+      (width, color) if width > 0.0 => style.edge(width, color),
+      _ => style,
+    };
+    let (summary, summary_part) = kind(RichTextEditorPart::DetailsSummary);
+    let mut summary = in_document(summary, &summary_part)
+      .indent(across(&summary_part) + chevron + px(&details_mark.gap))
+      .padding_y(above(&summary_part), under(&summary_part));
+    summary = match tint(&summary_part.background) {
+      Some(fill) => summary.background(fill, corner(&details)),
+      None => summary,
+    };
+    if let (Some(open), Some(closed)) = (theme.icon(icons::CHEVRON_DOWN), theme.icon(icons::CHEVRON_RIGHT)) {
+      summary = summary.marker(ParagraphMarker::Fold {
+        size: chevron,
+        gap: px(&details_mark.gap),
+        color: ink(&details_mark, PaletteColor::Foreground),
+        open,
+        closed,
+      });
+    }
+    let (detail, detail_part) = kind(RichTextEditorPart::DetailsContent);
+    let detail = in_document(detail, &detail_part)
+      .indent(across(&detail_part))
+      .padding_y(above(&detail_part), under(&detail_part));
+    // A footnote: its label in the mark's type and color, before its text.
+    let footnote_mark = self.part(RichTextEditorPart::FootnoteMark).rest();
+    let (mut footnote, footnote_part) = kind(RichTextEditorPart::Footnote);
+    let labelled = &footnote_mark.text;
+    if labelled.role.is_some() || labelled.family.is_some() || labelled.size.is_some() || labelled.weight.is_some() {
+      let text = content
+        .clone()
+        .merged(&footnote_part)
+        .merged(&footnote_mark)
+        .text
+        .resolve(theme);
+      if labelled.role.is_some() || labelled.family.is_some() {
+        footnote = footnote.marker_font_family(text.font_family.clone());
+      }
+      if labelled.role.is_some() || labelled.size.is_some() {
+        footnote = footnote.marker_font_size(text.font_size);
+      }
+      if labelled.role.is_some() || labelled.weight.is_some() {
+        footnote = footnote.marker_weight(text.weight);
+      }
+    }
+    let footnote = footnote.marker(ParagraphMarker::Label {
+      gap: px(&footnote_mark.gap),
+      color: ink(&footnote_mark, PaletteColor::Info),
+    });
+    let styles = styles
+      .with(ParagraphKind::Summary { open: false }, boxed(summary))
+      .with(ParagraphKind::Detail, boxed(detail))
+      .with(ParagraphKind::Footnote { label: "" }, footnote);
     styles
       .with(ParagraphKind::Heading(1), kind(RichTextEditorPart::Heading1).0)
       .with(ParagraphKind::Heading(2), kind(RichTextEditorPart::Heading2).0)
@@ -2517,6 +2671,8 @@ impl RichTextEditorView {
       .controller(kept.controller.input.clone())
       // A press on the box of a checklist's item checks it, where the editor takes changes.
       .checks_on_press(self.editable())
+      // Read, a `<details>` block is folded until it is opened; edited, it is shown open.
+      .folds_details(!self.editable())
       .keep_selection(self.keep_selection)
       .highlights(self.highlights.clone())
       .multiline()
@@ -2694,6 +2850,7 @@ impl RichTextEditorView {
           "Backspace" => backspace_key(editor),
           " " if shortcuts => block_shortcut(&kept),
           "*" | "_" | "`" | "~" if shortcuts => mark_shortcut(&kept, &event.key),
+          "]" if shortcuts => footnote_shortcut(&kept),
           _ => false,
         }
       };
@@ -3146,7 +3303,15 @@ fn enter_key(kept: &Kept, shortcuts: bool) -> bool {
   match kind {
     // An empty item of a list in a list goes out to the list it is in.
     kind if kind.is_item() && kind.depth() > 0 && range.is_empty() => input.indent_items(false).unwrap_or(false),
-    kind if (kind.is_item() || kind == ParagraphKind::Quote) && range.is_empty() => {
+    // An empty paragraph of a quote, of a note or of what a `<details>` block holds ends it.
+    kind
+      if (kind.is_item()
+        || matches!(
+          kind,
+          ParagraphKind::Quote | ParagraphKind::Note(_) | ParagraphKind::Detail
+        ))
+        && range.is_empty() =>
+    {
       input.set_paragraphs(ParagraphKind::Body).unwrap_or(false)
     }
     // After a line break, Enter starts a paragraph of what the line goes on: the next item of a list.
@@ -3276,6 +3441,12 @@ fn block_of(prefix: &str) -> Option<ParagraphKind> {
     "```" => Some(ParagraphKind::Code { language: None }),
     "[]" | "[ ]" => Some(ParagraphKind::checklist(false)),
     "[x]" | "[X]" => Some(ParagraphKind::checklist(true)),
+    // The summary of a `<details>` block: Enter in it starts what the block holds.
+    "<details>" => Some(ParagraphKind::Summary { open: false }),
+    // `[^1]:` is the footnote 1.
+    _ if prefix.starts_with("[^") && prefix.ends_with("]:") => {
+      Some(ParagraphKind::footnote(&prefix[2..prefix.len() - 2])).filter(|kind| *kind != ParagraphKind::Body)
+    }
     // A list counted from the number typed: `5. ` starts one at 5.
     _ if number
       .is_some_and(|digits| !digits.is_empty() && digits.len() <= 3 && digits.bytes().all(|b| b.is_ascii_digit())) =>
@@ -3291,20 +3462,27 @@ fn block_of(prefix: &str) -> Option<ParagraphKind> {
 
 /// A space after `#`, `-`, `1.`, `>`, `[ ]` at the start of a paragraph of body text: the mark is taken away and
 /// the paragraph is what it said. `[ ]` and `[x]` at the start of an item make it one of a checklist, as `- [ ]`
-/// is typed.
+/// is typed, and `[!NOTE]` (or `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`) at the start of a quote's
+/// paragraph makes it a note, as `> [!NOTE]` is typed.
 fn block_shortcut(kept: &Kept) -> bool {
   let input = &kept.controller.input;
   let Some((held, range, caret)) = caret_paragraph(input) else {
     return false;
   };
-  let kind = kept
+  let typed = kept
     .text
-    .with_untracked(|text| text.get(range.start..caret).and_then(block_of));
-  let Some(kind) = kind else {
+    .with_untracked(|text| text.get(range.start..caret).map(str::to_owned));
+  let note = typed
+    .as_deref()
+    .filter(|_| held == ParagraphKind::Quote)
+    .and_then(|typed| typed.strip_prefix("[!")?.strip_suffix(']'))
+    .and_then(NoteKind::of_word)
+    .map(ParagraphKind::Note);
+  let Some(kind) = note.or_else(|| typed.as_deref().and_then(block_of)) else {
     return false;
   };
   let checklist = matches!(kind, ParagraphKind::Checklist { .. });
-  if !(held == ParagraphKind::Body || matches!(held, ParagraphKind::Bullet { .. }) && checklist) {
+  if !(held == ParagraphKind::Body || matches!(held, ParagraphKind::Bullet { .. }) && checklist || note.is_some()) {
     return false;
   }
   input.select(range.start, caret).is_ok() && input.replace_selection("").unwrap_or(false) && {
@@ -3338,6 +3516,35 @@ fn delimited(typed: &str, delimiter: &str) -> Option<usize> {
   // A longer run of the character before the opening is another delimiter's: `**bold*` is not italic.
   let alone = !inner[..open].ends_with(mark);
   (clean && alone).then_some(open)
+}
+
+/// The bracket that closes `[^label]`: what was typed is where the text refers to the footnote `label`, written
+/// to Markdown as it stands and not as the brackets of plain text. What is typed next is plain.
+fn footnote_shortcut(kept: &Kept) -> bool {
+  let input = &kept.controller.input;
+  let Some((kind, range, caret)) = caret_paragraph(input) else {
+    return false;
+  };
+  if kind.is_code() {
+    return false;
+  }
+  let Some(open) = kept.text.with_untracked(|text| {
+    let before = text.get(range.start..caret)?;
+    let open = before.rfind("[^")?;
+    let label = &before[open + 2..];
+    let named = !label.is_empty() && !label.contains(|ch: char| ch.is_whitespace() || matches!(ch, '[' | ']' | '^'));
+    named.then_some(range.start + open)
+  }) else {
+    return false;
+  };
+  let reference = kept.text.with_untracked(|text| format!("{}]", &text[open..caret]));
+  let source = crate::components::SpanStyle::new().code_form(crate::components::CodeForm::Source);
+  let marked = StyledText::new(reference.clone(), vec![StyledSpan::new(0..reference.len(), source)]);
+  if input.select(open, caret).is_err() || !input.replace_selection_styled(&marked).unwrap_or(false) {
+    return false;
+  }
+  let _ = input.set_pending_style(Some(crate::components::SpanStyle::default()));
+  true
 }
 
 /// The last character of `**bold**`, `*italic*`, `` `code` `` or `~~struck~~`: the delimiters are taken away
@@ -3535,6 +3742,38 @@ impl Themed for RichTextEditor {
       })
       .base(TableCell, |s| s.padding_x(12.0).padding_y(8.0).font_family(FontFamily::Mono))
       .base(TableStripe, |s| s.background(Muted))
+      // A note, as a callout with a bar draws it: padded 14 by 12 on the muted form of its color, a bar of 3 down
+      // its start, its title 14 at 600 with an icon of 16 before it, 8 apart, its text 4 under the title on
+      // lines of 1.5, in the size the theme's Markdown gives it (14 in a document of 15).
+      .base(Note, |s| {
+        s.padding_x(14.0)
+          .padding_y(12.0)
+          .gap(8.0)
+          .line_height(1.5)
+          .radius(RadiusSize::Md)
+      })
+      .base(NoteTitle, |s| {
+        s.typography(TypographyStyle::Body)
+          .font_size(14.0)
+          .weight(FontWeight::SemiBold)
+          .gap(4.0)
+      })
+      .base(NoteMark, |s| s.width(3.0).height(16.0).gap(8.0))
+      // A `<details>` block, as `Markdown` draws it: an edge of `Border` with corners of 6, its summary at 500
+      // on the bar's fill, padded 12 by 10, a chevron of 16 before it, 8 apart, and what it holds padded 12 on
+      // lines of 1.5.
+      .base(Details, |s| s.border(edge(PaletteColor::Border)).radius(6.0))
+      .base(DetailsSummary, |s| {
+        s.padding_x(12.0)
+          .padding_y(10.0)
+          .weight(FontWeight::Medium)
+          .background(PaletteColor::Bar)
+      })
+      .base(DetailsMark, |s| s.width(16.0).gap(8.0).foreground(Foreground))
+      .base(DetailsContent, |s| s.padding_x(12.0).padding_y(12.0).gap(8.0).line_height(1.5))
+      // A footnote: its label in the color of a link, 8 before its text, which starts 40 in.
+      .base(Footnote, |s| s.padding_start(40.0))
+      .base(FootnoteMark, |s| s.gap(8.0).foreground(PaletteColor::Info))
       .base(Footer, |s| {
         s.height(28.0)
           .padding_x(12.0)

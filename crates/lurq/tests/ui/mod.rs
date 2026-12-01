@@ -150,6 +150,7 @@ mod rich_text_editor;
 #[cfg(feature = "markdown")]
 mod rich_text_editor_links;
 #[cfg(feature = "markdown")]
+mod rich_text_editor_notes;
 mod rich_text_editor_reading;
 mod rich_text_editor_tables;
 mod rows_and_forms;

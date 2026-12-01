@@ -56,6 +56,58 @@ pub enum ParagraphKind {
   /// The input keeps them so ([`ParagraphKind::cell`]): whatever an edit leaves, the cells after the head are
   /// counted into rows of the head's length, in its columns' alignments. Written as a table of Markdown.
   Cell { column: u8, header: bool, align: CellAlign },
+  /// A paragraph of a note, a quote GitHub draws as a note, a tip, a warning: `> [!NOTE]` on its first line in
+  /// Markdown. A run of paragraphs of one sort is one note, under its title.
+  Note(NoteKind),
+  /// The summary of a `<details>` block: the line that is always shown, which opens and closes what follows it,
+  /// the paragraphs of [`ParagraphKind::Detail`]. `open` is whether the block is open to begin with where it is
+  /// read (`<details open>`). Its text is plain: Markdown reads no mark in a summary.
+  Summary { open: bool },
+  /// A paragraph of what a `<details>` block holds, under its summary. One that follows neither a summary nor
+  /// another of the kind is body text.
+  Detail,
+  /// The text of a footnote, which `[^label]` in the text refers to: `[^label]: text` in Markdown. A label read
+  /// from a document is kept once for the app's life ([`ParagraphKind::footnote`]), so that the kind stays `Copy`.
+  Footnote { label: &'static str },
+}
+
+/// What a note is: the word on its first line in Markdown (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`,
+/// `[!CAUTION]`), which is its title and its color.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum NoteKind {
+  #[default]
+  Note,
+  Tip,
+  Important,
+  Warning,
+  Caution,
+}
+
+impl NoteKind {
+  /// Every sort of note, in the order a [`ParagraphStyles`] keeps their looks.
+  pub const ALL: [Self; 5] = [Self::Note, Self::Tip, Self::Important, Self::Warning, Self::Caution];
+
+  /// The word Markdown writes it with: `NOTE` of `> [!NOTE]`.
+  pub fn word(self) -> &'static str {
+    match self {
+      Self::Note => "NOTE",
+      Self::Tip => "TIP",
+      Self::Important => "IMPORTANT",
+      Self::Warning => "WARNING",
+      Self::Caution => "CAUTION",
+    }
+  }
+
+  /// The sort `word` names, in any case: `note`, `Warning`.
+  pub fn of_word(word: &str) -> Option<Self> {
+    Self::ALL
+      .into_iter()
+      .find(|kind| kind.word().eq_ignore_ascii_case(word))
+  }
+
+  fn index(self) -> usize {
+    Self::ALL.iter().position(|kind| *kind == self).unwrap_or(0)
+  }
 }
 
 /// How the text of a table's column is aligned: what the line under a Markdown table's head says of it (`---`,
@@ -84,6 +136,20 @@ impl ParagraphKind {
       header,
       align: CellAlign::Start,
     }
+  }
+
+  /// The text of the footnote `label`, the label kept once for the app's life. A label that is empty, has a
+  /// space in it or is longer than 64 bytes makes body text: Markdown reads no footnote of it.
+  pub fn footnote(label: &str) -> Self {
+    match intern_language(label) {
+      Some(kept) if kept.len() == label.len() => Self::Footnote { label: kept },
+      _ => Self::Body,
+    }
+  }
+
+  /// Whether this is a paragraph of a `<details>` block: its summary, or one of what it holds.
+  pub fn is_details(self) -> bool {
+    matches!(self, Self::Summary { .. } | Self::Detail)
   }
 
   /// Whether this is a cell of a table.
@@ -200,6 +266,10 @@ impl ParagraphKind {
       (Self::Line { .. }, _) => true,
       // The cells of a table are one run; the first cell of a head starts another table.
       (kind, Self::Cell { .. }) if kind.is_cell() => !kind.starts_table(),
+      // What a `<details>` block holds goes on from its summary; a summary starts a block, and a footnote is one
+      // paragraph.
+      (Self::Detail, Self::Summary { .. }) => true,
+      (Self::Summary { .. } | Self::Footnote { .. }, _) => false,
       (kind, other) if kind.is_item() && other.is_item() && (kind.depth() > 0 || other.depth() > 0) => true,
       (Self::Checklist { .. }, Self::Checklist { .. }) | (Self::Ordered { .. }, Self::Ordered { .. }) => true,
       (kind, other) => kind == other,
@@ -215,17 +285,20 @@ impl ParagraphKind {
       | (Self::Checklist { .. }, Self::Checklist { .. })
       | (Self::Code { .. }, Self::Code { .. })
       | (Self::Cell { .. }, Self::Cell { .. })
+      | (Self::Summary { .. }, Self::Summary { .. })
+      | (Self::Footnote { .. }, Self::Footnote { .. })
       | (Self::Line { .. }, Self::Line { .. }) => true,
       (kind, other) => kind == other,
     }
   }
 
-  /// The kind of a paragraph an edit splits off one of this kind: an item of a checklist is not checked, and
-  /// what follows a divider is body text.
+  /// The kind of a paragraph an edit splits off one of this kind: an item of a checklist is not checked, what
+  /// follows a divider or a footnote is body text, and what follows a summary is what its block holds.
   pub(crate) fn split_off(self) -> Self {
     match self {
       Self::Checklist { depth, .. } => Self::Checklist { checked: false, depth },
-      Self::Divider => Self::Body,
+      Self::Divider | Self::Footnote { .. } => Self::Body,
+      Self::Summary { .. } => Self::Detail,
       kind => kind,
     }
   }
@@ -284,6 +357,18 @@ pub enum ParagraphMarker {
   },
   /// A line `thickness` high across the input, in the middle of the paragraph's row: a divider's.
   Rule { thickness: f32, color: TextColor },
+  /// The chevron of a summary, `size` square, centred on the first row's text, `gap` before the text: `open`
+  /// while its block is shown open and `closed` while it is not. A press on it turns the block.
+  Fold {
+    size: f32,
+    gap: f32,
+    color: TextColor,
+    open: IconGlyph,
+    closed: IconGlyph,
+  },
+  /// The label of a footnote as Markdown writes it where the text refers to it (`[^1]`), in the paragraph's
+  /// type, ending `gap` before the text.
+  Label { gap: f32, color: TextColor },
 }
 
 /// How the paragraphs of one kind are drawn: their type where it is not the
@@ -350,6 +435,14 @@ pub struct ParagraphHeader {
   pub line: Option<(f32, TextColor)>,
   /// What the band says for a language, in place of the language's own word: `Bash` for `bash`.
   pub label: Option<HeaderLabel>,
+  /// What the band says where its run has no name of its own: a note's title. A band with a title is drawn over
+  /// every run of the kind.
+  pub title: Option<std::sync::Arc<str>>,
+  /// An icon before the name, `size` square, the name `gap` after it: its glyph, its size, the gap, and its
+  /// color where it is not the name's.
+  pub icon: Option<(IconGlyph, f32, f32, Option<TextColor>)>,
+  /// The room over the name and under it inside the band: the name stands in the middle of what is left.
+  pub padding_y: (f32, f32),
 }
 
 /// What a band says for the name of its run: a language's display name for the word of its fence. Two are equal
@@ -412,6 +505,24 @@ impl ParagraphHeader {
 
   pub fn background(mut self, color: impl Into<TextColor>) -> Self {
     self.background = Some(color.into());
+    self
+  }
+
+  /// What the band says over a run that has no name of its own.
+  pub fn title(mut self, title: impl Into<std::sync::Arc<str>>) -> Self {
+    self.title = Some(title.into());
+    self
+  }
+
+  /// An icon before the name, `size` square, the name `gap` after it.
+  pub fn icon(mut self, icon: IconGlyph, size: f32, gap: f32) -> Self {
+    self.icon = Some((icon, size, gap, None));
+    self
+  }
+
+  /// The room over the name and under it inside the band.
+  pub fn padding_y(mut self, top: f32, bottom: f32) -> Self {
+    self.padding_y = (top, bottom);
     self
   }
 
@@ -602,6 +713,15 @@ pub struct ParagraphStyles {
   /// The cells of a table's head, in place of `cell`: their type, the room round their text and the fill of the
   /// head. `None` draws them as the others.
   pub header_cell: Option<ParagraphStyle>,
+  /// The paragraphs of a note, of each sort in the order of [`NoteKind::ALL`]: its fill, the bar down its start,
+  /// and the band over it that says its title ([`ParagraphStyle::header`], with a title and an icon).
+  pub notes: [ParagraphStyle; 5],
+  /// The summary of a `<details>` block: its marker is the chevron a press turns ([`ParagraphMarker::Fold`]).
+  pub summary: ParagraphStyle,
+  /// The paragraphs a `<details>` block holds.
+  pub detail: ParagraphStyle,
+  /// The text of a footnote: its marker is its label ([`ParagraphMarker::Label`]).
+  pub footnote: ParagraphStyle,
   /// The fill of every other row under a table's head, the second first, in place of the cells' own.
   pub stripe: Option<TextColor>,
   /// The least a column of a table is wide, in logical pixels. The columns of a table are of one width and fill
@@ -646,6 +766,10 @@ impl ParagraphStyles {
       ParagraphKind::Divider => self.divider = style,
       ParagraphKind::Cell { header: false, .. } => self.cell = style,
       ParagraphKind::Cell { header: true, .. } => self.header_cell = Some(style),
+      ParagraphKind::Note(kind) => self.notes[kind.index()] = style,
+      ParagraphKind::Summary { .. } => self.summary = style,
+      ParagraphKind::Detail => self.detail = style,
+      ParagraphKind::Footnote { .. } => self.footnote = style,
       // A line is drawn as the paragraph it goes on.
       ParagraphKind::Line { .. } => {}
     }
@@ -666,6 +790,10 @@ impl ParagraphStyles {
       ParagraphKind::Divider => &self.divider,
       ParagraphKind::Cell { header: false, .. } => &self.cell,
       ParagraphKind::Cell { header: true, .. } => self.header_cell.as_ref().unwrap_or(&self.cell),
+      ParagraphKind::Note(kind) => &self.notes[kind.index()],
+      ParagraphKind::Summary { .. } => &self.summary,
+      ParagraphKind::Detail => &self.detail,
+      ParagraphKind::Footnote { .. } => &self.footnote,
       // A line by itself, at the start of the text, is body text.
       ParagraphKind::Line { .. } => &self.body,
     }
@@ -698,8 +826,31 @@ pub(crate) fn normalize_kinds(mut kinds: Vec<ParagraphKind>, count: usize) -> Ve
   for kind in &mut kinds {
     *kind = kind.canonical();
   }
+  // What a `<details>` block holds stands under its summary: anywhere else it is body text. A line after a
+  // summary is the first of what the block holds: a summary is one line.
+  for index in 0..kinds.len() {
+    let before = index.checked_sub(1).map(|before| kinds[before]);
+    let under = before.is_some_and(|before| before.is_details() || before.is_line());
+    match kinds[index] {
+      ParagraphKind::Detail if !under || !details_before(&kinds, index) => kinds[index] = ParagraphKind::Body,
+      ParagraphKind::Line { .. } if matches!(before, Some(ParagraphKind::Summary { .. })) => {
+        kinds[index] = ParagraphKind::Detail;
+      }
+      _ => {}
+    }
+  }
   normalize_tables(&mut kinds);
   kinds
+}
+
+/// Whether the paragraph `index` goes on a `<details>` block: the paragraph it goes on, past the lines before it,
+/// is a summary or one of what a block holds.
+fn details_before(kinds: &[ParagraphKind], index: usize) -> bool {
+  kinds[..index]
+    .iter()
+    .rev()
+    .find(|kind| !kind.is_line())
+    .is_some_and(|kind| kind.is_details())
 }
 
 /// Makes the cells among `kinds` the tables they are, whatever an edit left of them: the cells of a run from its

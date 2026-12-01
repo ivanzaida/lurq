@@ -115,7 +115,7 @@ pub use stack_outlet::{
 pub(crate) use styled_text::{BuiltBlock, InputBlock, InputLinks, LinkAside, LinkPresenter};
 #[cfg(feature = "markdown")]
 pub use styled_text::{
-  CellAlign, CodeForm, HeaderLabel, InlineObject, InlineObjectKind, LinkClick, MarkPresence, ParagraphHeader,
+  CellAlign, CodeForm, HeaderLabel, InlineObject, InlineObjectKind, LinkClick, MarkPresence, NoteKind, ParagraphHeader,
   ParagraphKind, ParagraphMarker, ParagraphStyle, ParagraphStyles, RichText, SelectionStyle, SpanStyle, StyledChange,
   StyledEdit, StyledSpan, StyledText, TableChange, TablePlace, TextMark, WikiLink,
 };

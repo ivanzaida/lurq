@@ -100,7 +100,7 @@ fn a_link_and_a_picture_keep_their_titles_as_text_the_editor_edits() {
 }
 
 #[test]
-fn math_a_key_a_tag_and_a_footnote_are_code_written_as_they_were() {
+fn math_a_key_and_a_tag_are_code_written_as_they_were_and_a_footnote_is_a_paragraph() {
   let document = read("the $x^2$ term, <kbd>Ctrl</kbd>, a <span>word</span>, one<br>two");
   assert_eq!(document.text, "the x^2 term, Ctrl, a <span>word</span>, one<br>two");
   let forms: Vec<CodeForm> = document
@@ -119,10 +119,15 @@ fn math_a_key_a_tag_and_a_footnote_are_code_written_as_they_were() {
       CodeForm::Source
     ]
   );
+  // Where the text refers to a footnote is kept as it is written; the footnote is a paragraph of its label.
   let footnote = read("Text[^1].\n\n[^1]: The note.");
-  assert_eq!(footnote.paragraphs, [Body, Body]);
-  assert!(footnote.text.starts_with("Text[^1]."));
-  assert!(kept_as_written(&footnote, "[^1]: The note."));
+  assert_eq!(
+    footnote.paragraphs,
+    [Body, crate::components::ParagraphKind::footnote("1")]
+  );
+  assert_eq!(footnote.text, "Text[^1].\nThe note.");
+  assert!(footnote.objects.is_empty());
+  assert_eq!(footnote.to_markdown(), "Text[^1].\n\n[^1]: The note.");
 }
 
 #[test]
@@ -134,10 +139,14 @@ fn code_taken_away_takes_its_form_with_it() {
 
 #[test]
 fn a_block_the_editor_cannot_hold_is_kept_as_written_among_the_text_it_edits() {
-  let source = "Intro\n\n> [!WARNING]\n> Careful here.\n\nOutro";
+  // A note that holds a list: a note the editor edits holds paragraphs alone.
+  let source = "Intro\n\n> [!WARNING]\n> Careful here.\n>\n> - with this\n\nOutro";
   let document = read(source);
   assert_eq!(document.paragraphs, [Body, Body, Body]);
-  assert!(kept_as_written(&document, "> [!WARNING]\n> Careful here."));
+  assert!(kept_as_written(
+    &document,
+    "> [!WARNING]\n> Careful here.\n>\n> - with this"
+  ));
   assert_eq!(document.to_markdown(), source);
 }
 
@@ -256,7 +265,7 @@ fn a_definition_a_link_uses_is_not_kept_beside_it() {
   let document = read("see [x][r]\n\n[r]: https://x.y");
   assert!(document.objects.is_empty(), "{:?}", document.objects);
   // A block kept as written that uses one carries it, once, save after save, beside one no link uses.
-  let source = "> [!NOTE]\n> see [x][r]\n\n[r]: https://x.y\n[u]: https://u.v";
+  let source = "> [!NOTE]\n> see [x][r]\n>\n> - and this\n\n[r]: https://x.y\n[u]: https://u.v";
   let once = read(source).to_markdown();
   let twice = read(&once).to_markdown();
   assert_eq!(once, twice);
