@@ -3,7 +3,9 @@
 use super::{InputEditError, TextInputController};
 use crate::{
   app::events::KeyboardEvent,
-  components::{InlineObject, ParagraphKind, RichText, SelectionStyle, SpanStyle, StyledText, TextMark},
+  components::{
+    InlineObject, ParagraphKind, RichText, SelectionStyle, SpanStyle, StyledText, TableChange, TablePlace, TextMark,
+  },
   core::NodeId,
 };
 
@@ -121,6 +123,40 @@ impl TextInputController {
     state.sync_external_value();
     let keyboard = KeyboardEvent::new("\n", "InsertText", false, false, false, false, NodeId::UNASSIGNED);
     Ok(state.insert_divider(&keyboard))
+  }
+
+  /// Where the caret is in a table: the row and the column of its cell, and how many of each the table has.
+  /// `None` where the paragraph the caret is in is no cell of a table.
+  pub fn caret_cell(&self) -> Result<Option<TablePlace>, InputEditError> {
+    Ok(self.state()?.caret_cell())
+  }
+
+  /// Puts a table of `rows` rows, its head among them, and `columns` columns after the paragraph the caret is
+  /// in, or in its place where it is empty body text, and the caret in its first cell, as one undo step. A
+  /// table that would end the text has a paragraph of body text after it. `false` where the caret is in a cell
+  /// (a table holds no table), and for an input without kinds of paragraphs.
+  pub fn insert_table(&self, rows: usize, columns: usize) -> Result<bool, InputEditError> {
+    let state = self.state()?;
+    let keyboard = KeyboardEvent::new("\n", "InsertText", false, false, false, false, NodeId::UNASSIGNED);
+    Ok(state.insert_table(rows, columns, &keyboard))
+  }
+
+  /// Changes the table the caret is in by the caret's cell ([`TableChange`]): a row or a column beside it, its
+  /// row or its column removed, its column's alignment, the table removed. One undo step. `false` where the caret
+  /// is in no cell, and where nothing changes.
+  pub fn change_table(&self, change: TableChange) -> Result<bool, InputEditError> {
+    let state = self.state()?;
+    let keyboard = KeyboardEvent::new("", "InsertText", false, false, false, false, NodeId::UNASSIGNED);
+    Ok(state.change_table(change, &keyboard))
+  }
+
+  /// Moves the caret in the table it is in as Tab, Shift+Tab or Enter does. `false` where the caret is in no
+  /// cell.
+  pub(crate) fn step_in_table(&self, step: crate::components::styled_text::TableStep) -> Result<bool, InputEditError> {
+    let state = self.state()?;
+    state.sync_external_value();
+    let keyboard = KeyboardEvent::new("\n", "InsertText", false, false, false, false, NodeId::UNASSIGNED);
+    Ok(state.step_in_table(step, &keyboard))
   }
 
   /// Replaces the selection, or inserts at the caret, text that brings its

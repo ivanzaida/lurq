@@ -115,9 +115,9 @@ pub use stack_outlet::{
 pub(crate) use styled_text::{BuiltBlock, InputBlock, InputLinks, LinkAside, LinkPresenter};
 #[cfg(feature = "markdown")]
 pub use styled_text::{
-  CodeForm, HeaderLabel, InlineObject, InlineObjectKind, LinkClick, MarkPresence, ParagraphHeader, ParagraphKind,
-  ParagraphMarker, ParagraphStyle, ParagraphStyles, RichText, SelectionStyle, SpanStyle, StyledChange, StyledEdit,
-  StyledSpan, StyledText, TextMark, WikiLink,
+  CellAlign, CodeForm, HeaderLabel, InlineObject, InlineObjectKind, LinkClick, MarkPresence, ParagraphHeader,
+  ParagraphKind, ParagraphMarker, ParagraphStyle, ParagraphStyles, RichText, SelectionStyle, SpanStyle, StyledChange,
+  StyledEdit, StyledSpan, StyledText, TableChange, TablePlace, TextMark, WikiLink,
 };
 #[cfg(feature = "canvas")]
 pub use svg::Svg;

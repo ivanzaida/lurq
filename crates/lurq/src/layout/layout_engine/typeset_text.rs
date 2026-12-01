@@ -23,7 +23,7 @@ use crate::{
     quad::{ClipRect, Quad, QuadContent, RichTextSpan},
   },
   node::{
-    border::{BorderPlacement, BorderRadius, ResolvedBorder, ResolvedBorders},
+    border::{BorderPlacement, ResolvedBorder, ResolvedBorders},
     node::Node,
     node_kind::{NodeKind, TextOverflow, TextState},
     transform::Transform2D,
@@ -210,6 +210,7 @@ impl LayoutEngine {
         header_slot: None,
         footer: None,
         hidden: false,
+        cell: None,
       })
       .collect();
     InputConfig {
@@ -268,7 +269,7 @@ impl LayoutEngine {
           color: part.color,
           gradient: None,
         },
-        border_radius: Some(BorderRadius::all(part.radius).clamped_to_rect(part.width, part.height)),
+        border_radius: Some(part.corners()),
         border: edge,
         clip,
       });

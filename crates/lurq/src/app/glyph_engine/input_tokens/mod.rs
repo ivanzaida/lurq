@@ -9,7 +9,7 @@ use super::attrs_for_style;
 use crate::{
   layout::{
     Size,
-    text_style::{TextShadow, TextStyle},
+    text_style::{TextAlign, TextShadow, TextStyle},
   },
   node::{
     color::Color,
@@ -200,6 +200,33 @@ pub(crate) struct ParagraphFormat {
   pub(crate) footer: Option<(f32, usize)>,
   /// The paragraph takes no room and draws nothing: a line of a block past its fold.
   pub(crate) hidden: bool,
+  /// The paragraph is a cell of a table: it stands beside the cells of its row, in its column.
+  pub(crate) cell: Option<CellFormat>,
+}
+
+/// A paragraph that is a cell of a table: where it stands in the table, and what the table draws round it. The
+/// cells of a row follow one another, the first at column 0; every cell of a table says the same of the table.
+#[derive(Clone, PartialEq)]
+#[cfg_attr(not(feature = "markdown"), allow(dead_code))]
+pub(crate) struct CellFormat {
+  /// Its place in its row, from 0, and how many cells a row of its table has.
+  pub(crate) column: usize,
+  pub(crate) columns: usize,
+  /// Whether its row is the table's first, and whether it is its last.
+  pub(crate) first_row: bool,
+  pub(crate) last_row: bool,
+  /// How its text is aligned in it.
+  pub(crate) align: TextAlign,
+  /// The room round its text inside it: before and after it, and above and under it.
+  pub(crate) padding: (f32, f32),
+  /// The fill of its row.
+  pub(crate) fill: Option<Color>,
+  /// The lines between the cells and between the rows, and the table's edge: how thick, and their color.
+  pub(crate) line: Option<(f32, Color)>,
+  /// The radius of the table's corners.
+  pub(crate) radius: f32,
+  /// The least a column is wide: a table of more columns than the input has room for is wider than it.
+  pub(crate) min_width: f32,
 }
 
 /// The room a run of paragraphs keeps for a child node of the input, over it or under it, inside its fill: where
@@ -298,7 +325,25 @@ pub(crate) struct InputFragment {
   /// Whether the rectangle is the box of an item of a checklist, which a press checks.
   #[cfg_attr(not(feature = "markdown"), allow(dead_code))]
   pub(crate) check: bool,
+  /// Whether its upper corners, and its lower ones, are square whatever its radius: the fill of a table's first
+  /// row is round above only.
+  pub(crate) flat: (bool, bool),
+  /// The row it moves with as the row is aligned, or [`NO_ROW`].
   row: usize,
+}
+
+/// The row of what stands where it was put, whatever the alignment of the rows: the lines of a table.
+const NO_ROW: usize = usize::MAX;
+
+impl InputFragment {
+  /// The radii of its corners.
+  pub(crate) fn corners(&self) -> crate::node::border::BorderRadius {
+    let (above, under) = (
+      if self.flat.0 { 0.0 } else { self.radius },
+      if self.flat.1 { 0.0 } else { self.radius },
+    );
+    crate::node::border::BorderRadius::new(above, above, under, under).clamped_to_rect(self.width, self.height)
+  }
 }
 
 pub(crate) struct ClusterInterval {
@@ -306,6 +351,8 @@ pub(crate) struct ClusterInterval {
   x: f32,
   right: f32,
   y: f32,
+  /// The row it is on.
+  row: usize,
   /// Where the cluster's own glyphs stand, inside the room its style keeps before and after it.
   body: (f32, f32),
 }
@@ -324,9 +371,22 @@ pub struct DecoratedInputLayout {
   pub(crate) slots: Vec<InputSlot>,
   rows: Vec<InputRow>,
   intervals: Vec<ClusterInterval>,
+  /// The boxes of the cells of its tables, in the order of the text.
+  cells: Vec<InputCell>,
   pub(crate) size: Size,
   pub(crate) line_height: f32,
   pub(crate) viewport_width: f32,
+}
+
+/// Where a cell of a table stands: the bytes of its text, and its box in the coordinates of the carets.
+#[derive(Clone, Debug, PartialEq)]
+#[doc(hidden)]
+pub struct InputCell {
+  pub range: Range<usize>,
+  pub x: f32,
+  pub y: f32,
+  pub width: f32,
+  pub height: f32,
 }
 
 struct InputRow {
@@ -341,6 +401,11 @@ struct InputRow {
   rtl: bool,
   /// The room before the row's text that its paragraph keeps.
   indent: f32,
+  /// The width the row is aligned in, and how, where it is a row of a cell: in place of the input's.
+  room: Option<(f32, TextAlign)>,
+  /// The box a point is the row's in, where it is a row of a cell: its left, its right, its top and its bottom.
+  /// A cell's first row reaches up to the top of the cell and its last down to its bottom.
+  reach: Option<[f32; 4]>,
 }
 
 impl DecoratedInputLayout {
@@ -370,6 +435,7 @@ impl DecoratedInputLayout {
       slots: Vec::new(),
       rows: Vec::new(),
       intervals: Vec::new(),
+      cells: Vec::new(),
       size: Size::default(),
       line_height: 1.0,
       viewport_width: 0.0,

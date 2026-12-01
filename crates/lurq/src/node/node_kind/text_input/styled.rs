@@ -546,10 +546,16 @@ impl TextInputState {
       return false;
     };
     let kind = kind.canonical();
+    // A table is made as a table ([`Self::insert_table`]), not a paragraph at a time.
+    if kind.is_cell() {
+      return false;
+    }
     let (range, _) = self.selected_paragraph_range();
-    // An item made an item of another list stays as deep as it was.
+    // An item made an item of another list stays as deep as it was, and a cell stays a cell of its table.
     let made = |held: ParagraphKind| {
-      if kind.is_item() && held.is_item() && kind.depth() == 0 {
+      if held.is_cell() {
+        held
+      } else if kind.is_item() && held.is_item() && kind.depth() == 0 {
         kind.with_depth(held.depth())
       } else {
         kind
@@ -1155,6 +1161,10 @@ impl TextInputState {
     let Some((index, kind, range)) = self.caret_paragraph() else {
       return false;
     };
+    // A cell holds one paragraph: no divider goes into a table.
+    if kind.is_cell() {
+      return false;
+    }
     let empty = range.is_empty() && kind == ParagraphKind::Body;
     let (at, text, divider) = if empty {
       (range.start, "\n", index)
@@ -1185,6 +1195,233 @@ impl TextInputState {
           range: divider..divider + 2,
         },
       );
+    }
+    self.mark_layout_dirty();
+    true
+  }
+
+  /// Whether the text has a table in it: what an edit asks before it looks at what it touches.
+  fn has_tables(&self) -> bool {
+    let Some(signal) = self.inner.lock().styled.paragraphs.clone() else {
+      return false;
+    };
+    signal.with_untracked(|kinds| kinds.iter().any(|kind| kind.is_cell()))
+  }
+
+  /// Makes the edit that puts `text` in place of the bytes `range` where it touches a table, as the table lets
+  /// it be ([`spans_ops::keep_tables`]): the cells stay, what the edit covers of them cleared, and the breaks
+  /// between them are neither removed nor typed. `None` where the edit touches no table and is to be made as any
+  /// edit; else whether it was made, which it was not where an `on_input` handler refused it. An edit that
+  /// leaves the text as it is (Backspace at the start of a cell) moves the caret alone. `stepped` is whether
+  /// what calls made the step of the undo and told the handlers already.
+  pub(super) fn table_edit(
+    &self,
+    range: Range<usize>,
+    text: &str,
+    insert: Option<&InsertedText<'_>>,
+    keyboard: &KeyboardEvent,
+    stepped: bool,
+  ) -> Option<bool> {
+    if !self.has_tables() {
+      return None;
+    }
+    let kinds = self.current_paragraphs()?;
+    let value = self.shared_value();
+    let paragraphs = spans_ops::paragraph_ranges(&value);
+    let kept = spans_ops::keep_tables(&kinds, &paragraphs, range.clone(), text)?;
+    let caret = range.start + kept.caret;
+    if value[range.clone()] == kept.text {
+      let mut inner = self.inner.lock();
+      inner.caret = caret;
+      inner.selection_anchor = None;
+      inner.token_affinity = None;
+      inner.typing = None;
+      drop(inner);
+      self.mark_layout_dirty();
+      return Some(true);
+    }
+    if !stepped {
+      let told = self.fire_input(keyboard, || {
+        let mut value = value.clone();
+        value.replace_range(range.clone(), &kept.text);
+        value
+      });
+      if !told {
+        return Some(false);
+      }
+      self.push_undo_snapshot();
+    }
+    let edit = self.styled_before_edit();
+    self
+      .value
+      .update(|value| value.replace_range(range.clone(), &kept.text));
+    let value = self.value();
+    {
+      let mut inner = self.inner.lock();
+      inner.last_value = value.clone();
+      inner.token_affinity = None;
+      inner.caret = caret;
+      inner.selection_anchor = None;
+    }
+    if let Some(edit) = edit {
+      let inserted = kept.text.len();
+      let count = spans_ops::paragraph_ranges(&value).len();
+      self.write_paragraphs(spans_ops::normalize_kinds(kept.kinds, count));
+      self.splice_objects(&edit, &range, inserted, insert.map_or(&[], |insert| insert.objects));
+      // What was put in is in the style of what is typed, or brings its own; the breaks put back are plain.
+      let typed = match insert {
+        Some(_) => SpanStyle::default(),
+        None => edit.style.clone(),
+      };
+      let mut spans = spans_ops::splice(&edit.spans, range.clone(), kept.caret, &typed);
+      if let Some(insert) = insert {
+        spans.extend(insert.styled.spans.iter().map(|span| {
+          StyledSpan::new(
+            span.range.start + range.start..span.range.end + range.start,
+            span.style.clone(),
+          )
+        }));
+        spans = spans_ops::normalize(&value, spans);
+      }
+      let spans = spans_ops::splice(&spans, caret..caret, inserted - kept.caret, &SpanStyle::default());
+      self.commit_spans(
+        spans_ops::normalize(&value, spans),
+        StyledEdit::Text {
+          replaced: range,
+          inserted,
+        },
+      );
+    }
+    self.mark_layout_dirty();
+    Some(true)
+  }
+
+  /// Where the caret is in a table: `None` where the paragraph it is in is no cell.
+  pub(crate) fn caret_cell(&self) -> Option<crate::components::TablePlace> {
+    let (index, kind, _) = self.caret_paragraph()?;
+    let ParagraphKind::Cell { align, .. } = kind else {
+      return None;
+    };
+    let kinds = self.current_paragraphs()?;
+    let table = spans_ops::table_at(&kinds, index)?;
+    let (row, column) = table.place(index);
+    Some(crate::components::TablePlace {
+      row,
+      column,
+      rows: table.rows(),
+      columns: table.columns,
+      align,
+    })
+  }
+
+  /// Changes the table the caret is in, as one undo step. `false` where the caret is in no cell, where nothing
+  /// changes, and where an `on_input` handler refused the edit.
+  pub(crate) fn change_table(&self, change: crate::components::TableChange, keyboard: &KeyboardEvent) -> bool {
+    self.plan_table(keyboard, |kinds, paragraphs, at| {
+      spans_ops::change_table(kinds, paragraphs, at, change)
+    })
+  }
+
+  /// Moves the caret in the table it is in as a key does ([`spans_ops::TableStep`]). `false` where the caret is
+  /// in no cell: the key is then any text's.
+  pub(crate) fn step_in_table(&self, step: spans_ops::TableStep, keyboard: &KeyboardEvent) -> bool {
+    if self.caret_cell().is_none() {
+      return false;
+    }
+    self.plan_table(keyboard, |kinds, paragraphs, at| {
+      spans_ops::step_in_table(kinds, paragraphs, at, step)
+    });
+    true
+  }
+
+  /// Puts a table of `rows` rows, its head among them, and `columns` columns after the paragraph the caret is
+  /// in, or in its place where it is empty body text, and the caret in its first cell, as one undo step. `false`
+  /// in a cell, and in an input without kinds of paragraphs.
+  pub(crate) fn insert_table(&self, rows: usize, columns: usize, keyboard: &KeyboardEvent) -> bool {
+    self.plan_table(keyboard, |kinds, paragraphs, at| {
+      spans_ops::insert_table(kinds, paragraphs, at, rows, columns)
+    })
+  }
+
+  /// Makes what `plan` says of the kinds and the paragraphs of the text and the paragraph the caret is in.
+  fn plan_table(
+    &self,
+    keyboard: &KeyboardEvent,
+    plan: impl FnOnce(&[ParagraphKind], &[Range<usize>], usize) -> Option<spans_ops::TablePlan>,
+  ) -> bool {
+    self.sync_external_value();
+    let Some(kinds) = self.current_paragraphs() else {
+      return false;
+    };
+    let value = self.shared_value();
+    let paragraphs = spans_ops::paragraph_ranges(&value);
+    let caret = clamp_to_char_boundary(&value, self.inner.lock().caret);
+    let Some(plan) = plan(&kinds, &paragraphs, spans_ops::paragraph_of(&paragraphs, caret)) else {
+      return false;
+    };
+    let place = |paragraphs: &[Range<usize>], caret: Option<spans_ops::TableCaret>| {
+      let (caret, anchor) = match caret? {
+        spans_ops::TableCaret::Start(at) => (paragraphs.get(at)?.start, None),
+        spans_ops::TableCaret::All(at) => {
+          let range = paragraphs.get(at)?;
+          (range.end, (!range.is_empty()).then_some(range.start))
+        }
+      };
+      let mut inner = self.inner.lock();
+      let moved = inner.caret != caret || inner.selection_anchor != anchor;
+      inner.caret = caret;
+      inner.selection_anchor = anchor;
+      inner.token_affinity = None;
+      inner.typing = None;
+      Some(moved)
+    };
+    if plan.edits.is_empty() && plan.kinds == **kinds {
+      // The caret moves, and nothing else.
+      let moved = place(&paragraphs, plan.caret).unwrap_or(false);
+      self.mark_layout_dirty();
+      return moved;
+    }
+    let after = |value: &mut String| {
+      for (range, text) in plan.edits.iter().rev() {
+        value.replace_range(range.clone(), text);
+      }
+    };
+    if !plan.edits.is_empty()
+      && !self.fire_input(keyboard, || {
+        let mut value = value.clone();
+        after(&mut value);
+        value
+      })
+    {
+      return false;
+    }
+    self.push_undo_snapshot();
+    let mut spans = self.current_spans().map(|spans| spans.to_vec());
+    let mut objects = self.current_objects().map(|objects| objects.to_vec());
+    self.value.update(after);
+    for (range, text) in plan.edits.iter().rev() {
+      spans = spans.map(|spans| spans_ops::splice(&spans, range.clone(), text.len(), &SpanStyle::default()));
+      objects = objects.map(|objects| spans_ops::splice_objects(&objects, range.clone(), text.len()));
+    }
+    let value = self.value();
+    {
+      let mut inner = self.inner.lock();
+      inner.last_value = value.clone();
+    }
+    let paragraphs = spans_ops::paragraph_ranges(&value);
+    let touched = 0..paragraphs.len();
+    self.write_paragraphs(spans_ops::normalize_kinds(plan.kinds, paragraphs.len()));
+    if let Some(objects) = objects {
+      self.write_objects(spans_ops::normalize_objects(&value, objects));
+    }
+    place(&paragraphs, plan.caret);
+    if let Some(spans) = spans {
+      let edit = if plan.edits.is_empty() {
+        StyledEdit::Paragraphs { range: touched }
+      } else {
+        StyledEdit::Replaced
+      };
+      self.commit_spans(spans_ops::normalize(&value, spans), edit);
     }
     self.mark_layout_dirty();
     true

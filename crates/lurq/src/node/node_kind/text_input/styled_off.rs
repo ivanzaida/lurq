@@ -40,6 +40,18 @@ impl TextInputState {
   }
 
   #[inline]
+  pub(super) fn table_edit(
+    &self,
+    _range: Range<usize>,
+    _text: &str,
+    _insert: Option<&InsertedText<'_>>,
+    _keyboard: &KeyboardEvent,
+    _stepped: bool,
+  ) -> Option<bool> {
+    None
+  }
+
+  #[inline]
   pub(super) fn styled_after_edit(&self, _edit: Option<SpansBeforeEdit>, _range: Range<usize>, _inserted: usize) {}
 
   #[inline]

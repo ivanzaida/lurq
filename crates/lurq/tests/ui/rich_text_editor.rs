@@ -2364,18 +2364,17 @@ fn what_follows_a_mark_in_its_word_is_in_the_sentences_type_and_lays_out_as_mark
 }
 
 #[test]
-fn a_table_is_drawn_in_the_editor_and_kept_by_an_edit() {
+fn a_table_is_the_editors_own_text_and_an_edit_elsewhere_keeps_it_as_written() {
   let table = "| Alpha | Beta |\n|---|---|\n| `x` | Gamma |";
   let source = format!("Before.\n\n{table}\n\nAfter.");
   let mut editor = Editor::new(RichText::from_markdown(&source));
-  // The table is drawn as a document draws it, where it stands (#274).
+  // The table stands where it is in the document (#274), its cells text of the editor that is typed in.
   let drawn: Vec<String> = editor
     .stage
     .quads()
     .iter()
     .filter_map(|quad| match &quad.content {
-      QuadContent::Text { text, .. } => Some(text.to_string()),
-      QuadContent::RichText { spans, .. } => Some(spans.iter().map(|span| span.text.as_str()).collect()),
+      QuadContent::DecoratedInput { layout, .. } => Some(layout.text().to_owned()),
       _ => None,
     })
     .collect();
@@ -2548,10 +2547,10 @@ fn second_column(stage: &mut Stage, within: (f32, f32, f32, f32)) -> f32 {
 fn a_table_in_the_editor_puts_its_columns_where_the_document_does() {
   let source = "| Alpha | Beta |\n|---|---|\n| one | two |";
   let (mut edited, editor, _) = edited_in(source, 400.0);
-  // The table fills the editor's line: the document is as wide.
-  let at = |byte: usize| editor.input().caret_point(byte).unwrap();
-  let line = at(lurq::components::OBJECT_CHARACTER.len_utf8()).x - at(0).x;
+  // The table fills the editor's line, the content's box inside its padding of 18: the document is as wide.
+  let _ = &editor;
   let content = edited.bounds(CONTENT);
+  let line = content.2 - 36.0;
   let written = second_column(&mut edited, content);
   let mut document = read_in(source, line);
   let read = second_column(&mut document, (0.0, 0.0, 900.0, 300.0));
@@ -2670,8 +2669,8 @@ fn row_bottoms(stage: &mut Stage, within: (f32, f32, f32, f32)) -> Vec<f32> {
 }
 
 #[test]
-fn a_block_kept_as_written_moves_what_follows_it_as_far_as_the_document_does() {
-  // How far the last paragraph is from the first, edited and read: what a block between them adds is the same.
+fn a_block_between_two_paragraphs_moves_what_follows_it_as_far_as_the_document_does() {
+  // How far the last paragraph is from the first, edited and read.
   let span = |source: &'static str| {
     let (mut edited, ..) = edited_in(source, 400.0);
     let content = edited.bounds(CONTENT);
@@ -2684,17 +2683,66 @@ fn a_block_kept_as_written_moves_what_follows_it_as_far_as_the_document_does() {
   };
   // Against a paragraph in its place, so that the room between blocks, the document's or the editor's, is out of it.
   let plain = span("Before\n\nMiddle\n\nAfter");
-  for block in [
-    "Before\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nAfter",
-    "Before\n\n<div>an HTML block</div>\n\nAfter",
-  ] {
-    let held = span(block);
-    let (read, written) = (held.0 - plain.0, held.1 - plain.1);
-    assert!(
-      (read - written).abs() <= 1.5,
-      "the block moves what follows it {read} as read and {written} as edited: {block:?}"
-    );
-  }
+  // A block kept as it is written is drawn as the document draws it: what it adds is the same.
+  let held = span("Before\n\n<div>an HTML block</div>\n\nAfter");
+  let (read, written) = (held.0 - plain.0, held.1 - plain.1);
+  assert!(
+    (read - written).abs() <= 1.5,
+    "the block moves what follows it {read} as read and {written} as edited"
+  );
+}
+
+#[test]
+fn a_table_is_as_high_in_the_editor_as_in_the_document() {
+  use lurq::{
+    app::theme::TypographyStyle,
+    components::{Markdown, MarkdownProps},
+  };
+  const SOURCE: &str = "| Alpha | Beta |\n|---|---|\n| one | two |\n| three | four |";
+  // An editor whose text is on the lines of the document's: the theme's body, where the recipe has lines of 18.
+  let app = App::new();
+  let line = app.theme().typography_style(TypographyStyle::Body).line_height;
+  app
+    .theme()
+    .patch_recipe::<RichTextEditor>(move |rules| rules.base(RichTextEditorPart::Content, move |s| s.line_height(line)));
+  let value = Signal::new(RichText::from_markdown(SOURCE));
+  let mut stage = Stage::first_frame_in(app, 900.0, 600.0, move |ctx| {
+    let body = ctx.theme().typography_style(TypographyStyle::Body);
+    Column::new()
+      .size(400.0, 600.0)
+      .child(
+        Column::new()
+          .id("document")
+          .width(364.0)
+          .child(Markdown::mount(ctx, MarkdownProps::styled(SOURCE, body))),
+      )
+      .child(
+        RichTextEditor::new(value.clone())
+          .id(ID)
+          .toolbar(false)
+          .footer(false)
+          .mount(ctx),
+      )
+      .into()
+  });
+  stage.pass();
+  let (_, _, _, read) = stage.bounds("document");
+  let rows: Vec<(f32, f32)> = stage
+    .quads()
+    .into_iter()
+    .find_map(|quad| match &quad.content {
+      QuadContent::DecoratedInput { layout, .. } => {
+        Some(layout.cells().iter().map(|cell| (cell.y, cell.height)).collect())
+      }
+      _ => None,
+    })
+    .expect("the editor's text is drawn");
+  let written = rows.last().map_or(0.0, |(top, height)| top + height) - rows[0].0;
+  assert_eq!(rows.len(), 6);
+  assert!(
+    (read - written).abs() <= 1.0,
+    "the table is {read} high as read and {written} as edited"
+  );
 }
 
 #[test]
@@ -2778,19 +2826,19 @@ fn a_press_with_shift_selects_from_the_caret_to_it_and_a_drag_goes_on_from_the_s
 
 #[test]
 fn typing_beside_two_kept_blocks_leaves_no_empty_paragraph_between_them() {
-  let table = "| name | state |\n| --- | --- |\n| beta | queue |";
+  let first = "<div align=\"right\">y</div>";
   let html = "<div align=\"center\">x</div>";
-  let mut editor = Editor::new(RichText::from_markdown(&format!("{table}\n\n{html}")));
+  let mut editor = Editor::new(RichText::from_markdown(&format!("{first}\n\n{html}")));
   editor.focus();
-  // A key before the table, and one after the block of HTML.
+  // A key before the first block, and one after the second.
   editor.select(0, 0);
   editor.type_text("a");
-  assert_eq!(editor.document().to_markdown(), format!("a\n\n{table}\n\n{html}"));
+  assert_eq!(editor.document().to_markdown(), format!("a\n\n{first}\n\n{html}"));
   let end = editor.document().text.len();
   editor.select(end, end);
   editor.type_text("b");
   let written = editor.document().to_markdown();
-  assert_eq!(written, format!("a\n\n{table}\n\n{html}\n\nb"));
+  assert_eq!(written, format!("a\n\n{first}\n\n{html}\n\nb"));
   // What is written reads back as the same words and blocks, and writes the same again.
   assert_eq!(RichText::from_markdown(&written).to_markdown(), written);
 }

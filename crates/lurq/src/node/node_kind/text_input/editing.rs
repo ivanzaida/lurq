@@ -58,6 +58,10 @@ impl TextInputState {
     inserted: &crate::components::RichText,
     keyboard: &KeyboardEvent,
   ) -> bool {
+    // A table is put in whole, in paragraphs of its own: its first cell does not go on from the text before the
+    // caret, and the text after the caret does not go on its last.
+    let apart = self.table_apart(inserted);
+    let inserted = apart.as_ref().unwrap_or(inserted);
     let text = inserted.styled();
     let insert = styled::InsertedText {
       styled: &text,
@@ -65,6 +69,52 @@ impl TextInputState {
       objects: &inserted.objects,
     };
     self.replace_selection_with(&text.text, Some(&insert), keyboard, false)
+  }
+
+  /// `inserted` with a paragraph break before it where it starts with a cell of a table and text stands before
+  /// the caret in its paragraph, and one after it where it ends with a cell and text stands after. `None` where
+  /// it needs neither.
+  #[cfg(feature = "markdown")]
+  fn table_apart(&self, inserted: &crate::components::RichText) -> Option<crate::components::RichText> {
+    use crate::components::{ParagraphKind, RichText, StyledSpan};
+    let cell = |kind: Option<&ParagraphKind>| kind.is_some_and(|kind| kind.is_cell());
+    let (first, last) = (cell(inserted.paragraphs.first()), cell(inserted.paragraphs.last()));
+    if !first && !last {
+      return None;
+    }
+    let (range, value) = (self.edit_range(), self.value());
+    let before = first && range.start > 0 && !value[..range.start].ends_with('\n');
+    let after = last && range.end < value.len() && !value[range.end..].starts_with('\n');
+    if !before && !after {
+      return None;
+    }
+    let shift = usize::from(before);
+    let mut text = String::with_capacity(inserted.text.len() + 2);
+    let mut kinds = Vec::with_capacity(inserted.paragraphs.len() + 2);
+    if before {
+      text.push('\n');
+      kinds.push(ParagraphKind::Body);
+    }
+    text.push_str(&inserted.text);
+    kinds.extend_from_slice(&inserted.paragraphs);
+    if after {
+      text.push('\n');
+      kinds.push(ParagraphKind::Body);
+    }
+    let spans = inserted
+      .spans
+      .iter()
+      .map(|span| StyledSpan::new(span.range.start + shift..span.range.end + shift, span.style.clone()))
+      .collect();
+    let objects = inserted
+      .objects
+      .iter()
+      .map(|object| crate::components::InlineObject {
+        at: object.at + shift,
+        ..object.clone()
+      })
+      .collect();
+    Some(RichText::new(text, spans, kinds).with_objects(objects))
   }
 
   fn replace_selection_with(
@@ -76,6 +126,10 @@ impl TextInputState {
   ) -> bool {
     if text.is_empty() && !self.has_selection() {
       return false;
+    }
+    // An edit that touches a table is the table's to make.
+    if let Some(done) = self.table_edit(self.edit_range(), text, styled_insert, keyboard, false) {
+      return done;
     }
     if !self.fire_input(keyboard, || {
       let (mut value, caret) = self.value_without_selection();
@@ -122,6 +176,17 @@ impl TextInputState {
     true
   }
 
+  /// The bytes an edit takes the place of: the selection, or nothing at the caret.
+  fn edit_range(&self) -> std::ops::Range<usize> {
+    let value = self.value();
+    let inner = self.inner.lock();
+    let (start, end) = selection_range_indices(&value, inner.selection_anchor, inner.caret).unwrap_or_else(|| {
+      let caret = clamp_to_char_boundary(&value, inner.caret);
+      (caret, caret)
+    });
+    start..end
+  }
+
   pub(crate) fn insert_newline(&self, keyboard: &KeyboardEvent) -> bool {
     if self.overflow() != TextInputOverflow::Multiline {
       return false;
@@ -134,6 +199,9 @@ impl TextInputState {
       return true;
     }
     if self.has_selection() {
+      if self.table_edit(self.edit_range(), "", None, keyboard, false).is_some() {
+        return true;
+      }
       if !self.fire_input(keyboard, || self.value_without_selection().0) {
         return true;
       }
@@ -145,6 +213,16 @@ impl TextInputState {
     let mut caret = self.inner.lock().caret;
     if caret == 0 {
       return false;
+    }
+    {
+      let value = self.value();
+      let at = clamp_to_char_boundary(&value, caret);
+      if at > 0 {
+        let previous = previous_delete_boundary(&value, at);
+        if self.table_edit(previous..at, "", None, keyboard, false).is_some() {
+          return true;
+        }
+      }
     }
     if !self.fire_input(keyboard, || {
       let mut value = self.value();
@@ -182,6 +260,9 @@ impl TextInputState {
       return true;
     }
     if self.has_selection() {
+      if self.table_edit(self.edit_range(), "", None, keyboard, false).is_some() {
+        return true;
+      }
       if !self.fire_input(keyboard, || self.value_without_selection().0) {
         return true;
       }
@@ -195,6 +276,10 @@ impl TextInputState {
     caret = clamp_to_char_boundary(&value, caret);
     if caret >= value.len() {
       return false;
+    }
+    let next = next_delete_boundary(&value, caret);
+    if self.table_edit(caret..next, "", None, keyboard, false).is_some() {
+      return true;
     }
     if !self.fire_input(keyboard, || {
       let mut value = value.clone();
@@ -371,6 +456,9 @@ impl TextInputState {
 
   pub(crate) fn cut_selection(&self, keyboard: &KeyboardEvent) -> Option<String> {
     let selected = self.selected_text()?;
+    if self.table_edit(self.edit_range(), "", None, keyboard, false).is_some() {
+      return Some(selected);
+    }
     if !self.fire_input(keyboard, || self.value_without_selection().0) {
       return Some(selected);
     }

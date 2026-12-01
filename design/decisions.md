@@ -11,6 +11,45 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-01
 
+### A table is edited in the editor: its cells are paragraphs
+
+- **Question.** Step 2 of the entry under this one. The editor kept a table as it was written, an object drawn by
+  `Markdown`: one box the caret went past. Ivan: "everything must be editable, tables and so on", then "go on".
+- **Decision (Ivan).** A table of a document is edited in `RichTextEditor`.
+- **Decided by Claude in the work, to be confirmed.**
+  - *A cell is a paragraph of the document, of its own kind* (`ParagraphKind::Cell { column, header, align }`). A
+    table is a run of cells: its head, then its rows, each as many cells as the head has. So one text, one caret,
+    one selection, one undo, and a find or a highlight runs through a table as through any text. Not a grid of
+    inputs, and not an object with an editor in it: either is a second caret and a second history.
+  - *The input keeps a table whole.* Whatever an edit leaves, the cells after a head are counted into its rows.
+    A break between two cells is never removed or typed: Backspace at the start of a cell and Delete at its end
+    remove nothing; a selection through cells clears what it covers of each and keeps the cells; a table that a
+    selection covers whole goes with it; a line break pasted into a cell is a space.
+  - *Keys.* Tab and Shift+Tab go to the next cell and the one before, and Tab in the last cell adds a row. Enter
+    goes to the cell under, and from the last row to the paragraph after the table, which is made where there is
+    none: the way out of a table that ends a document. Up and Down stay in the column.
+  - *Commands* on `RichTextController` (and `TextInputController`): `insert_table(rows, columns)`,
+    `change_table(TableChange)` (a row or a column beside the caret's cell, its row or its column removed, the
+    column's alignment, the table removed), `caret_cell()`. A tool of the bar, `RichTextTool::Table`, is not
+    among the default ones, as the divider's is not; its word is `Locale::editing.table`.
+  - *A table pasted into a line* stands in paragraphs of its own: its first cell does not go on from the text
+    before the caret. Pasted into a cell it is that cell's text.
+  - *Drawn by the input's engine,* as `Markdown` draws its table: columns of one width that fill the input's, a
+    line between two, the head on its fill, every other row striped, an edge with round corners, a cell's text in
+    the middle of its row's height. A cell's text is laid out by the same paragraph layout as any paragraph, in
+    the cell's width. The parts of the recipe are `Table`, `TableHeader`, `TableCell` and `TableStripe`; where a
+    cell's part says no size, its type is the content's at the scale the theme's Markdown gives a table
+    (`ThemeMarkdown::table_header`, `table_cell`), so a table is as high edited as read (a test holds the two
+    within a pixel, on lines of one height).
+  - *Written as it was read.* A table no one changed is written back as its source wrote it (its bars, its dashes,
+    its spaces); a changed one in the editor's own form, `| a | b |` under `| --- | :-: |`. What a source wrote is
+    remembered for the app's life by what the table says, the newest 512: two documents with the same table are
+    written with the form of the one read last, which is the same table.
+  - Not in this step: a cell holds one paragraph (no list, no block of code, no second line); columns are not
+    resized; a table of more columns than the input has room for (40 a column) is cut at its edge;
+    `Markdown`'s own table is still its own nodes, in the same look.
+- **State.** Built on `feat/editable-tables`. Looked at in the gallery (Rich Text Editor, "Tables").
+
 ### `Markdown` is drawn by the editor's engine, a step at a time
 
 - **Question.** After #294 to #297 a page still moved in Orchester as the caret came in: `Markdown` and

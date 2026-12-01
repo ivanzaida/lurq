@@ -6,8 +6,6 @@ use super::{
   rows::{padding::Padding, row_extent},
   *,
 };
-use crate::layout::text_style::TextAlign;
-
 impl DecoratedInputLayout {
   pub(super) fn append_empty_row(&mut self, start: usize, end: usize) {
     let height = (self.config.base.font_size * self.config.base.line_height).max(1.0);
@@ -42,6 +40,8 @@ impl DecoratedInputLayout {
       width: 0.0,
       rtl: false,
       indent: 0.0,
+      room: None,
+      reach: None,
     });
     self.size.height += height;
     self.line_height = self.line_height.max(height);
@@ -74,6 +74,8 @@ impl DecoratedInputLayout {
       width: 0.0,
       rtl: false,
       indent: 0.0,
+      room: None,
+      reach: None,
     });
   }
 
@@ -185,6 +187,8 @@ impl DecoratedInputLayout {
       width,
       rtl,
       indent: 0.0,
+      room: None,
+      reach: None,
     });
     self.size.width = self.size.width.max(width);
     self.size.height += height;
@@ -262,6 +266,7 @@ impl DecoratedInputLayout {
         x: left + shift,
         right: right + shift,
         y: top,
+        row: self.rows.len(),
         body: (body_left.min(body_right), body_left.max(body_right)),
       });
       if fragment.as_ref().map(|part| part.0) != token
@@ -307,6 +312,7 @@ impl DecoratedInputLayout {
       x: edge.x,
       right: edge.x,
       y: self.rows[row].y,
+      row,
       body: (edge.x, edge.x),
     });
     self.rows[row].ending = Some(ending);
@@ -360,6 +366,7 @@ impl DecoratedInputLayout {
       token: None,
       edge: None,
       check: false,
+      flat: (false, false),
       row: self.rows.len(),
     });
   }
@@ -450,12 +457,55 @@ impl DecoratedInputLayout {
       .min_by_key(|(_, caret)| caret.byte.abs_diff(byte))
       .map_or(0, |(index, _)| index)
   }
+  /// The row a point is in. The rows of a text with no table in it stand one under another, and the point is in
+  /// the last that starts over it; a row of a cell reaches as far as its cell's box, and the point is in the row
+  /// it is nearest to, under or over first and then beside: of rows as near, the last.
+  fn row_at(&self, x: f32, y: f32) -> usize {
+    if self.cells.is_empty() {
+      let bottom = self.rows.last().map_or(0.0, |row| row.y + row.height);
+      return self
+        .rows
+        .partition_point(|row| row.y <= y.min(bottom))
+        .saturating_sub(1);
+    }
+    let mut nearest = (0, f32::INFINITY, f32::INFINITY);
+    for (index, row) in self.rows.iter().enumerate() {
+      let [left, right, top, bottom] =
+        row
+          .reach
+          .unwrap_or([f32::NEG_INFINITY, f32::INFINITY, row.y, row.y + row.height]);
+      let under = if y < top { top - y } else { (y - bottom).max(0.0) };
+      let beside = if x < left { left - x } else { (x - right).max(0.0) };
+      if under < nearest.1 || (under == nearest.1 && beside <= nearest.2) {
+        nearest = (index, under, beside);
+      }
+    }
+    nearest.0
+  }
+
+  /// The row whose top is `y`, or that `y` is in: of the rows that start at it or over it, the lowest, and of
+  /// those the last. The rows of two cells of one row of a table stand beside each other, not in order.
+  fn row_of(&self, y: f32) -> usize {
+    if self.cells.is_empty() {
+      return self.rows.partition_point(|row| row.y <= y + 0.01).saturating_sub(1);
+    }
+    let mut found = (0, f32::NEG_INFINITY);
+    for (index, row) in self.rows.iter().enumerate() {
+      if row.y <= y + 0.01 && row.y >= found.1 {
+        found = (index, row.y);
+      }
+    }
+    found.0
+  }
+
+  /// The boxes of the cells of the text's tables, in its order: what a test finds a cell by.
+  #[doc(hidden)]
+  pub fn cells(&self) -> &[InputCell] {
+    &self.cells
+  }
+
   pub(crate) fn hit(&self, x: f32, y: f32) -> usize {
-    let bottom = self.rows.last().map_or(0.0, |row| row.y + row.height);
-    let row = self
-      .rows
-      .partition_point(|row| row.y <= y.min(bottom))
-      .saturating_sub(1);
+    let row = self.row_at(x, y);
     self
       .carets
       .iter()
@@ -467,16 +517,44 @@ impl DecoratedInputLayout {
   /// The source range of the character cluster drawn under a point, if any.
   #[cfg(feature = "markdown")]
   pub(crate) fn cluster_at(&self, x: f32, y: f32) -> Option<Range<usize>> {
-    let row = self.rows.iter().find(|row| row.y <= y && y < row.y + row.height)?;
+    let index = if self.cells.is_empty() {
+      self.rows.iter().position(|row| row.y <= y && y < row.y + row.height)?
+    } else {
+      self.row_at(x, y)
+    };
+    let row = self
+      .rows
+      .get(index)
+      .filter(|row| row.y <= y && y < row.y + row.height)?;
     self
       .intervals
       .iter()
-      .find(|part| part.y == row.y && part.x <= x && x < part.right && !part.range.is_empty())
+      .find(|part| part.row == index && part.y == row.y && part.x <= x && x < part.right && !part.range.is_empty())
       .map(|part| part.range.clone())
   }
 
   pub(crate) fn vertical(&self, caret: usize, down: bool) -> usize {
     let position = self.carets[caret];
+    if !self.cells.is_empty() {
+      // Up and down stay in the column: to the nearest row over or under that the caret's place is in the
+      // reach of, a row of the same cell first, then of the cell over or under it.
+      let from = self.rows[position.row].y;
+      let within = |row: &InputRow| {
+        row
+          .reach
+          .is_none_or(|[left, right, ..]| position.x >= left && position.x <= right)
+      };
+      let next = self
+        .rows
+        .iter()
+        .filter(|row| within(row) && if down { row.y > from + 0.01 } else { row.y < from - 0.01 })
+        .map(|row| row.y)
+        .min_by(|a, b| if down { a.total_cmp(b) } else { b.total_cmp(a) });
+      return match next {
+        Some(y) => self.hit(position.x, y),
+        None => caret,
+      };
+    }
     let row = if down {
       (position.row + 1).min(self.rows.len() - 1)
     } else {
@@ -522,9 +600,8 @@ impl DecoratedInputLayout {
       .iter()
       .filter(|part| part.range.start < range.end && part.range.end > range.start)
       .filter_map(|part| {
-        let row = self.rows.partition_point(|row| row.y <= part.y).saturating_sub(1);
         // Within the ink of its row: a space past the row's last glyph hangs there, and is not shown.
-        let (low, high, _) = (*ink.get(row)?)?;
+        let (low, high, _) = (*ink.get(part.row)?)?;
         let (left, right) = (part.body.0.max(low), part.body.1.min(high));
         (right > left).then_some((part.y, left, right))
       })
@@ -551,8 +628,7 @@ impl DecoratedInputLayout {
   /// a row, or of the line a caret stands in: in a row that a box made higher than its line the two differ, and
   /// the band is given from the one that was asked.
   pub(crate) fn selection_band(&self, y: f32) -> (f32, f32) {
-    let index = self.rows.partition_point(|row| row.y <= y + 0.01).saturating_sub(1);
-    let row = &self.rows[index];
+    let row = &self.rows[self.row_of(y)];
     let inside = y - row.y;
     let top = if inside > 0.01 && inside < row.height {
       row.band_top - inside
@@ -661,7 +737,7 @@ impl DecoratedInputLayout {
     // The spaces of a span that stand among the ink of their row are part of its box: a line under a link of
     // several words runs under the spaces between them.
     for part in self.intervals.iter().filter(|part| part.right > part.x) {
-      let row = self.rows.partition_point(|row| row.y <= part.y).saturating_sub(1);
+      let row = part.row;
       let (Some(span), Some(Some((low, high, _)))) = (span_of(part.range.start), ink.get(row)) else {
         continue;
       };
@@ -700,8 +776,7 @@ impl DecoratedInputLayout {
 
   /// How high the row is whose top is `y`.
   pub(crate) fn row_height(&self, y: f32) -> f32 {
-    let index = self.rows.partition_point(|row| row.y <= y + 0.01).saturating_sub(1);
-    self.rows.get(index).map_or(self.line_height, |row| row.height)
+    self.rows.get(self.row_of(y)).map_or(self.line_height, |row| row.height)
   }
 
   pub(crate) fn allocated_bytes(&self) -> usize {
@@ -722,6 +797,7 @@ impl DecoratedInputLayout {
       + self.objects.capacity() * size_of::<InputObjectBox>()
       + self.slots.capacity() * size_of::<InputSlot>()
       + self.intervals.capacity() * size_of::<ClusterInterval>()
+      + self.cells.capacity() * size_of::<InputCell>()
       + self.rows.capacity() * size_of::<InputRow>()
       + self.config.styles.capacity() * size_of::<TokenStyle>()
   }

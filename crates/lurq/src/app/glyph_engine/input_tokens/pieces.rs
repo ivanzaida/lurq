@@ -10,7 +10,10 @@ use std::{
 
 use cosmic_text::LineIter;
 
-use super::{DecoratedInputLayout, GlyphEngine, InputConfig, InputSlot, ParagraphFormat, ParagraphMark, TokenStyle};
+use super::{
+  DecoratedInputLayout, GlyphEngine, InputCell, InputConfig, InputSlot, NO_ROW, ParagraphFormat, ParagraphMark,
+  TokenStyle,
+};
 
 /// At most this many paragraphs, and this many bytes of them, are kept.
 const MAX_PARAGRAPHS: usize = 2048;
@@ -88,7 +91,25 @@ impl GlyphEngine {
     // and every fill, to be made as wide as the input once that is known.
     let (mut run_fill, mut run_bar, mut run_edge) = (None::<usize>, None::<usize>, None::<usize>);
     let mut fills = Vec::new();
-    for (index, (range, ending)) in paragraphs.into_iter().enumerate() {
+    // The paragraphs up to this one are laid out already: the cells of a row are laid out with its first.
+    let mut laid = 0;
+    // Where the table being laid out starts, and how wide its columns are.
+    let mut table = (0.0, 0.0);
+    for index in 0..paragraphs.len() {
+      if index < laid {
+        continue;
+      }
+      let (range, ending) = paragraphs[index].clone();
+      if output
+        .config
+        .paragraphs
+        .get(index)
+        .is_some_and(|format| format.cell.is_some() && !format.hidden)
+      {
+        (run_fill, run_bar, run_edge) = (None, None, None);
+        laid = index + self.append_table_row(output, &paragraphs, index, &mut table);
+        continue;
+      }
       let styles = &output.config.styles;
       while first_style < styles.len() && styles[first_style].range.end <= range.start {
         first_style += 1;
@@ -158,6 +179,7 @@ impl GlyphEngine {
           token: None,
           edge: None,
           check: false,
+          flat: (false, false),
           row: first_row,
         };
         match format.fill {
@@ -217,6 +239,7 @@ impl GlyphEngine {
               token: None,
               edge: Some(edge),
               check: false,
+              flat: (false, false),
               row: first_row,
             });
           }
@@ -289,6 +312,7 @@ impl GlyphEngine {
       token: None,
       edge: None,
       check: false,
+      flat: (false, false),
       row: first_row,
     };
     let mut fills = Vec::new();
@@ -355,6 +379,7 @@ impl GlyphEngine {
       token: None,
       edge: None,
       check: false,
+      flat: (false, false),
       row: first_row,
     };
     match &format.marker {
@@ -427,6 +452,7 @@ impl GlyphEngine {
         output.fragments.push(super::InputFragment {
           edge: (edge.0 > 0.0).then_some(*edge),
           check: true,
+          flat: (false, false),
           ..rect(x, y, *size, *size, fill, *radius)
         });
         if let Some((_, Some((style, glyph)))) = checked {
@@ -473,6 +499,179 @@ impl GlyphEngine {
     None
   }
 
+  /// Lays out the row of a table that starts with the paragraph `first`: its cells beside each other, each in
+  /// its column, the text of each laid out as a paragraph is in the width of its cell and placed in the middle of
+  /// the row's height; under them the fill of the row, over them the lines between the cells and under the row,
+  /// and with the table's last row its edge. `table` is where the table starts and how wide its columns are,
+  /// which its first row says. Gives back how many paragraphs the row took.
+  fn append_table_row(
+    &mut self,
+    output: &mut DecoratedInputLayout,
+    paragraphs: &[(std::ops::Range<usize>, cosmic_text::LineEnding)],
+    first: usize,
+    table: &mut (f32, f32),
+  ) -> usize {
+    let formats: Vec<ParagraphFormat> = {
+      let all = &output.config.paragraphs;
+      let columns = all[first].cell.as_ref().map_or(1, |cell| cell.columns.max(1));
+      let mut end = first + 1;
+      while end - first < columns
+        && end < paragraphs.len()
+        && all
+          .get(end)
+          .and_then(|format| format.cell.as_ref())
+          .is_some_and(|cell| cell.column == end - first)
+      {
+        end += 1;
+      }
+      all[first..end].to_vec()
+    };
+    let Some(look) = formats[0].cell.clone() else {
+      return 1;
+    };
+    let columns = look.columns.max(formats.len());
+    let source = output.config.source.clone();
+    let bounded = output.config.width.is_finite() && output.config.width < f32::MAX;
+    let padding = (look.padding.0.max(0.0), look.padding.1.max(0.0));
+    let shape = |engine: &mut Self, output: &DecoratedInputLayout, at: usize, format: &ParagraphFormat, width: f32| {
+      let range = paragraphs[at].0.clone();
+      let styles = &output.config.styles;
+      let from = styles.partition_point(|style| style.range.end <= range.start);
+      engine.paragraph_piece(InputConfig {
+        source: source[range.clone()].into(),
+        base: format.base.clone(),
+        styles: local_styles(&styles[from..], range),
+        width,
+        min_width: 0.0,
+        wrap: true,
+        paragraphs: Vec::new(),
+        exact_rows: true,
+      })
+    };
+    if look.first_row {
+      if first > 0 {
+        output.size.height += formats[0].gap_before.max(0.0);
+      }
+      let column = if bounded {
+        (output.config.width / columns as f32).max(look.min_width)
+      } else {
+        // An input as wide as its text: the columns are as wide as the widest cell of the table.
+        let all = output.config.paragraphs.clone();
+        let mut widest = 0.0_f32;
+        let mut at = first;
+        while let Some(format) = all
+          .get(at)
+          .filter(|format| format.cell.is_some() && at < paragraphs.len())
+        {
+          if at > first
+            && format
+              .cell
+              .as_ref()
+              .is_some_and(|cell| cell.first_row && cell.column == 0)
+          {
+            break;
+          }
+          widest = widest.max(shape(self, output, at, format, f32::MAX).size.width);
+          at += 1;
+        }
+        (widest + 2.0 * padding.0).max(look.min_width)
+      };
+      *table = (output.size.height, column.max(1.0));
+    }
+    let (table_top, column) = *table;
+    let inner = (column - 2.0 * padding.0).max(0.0);
+    let pieces: Vec<_> = formats
+      .iter()
+      .enumerate()
+      .map(|(at, format)| shape(self, output, first + at, format, if bounded { inner } else { f32::MAX }))
+      .collect();
+    let top = output.size.height;
+    let height = pieces.iter().map(|piece| piece.size.height).fold(0.0_f32, f32::max) + 2.0 * padding.1;
+    let width = column * columns as f32;
+    let rect = |x: f32, y: f32, width: f32, height: f32, color| super::InputFragment {
+      x,
+      y,
+      width,
+      height,
+      color,
+      radius: 0.0,
+      token: None,
+      edge: None,
+      check: false,
+      flat: (false, false),
+      row: NO_ROW,
+    };
+    if let Some(fill) = look.fill {
+      output.fragments.push(super::InputFragment {
+        radius: look.radius.max(0.0),
+        flat: (!look.first_row, !look.last_row),
+        ..rect(0.0, top, width, height, fill)
+      });
+    }
+    for (at, (format, piece)) in formats.iter().zip(&pieces).enumerate() {
+      let (range, ending) = paragraphs[first + at].clone();
+      let align = format.cell.as_ref().map_or(look.align, |cell| cell.align);
+      let (left, rows) = (column * at as f32, output.rows.len());
+      let piece_top = top + (height - piece.size.height) * 0.5;
+      output.append_piece_at(piece, range.start, left + padding.0, piece_top);
+      let last = output.rows.len().saturating_sub(1);
+      for (index, row) in output.rows.iter_mut().enumerate().skip(rows) {
+        row.room = Some((inner, align));
+        row.reach = Some([
+          left,
+          left + column,
+          if index == rows { top } else { row.y },
+          if index == last {
+            top + height
+          } else {
+            row.y + row.height
+          },
+        ]);
+      }
+      output.cells.push(InputCell {
+        range: range.clone(),
+        x: left,
+        y: top,
+        width: column,
+        height,
+      });
+      let ending = ending.as_str().len();
+      if ending > 0 {
+        output.append_ending(range.end..range.end + ending);
+      }
+    }
+    if let Some((thickness, color)) = look.line.filter(|(thickness, _)| *thickness > 0.0) {
+      for at in 1..columns {
+        output
+          .fragments
+          .push(rect(column * at as f32 - thickness, top, thickness, height, color));
+      }
+      if !look.last_row {
+        output
+          .fragments
+          .push(rect(0.0, top + height - thickness, width, thickness, color));
+      }
+    }
+    output.size.height = top + height;
+    output.size.width = output.size.width.max(width);
+    if look.last_row
+      && let Some(edge) = look.line.filter(|(thickness, _)| *thickness > 0.0)
+    {
+      output.fragments.push(super::InputFragment {
+        radius: look.radius.max(0.0),
+        edge: Some(edge),
+        ..rect(
+          0.0,
+          table_top,
+          width,
+          top + height - table_top,
+          crate::node::color::Color::new(0, 0, 0, 0),
+        )
+      });
+    }
+    formats.len()
+  }
+
   fn paragraph_piece(&mut self, config: InputConfig) -> Arc<DecoratedInputLayout> {
     let key = piece_key(&config);
     if let Some(piece) = self.input_cache.paragraphs.find(key, &config) {
@@ -499,7 +698,15 @@ impl DecoratedInputLayout {
   /// Places a paragraph laid out on its own below the rows so far, its
   /// source starting at byte `offset`, its rows kept `indent` from the start.
   fn append_piece(&mut self, piece: &Self, offset: usize, indent: f32) {
-    let (top, first_row) = (self.size.height, self.rows.len());
+    self.append_piece_at(piece, offset, indent, self.size.height);
+    self.size.width = self.size.width.max(piece.size.width + indent);
+    self.size.height += piece.size.height;
+  }
+
+  /// Places a paragraph laid out on its own with its top at `top`, its source starting at byte `offset`, its
+  /// rows kept `indent` from the start. The layout is no higher or wider for it: what places it says so.
+  fn append_piece_at(&mut self, piece: &Self, offset: usize, indent: f32, top: f32) {
+    let first_row = self.rows.len();
     self.glyphs.extend(piece.glyphs.iter().map(|glyph| {
       let mut layout = glyph.glyph.clone();
       layout.start += offset;
@@ -540,6 +747,7 @@ impl DecoratedInputLayout {
         x: part.x,
         right: part.right,
         y: part.y + top,
+        row: part.row + first_row,
         body: part.body,
       }));
     self.rows.extend(piece.rows.iter().map(|row| super::InputRow {
@@ -549,8 +757,6 @@ impl DecoratedInputLayout {
       indent,
       ..*row
     }));
-    self.size.width = self.size.width.max(piece.size.width + indent);
-    self.size.height += piece.size.height;
     self.line_height = self.line_height.max(piece.line_height);
   }
 }

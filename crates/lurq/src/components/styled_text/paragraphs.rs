@@ -50,11 +50,58 @@ pub enum ParagraphKind {
   /// it. At the start of the text it is body text. `spaces` where the break is written as two spaces, not `\`
   /// ([`ParagraphKind::line`]): it is written back as it was read.
   Line { spaces: bool },
+  /// A cell of a table. `column` is its place in its row, from 0: the cell at 0 starts a row. `header` is
+  /// whether it is a cell of the table's first row, its head, and `align` how the text of its column is aligned.
+  /// A table is a run of cells one after another: its head, then its rows, each as many cells as the head has.
+  /// The input keeps them so ([`ParagraphKind::cell`]): whatever an edit leaves, the cells after the head are
+  /// counted into rows of the head's length, in its columns' alignments. Written as a table of Markdown.
+  Cell { column: u8, header: bool, align: CellAlign },
+}
+
+/// How the text of a table's column is aligned: what the line under a Markdown table's head says of it (`---`,
+/// `:--`, `:-:`, `--:`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum CellAlign {
+  /// Nothing said: at the start, as the text around the table is.
+  #[default]
+  Start,
+  Left,
+  Center,
+  Right,
 }
 
 impl ParagraphKind {
   /// How deep a list goes in a styled input: an item is at most this many lists in.
   pub const MAX_DEPTH: u8 = 8;
+
+  /// How many columns a table has at most in a styled input.
+  pub const MAX_COLUMNS: u8 = 64;
+
+  /// A cell of a table at `column` of its row, of the head or of a row under it, its text at the start.
+  pub const fn cell(column: u8, header: bool) -> Self {
+    Self::Cell {
+      column,
+      header,
+      align: CellAlign::Start,
+    }
+  }
+
+  /// Whether this is a cell of a table.
+  pub fn is_cell(self) -> bool {
+    matches!(self, Self::Cell { .. })
+  }
+
+  /// Whether this is the cell that starts a table: the first of its head.
+  pub fn starts_table(self) -> bool {
+    matches!(
+      self,
+      Self::Cell {
+        column: 0,
+        header: true,
+        ..
+      }
+    )
+  }
 
   /// An item of the outermost bulleted list.
   pub const fn bullet() -> Self {
@@ -134,6 +181,11 @@ impl ParagraphKind {
   pub(crate) fn canonical(self) -> Self {
     match self {
       Self::Heading(level) => Self::Heading(level.clamp(1, 6)),
+      Self::Cell { column, header, align } => Self::Cell {
+        column: column.min(Self::MAX_COLUMNS - 1),
+        header,
+        align,
+      },
       kind if kind.depth() > Self::MAX_DEPTH => kind.with_depth(Self::MAX_DEPTH),
       kind => kind,
     }
@@ -146,6 +198,8 @@ impl ParagraphKind {
   pub fn continues(self, other: Self) -> bool {
     match (self.canonical(), other.canonical()) {
       (Self::Line { .. }, _) => true,
+      // The cells of a table are one run; the first cell of a head starts another table.
+      (kind, Self::Cell { .. }) if kind.is_cell() => !kind.starts_table(),
       (kind, other) if kind.is_item() && other.is_item() && (kind.depth() > 0 || other.depth() > 0) => true,
       (Self::Checklist { .. }, Self::Checklist { .. }) | (Self::Ordered { .. }, Self::Ordered { .. }) => true,
       (kind, other) => kind == other,
@@ -160,6 +214,7 @@ impl ParagraphKind {
       | (Self::Ordered { .. }, Self::Ordered { .. })
       | (Self::Checklist { .. }, Self::Checklist { .. })
       | (Self::Code { .. }, Self::Code { .. })
+      | (Self::Cell { .. }, Self::Cell { .. })
       | (Self::Line { .. }, Self::Line { .. }) => true,
       (kind, other) => kind == other,
     }
@@ -539,6 +594,19 @@ pub struct ParagraphStyles {
   /// Items of a checklist that are checked, in place of `checklist`: `None` draws them as the others.
   pub checked: Option<ParagraphStyle>,
   pub divider: ParagraphStyle,
+  /// The cells of a table: their type, the room round their text (`indent` before and after it, `padding_top`
+  /// above and under it) and the fill of their rows (`background`). What it says of the table: the lines
+  /// between the cells and the rows, and round the table (`edge`), and the radius of the table's corners
+  /// (`background_radius`).
+  pub cell: ParagraphStyle,
+  /// The cells of a table's head, in place of `cell`: their type, the room round their text and the fill of the
+  /// head. `None` draws them as the others.
+  pub header_cell: Option<ParagraphStyle>,
+  /// The fill of every other row under a table's head, the second first, in place of the cells' own.
+  pub stripe: Option<TextColor>,
+  /// The least a column of a table is wide, in logical pixels. The columns of a table are of one width and fill
+  /// the input's; a table of more columns than there is room for is wider than the input.
+  pub column_min_width: f32,
 }
 
 impl ParagraphStyles {
@@ -549,6 +617,18 @@ impl ParagraphStyles {
   /// The room between two paragraphs.
   pub fn gap(mut self, gap: f32) -> Self {
     self.gap = gap;
+    self
+  }
+
+  /// The fill of every other row under a table's head.
+  pub fn stripe(mut self, stripe: impl Into<TextColor>) -> Self {
+    self.stripe = Some(stripe.into());
+    self
+  }
+
+  /// The least a column of a table is wide.
+  pub fn column_min_width(mut self, width: f32) -> Self {
+    self.column_min_width = width;
     self
   }
 
@@ -564,6 +644,8 @@ impl ParagraphStyles {
       ParagraphKind::Checklist { checked: false, .. } => self.checklist = style,
       ParagraphKind::Checklist { checked: true, .. } => self.checked = Some(style),
       ParagraphKind::Divider => self.divider = style,
+      ParagraphKind::Cell { header: false, .. } => self.cell = style,
+      ParagraphKind::Cell { header: true, .. } => self.header_cell = Some(style),
       // A line is drawn as the paragraph it goes on.
       ParagraphKind::Line { .. } => {}
     }
@@ -582,6 +664,8 @@ impl ParagraphStyles {
       ParagraphKind::Checklist { checked: false, .. } => &self.checklist,
       ParagraphKind::Checklist { checked: true, .. } => self.checked.as_ref().unwrap_or(&self.checklist),
       ParagraphKind::Divider => &self.divider,
+      ParagraphKind::Cell { header: false, .. } => &self.cell,
+      ParagraphKind::Cell { header: true, .. } => self.header_cell.as_ref().unwrap_or(&self.cell),
       // A line by itself, at the start of the text, is body text.
       ParagraphKind::Line { .. } => &self.body,
     }
@@ -614,7 +698,65 @@ pub(crate) fn normalize_kinds(mut kinds: Vec<ParagraphKind>, count: usize) -> Ve
   for kind in &mut kinds {
     *kind = kind.canonical();
   }
+  normalize_tables(&mut kinds);
   kinds
+}
+
+/// Makes the cells among `kinds` the tables they are, whatever an edit left of them: the cells of a run from its
+/// first to the last that is of the head (`header`, and not at column 0 after the first) are the table's head,
+/// numbered from 0; the cells after them are its rows, as many cells a row as the head has, each in the alignment
+/// of its column. A cell of a head at column 0 starts another table.
+fn normalize_tables(kinds: &mut [ParagraphKind]) {
+  let align_of = |kind: ParagraphKind| match kind {
+    ParagraphKind::Cell { align, .. } => align,
+    _ => CellAlign::Start,
+  };
+  // A cell is one paragraph: a line that would go on it is body text.
+  for index in 1..kinds.len() {
+    if kinds[index].is_line() && kinds[index - 1].is_cell() {
+      kinds[index] = ParagraphKind::Body;
+    }
+  }
+  let mut index = 0;
+  while index < kinds.len() {
+    if !kinds[index].is_cell() {
+      index += 1;
+      continue;
+    }
+    let start = index;
+    let mut columns = 1;
+    while columns < usize::from(ParagraphKind::MAX_COLUMNS)
+      && matches!(
+        kinds.get(start + columns),
+        Some(ParagraphKind::Cell { header: true, column, .. }) if *column != 0
+      )
+    {
+      columns += 1;
+    }
+    let aligns: Vec<CellAlign> = kinds[start..start + columns]
+      .iter()
+      .map(|kind| align_of(*kind))
+      .collect();
+    for (column, align) in aligns.iter().enumerate() {
+      kinds[start + column] = ParagraphKind::Cell {
+        column: column as u8,
+        header: true,
+        align: *align,
+      };
+    }
+    let mut at = start + columns;
+    let mut place = 0;
+    while at < kinds.len() && kinds[at].is_cell() && !kinds[at].starts_table() {
+      kinds[at] = ParagraphKind::Cell {
+        column: (place % columns) as u8,
+        header: false,
+        align: aligns[place % columns],
+      };
+      place += 1;
+      at += 1;
+    }
+    index = at;
+  }
 }
 
 /// The kinds after an edit that replaced the bytes `replaced` of the text
