@@ -34,13 +34,13 @@ pub(crate) struct InputBlock {
 pub(crate) type BuiltBlock = (InputBlock, Option<crate::node::Element>, Option<crate::node::Element>);
 
 impl InputBlock {
-  /// Whether the run is still there among paragraphs of `kinds`: all of its paragraphs, each a line of code. An
-  /// edit the input was not built again after may have moved it.
+  /// Whether the run is still there among paragraphs of `kinds`: all of its paragraphs, each a line of code or of math.
+  /// An edit the input was not built again after may have moved it.
   pub(crate) fn holds(&self, kinds: &[super::ParagraphKind]) -> bool {
     !self.paragraphs.is_empty()
       && kinds
         .get(self.paragraphs.clone())
-        .is_some_and(|run| run.iter().all(|kind| kind.is_code()))
+        .is_some_and(|run| run.iter().all(|kind| kind.is_code() || kind.is_math()))
   }
 
   /// Whether the paragraph at `index` is one the run does not show.

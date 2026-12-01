@@ -35,11 +35,12 @@ use crate::{
     theme::{BorderSize, IconSize, OpacityLevel, PaletteColor, RadiusSize, ShadowStyle, Theme, TypographyStyle},
   },
   components::{
-    BuiltBlock, Column, HeaderLabel, InlineObject, InlineObjectKind, InputBlock, InputLinks, LinkAside, LinkClick,
-    LinkPresenter, LinkTooltip, LinkTooltips, LinkTooltipsProps, MarkPresence, MarkdownCode, MarkdownCodeBlocks,
-    MarkdownLink, MarkdownLinkPresentation, NoteKind, ParagraphHeader, ParagraphKind, ParagraphMarker, ParagraphStyle,
-    ParagraphStyles, Popup, RichText, Row, SelectionStyle, StyledChange, StyledSpan, StyledText, TableChange,
-    TablePlace, TextHighlight, TextInput, TextInputController, TextMark, TooltipHover, styled_text::TableStep,
+    BuiltBlock, Column, Container, HeaderLabel, InlineObject, InlineObjectKind, InputBlock, InputLinks, LinkAside,
+    LinkClick, LinkPresenter, LinkTooltip, LinkTooltips, LinkTooltipsProps, MarkPresence, MarkdownCode,
+    MarkdownCodeBlocks, MarkdownLink, MarkdownLinkPresentation, NoteKind, ParagraphHeader, ParagraphKind,
+    ParagraphMarker, ParagraphStyle, ParagraphStyles, Popup, RichText, Row, SelectionStyle, StyledChange, StyledSpan,
+    StyledText, TableChange, TablePlace, TextHighlight, TextInput, TextInputController, TextMark, TooltipHover,
+    styled_text::TableStep,
   },
   core::{ElementRef, Signal},
   layout::{Alignment, layout_kind::Justify, text_style::FontWeight},
@@ -473,8 +474,18 @@ impl RichTextController {
     done
   }
 
+  /// Makes every paragraph the selection touches a `kind` in the blocks it stands in: a paragraph of a quote
+  /// made an item is an item of a list in the quote ([`ParagraphKind::with_leaf`]).
+  pub fn set_paragraph_leaves(&self, kind: ParagraphKind) -> bool {
+    let done = self.input.set_paragraph_leaves(kind).unwrap_or(false);
+    self.redraw();
+    done
+  }
+
   /// Makes the paragraphs the selection touches a `kind`, or body text again where they all are one already:
-  /// what the tool of a list or a quote does. Items of a checklist are one, checked or not.
+  /// what the tool of a list or a quote does. Items of a checklist are one, checked or not. A kind that is no
+  /// block (an item, a heading, a line of code) is made in the blocks the paragraphs stand in, and taken away
+  /// in them: an item of a list in a quote is a paragraph of the quote again.
   pub fn toggle_paragraphs(&self, kind: ParagraphKind) -> bool {
     let all = self
       .input
@@ -482,6 +493,9 @@ impl RichTextController {
       .ok()
       .flatten()
       .is_some_and(|kinds| kinds.iter().all(|held| held.is_like(kind)));
+    if kind.containers().is_empty() {
+      return self.set_paragraph_leaves(if all { ParagraphKind::Body } else { kind });
+    }
     self.set_paragraphs(if all { ParagraphKind::Body } else { kind })
   }
 
@@ -574,7 +588,7 @@ impl RichTextController {
       .caret_paragraph()
       .ok()
       .flatten()
-      .is_some_and(|(kind, _)| kind.is_code());
+      .is_some_and(|(kind, _)| kind.is_verbatim());
     let done = !in_code && self.input.insert_object(object).unwrap_or(false);
     self.redraw();
     done
@@ -1470,7 +1484,7 @@ fn offering(kept: &Kept, triggers: &[LinkTrigger]) -> (Option<PendingTrigger>, V
       .caret_paragraph()
       .ok()
       .flatten()
-      .is_some_and(|(kind, _)| kind.is_code())
+      .is_some_and(|(kind, _)| kind.is_verbatim())
   };
   let pending = caret.filter(|_| !triggers.is_empty() && !in_code()).and_then(|caret| {
     kept.text.with_untracked(|text| {
@@ -1698,8 +1712,8 @@ impl RichTextFormat {
   /// The style the control of a paragraph's style shows: the level of a heading every paragraph is, 9 for a
   /// block of code, and 0 for anything else.
   fn style(&self) -> u8 {
-    match self.paragraphs.first() {
-      Some(ParagraphKind::Heading(level)) if self.all(ParagraphKind::Heading(*level)) => (*level).min(3),
+    match self.paragraphs.first().map(|kind| kind.leaf()) {
+      Some(ParagraphKind::Heading(level)) if self.all(ParagraphKind::Heading(level)) => level.min(3),
       Some(ParagraphKind::Code { .. }) if self.all(ParagraphKind::Code { language: None }) => CODE_STYLE,
       _ => 0,
     }
@@ -2294,6 +2308,7 @@ impl RichTextEditorView {
       }
     };
     let across = |over: &PartStyle| room(over.padding_start.as_ref().or(over.padding_x.as_ref()));
+    let across_end = |over: &PartStyle| room(over.padding_end.as_ref().or(over.padding_x.as_ref()));
     let (above, under) = (
       |over: &PartStyle| room(over.padding_top.as_ref().or(over.padding_y.as_ref())),
       |over: &PartStyle| room(over.padding_bottom.as_ref().or(over.padding_y.as_ref())),
@@ -2332,6 +2347,7 @@ impl RichTextEditorView {
       }
       let style = in_document(style, &over)
         .indent(across(&over))
+        .indent_end(across_end(&over))
         .padding_y(0.0, under(&over))
         .background(TextColor::Palette(variant.tint()), corner(&over))
         .marker(ParagraphMarker::Bar {
@@ -2361,6 +2377,8 @@ impl RichTextEditorView {
       Some(fill) => summary.background(fill, corner(&details)),
       None => summary,
     };
+    // The corners of the block's edge, whatever fill its summary has.
+    summary.background_radius = corner(&details);
     if let (Some(open), Some(closed)) = (theme.icon(icons::CHEVRON_DOWN), theme.icon(icons::CHEVRON_RIGHT)) {
       summary = summary.marker(ParagraphMarker::Fold {
         size: chevron,
@@ -2373,6 +2391,7 @@ impl RichTextEditorView {
     let (detail, detail_part) = kind(RichTextEditorPart::DetailsContent);
     let detail = in_document(detail, &detail_part)
       .indent(across(&detail_part))
+      .indent_end(across_end(&detail_part))
       .padding_y(above(&detail_part), under(&detail_part));
     // A footnote: its label in the mark's type and color, before its text.
     let footnote_mark = self.part(RichTextEditorPart::FootnoteMark).rest();
@@ -2484,18 +2503,19 @@ impl RichTextEditorView {
     let mut first = 0;
     while first < ranges.len() {
       let kind = kind_at(first);
-      if !kind.is_code() {
+      if !kind.is_code() && !kind.is_math() {
         first += 1;
         continue;
       }
-      // The run: the lines of code that follow one another in one language.
+      // The run: the lines of code that follow one another in one language, in the same blocks.
       let mut end = first + 1;
-      while end < ranges.len() && kind_at(end).is_code() && kind_at(end).continues(kind_at(end - 1)) {
+      while end < ranges.len() && kind_at(end) == kind {
         end += 1;
       }
       let ordinal = runs.len();
       let code = &text[ranges[first].start..ranges[end - 1].end];
-      let language = kind.language();
+      // A block of math is a block of code named `math`, as a document draws it.
+      let language = if kind.is_math() { Some("math") } else { kind.language() };
       let mut block = CodeBlock::new(code);
       if let Some(language) = language {
         block = block.language(language);
@@ -2764,7 +2784,7 @@ impl RichTextEditorView {
         .selected_paragraphs()
         .ok()
         .flatten()
-        .is_some_and(|kinds| kinds.first().is_some_and(|kind| kind.is_code()));
+        .is_some_and(|kinds| kinds.first().is_some_and(|kind| kind.is_verbatim()));
       if in_code {
         return;
       }
@@ -3300,19 +3320,14 @@ fn enter_key(kept: &Kept, shortcuts: bool) -> bool {
   let Some((kind, range, caret)) = caret_paragraph(input) else {
     return false;
   };
-  match kind {
+  // What the paragraph is in the blocks it stands in: the keys are the same in a quote as out of one.
+  match kind.leaf() {
     // An empty item of a list in a list goes out to the list it is in.
-    kind if kind.is_item() && kind.depth() > 0 && range.is_empty() => input.indent_items(false).unwrap_or(false),
-    // An empty paragraph of a quote, of a note or of what a `<details>` block holds ends it.
-    kind
-      if (kind.is_item()
-        || matches!(
-          kind,
-          ParagraphKind::Quote | ParagraphKind::Note(_) | ParagraphKind::Detail
-        ))
-        && range.is_empty() =>
-    {
-      input.set_paragraphs(ParagraphKind::Body).unwrap_or(false)
+    leaf if leaf.is_item() && leaf.depth() > 0 && range.is_empty() => input.indent_items(false).unwrap_or(false),
+    // An empty item ends its list, and an empty paragraph of a quote, of a note, of what a `<details>` block or
+    // an item holds leaves it: the innermost of the blocks it stands in.
+    leaf if range.is_empty() && (leaf.is_item() || leaf == ParagraphKind::Body && kind != ParagraphKind::Body) => {
+      input.set_paragraphs(kind.outer()).unwrap_or(false)
     }
     // After a line break, Enter starts a paragraph of what the line goes on: the next item of a list.
     ParagraphKind::Line { .. } => {
@@ -3328,17 +3343,17 @@ fn enter_key(kept: &Kept, shortcuts: bool) -> bool {
           .unwrap_or_default()
       });
       input.replace_selection("\n").unwrap_or(false) && {
-        let _ = input.set_paragraphs(match owner {
-          ParagraphKind::Checklist { depth, .. } => ParagraphKind::Checklist { checked: false, depth },
-          ParagraphKind::Heading(_) | ParagraphKind::Divider => ParagraphKind::Body,
-          owner => owner,
+        let _ = input.set_paragraphs(match owner.leaf() {
+          ParagraphKind::Checklist { depth, .. } => owner.with_leaf(ParagraphKind::Checklist { checked: false, depth }),
+          ParagraphKind::Heading(_) | ParagraphKind::Divider => owner.with_leaf(ParagraphKind::Body),
+          _ => owner,
         });
         true
       }
     }
     ParagraphKind::Heading(_) if caret == range.end && !range.is_empty() => {
       input.replace_selection("\n").unwrap_or(false) && {
-        let _ = input.set_paragraphs(ParagraphKind::Body);
+        let _ = input.set_paragraphs(kind.with_leaf(ParagraphKind::Body));
         true
       }
     }
@@ -3352,7 +3367,7 @@ fn enter_key(kept: &Kept, shortcuts: bool) -> bool {
     ParagraphKind::Body if shortcuts => match fence(kept, &range) {
       Some(language) => {
         input.select(range.start, range.end).is_ok() && input.replace_selection("").unwrap_or(false) && {
-          let _ = input.set_paragraphs(ParagraphKind::code(Some(&language)));
+          let _ = input.set_paragraphs(kind.with_leaf(ParagraphKind::code(Some(&language))));
           true
         }
       }
@@ -3375,15 +3390,16 @@ fn fence(kept: &Kept, range: &std::ops::Range<usize>) -> Option<String> {
 }
 
 /// Backspace at the start of an item of a list in a list takes it out to the list it is in, and at the start of
-/// anything else but a paragraph of body text or a line after a line break (which it joins to its paragraph) makes
-/// it body text.
+/// anything else but a paragraph of body text or a line after a line break (which it joins to its paragraph) takes
+/// it out of the innermost of what it is in ([`ParagraphKind::outer`]): an item, a heading, a line of code is body
+/// text where it stands, and body text in a quote stands out of the quote.
 fn backspace_key(editor: &RichTextController) -> bool {
   match caret_paragraph(&editor.input) {
     Some((kind, range, caret)) if kind.is_item() && kind.depth() > 0 && caret == range.start => {
       editor.input.indent_items(false).unwrap_or(false)
     }
     Some((kind, range, caret)) if kind != ParagraphKind::Body && !kind.is_line() && caret == range.start => {
-      editor.input.set_paragraphs(ParagraphKind::Body).unwrap_or(false)
+      editor.input.set_paragraphs(kind.outer()).unwrap_or(false)
     }
     _ => false,
   }
@@ -3420,7 +3436,7 @@ fn line_break_key(editor: &RichTextController) -> bool {
   if kind.is_cell() {
     return true;
   }
-  if kind.is_code() || matches!(kind, ParagraphKind::Heading(_) | ParagraphKind::Divider) {
+  if kind.is_verbatim() || matches!(kind.leaf(), ParagraphKind::Heading(_) | ParagraphKind::Divider) {
     return false;
   }
   editor.input.replace_selection("\n").unwrap_or(false) && {
@@ -3472,21 +3488,38 @@ fn block_shortcut(kept: &Kept) -> bool {
   let typed = kept
     .text
     .with_untracked(|text| text.get(range.start..caret).map(str::to_owned));
+  // What the paragraph is in the blocks it stands in: a mark typed in a quote makes a block of the quote.
+  let leaf = held.leaf();
+  let mut blocks = held.containers();
+  let quoted = leaf == ParagraphKind::Body && blocks.last() == Some(&Container::Quote);
   let note = typed
     .as_deref()
-    .filter(|_| held == ParagraphKind::Quote)
+    .filter(|_| quoted)
     .and_then(|typed| typed.strip_prefix("[!")?.strip_suffix(']'))
-    .and_then(NoteKind::of_word)
-    .map(ParagraphKind::Note);
-  let Some(kind) = note.or_else(|| typed.as_deref().and_then(block_of)) else {
-    return false;
+    .and_then(NoteKind::of_word);
+  let made = match note {
+    // The quote it is in is the note.
+    Some(sort) => {
+      blocks.pop();
+      blocks.push(Container::Note(sort));
+      ParagraphKind::within(&blocks, ParagraphKind::Body)
+    }
+    None => {
+      let Some(kind) = typed.as_deref().and_then(block_of) else {
+        return false;
+      };
+      match (leaf, kind) {
+        (ParagraphKind::Body, kind) => held.with_leaf(kind),
+        // `[ ]` at the start of an item makes it one of a checklist, as deep as it is.
+        (ParagraphKind::Bullet { depth }, ParagraphKind::Checklist { checked, .. }) => {
+          held.with_leaf(ParagraphKind::Checklist { checked, depth })
+        }
+        _ => return false,
+      }
+    }
   };
-  let checklist = matches!(kind, ParagraphKind::Checklist { .. });
-  if !(held == ParagraphKind::Body || matches!(held, ParagraphKind::Bullet { .. }) && checklist || note.is_some()) {
-    return false;
-  }
   input.select(range.start, caret).is_ok() && input.replace_selection("").unwrap_or(false) && {
-    let _ = input.set_paragraphs(kind);
+    let _ = input.set_paragraphs(made);
     true
   }
 }
@@ -3525,7 +3558,7 @@ fn footnote_shortcut(kept: &Kept) -> bool {
   let Some((kind, range, caret)) = caret_paragraph(input) else {
     return false;
   };
-  if kind.is_code() {
+  if kind.is_verbatim() {
     return false;
   }
   let Some(open) = kept.text.with_untracked(|text| {
@@ -3554,7 +3587,7 @@ fn mark_shortcut(kept: &Kept, key: &str) -> bool {
   let Some((kind, range, caret)) = caret_paragraph(input) else {
     return false;
   };
-  if kind.is_code() {
+  if kind.is_verbatim() {
     return false;
   }
   let Some(typed) = kept

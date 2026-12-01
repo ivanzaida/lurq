@@ -24,9 +24,10 @@ pub use objects::{InlineObject, InlineObjectKind, OBJECT_CHARACTER};
 pub(crate) use objects::{normalize_objects, place_objects, slice_objects, splice_objects, text_with_labels};
 pub(crate) use ops::{insertion_style, normalize, restyle, slice, splice, style_at, summarize};
 pub use paragraphs::{
-  CellAlign, HeaderLabel, NoteKind, ParagraphHeader, ParagraphKind, ParagraphMarker, ParagraphStyle, ParagraphStyles,
+  CellAlign, Container, HeaderLabel, Nest, NoteKind, ParagraphHeader, ParagraphKind, ParagraphMarker, ParagraphStyle,
+  ParagraphStyles,
 };
-pub(crate) use paragraphs::{normalize_kinds, paragraph_of, paragraph_ranges, place_kinds, splice_kinds};
+pub(crate) use paragraphs::{Placed, normalize_kinds, paragraph_of, paragraph_ranges, place_kinds, splice_kinds};
 pub use rich_text::RichText;
 pub(crate) use tables::{
   TableCaret, TablePlan, TableStep, change_table, insert_table, keep_tables, step_in_table, table_at,

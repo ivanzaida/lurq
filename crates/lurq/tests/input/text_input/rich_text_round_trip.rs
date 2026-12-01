@@ -139,22 +139,20 @@ fn code_taken_away_takes_its_form_with_it() {
 
 #[test]
 fn a_block_the_editor_cannot_hold_is_kept_as_written_among_the_text_it_edits() {
-  // A note that holds a list: a note the editor edits holds paragraphs alone.
-  let source = "Intro\n\n> [!WARNING]\n> Careful here.\n>\n> - with this\n\nOutro";
+  // Two quotes one after the other: the editor would write them as one.
+  let source = "Intro\n\n> Careful here.\n\n> And here.\n\nOutro";
   let document = read(source);
-  assert_eq!(document.paragraphs, [Body, Body, Body]);
-  assert!(kept_as_written(
-    &document,
-    "> [!WARNING]\n> Careful here.\n>\n> - with this"
-  ));
+  assert_eq!(document.paragraphs, [Body, Body, Quote, Body]);
+  assert!(kept_as_written(&document, "> Careful here."));
   assert_eq!(document.to_markdown(), source);
 }
 
 #[test]
 fn a_kept_block_keeps_the_definitions_of_its_links() {
-  let source = "- one [x][r]\n\n  more of one\n\n[r]: https://r.s";
+  let source = "> one [x][r]\n\n> another quote\n\n[r]: https://r.s";
   let document = read(source);
   assert_eq!(document.objects.len(), 1);
+  assert!(document.to_markdown().contains("[r]: https://r.s"));
 }
 
 #[test]
@@ -265,7 +263,7 @@ fn a_definition_a_link_uses_is_not_kept_beside_it() {
   let document = read("see [x][r]\n\n[r]: https://x.y");
   assert!(document.objects.is_empty(), "{:?}", document.objects);
   // A block kept as written that uses one carries it, once, save after save, beside one no link uses.
-  let source = "> [!NOTE]\n> see [x][r]\n>\n> - and this\n\n[r]: https://x.y\n[u]: https://u.v";
+  let source = "> see [x][r]\n\n> and this\n\n[r]: https://x.y\n[u]: https://u.v";
   let once = read(source).to_markdown();
   let twice = read(&once).to_markdown();
   assert_eq!(once, twice);

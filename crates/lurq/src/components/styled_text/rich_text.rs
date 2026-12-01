@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use super::{
-  CellAlign, CodeForm, InlineObject, InlineObjectKind, NoteKind, OBJECT_CHARACTER, ParagraphKind, SpanStyle,
-  StyledSpan, StyledText, WikiLink, normalize, normalize_kinds, normalize_objects, paragraph_ranges, slice_objects,
-  text_with_labels,
+  CellAlign, CodeForm, Container, InlineObject, InlineObjectKind, NoteKind, OBJECT_CHARACTER, ParagraphKind, Placed,
+  SpanStyle, StyledSpan, StyledText, WikiLink, normalize, normalize_kinds, normalize_objects, paragraph_ranges,
+  slice_objects, text_with_labels,
 };
 use crate::{
   app::component::{DevtoolsFormatter, DevtoolsInspectable},
@@ -147,17 +147,22 @@ impl RichText {
   /// reference to a footnote and `<br>` are code that is written back as it is
   /// ([`CodeForm::Source`]).
   ///
-  /// A block the input cannot hold so that [`Self::to_markdown`] writes it
-  /// back as the same block is kept as it is written, an object of its own
-  /// paragraph ([`InlineObjectKind::Markdown`]) that the editor draws as a
-  /// document does and does not take apart: a block of HTML, an item of
-  /// several blocks, a heading in an item, a quote, a note (`> [!WARNING]`)
-  /// or a `<details>` block that holds more than paragraphs, a footnote of
-  /// several paragraphs, a block of math. A table, a note, a `<details>`
-  /// block and a footnote are read into paragraphs of their kinds
-  /// ([`ParagraphKind::Cell`], [`ParagraphKind::Note`],
-  /// [`ParagraphKind::Summary`], [`ParagraphKind::Footnote`]). What the
-  /// document says is read back from what it writes ([`Self::keeps`]).
+  /// A table, a note (`> [!WARNING]`), a `<details>` block and a footnote
+  /// are read into paragraphs of their kinds ([`ParagraphKind::Cell`],
+  /// [`ParagraphKind::Note`], [`ParagraphKind::Summary`],
+  /// [`ParagraphKind::Footnote`]), a block of math and a block of HTML into
+  /// their lines ([`ParagraphKind::Math`], [`ParagraphKind::Html`]). A block
+  /// in a block is paragraphs that say the blocks they stand in
+  /// ([`ParagraphKind::Within`]): a list in a quote, code in a note, what an
+  /// item holds besides its first paragraph.
+  ///
+  /// A block that [`Self::to_markdown`] would not write back as the same
+  /// block is kept as it is written, an object of its own paragraph
+  /// ([`InlineObjectKind::Markdown`]) that the editor draws as a document
+  /// does and does not take apart: two quotes one after the other, which
+  /// would be written as one, a heading that is the first thing in an item,
+  /// the definition of a link no link uses. What the document says is read
+  /// back from what it writes ([`Self::keeps`]).
   pub fn from_markdown(source: &str) -> Self {
     Self::read(source, None)
   }
@@ -237,7 +242,7 @@ impl RichText {
           wiki_title,
           ..Reader::default()
         };
-        reader.block(block, ParagraphKind::Body);
+        reader.block(block, &[], None);
         remember_table(reader.finish().to_markdown(), source[range.clone()].trim_end());
       }
     }
@@ -279,7 +284,7 @@ impl RichText {
             .filter(|(at, _)| range.is_none_or(|range| range.contains(at)))
             .map(|(_, spaces)| *spaces)
             .collect();
-          reader.block(block, ParagraphKind::Body);
+          reader.block(block, &[], None);
         }
       }
     }
@@ -355,104 +360,244 @@ impl RichText {
       .into_iter()
       .map(|range| slice_objects(&self.objects, range))
       .collect();
+    // Each paragraph as the blocks round it see it: a line stands where the paragraph it goes on does.
+    let mut placed: Vec<Placed> = Vec::with_capacity(blocks.len());
+    for (kind, _) in &blocks {
+      let at = match (kind.is_line(), placed.last()) {
+        (true, Some(owner)) => Placed {
+          path: owner.path.clone(),
+          leaf: *kind,
+        },
+        (true, None) => ParagraphKind::Body.placed(),
+        (false, _) => kind.placed(),
+      };
+      placed.push(at);
+    }
+    Written {
+      blocks: &blocks,
+      objects: &objects,
+      placed: &placed,
+    }
+    .write(0..blocks.len(), 0)
+  }
+}
+
+/// What stands before a paragraph among those written at one depth of blocks.
+#[derive(Clone, Copy, PartialEq)]
+enum Before {
+  /// A paragraph that is no block: what it is.
+  Leaf(ParagraphKind),
+  /// A block: a quote, a note, a `<details>` block, a footnote, a table.
+  Block,
+  /// What an item of a list holds besides its first paragraph.
+  Held,
+}
+
+/// The paragraphs of a document being written as Markdown.
+struct Written<'a> {
+  blocks: &'a [(ParagraphKind, StyledText)],
+  objects: &'a [Vec<InlineObject>],
+  placed: &'a [Placed],
+}
+
+impl Written<'_> {
+  /// Where the block ends that the paragraph `first` stands in at `level` of its path, before `limit`.
+  fn block_end(&self, first: usize, limit: usize, level: usize) -> usize {
+    (first + 1..limit)
+      .find(|&next| !self.placed[next].goes_on(Some(&self.placed[next - 1]), level))
+      .unwrap_or(limit)
+  }
+
+  /// Where the run of paragraphs like the paragraph `first` ends, which are no blocks at `level`: the lines of
+  /// one block of code, the cells of one table.
+  fn run_end(&self, first: usize, limit: usize, level: usize, same: impl Fn(ParagraphKind) -> bool) -> usize {
+    (first + 1..limit)
+      .find(|&next| self.placed[next].path.len() != level || !same(self.placed[next].leaf))
+      .unwrap_or(limit)
+  }
+
+  /// Writes the paragraphs `range`, which stand in the same blocks down to `level`: each that stands in a block
+  /// more is written with its block, whole, and the lines of what the block holds after what the block starts
+  /// its lines with.
+  fn write(&self, range: std::ops::Range<usize>, level: usize) -> String {
     let mut out = String::new();
-    let mut fenced = false;
     // The paragraph the paragraphs so far go on (a line after a line break goes on it), and what a line of it
-    // starts with after a break: the room of its item, `> ` in a quote. None where a line cannot go on it.
+    // starts with after a break: the room of its item. None where a line cannot go on it.
     let mut owner: Option<String> = None;
     // Of the lists the items so far stand in, from the outermost.
     let mut lists: Vec<ListLevel> = Vec::new();
-    let mut previous: Option<ParagraphKind> = None;
-    for (index, (kind, text)) in blocks.iter().enumerate() {
+    let mut before: Option<Before> = None;
+    // Whether the paragraph before is an item with no text: what it holds starts on the line of its marker.
+    let mut bare_item = false;
+    let mut index = range.start;
+    while index < range.end {
+      let at = &self.placed[index];
+      let (kind, text) = (at.leaf, &self.blocks[index].1);
+      let bare = std::mem::take(&mut bare_item);
+      // A block the paragraph stands in here is written whole.
+      if let Some(block) = at.path.get(level).copied() {
+        let end = self.block_end(index, range.end, level);
+        owner = None;
+        if let Container::Item { depth } = block {
+          // What an item holds stands where the item's text starts, a line apart from it; what an item with no
+          // text holds starts on the line of its marker (`- # Title`), where Markdown reads it as the item's.
+          let depth = usize::from(depth).min(lists.len().saturating_sub(1));
+          let room = lists.get(depth).map_or(0, |list| list.content);
+          lists.truncate(depth + 1);
+          if before.is_some() && !bare {
+            out.push_str("\n\n");
+          }
+          indent_lines(&mut out, &self.write(index..end, level + 1), room, !bare);
+          before = Some(Before::Held);
+          index = end;
+          continue;
+        }
+        if before.is_some() {
+          out.push_str("\n\n");
+        }
+        lists.clear();
+        match block {
+          Container::Quote => quote_lines(&mut out, &self.write(index..end, level + 1)),
+          // A note is a quote under the line that says its sort.
+          Container::Note(sort) => {
+            out.push_str("> [!");
+            out.push_str(sort.word());
+            out.push_str("]\n");
+            quote_lines(&mut out, &self.write(index..end, level + 1));
+          }
+          // A summary is plain text in its tags, and opens its block; what the block holds is under it.
+          Container::Details => {
+            let summary = (at.path.len() == level + 1)
+              .then_some(kind)
+              .and_then(|kind| match kind {
+                ParagraphKind::Summary { open } => Some(open),
+                _ => None,
+              });
+            out.push_str(if summary == Some(true) {
+              "<details open>\n<summary>"
+            } else {
+              "<details>\n<summary>"
+            });
+            let held = match summary {
+              Some(_) => {
+                out.push_str(&escape_summary(&text_with_labels(&text.text, &self.objects[index])));
+                index + 1
+              }
+              None => index,
+            };
+            out.push_str("</summary>");
+            let inner = self.write(held..end, level + 1);
+            if held < end {
+              out.push_str("\n\n");
+              out.push_str(&inner);
+            }
+            out.push_str("\n\n</details>");
+          }
+          Container::Footnote(label) => {
+            out.push_str("[^");
+            out.push_str(label);
+            out.push_str("]: ");
+            indent_lines(&mut out, &self.write(index..end, level + 1), 4, false);
+          }
+          Container::Item { .. } => {}
+        }
+        before = Some(Before::Block);
+        index = end;
+        continue;
+      }
       // A line after a line break goes on its paragraph; one that has none to go on is a paragraph of body text.
-      if let ParagraphKind::Line { spaces } = *kind
+      if let ParagraphKind::Line { spaces } = kind
         && let Some(lead) = &owner
       {
         // In the spelling it was read with.
         out.push_str(if spaces { "  \n" } else { "\\\n" });
         out.push_str(lead);
-        write_inline(&mut out, text, &objects[index], true);
+        write_inline(&mut out, text, &self.objects[index], true);
+        index += 1;
         continue;
       }
-      let kind = if kind.is_line() { ParagraphKind::Body } else { *kind };
-      // The paragraph before this one, whose lines went on it, and whether a `<details>` block ends with it: the
-      // block is closed after the last paragraph it holds, before what follows it.
-      let before = previous;
-      let closes = before.is_some_and(ParagraphKind::is_details) && kind != ParagraphKind::Detail;
-      // A table is written whole at its first cell: its other cells are written with it.
-      if kind.is_cell() {
-        if previous.is_some_and(|previous| kind.continues(previous)) {
-          continue;
+      // A footnote's first paragraph is body text in its footnote.
+      let kind = match kind {
+        ParagraphKind::Line { .. } | ParagraphKind::Footnote { .. } | ParagraphKind::Summary { .. } => {
+          ParagraphKind::Body
         }
-        if previous.is_some() {
+        kind => kind,
+      };
+      // A table is written whole at its first cell.
+      if kind.is_cell() {
+        if before.is_some() {
           out.push_str("\n\n");
         }
-        if closes {
-          out.push_str("</details>\n\n");
-        }
-        let end = (index + 1..blocks.len())
-          .find(|&next| !blocks[next].0.continues(blocks[next - 1].0))
-          .unwrap_or(blocks.len());
+        let end = (index + 1..range.end)
+          .find(|&next| {
+            let cell = &self.placed[next];
+            cell.path.len() != level || !cell.leaf.is_cell() || cell.leaf.starts_table()
+          })
+          .unwrap_or(range.end);
         let mut table = String::new();
-        write_table(&mut table, &blocks[index..end], &objects[index..end]);
+        write_table(&mut table, &self.blocks[index..end], &self.objects[index..end]);
         // A table that says what a source said is written as that source wrote it.
-        out.push_str(&table_as_written(&table).unwrap_or(table.into()));
-        previous = Some(blocks[end - 1].0);
+        out.push_str(&table_as_written(&table).unwrap_or(table));
+        before = Some(Before::Block);
         lists.clear();
         owner = None;
+        index = end;
+        continue;
+      }
+      // Lines Markdown reads no mark in are written whole, as one block: of code in its fence, of math between
+      // its `$$`, of HTML as they are.
+      if kind.is_verbatim() {
+        if before.is_some() {
+          out.push_str("\n\n");
+        }
+        let end = self.run_end(index, range.end, level, |next| next == kind);
+        let (opens, closes) = match kind {
+          ParagraphKind::Code { language } => (format!("```{}\n", language.unwrap_or_default()), "\n```"),
+          ParagraphKind::Math => ("$$\n".to_owned(), "\n$$"),
+          _ => (String::new(), ""),
+        };
+        out.push_str(&opens);
+        for line in index..end {
+          if line > index {
+            out.push('\n');
+          }
+          out.push_str(&text_with_labels(&self.blocks[line].1.text, &self.objects[line]));
+        }
+        out.push_str(closes);
+        before = Some(Before::Leaf(kind));
+        lists.clear();
+        owner = None;
+        index = end;
         continue;
       }
       // An item goes on the list before it: one list deeper at most than the item before it.
+      let in_list = !lists.is_empty();
       let item = kind.is_item().then(|| {
         let depth = usize::from(kind.depth());
-        if previous.is_some_and(ParagraphKind::is_item) {
-          depth.min(lists.len())
-        } else {
-          0
-        }
+        if in_list { depth.min(lists.len()) } else { 0 }
       });
       let goes_on_list = match item {
-        Some(0) => {
-          previous.is_some_and(ParagraphKind::is_item)
-            && lists.first().is_some_and(|outer| outer.dashed == dashed(kind))
-        }
+        Some(0) => in_list && lists.first().is_some_and(|outer| outer.dashed == dashed(kind)),
         Some(_) => true,
         None => false,
       };
-      if let Some(previous) = previous {
-        out.push_str(match (previous, kind) {
-          // Lines of one block; a block of another language after it is a fence of its own.
-          (previous, kind) if previous.is_code() && previous == kind => "\n",
-          _ if goes_on_list => "\n",
-          (ParagraphKind::Quote, ParagraphKind::Quote) => "\n>\n",
-          (ParagraphKind::Note(before), ParagraphKind::Note(after)) if before == after => "\n>\n",
-          _ => "\n\n",
+      if let Some(before) = before {
+        // An item after what the item before it holds is a line apart from it.
+        out.push_str(if goes_on_list && before != Before::Held {
+          "\n"
+        } else {
+          "\n\n"
         });
       }
-      if closes {
-        out.push_str("</details>\n\n");
-      }
-      previous = Some(kind);
+      before = Some(Before::Leaf(kind));
       if !goes_on_list {
         lists.clear();
       }
       owner = None;
-      if kind.is_code() {
-        if !fenced {
-          out.push_str("```");
-          out.push_str(kind.language().unwrap_or_default());
-          out.push('\n');
-          fenced = true;
-        }
-        out.push_str(&text_with_labels(&text.text, &objects[index]));
-        if blocks.get(index + 1).is_none_or(|next| next.0 != kind) {
-          out.push_str("\n```");
-          fenced = false;
-        }
-        continue;
-      }
+      index += 1;
+      let (text, objects) = (&self.blocks[index - 1].1, &self.objects[index - 1]);
       // A block kept as it was written, alone in its paragraph, is written as it was.
-      if let [kept] = objects[index].as_slice()
+      if let [kept] = objects.as_slice()
         && kept.kind == InlineObjectKind::Markdown
         && text.text == OBJECT_CHARACTER.to_string()
       {
@@ -463,37 +608,6 @@ impl RichText {
         ParagraphKind::Heading(level) => {
           out.extend(std::iter::repeat_n('#', usize::from(level.clamp(1, 6))));
           out.push(' ');
-        }
-        ParagraphKind::Quote => {
-          out.push_str("> ");
-          owner = Some("> ".to_owned());
-        }
-        // The first paragraph of a note is under the line that says its sort.
-        ParagraphKind::Note(sort) => {
-          if before != Some(kind) {
-            out.push_str("> [!");
-            out.push_str(sort.word());
-            out.push_str("]\n");
-          }
-          out.push_str("> ");
-          owner = Some("> ".to_owned());
-        }
-        // A summary is plain text in its tags, and opens its block.
-        ParagraphKind::Summary { open } => {
-          out.push_str(if open {
-            "<details open>\n<summary>"
-          } else {
-            "<details>\n<summary>"
-          });
-          out.push_str(&escape_summary(&text_with_labels(&text.text, &objects[index])));
-          out.push_str("</summary>");
-          continue;
-        }
-        ParagraphKind::Footnote { label } => {
-          out.push_str("[^");
-          out.push_str(label);
-          out.push_str("]: ");
-          owner = Some("    ".to_owned());
         }
         // A divider holds no text.
         ParagraphKind::Divider => {
@@ -533,7 +647,8 @@ impl RichText {
         _ => owner = Some(String::new()),
       }
       let at = out.len();
-      write_inline(&mut out, text, &objects[index], kind == ParagraphKind::Body);
+      write_inline(&mut out, text, objects, kind == ParagraphKind::Body);
+      bare_item = kind.is_item() && !matches!(kind, ParagraphKind::Checklist { .. }) && out.len() == at;
       // A block kept as written at an edge of body text is a block of its own already: what stands between
       // paragraphs parts it from the one before and the one after, and no empty paragraph is written there.
       if kind == ParagraphKind::Body {
@@ -545,11 +660,37 @@ impl RichText {
         }
       }
     }
-    // A `<details>` block that ends the document is closed after it.
-    if previous.is_some_and(ParagraphKind::is_details) {
-      out.push_str("\n\n</details>");
-    }
     out
+  }
+}
+
+/// Writes `inner` as the lines of a quote: `> ` before each, and `>` for an empty one. A quote that holds
+/// nothing is `> `.
+fn quote_lines(out: &mut String, inner: &str) {
+  if inner.is_empty() {
+    out.push_str("> ");
+    return;
+  }
+  for (index, line) in inner.split('\n').enumerate() {
+    if index > 0 {
+      out.push('\n');
+    }
+    out.push_str(if line.is_empty() { ">" } else { "> " });
+    out.push_str(line);
+  }
+}
+
+/// Writes `inner` with `room` spaces before each of its lines that holds something: all of them where `first`,
+/// else all but the first, which goes on what is written already.
+fn indent_lines(out: &mut String, inner: &str, room: usize, first: bool) {
+  for (index, line) in inner.split('\n').enumerate() {
+    if index > 0 {
+      out.push('\n');
+    }
+    if !line.is_empty() && (first || index > 0) {
+      out.extend(std::iter::repeat_n(' ', room));
+    }
+    out.push_str(line);
   }
 }
 
@@ -564,7 +705,7 @@ fn escape_summary(summary: &str) -> String {
 fn write_table(out: &mut String, cells: &[(ParagraphKind, StyledText)], objects: &[Vec<InlineObject>]) {
   let columns = cells
     .iter()
-    .take_while(|(kind, _)| matches!(kind, ParagraphKind::Cell { header: true, .. }))
+    .take_while(|(kind, _)| matches!(kind.leaf(), ParagraphKind::Cell { header: true, .. }))
     .count()
     .max(1);
   let mut written = 0;
@@ -589,7 +730,7 @@ fn write_table(out: &mut String, cells: &[(ParagraphKind, StyledText)], objects:
     if written == 0 {
       out.push('\n');
       for (kind, _) in &cells[..columns.min(cells.len())] {
-        out.push_str(match kind {
+        out.push_str(match kind.leaf() {
           ParagraphKind::Cell {
             align: CellAlign::Left, ..
           } => "| :-- ",
@@ -665,6 +806,9 @@ struct Reader<'a> {
   open: bool,
   /// Whether each line break of the block being read is written as spaces, in its order.
   spaced_breaks: std::collections::VecDeque<bool>,
+  /// Whether the document is read to be shown and never written back: a block of HTML is then the text it says,
+  /// as a document draws it, and not its source.
+  shown: bool,
 }
 
 impl Reader<'_> {
@@ -712,10 +856,14 @@ impl Reader<'_> {
     });
   }
 
-  fn block(&mut self, block: &MarkdownBlock, kind: ParagraphKind) {
+  /// Reads a block that stands in the blocks `inside`, outermost first. `first` is what a paragraph is here in
+  /// place of body text: the item it is the first paragraph of, a footnote's first paragraph.
+  fn block(&mut self, block: &MarkdownBlock, inside: &[Container], first: Option<ParagraphKind>) {
+    let here = |kind: ParagraphKind| ParagraphKind::within(inside, kind);
+    let held = |block: Container| [inside, &[block]].concat();
     match block {
       MarkdownBlock::Paragraph(children) => {
-        self.start(kind);
+        self.start(here(first.unwrap_or_default()));
         self.inlines(children, &SpanStyle::default());
       }
       MarkdownBlock::Heading { level, children } => {
@@ -727,86 +875,47 @@ impl Reader<'_> {
           MarkdownHeadingLevel::H5 => 5,
           MarkdownHeadingLevel::H6 => 6,
         };
-        // A heading inside a quote or an item is a paragraph of that.
-        self.start(if kind == ParagraphKind::Body {
-          ParagraphKind::Heading(level)
-        } else {
-          kind
-        });
+        self.start(here(ParagraphKind::Heading(level)));
         self.inlines(children, &SpanStyle::default());
       }
+      // A quote is what it holds, in it: one that holds nothing is one empty paragraph of it.
       MarkdownBlock::BlockQuote(blocks) => {
+        let inner = held(Container::Quote);
+        if blocks.is_empty() {
+          self.start(ParagraphKind::within(&inner, ParagraphKind::Body));
+        }
         for block in blocks {
-          self.block(block, ParagraphKind::Quote);
+          self.block(block, &inner, None);
         }
       }
-      // A note is its paragraphs, of its sort: one that holds nothing is one empty paragraph of it.
+      // A note is what it holds, in a note of its sort.
       MarkdownBlock::Admonition { kind: sort, blocks } => {
         use crate::markdown::MarkdownAdmonitionKind as Sort;
-        let note = ParagraphKind::Note(match sort {
+        let inner = held(Container::Note(match sort {
           Sort::Note => NoteKind::Note,
           Sort::Tip => NoteKind::Tip,
           Sort::Important => NoteKind::Important,
           Sort::Warning => NoteKind::Warning,
           Sort::Caution => NoteKind::Caution,
-        });
+        }));
         if blocks.is_empty() {
-          self.start(note);
+          self.start(ParagraphKind::within(&inner, ParagraphKind::Body));
         }
         for block in blocks {
-          self.block(block, note);
+          self.block(block, &inner, None);
         }
       }
       // A `<details>` block is its summary and, under it, what it holds.
       MarkdownBlock::Details { summary, open, blocks } => {
-        self.start(ParagraphKind::Summary { open: *open });
+        self.start(here(ParagraphKind::Summary { open: *open }));
         self.text.push_str(&summary.replace(['\n', '\r'], " "));
+        self.open = false;
+        let inner = held(Container::Details);
         for block in blocks {
-          self.block(block, ParagraphKind::Detail);
+          self.block(block, &inner, None);
         }
       }
-      MarkdownBlock::List { ordered, start, items } => {
-        // A list in an item is one list deeper than it.
-        let depth = if kind.is_item() {
-          kind.depth().saturating_add(1)
-        } else {
-          0
-        };
-        let item = if *ordered {
-          ParagraphKind::Ordered {
-            depth,
-            start: start.map_or(1, |start| u32::try_from(start).unwrap_or(u32::MAX)),
-          }
-        } else {
-          ParagraphKind::Bullet { depth }
-        };
-        for entry in items {
-          if entry.blocks.is_empty() {
-            self.start(item);
-          }
-          // An item that starts with `[ ]` or `[x]` is one of a checklist: its box stands for the mark.
-          let mut blocks = std::borrow::Cow::Borrowed(&entry.blocks);
-          let mut kind = item;
-          if !*ordered
-            && let Some(MarkdownBlock::Paragraph(inlines)) = entry.blocks.first()
-            && let Some(MarkdownInline::TaskListMarker(checked)) = inlines.first()
-          {
-            kind = ParagraphKind::Checklist {
-              checked: *checked,
-              depth,
-            };
-            if let Some(MarkdownBlock::Paragraph(inlines)) = blocks.to_mut().first_mut() {
-              inlines.remove(0);
-              if let Some(MarkdownInline::Text(text)) = inlines.first_mut() {
-                *text = text.trim_start().to_owned();
-              }
-            }
-          }
-          for block in blocks.iter() {
-            self.block(block, kind);
-          }
-        }
-      }
+      MarkdownBlock::List { ordered, start, items } => self.list(*ordered, *start, items, inside, 0),
       MarkdownBlock::CodeBlock { text, kind: code } => {
         // The fence's language is the lines', for the block's header and for the fence it is written with.
         let language = match code {
@@ -814,45 +923,69 @@ impl Reader<'_> {
           crate::markdown::MarkdownCodeBlockKind::Indented => None,
         };
         for line in text.strip_suffix('\n').unwrap_or(text).split('\n') {
-          self.start(ParagraphKind::code(language));
+          self.start(here(ParagraphKind::code(language)));
           self.text.push_str(line.trim_end_matches('\r'));
         }
       }
       MarkdownBlock::Math { text } => {
         for line in text.strip_suffix('\n').unwrap_or(text).split('\n') {
-          self.start(ParagraphKind::Code { language: None });
+          self.start(here(ParagraphKind::Math));
           self.text.push_str(line.trim_end_matches('\r'));
         }
       }
-      // A footnote is its text, a paragraph that has its label.
-      MarkdownBlock::FootnoteDefinition { label, blocks } => {
-        let note = ParagraphKind::footnote(label);
-        if blocks.is_empty() {
-          self.start(note);
+      // A footnote is its first paragraph, which has its label, and what follows it in the footnote.
+      MarkdownBlock::FootnoteDefinition { label, blocks } => match ParagraphKind::footnote(label) {
+        head @ ParagraphKind::Footnote { label } => {
+          let mut rest = blocks.as_slice();
+          match rest.first() {
+            Some(first) if first_paragraph(first) => {
+              self.block(first, inside, Some(head));
+              rest = &rest[1..];
+            }
+            _ => self.start(here(head)),
+          }
+          let inner = held(Container::Footnote(label));
+          for block in rest {
+            self.open = false;
+            self.block(block, &inner, None);
+          }
         }
-        for block in blocks {
-          self.block(block, note);
+        // A label no footnote is read of: what it holds is read where it stands.
+        _ => {
+          for block in blocks {
+            self.block(block, inside, None);
+          }
         }
-      }
+      },
       // An image written as a tag alone on its line is a block of HTML to Markdown: a paragraph of the image.
       MarkdownBlock::Html(html) => {
         if let Some(images) = Image::all_of(html) {
-          self.start(kind);
+          self.start(here(first.unwrap_or_default()));
           for image in images {
             self.object(image, &SpanStyle::default());
           }
+        } else if self.shown {
+          // Read to be shown: the text the block says, as a document draws it.
+          let text = crate::markdown::markdown_html_text(html.trim_end_matches('\n'));
+          for line in text.split('\n') {
+            self.start(here(ParagraphKind::Body));
+            self.text.push_str(line.trim_end_matches('\r'));
+          }
         } else if !html.trim().is_empty() {
-          self.kept(html.trim_end());
+          for line in html.trim_end().split('\n') {
+            self.start(here(ParagraphKind::Html));
+            self.text.push_str(line.trim_end_matches('\r'));
+          }
         }
       }
-      MarkdownBlock::ThematicBreak => self.start(ParagraphKind::Divider),
+      MarkdownBlock::ThematicBreak => self.start(here(ParagraphKind::Divider)),
       // A table is its cells, a paragraph each: the head's, then each row's, in the alignments of its columns.
       // One the input does not write back as it is (a line break in a cell, more cells in a row than the head
       // has) is kept as it is written, where the document is read ([`RichText::read`]).
       MarkdownBlock::Table { alignments, rows } => {
         for row in rows {
           for (column, cell) in row.cells.iter().enumerate() {
-            self.start(ParagraphKind::Cell {
+            self.start(here(ParagraphKind::Cell {
               column: u8::try_from(column).unwrap_or(u8::MAX),
               header: row.header,
               align: match alignments.get(column) {
@@ -861,13 +994,68 @@ impl Reader<'_> {
                 Some(MarkdownTableAlignment::Right) => CellAlign::Right,
                 _ => CellAlign::Start,
               },
-            });
+            }));
             self.inlines(cell, &SpanStyle::default());
           }
         }
       }
     }
     self.open = false;
+  }
+
+  /// Reads a list that stands in the blocks `inside`, its items `depth` lists in. An item is its first
+  /// paragraph; a list in it is items one list deeper, and anything else it holds stands in it
+  /// ([`Container::Item`]). An item that starts with what is no paragraph is an empty one that holds it.
+  fn list(&mut self, ordered: bool, start: Option<u64>, items: &[MarkdownListItem], inside: &[Container], depth: u8) {
+    let depth = depth.min(ParagraphKind::MAX_DEPTH);
+    let item = if ordered {
+      ParagraphKind::Ordered {
+        depth,
+        start: start.map_or(1, |start| u32::try_from(start).unwrap_or(u32::MAX)),
+      }
+    } else {
+      ParagraphKind::Bullet { depth }
+    };
+    let held = [inside, &[Container::Item { depth }]].concat();
+    for entry in items {
+      // An item that starts with `[ ]` or `[x]` is one of a checklist: its box stands for the mark.
+      let mut blocks = std::borrow::Cow::Borrowed(&entry.blocks);
+      let mut kind = item;
+      if !ordered
+        && let Some(MarkdownBlock::Paragraph(inlines)) = entry.blocks.first()
+        && let Some(MarkdownInline::TaskListMarker(checked)) = inlines.first()
+      {
+        kind = ParagraphKind::Checklist {
+          checked: *checked,
+          depth,
+        };
+        if let Some(MarkdownBlock::Paragraph(inlines)) = blocks.to_mut().first_mut() {
+          inlines.remove(0);
+          if let Some(MarkdownInline::Text(text)) = inlines.first_mut() {
+            *text = text.trim_start().to_owned();
+          }
+        }
+      }
+      let mut rest = blocks.as_slice();
+      match rest.first() {
+        Some(first) if first_paragraph(first) => {
+          self.block(first, inside, Some(kind));
+          rest = &rest[1..];
+        }
+        _ => {
+          self.start(ParagraphKind::within(inside, kind));
+          self.open = false;
+        }
+      }
+      for block in rest {
+        match block {
+          MarkdownBlock::List { ordered, start, items } if depth < ParagraphKind::MAX_DEPTH => {
+            self.list(*ordered, *start, items, inside, depth + 1);
+          }
+          block => self.block(block, &held, None),
+        }
+      }
+    }
   }
 
   /// Keeps a block of Markdown as it is written, an object alone in a paragraph of its own.
@@ -956,6 +1144,16 @@ impl Reader<'_> {
 
   fn finish(self) -> RichText {
     RichText::new(self.text, self.spans, self.kinds).with_objects(self.objects)
+  }
+}
+
+/// Whether a block is read as one paragraph, which an item or a footnote that starts with it is: a paragraph,
+/// or images written as tags alone on their line, which are a block of HTML to Markdown.
+fn first_paragraph(block: &MarkdownBlock) -> bool {
+  match block {
+    MarkdownBlock::Paragraph(_) => true,
+    MarkdownBlock::Html(html) => Image::all_of(html).is_some(),
+    _ => false,
   }
 }
 
@@ -1448,7 +1646,7 @@ impl Check {
       wiki_title,
       ..Reader::default()
     };
-    reader.block(block, ParagraphKind::Body);
+    reader.block(block, &[], None);
     let written = reader.finish().to_markdown() + &self.footnotes;
     let again = parse_markdown_with(&written, self.options).blocks;
     let again = &again[..again.len().saturating_sub(self.footnote_count)];
@@ -1623,3 +1821,7 @@ mod table_tests;
 #[cfg(test)]
 #[path = "../../../tests/input/text_input/rich_text_notes.rs"]
 mod note_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/input/text_input/rich_text_nested.rs"]
+mod nested_tests;

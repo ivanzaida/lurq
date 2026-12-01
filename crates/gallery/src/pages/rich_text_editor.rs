@@ -61,6 +61,16 @@ const NOTED: &str = "Deploys run from `main`[^1].\n\n> [!WARNING]\n> Restart **b
                      it.\n\n<details>\n<summary>What the script does</summary>\n\nIt builds the images and pushes \
                      them.\n\nThen it waits for the health check.\n\n</details>\n\n[^1]: A tag starts one too.";
 
+/// A page of blocks in blocks: a list and code in a note, what an item holds, a table in a quote, a list in a
+/// `<details>` block.
+const NESTED: &str = "## Rolling a release out\n\n> [!IMPORTANT]\n> Before anything else:\n>\n> - freeze `main`\n> - \
+                      tell the channel\n>   - and the on-call\n>\n> ```sh\n> make freeze\n> ```\n\n1. Build the \
+                      images.\n\n   Each service has its own:\n\n   ```sh\n   make images\n   ```\n\n2. Push \
+                      them.\n   - `api` first\n   - then `web`\n\n> What listens where:\n>\n> | Service | Port \
+                      |\n> | --- | --- |\n> | `api` | 8080 |\n> | `web` | 3000 |\n\n<details>\n<summary>If it \
+                      fails</summary>\n\n1. Roll back.\n2. Read the log:\n\n   > the last hundred lines are \
+                      enough\n\n</details>";
+
 /// A page with a table between its paragraphs, code in a cell and in a sentence.
 const TABLED: &str = "The services and where they listen:\n\n| Service | Port |\n|---|---|\n| `api` | 8080 |\n| `web` \
                       | 3000 |\n\nSee `deploy/compose.yaml` (`ports`), and the table above.\n\n> [!WARNING]\n> Restart \
@@ -214,6 +224,9 @@ pub struct RichTextEditorPage {
   /// A page with a note, a `<details>` block and a footnote, and whether it is read.
   noted: Signal<RichText>,
   noted_read: Signal<bool>,
+  /// A page of blocks in blocks, and whether it is read.
+  nested: Signal<RichText>,
+  nested_read: Signal<bool>,
   /// A page whose table the app's buttons change, and what works its editor.
   services: Signal<RichText>,
   tabling: RichTextController,
@@ -425,6 +438,8 @@ impl Component for RichTextEditorPage {
       tabled: ctx.signal(RichText::from_markdown(TABLED)),
       noted: ctx.signal(RichText::from_markdown(NOTED)),
       noted_read: ctx.signal(false),
+      nested: ctx.signal(RichText::from_markdown(NESTED)),
+      nested_read: ctx.signal(false),
       services: ctx.signal(RichText::from_markdown(SERVICES)),
       tabling: RichTextController::new(),
       caret: ctx.signal(String::new()),
@@ -659,6 +674,35 @@ impl Component for RichTextEditorPage {
           .spacing(8.0)
           .child(quiet("document.to_markdown()", 12.0))
           .child(plain_block(&noted)),
+      );
+
+    // Blocks in blocks: each is text of the editor, in the room the blocks round it leave.
+    let nested: Vec<String> = self.nested.get().to_markdown().lines().map(str::to_owned).collect();
+    let nested_read = self.nested_read.get();
+    let turn_nested = self.nested_read.clone();
+    let blocks_in_blocks = stack()
+      .child(
+        RichTextEditor::new(self.nested.clone())
+          .label("Release")
+          .read_only(nested_read)
+          .toolbar(false)
+          .rows(6, 40)
+          .key("nested")
+          .mount(ctx),
+      )
+      .child(
+        Button::new(if nested_read { "Edit" } else { "Read" })
+          .variant(ButtonVariant::Outline)
+          .size(ButtonSize::Sm)
+          .on_click(move |_| turn_nested.update(|read| *read = !*read)),
+      )
+      .child(
+        Column::new()
+          .width(560.0)
+          .max_width(FILL)
+          .spacing(8.0)
+          .child(quiet("document.to_markdown()", 12.0))
+          .child(plain_block(&nested)),
       );
 
     // A page with a table and blocks kept as they are written; where the caret is, as it is told.
@@ -1227,8 +1271,7 @@ impl Component for RichTextEditorPage {
            of a quote's paragraph makes it a note, `<details>` and a space a summary, `[^1]:` and a space the \
            footnote 1, and `[^1]` in a sentence refers to it. While the editor is edited every block is shown \
            open, and a press on its chevron turns what the document says (`<details open>`). Read, a block is \
-           folded until a press opens it, and the press changes nothing of the document. One that holds more than \
-           paragraphs (a list in a note) is kept as it is written.",
+           folded until a press opens it, and the press changes nothing of the document.",
           self.frame.demo(
             11,
             notes_and_details,
@@ -1248,9 +1291,39 @@ impl Component for RichTextEditorPage {
           ),
         ),
         Section::new(
+          "Blocks in blocks",
+          "A block holds blocks: a list and code in a note, a quote in a quote, a table in a quote, a list in a \
+           `<details>` block, and under an item of a list what it holds besides its first paragraph. Each \
+           paragraph says the blocks it stands in beside what it is (`ParagraphKind::within`), and is laid out in \
+           the room they leave: one bar down a quote, one fill behind a note, one edge round a `<details>` \
+           block, whatever they hold. Enter goes on where the caret is; in an empty paragraph, and Backspace at \
+           the start of one, the paragraph leaves the innermost block first: an item of a list in a quote is a \
+           paragraph of the quote, and then body text. A mark typed in a block (`- `, `## `, `> `) makes a block \
+           of it, and the tools of the bar make and take away items and headings where the paragraphs stand. A \
+           block of math (`$$`) and a block of HTML are their lines, edited as they are written.",
+          self.frame.demo(
+            12,
+            blocks_in_blocks,
+            "ParagraphKind::within(..)",
+            &[
+              "let page = ctx.signal(RichText::from_markdown(\"> [!TIP]\\n> Run:\\n>\\n> - `make`\"));",
+              "RichTextEditor::new(page.clone()).mount(ctx)",
+              "",
+              "// An item of a list in the quote the caret is in.",
+              "controller.set_paragraph_leaves(ParagraphKind::bullet());",
+              "// Or said whole: an item in a note.",
+              "let note = [Container::Note(NoteKind::Tip)];",
+              "controller.set_paragraphs(ParagraphKind::within(&note, ParagraphKind::bullet()));",
+              "",
+              "// What the app stores.",
+              "page.get().to_markdown()",
+            ],
+          ),
+        ),
+        Section::new(
           "What it keeps",
-          "A block the editor cannot hold so that it is written back the same is kept as it is written: a block of \
-           HTML, a block of math, a note or a `<details>` block that holds more than paragraphs. It is a block of \
+          "A block the editor does not write back as the same block is kept as it is written: two quotes one \
+           after the other, which it would write as one, the definition of a link no link uses. It is a block of \
            its own that the editor draws as a document does and does not take apart, which Markdown writes back \
            as it was; an edit around it keeps it. A table, a note, a list in an item, a key, math in a sentence \
            and a link's title stay text it edits, written back as they were. \

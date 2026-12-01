@@ -7,11 +7,11 @@ use std::{ops::Range, sync::Arc};
 use super::LayoutEngine;
 use crate::{
   app::glyph_engine::input_tokens::{
-    CellFormat, ParagraphBand, ParagraphFormat, ParagraphMark, TextLines, TokenChip, TokenStyle,
+    CellFormat, ParagraphBand, ParagraphFormat, ParagraphFrame, ParagraphMark, TextLines, TokenChip, TokenStyle,
   },
   components::{
-    InlineObject, ParagraphKind, ParagraphMarker, ParagraphStyles, StyledSpan,
-    styled_text::{InputBlock, paragraph_of, paragraph_ranges},
+    Container, InlineObject, ParagraphHeader, ParagraphKind, ParagraphMarker, ParagraphStyles, StyledSpan,
+    styled_text::{InputBlock, Placed, paragraph_of, paragraph_ranges},
   },
   layout::{Size, text_style::TextStyle},
   node::node_kind::TextInputState,
@@ -181,6 +181,11 @@ impl LayoutEngine {
   /// an item stands where the text of that item does, and a line after a line
   /// break is drawn as its paragraph, with no marker and no room before it.
   ///
+  /// A paragraph in blocks ([`ParagraphKind::containers`]) is laid out as what it is in them
+  /// ([`ParagraphKind::leaf`]), in the boxes the blocks are: a quote's bar, a note's fill and title, a
+  /// `<details>` block's edge are drawn round all the block holds, and keep their room round it. Body text in a
+  /// box is in the box's type.
+  ///
   /// A paragraph of one of `blocks` is drawn in the block's look in place of its kind's: the block's first keeps
   /// the room of its header, its last shown the room of its footer, and those past its fold take none.
   fn paragraph_formats(
@@ -194,15 +199,65 @@ impl LayoutEngine {
   ) -> Vec<ParagraphFormat> {
     let palette = self.palette.borrow();
     let finite = |value: f32| if value.is_finite() { value.max(0.0) } else { 0.0 };
+    // The band over a run or a box, in the type `text` with what the band says of its own over it.
+    let band = |header: &ParagraphHeader, name: &str, text: &TextStyle| {
+      let color = |color: &crate::node::TextColor| color.resolve(&palette).unwrap_or(text.color);
+      let mut style = text.clone();
+      if let Some(family) = &header.font_family {
+        style.font_family = family.clone();
+      }
+      if let Some(size) = header.font_size.filter(|size| size.is_finite() && *size > 0.0) {
+        style.font_size = size;
+      }
+      if let Some(weight) = header.weight {
+        style.weight = weight;
+      }
+      if let Some(ink) = &header.color {
+        style.color = color(ink);
+      }
+      style.line_height = 1.0;
+      ParagraphBand {
+        text: header
+          .label
+          .as_ref()
+          .filter(|_| header.title.is_none())
+          .map_or_else(|| name.into(), |label| label.of(name).into()),
+        icon: header.icon.as_ref().map(|(icon, size, gap, ink)| {
+          let icon_style = TextStyle {
+            font_family: icon.family.clone(),
+            font_size: finite(*size),
+            line_height: 1.0,
+            color: ink.as_ref().map_or(style.color, &color),
+            ..TextStyle::default()
+          };
+          (icon_style, icon.glyph, finite(*gap))
+        }),
+        padding_y: (finite(header.padding_y.0), finite(header.padding_y.1)),
+        height: finite(header.height),
+        padding_x: finite(header.padding_x),
+        fill: header.background.as_ref().and_then(|fill| fill.resolve(&palette)),
+        line: header
+          .line
+          .as_ref()
+          .map(|(thickness, line)| (finite(*thickness), color(line))),
+        style,
+      }
+    };
+    // The size of body text, which the type of a paragraph in a box is told against.
+    let body_size = looks.body.text(base).font_size.max(f32::EPSILON);
     let mut formats: Vec<ParagraphFormat> = Vec::with_capacity(count);
-    let mut before = None;
-    // Of the lists the items so far stand in, from the outermost: where an item's text starts, and the number of
-    // its last item where it is a numbered one.
-    let mut lists: Vec<(f32, Option<u32>)> = Vec::new();
+    // The paragraph before, past the lines that go on it.
+    let mut before: Option<(ParagraphKind, Placed)> = None;
+    // The paragraph each box the one before stands in starts with, outermost first.
+    let mut starts: Vec<usize> = Vec::new();
+    // Of the lists the items so far stand in, at each depth of boxes (the first: in no box), from the outermost:
+    // where an item's text starts, and the number of its last item where it is a numbered one.
+    let mut levels: Vec<Vec<(f32, Option<u32>)>> = vec![Vec::new()];
     // The table the cells being read are of: where it starts, and how many columns and rows it has.
     let mut table = (0, 1, 1);
-    // Whether the `<details>` block being read is shown closed, where the input folds what such a block holds.
-    let mut folded = false;
+    // The `<details>` block that is shown closed, where the input folds what such a block holds: the depth of
+    // its box and the paragraph it starts with.
+    let mut folded: Option<(usize, usize)> = None;
     for index in 0..count {
       let kind = kinds.get(index).copied().unwrap_or_default();
       // A line goes on its paragraph: drawn as it is, with no marker, no band and no room before it.
@@ -215,41 +270,168 @@ impl LayoutEngine {
         (line.header_slot, line.footer) = (None, None);
         line.gap_before = 0.0;
         line.continues = true;
-        line.opens = false;
         formats.push(line);
         continue;
       }
-      // What a `<details>` block holds starts a part of its own under its summary, and takes no room while the
-      // block is shown closed.
-      let under_summary = kind == ParagraphKind::Detail && matches!(before, Some(ParagraphKind::Summary { .. }));
-      match kind {
-        ParagraphKind::Summary { open } => folded = folds && !open,
-        ParagraphKind::Detail => {}
-        _ => folded = false,
+      let placed = kind.placed();
+      let (path, leaf) = (&placed.path, placed.leaf);
+      // How many of its boxes go on from the paragraph before.
+      let previous = before.as_ref().map(|(_, placed)| placed);
+      let same = (0..path.len())
+        .take_while(|level| placed.goes_on(previous, *level))
+        .count();
+      starts.truncate(same);
+      starts.resize(path.len(), index);
+      levels.truncate(same + 1);
+      levels.resize(path.len() + 1, Vec::new());
+      if folded.is_some_and(|(level, start)| starts.get(level) != Some(&start)) {
+        folded = None;
       }
-      let continues = std::mem::replace(&mut before, Some(kind)).is_some_and(|before| kind.continues(before));
+      // What a block shown closed holds takes no room; its summary is shown.
+      let hidden = folded.is_some();
+      if let ParagraphKind::Summary { open } = leaf
+        && folded.is_none()
+        && folds
+        && !open
+      {
+        folded = Some((path.len() - 1, index));
+      }
+      // The boxes, and what they make of the type of what they hold and of the room between its paragraphs.
+      let mut frames = Vec::with_capacity(path.len() + 1);
+      let mut inner = base.clone();
+      let mut held_gap: Option<f32> = None;
+      for (level, block) in path.iter().enumerate() {
+        let id = starts[level] * 32 + level * 2;
+        let look = match *block {
+          Container::Item { depth } => {
+            // What an item holds stands where the item's text starts.
+            let lists = &mut levels[level];
+            lists.truncate(usize::from(depth) + 1);
+            frames.push(ParagraphFrame {
+              id,
+              inset: (lists.get(usize::from(depth)).map_or(0.0, |list| list.0), 0.0),
+              padding: (0.0, 0.0),
+              fill: None,
+              edge: None,
+              bar: None,
+              header: None,
+            });
+            continue;
+          }
+          Container::Quote => &looks.quote,
+          Container::Note(sort) => looks.of(ParagraphKind::Note(sort)),
+          Container::Details => &looks.summary,
+          Container::Footnote(_) => &looks.footnote,
+        };
+        // A box that is no item ends the lists round it.
+        levels[level].clear();
+        let color = |color: &crate::node::TextColor| color.resolve(&palette).unwrap_or(inner.color);
+        let edge = look
+          .edge
+          .as_ref()
+          .map(|(width, edge)| (finite(*width), color(edge), finite(look.background_radius)))
+          .filter(|(width, ..)| *width > 0.0);
+        if *block == Container::Details {
+          // The block's edge is round its summary and what it holds; what it holds keeps its own room in it.
+          frames.push(ParagraphFrame {
+            id,
+            inset: (0.0, 0.0),
+            padding: (0.0, 0.0),
+            fill: None,
+            edge,
+            bar: None,
+            header: None,
+          });
+          if level + 1 == path.len() && matches!(leaf, ParagraphKind::Summary { .. }) {
+            continue;
+          }
+          let held = &looks.detail;
+          frames.push(ParagraphFrame {
+            id: id + 1,
+            inset: (finite(held.indent), finite(held.indent_end)),
+            padding: (finite(held.padding_top), finite(held.padding_bottom)),
+            fill: None,
+            edge: None,
+            bar: None,
+            header: None,
+          });
+          let mut text = held.text(&inner);
+          if let Some(color) = held.color.as_ref().and_then(|color| color.resolve(&palette)) {
+            text.color = color;
+          }
+          inner = text;
+          if level < same {
+            held_gap = held.item_gap.or(held_gap);
+          }
+          continue;
+        }
+        let mut text = look.text(&inner);
+        if let Some(color) = look.color.as_ref().and_then(|color| color.resolve(&palette)) {
+          text.color = color;
+        }
+        let footnote = matches!(block, Container::Footnote(_));
+        frames.push(ParagraphFrame {
+          id,
+          inset: (finite(look.indent), finite(look.indent_end)),
+          padding: if footnote {
+            (0.0, 0.0)
+          } else {
+            (finite(look.padding_top), finite(look.padding_bottom))
+          },
+          fill: look
+            .background
+            .as_ref()
+            .filter(|_| !footnote)
+            .and_then(|fill| fill.resolve(&palette))
+            .map(|fill| (fill, finite(look.background_radius))),
+          edge: edge.filter(|_| !footnote),
+          bar: match &look.marker {
+            ParagraphMarker::Bar { width, color: bar } => Some((finite(*width), color(bar))),
+            _ => None,
+          },
+          header: look
+            .header
+            .as_ref()
+            .and_then(|header| Some(band(header, header.title.as_deref()?, &text))),
+        });
+        inner = text;
+        if level < same {
+          held_gap = look.item_gap.or(held_gap);
+        }
+      }
+      let boxed = !path.is_empty();
+      // What follows a summary in its block is under it with no room between: the block's own room is there.
+      let under_summary = previous
+        .is_some_and(|previous| matches!(previous.leaf, ParagraphKind::Summary { .. }) && same >= previous.path.len());
+      let run = before
+        .as_ref()
+        .is_some_and(|(before, placed)| kind.continues(*before) && !placed.starts_block());
+      let lists = &mut levels[path.len()];
       // A cell stands in its table: the engine lays the cells of a row out beside each other.
-      if let ParagraphKind::Cell { column, header, align } = kind {
+      if let ParagraphKind::Cell { column, header, align } = leaf {
         lists.clear();
+        let of_table = |at: usize| {
+          kinds
+            .get(at)
+            .is_some_and(|next| next.is_cell() && next.same_blocks(kind))
+        };
         if kind.starts_table() {
           let cells = 1
             + (index + 1..count)
-              .take_while(|at| {
-                kinds
-                  .get(*at)
-                  .is_some_and(|next| next.is_cell() && !next.starts_table())
-              })
+              .take_while(|at| of_table(*at) && !kinds[*at].starts_table())
               .count();
           let columns = (index..index + cells)
-            .take_while(|at| matches!(kinds.get(*at), Some(ParagraphKind::Cell { header: true, .. })))
+            .take_while(|at| matches!(kinds[*at].leaf(), ParagraphKind::Cell { header: true, .. }))
             .count()
             .max(1);
           table = (index, columns, cells.div_ceil(columns));
         }
         let (start, columns, rows) = table;
         let row = index.saturating_sub(start) / columns.max(1);
-        let look = looks.of(kind);
+        let look = looks.of(leaf);
         let mut text = look.text(base);
+        text.font_size *= inner.font_size / body_size;
+        text.color = inner.color;
         if let Some(color) = look.color.as_ref().and_then(|color| color.resolve(&palette)) {
           text.color = color;
         }
@@ -270,18 +452,23 @@ impl LayoutEngine {
         formats.push(ParagraphFormat {
           base: text,
           indent: 0.0,
-          gap_before: finite(looks.gap),
+          gap_before: finite(if same > 0 {
+            held_gap.unwrap_or(looks.gap)
+          } else {
+            looks.gap
+          }),
           padding: (0.0, 0.0),
           marker: ParagraphMark::None,
           marker_text: None,
           fill: None,
           edge: None,
-          continues,
+          continues: run,
           header: None,
           header_slot: None,
           footer: None,
-          hidden: false,
-          opens: false,
+          hidden,
+          frames,
+          fill_flat: (false, false),
           cell: Some(CellFormat {
             column: usize::from(column),
             columns,
@@ -300,20 +487,23 @@ impl LayoutEngine {
             min_width: finite(looks.column_min_width),
           }),
         });
+        before = Some((kind, placed));
         continue;
       }
       // A block is one run from its first paragraph, in its own look.
       let block = blocks.iter().copied().find(|block| block.paragraphs.contains(&index));
-      let continues = block.map_or(continues, |block| index != block.paragraphs.start);
-      let look = block.map_or_else(|| looks.of(kind), |block| &block.style);
+      let continues = block.map_or(run, |block| index != block.paragraphs.start);
+      // Body text in a box is in the box's type, and draws nothing of its own.
+      let plain = boxed && block.is_none() && leaf == ParagraphKind::Body;
+      let look = block.map_or_else(|| looks.of(leaf), |block| &block.style);
       // An item stands where the text of the item of the list it is in starts, and is numbered in its own list.
       let mut outer = 0.0;
       let mut number = 0;
-      if kind.is_item() {
-        let depth = usize::from(kind.depth()).min(lists.len());
+      if leaf.is_item() {
+        let depth = usize::from(leaf.depth()).min(lists.len());
         lists.truncate(depth + 1);
         outer = depth.checked_sub(1).map_or(0.0, |parent| lists[parent].0);
-        let counted = match kind {
+        let counted = match leaf {
           ParagraphKind::Ordered { start, .. } => Some(
             lists
               .get(depth)
@@ -328,12 +518,23 @@ impl LayoutEngine {
       } else {
         lists.clear();
       }
-      let mut text = look.text(base);
-      if let Some(color) = look.color.as_ref().and_then(|color| color.resolve(&palette)) {
-        text.color = color;
-      }
+      let text = if plain {
+        inner.clone()
+      } else {
+        let mut text = look.text(base);
+        if boxed {
+          // In a box, as much smaller or larger as the box makes its body text.
+          text.font_size *= inner.font_size / body_size;
+          text.color = inner.color;
+        }
+        if let Some(color) = look.color.as_ref().and_then(|color| color.resolve(&palette)) {
+          text.color = color;
+        }
+        text
+      };
       let color = |color: &crate::node::TextColor| color.resolve(&palette).unwrap_or(text.color);
       let marker = match &look.marker {
+        _ if plain => ParagraphMark::None,
         ParagraphMarker::None => ParagraphMark::None,
         ParagraphMarker::Dot { size, gap, color: dot } => ParagraphMark::Dot {
           size: finite(*size),
@@ -360,7 +561,7 @@ impl LayoutEngine {
           icon,
         } => {
           let size = finite(*size);
-          let checked = matches!(kind, ParagraphKind::Checklist { checked: true, .. }).then(|| {
+          let checked = matches!(leaf, ParagraphKind::Checklist { checked: true, .. }).then(|| {
             let icon = icon.as_ref().map(|icon| {
               let style = TextStyle {
                 font_family: icon.family.clone(),
@@ -395,7 +596,7 @@ impl LayoutEngine {
           closed,
         } => {
           let size = finite(*size);
-          let icon = match kind {
+          let icon = match leaf {
             ParagraphKind::Summary { open: true } => open,
             _ => closed,
           };
@@ -414,7 +615,7 @@ impl LayoutEngine {
             checked: Some((crate::node::color::Color::new(0, 0, 0, 0), Some((style, icon.glyph)))),
           }
         }
-        ParagraphMarker::Label { gap, color: ink } => match kind {
+        ParagraphMarker::Label { gap, color: ink } => match leaf {
           ParagraphKind::Footnote { label } => ParagraphMark::Text {
             text: format!("[^{label}]").into(),
             gap: finite(*gap),
@@ -423,15 +624,19 @@ impl LayoutEngine {
           _ => ParagraphMark::None,
         },
       };
+      // What a box draws is the box's: a summary and a footnote's first paragraph keep their own fill alone.
+      let head = placed.starts_block();
       let fill = look
         .background
         .as_ref()
+        .filter(|_| !plain)
         .and_then(|fill| fill.resolve(&palette))
         .map(|fill| (fill, finite(look.background_radius)));
       let gap_before = match (continues, look.joined, look.item_gap) {
         _ if under_summary => 0.0,
-        (true, true, _) => 0.0,
-        (true, false, Some(gap)) => finite(gap),
+        (true, true, _) if !plain => 0.0,
+        (true, false, Some(gap)) if !plain => finite(gap),
+        _ if same > 0 => finite(held_gap.unwrap_or(looks.gap)),
         _ => finite(looks.gap),
       };
       // The room a block keeps over its first paragraph for the element that is its bar.
@@ -446,84 +651,60 @@ impl LayoutEngine {
         icon: None,
         padding_y: (0.0, 0.0),
       });
-      // The band that names the run this paragraph starts: a block of code's language.
+      // The band that names the run this paragraph starts: a block of code's language, `math` over a block of
+      // math, or the title the band has for every run of its kind.
       let header = look
         .header
         .as_ref()
-        .filter(|_| !continues && block.is_none())
-        // The run's name: the language of a block of code, or the title the band has for every run of its kind.
+        .filter(|_| !continues && block.is_none() && !plain && !head)
         .and_then(|header| {
-          let name = kind
-            .language()
-            .map(std::sync::Arc::<str>::from)
-            .or_else(|| header.title.clone())?;
-          Some((header, name))
-        })
-        .map(|(header, language)| {
-          let language: &str = &language;
-          let mut style = text.clone();
-          if let Some(family) = &header.font_family {
-            style.font_family = family.clone();
+          let name = match leaf {
+            ParagraphKind::Math => Some("math"),
+            leaf => leaf.language(),
           }
-          if let Some(size) = header.font_size.filter(|size| size.is_finite() && *size > 0.0) {
-            style.font_size = size;
-          }
-          if let Some(weight) = header.weight {
-            style.weight = weight;
-          }
-          if let Some(ink) = &header.color {
-            style.color = color(ink);
-          }
-          style.line_height = 1.0;
-          ParagraphBand {
-            text: header
-              .label
-              .as_ref()
-              .filter(|_| header.title.is_none())
-              .map_or_else(|| language.into(), |label| label.of(language).into()),
-            icon: header.icon.as_ref().map(|(icon, size, gap, ink)| {
-              let icon_style = TextStyle {
-                font_family: icon.family.clone(),
-                font_size: finite(*size),
-                line_height: 1.0,
-                color: ink.as_ref().map_or(style.color, &color),
-                ..TextStyle::default()
-              };
-              (icon_style, icon.glyph, finite(*gap))
-            }),
-            padding_y: (finite(header.padding_y.0), finite(header.padding_y.1)),
-            style,
-            height: finite(header.height),
-            padding_x: finite(header.padding_x),
-            fill: header.background.as_ref().and_then(|fill| fill.resolve(&palette)),
-            line: header
-              .line
-              .as_ref()
-              .map(|(thickness, line)| (finite(*thickness), color(line))),
-          }
+          .map(std::sync::Arc::<str>::from)
+          .or_else(|| header.title.clone())?;
+          Some(band(header, &name, &text))
         });
       let edge = look
         .edge
         .as_ref()
+        .filter(|_| !plain && !head)
         .map(|(width, edge)| (finite(*width), color(edge)))
         .filter(|(width, _)| *width > 0.0);
+      // A summary's fill is square under where what its block holds is shown under it.
+      let open_under = matches!(leaf, ParagraphKind::Summary { .. })
+        && folded.is_none_or(|(_, start)| start != index)
+        && kinds
+          .get(index + 1)
+          .is_some_and(|next| next.is_line() || next.placed().goes_on(Some(&placed), path.len() - 1));
       formats.push(ParagraphFormat {
         header: slotted.or(header),
         header_slot: slot.map(|(_, child)| child),
         footer: block.and_then(|block| block.footer.filter(|_| index == block.last_shown())),
-        hidden: block.is_some_and(|block| block.hides(index)) || (folded && kind == ParagraphKind::Detail),
+        hidden: block.is_some_and(|block| block.hides(index)) || hidden,
         cell: None,
-        opens: under_summary,
+        frames,
+        fill_flat: (false, open_under),
         marker_text: look.marker_text(&text),
         base: text,
-        indent: outer + finite(look.indent),
+        indent: if plain || matches!(leaf, ParagraphKind::Footnote { .. }) {
+          0.0
+        } else {
+          outer + finite(look.indent)
+        },
         gap_before,
-        padding: (finite(look.padding_top), finite(look.padding_bottom)),
+        padding: if plain {
+          (0.0, 0.0)
+        } else {
+          (finite(look.padding_top), finite(look.padding_bottom))
+        },
         marker,
         fill,
         edge,
         continues,
       });
+      before = Some((kind, placed));
     }
     formats
   }

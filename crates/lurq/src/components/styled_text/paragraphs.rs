@@ -69,6 +69,92 @@ pub enum ParagraphKind {
   /// The text of a footnote, which `[^label]` in the text refers to: `[^label]: text` in Markdown. A label read
   /// from a document is kept once for the app's life ([`ParagraphKind::footnote`]), so that the kind stays `Copy`.
   Footnote { label: &'static str },
+  /// A line of a block of math: `$$` on a line of its own, the lines, and `$$` again in Markdown. Drawn as a
+  /// block of code named `math`.
+  Math,
+  /// A line of a block of HTML, as it is written: Markdown reads no mark in it and writes it back as it is.
+  Html,
+  /// A paragraph that stands in blocks: an item of a list in a quote, a block of code in a note, what an item
+  /// holds besides its first paragraph. Made by [`ParagraphKind::within`], which keeps one form of every kind:
+  /// body text in a quote is [`ParagraphKind::Quote`], not this.
+  Within(Nest),
+}
+
+/// A block a paragraph stands in ([`ParagraphKind::Within`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Container {
+  /// A quote: `> ` before each of its lines in Markdown.
+  Quote,
+  /// A note of a sort: a quote under `> [!NOTE]`.
+  Note(NoteKind),
+  /// What a `<details>` block holds, under its summary.
+  Details,
+  /// A footnote, by its label: what follows its first paragraph ([`ParagraphKind::Footnote`]) in it.
+  Footnote(&'static str),
+  /// An item of a list, `depth` lists in: what it holds besides its first paragraph, which is the item
+  /// ([`ParagraphKind::Bullet`], [`ParagraphKind::Ordered`], [`ParagraphKind::Checklist`]). A list in an item is
+  /// no such block: its items are items one list deeper.
+  Item { depth: u8 },
+}
+
+impl Container {
+  /// The footnote `label`, the label kept once for the app's life: `None` for a label Markdown reads no
+  /// footnote of ([`ParagraphKind::footnote`]).
+  pub fn footnote(label: &str) -> Option<Self> {
+    match ParagraphKind::footnote(label) {
+      ParagraphKind::Footnote { label } => Some(Self::Footnote(label)),
+      _ => None,
+    }
+  }
+}
+
+/// The blocks a paragraph stands in, outermost first, and what it is in them: what [`ParagraphKind::Within`]
+/// holds, kept once for the app's life so that a kind stays `Copy`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Nest(&'static NestHeld);
+
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct NestHeld {
+  inside: Box<[Container]>,
+  kind: ParagraphKind,
+}
+
+impl Nest {
+  /// The blocks, outermost first: never none.
+  pub fn inside(self) -> &'static [Container] {
+    &self.0.inside
+  }
+
+  /// What the paragraph is in them: never [`ParagraphKind::Within`].
+  pub fn kind(self) -> ParagraphKind {
+    self.0.kind
+  }
+
+  fn of(inside: Vec<Container>, kind: ParagraphKind) -> Self {
+    use std::{
+      collections::HashSet,
+      sync::{LazyLock, Mutex},
+    };
+    static NESTS: LazyLock<Mutex<HashSet<&'static NestHeld>>> = LazyLock::new(Mutex::default);
+    let held = NestHeld {
+      inside: inside.into(),
+      kind,
+    };
+    let mut nests = NESTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(kept) = nests.get(&held) {
+      return Self(kept);
+    }
+    let kept: &'static NestHeld = Box::leak(Box::new(held));
+    nests.insert(kept);
+    Self(kept)
+  }
+}
+
+impl std::fmt::Debug for Nest {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.debug_list().entries(self.inside()).finish()?;
+    write!(f, " {:?}", self.kind())
+  }
 }
 
 /// What a note is: the word on its first line in Markdown (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`,
@@ -129,6 +215,9 @@ impl ParagraphKind {
   /// How many columns a table has at most in a styled input.
   pub const MAX_COLUMNS: u8 = 64;
 
+  /// How many blocks a paragraph stands in at most: what would be deeper stands in the innermost eight.
+  pub const MAX_NEST: usize = 8;
+
   /// A cell of a table at `column` of its row, of the head or of a row under it, its text at the start.
   pub const fn cell(column: u8, header: bool) -> Self {
     Self::Cell {
@@ -147,20 +236,145 @@ impl ParagraphKind {
     }
   }
 
+  /// `kind` in the blocks `inside`, outermost first: an item of a list in a quote is
+  /// `within(&[Container::Quote], ParagraphKind::bullet())`. In no block it is `kind`, and body text in a quote,
+  /// in a note or in what a `<details>` block holds is [`ParagraphKind::Quote`], [`ParagraphKind::Note`] and
+  /// [`ParagraphKind::Detail`], with the blocks round that: every paragraph has one form. A line
+  /// ([`ParagraphKind::Line`]) says no blocks: it goes on its paragraph.
+  ///
+  /// ```
+  /// use lurq::components::{Container, ParagraphKind};
+  ///
+  /// let item = ParagraphKind::within(&[Container::Quote], ParagraphKind::bullet());
+  /// assert_eq!(item.containers(), [Container::Quote]);
+  /// assert_eq!(item.leaf(), ParagraphKind::bullet());
+  /// assert_eq!(ParagraphKind::within(&[Container::Quote], ParagraphKind::Body), ParagraphKind::Quote);
+  /// ```
+  pub fn within(inside: &[Container], kind: Self) -> Self {
+    let (mut path, kind) = match kind {
+      Self::Within(nest) => ([inside, nest.inside()].concat(), nest.kind()),
+      kind => (inside.to_vec(), kind),
+    };
+    let mut kind = kind.canonical();
+    if kind.is_line() {
+      return kind;
+    }
+    // The innermost are kept: what is nearest the text is what it is drawn as.
+    let room = Self::MAX_NEST.saturating_sub(usize::from(kind.own_block().is_some()));
+    if path.len() > room {
+      path.drain(..path.len() - room);
+    }
+    for block in &mut path {
+      if let Container::Item { depth } = block {
+        *depth = (*depth).min(Self::MAX_DEPTH);
+      }
+    }
+    if kind == Self::Body {
+      kind = match path.last() {
+        Some(Container::Quote) => Self::Quote,
+        Some(Container::Note(sort)) => Self::Note(*sort),
+        Some(Container::Details) => Self::Detail,
+        _ => Self::Body,
+      };
+      if kind != Self::Body {
+        path.pop();
+      }
+    }
+    if path.is_empty() {
+      return kind;
+    }
+    Self::Within(Nest::of(path, kind))
+  }
+
+  /// The block a kind says by itself: a paragraph of a quote stands in a quote.
+  fn own_block(self) -> Option<Container> {
+    match self {
+      Self::Quote => Some(Container::Quote),
+      Self::Note(sort) => Some(Container::Note(sort)),
+      Self::Summary { .. } | Self::Detail => Some(Container::Details),
+      Self::Footnote { label } => Some(Container::Footnote(label)),
+      _ => None,
+    }
+  }
+
+  fn blocks(self) -> impl Iterator<Item = Container> {
+    let (inside, kind): (&'static [Container], Self) = match self {
+      Self::Within(nest) => (nest.inside(), nest.kind()),
+      kind => (&[], kind),
+    };
+    inside.iter().copied().chain(kind.own_block())
+  }
+
+  /// The blocks the paragraph stands in, outermost first: none for body text, a quote for a paragraph of a
+  /// quote. A summary stands in its `<details>` block, and a footnote's first paragraph in its footnote.
+  pub fn containers(self) -> Vec<Container> {
+    self.blocks().collect()
+  }
+
+  /// Whether the paragraph stands in the same blocks as `other`.
+  pub fn same_blocks(self, other: Self) -> bool {
+    self.blocks().eq(other.blocks())
+  }
+
+  /// What the paragraph is in the blocks it stands in: body text for a paragraph of a quote, of a note and of
+  /// what a `<details>` block holds; an item for an item of a list in a quote. A summary and a footnote's first
+  /// paragraph are themselves.
+  pub fn leaf(self) -> Self {
+    match self {
+      Self::Within(nest) => nest.kind().leaf(),
+      Self::Quote | Self::Note(_) | Self::Detail => Self::Body,
+      kind => kind,
+    }
+  }
+
+  /// The paragraph as `leaf` in the blocks this one stands in: an item for body text makes a paragraph of a
+  /// quote an item of a list in the quote. What takes the place of a summary, or of a footnote's first
+  /// paragraph, stands where their block does.
+  pub fn with_leaf(self, leaf: Self) -> Self {
+    let mut inside = self.containers();
+    if matches!(self.leaf(), Self::Summary { .. } | Self::Footnote { .. }) {
+      inside.pop();
+    }
+    Self::within(&inside, leaf)
+  }
+
+  /// The paragraph out of the innermost of what it is in: an item of a list in an item is an item of the list
+  /// round it; any other item, a heading, a line of code is body text where it stands; body text in blocks
+  /// stands in one block less. Body text in no block stays what it is.
+  pub fn outer(self) -> Self {
+    let leaf = self.leaf();
+    if leaf.is_item() && leaf.depth() > 0 {
+      return self.with_leaf(leaf.with_depth(leaf.depth() - 1));
+    }
+    let mut inside = self.containers();
+    if matches!(leaf, Self::Body | Self::Summary { .. } | Self::Footnote { .. }) {
+      inside.pop();
+    }
+    Self::within(&inside, Self::Body)
+  }
+
+  /// The paragraph as the blocks around it see it.
+  pub(crate) fn placed(self) -> Placed {
+    Placed {
+      path: self.containers(),
+      leaf: self.leaf(),
+    }
+  }
+
   /// Whether this is a paragraph of a `<details>` block: its summary, or one of what it holds.
   pub fn is_details(self) -> bool {
-    matches!(self, Self::Summary { .. } | Self::Detail)
+    self.blocks().any(|block| block == Container::Details)
   }
 
   /// Whether this is a cell of a table.
   pub fn is_cell(self) -> bool {
-    matches!(self, Self::Cell { .. })
+    matches!(self.leaf(), Self::Cell { .. })
   }
 
   /// Whether this is the cell that starts a table: the first of its head.
   pub fn starts_table(self) -> bool {
     matches!(
-      self,
+      self.leaf(),
       Self::Cell {
         column: 0,
         header: true,
@@ -194,17 +408,17 @@ impl ParagraphKind {
     Self::Checklist { checked, depth: 0 }
   }
 
-  /// Whether this is an item of a list: bulleted, numbered or a checklist.
+  /// Whether this is an item of a list: bulleted, numbered or a checklist, in whatever blocks.
   pub fn is_item(self) -> bool {
     matches!(
-      self,
+      self.leaf(),
       Self::Bullet { .. } | Self::Ordered { .. } | Self::Checklist { .. }
     )
   }
 
   /// How many lists in an item is: 0 for the outermost, and for what is no item.
   pub fn depth(self) -> u8 {
-    match self {
+    match self.leaf() {
       Self::Bullet { depth } | Self::Ordered { depth, .. } | Self::Checklist { depth, .. } => depth,
       _ => 0,
     }
@@ -214,6 +428,7 @@ impl ParagraphKind {
   pub fn with_depth(self, depth: u8) -> Self {
     let depth = depth.min(Self::MAX_DEPTH);
     match self {
+      Self::Within(nest) => Self::within(nest.inside(), nest.kind().with_depth(depth)),
       Self::Bullet { .. } => Self::Bullet { depth },
       Self::Ordered { start, .. } => Self::Ordered { depth, start },
       Self::Checklist { checked, .. } => Self::Checklist { checked, depth },
@@ -232,7 +447,7 @@ impl ParagraphKind {
 
   /// The language of a line of a block of code, where its fence named one.
   pub fn language(self) -> Option<&'static str> {
-    match self {
+    match self.leaf() {
       Self::Code { language } => language,
       _ => None,
     }
@@ -240,12 +455,30 @@ impl ParagraphKind {
 
   /// Whether this is a line of a block of code, in any language.
   pub fn is_code(self) -> bool {
-    matches!(self, Self::Code { .. })
+    matches!(self.leaf(), Self::Code { .. })
+  }
+
+  /// Whether this is a line of a block of math.
+  pub fn is_math(self) -> bool {
+    self.leaf() == Self::Math
+  }
+
+  /// Whether this is a line Markdown reads no mark in: of a block of code, of math or of HTML.
+  pub fn is_verbatim(self) -> bool {
+    matches!(self.leaf(), Self::Code { .. } | Self::Math | Self::Html)
   }
 
   /// The kind as an input keeps it: a heading's level within 1 to 6, an item at most [`Self::MAX_DEPTH`] lists in.
   pub(crate) fn canonical(self) -> Self {
     match self {
+      Self::Within(nest) => {
+        let kind = nest.kind().canonical();
+        if kind == nest.kind() {
+          self
+        } else {
+          Self::within(nest.inside(), kind)
+        }
+      }
       Self::Heading(level) => Self::Heading(level.clamp(1, 6)),
       Self::Cell { column, header, align } => Self::Cell {
         column: column.min(Self::MAX_COLUMNS - 1),
@@ -258,18 +491,23 @@ impl ParagraphKind {
   }
 
   /// Whether a paragraph of this kind goes on from one of `other` as one run: a list, a quote, a block of code.
-  /// The items of a checklist are one run, checked or not; the items of a numbered list whatever their `start`;
-  /// an item of a list in an item, and the item after it, go on the list it is in; a line after a line break
-  /// goes on its paragraph.
+  /// The two stand in the same blocks. The items of a checklist are one run, checked or not; the items of a
+  /// numbered list whatever their `start`; an item of a list in an item, and the item after it, go on the list
+  /// it is in; a line after a line break goes on its paragraph.
   pub fn continues(self, other: Self) -> bool {
-    match (self.canonical(), other.canonical()) {
-      (Self::Line { .. }, _) => true,
+    let (kind, other) = (self.canonical(), other.canonical());
+    if kind.is_line() {
+      return true;
+    }
+    if !kind.same_blocks(other) {
+      return false;
+    }
+    match (kind.leaf(), other.leaf()) {
       // The cells of a table are one run; the first cell of a head starts another table.
       (kind, Self::Cell { .. }) if kind.is_cell() => !kind.starts_table(),
-      // What a `<details>` block holds goes on from its summary; a summary starts a block, and a footnote is one
-      // paragraph.
-      (Self::Detail, Self::Summary { .. }) => true,
+      // A summary starts a block, and a footnote's first paragraph a footnote; what they hold goes on from them.
       (Self::Summary { .. } | Self::Footnote { .. }, _) => false,
+      (Self::Body, Self::Summary { .. } | Self::Footnote { .. }) => true,
       (kind, other) if kind.is_item() && other.is_item() && (kind.depth() > 0 || other.depth() > 0) => true,
       (Self::Checklist { .. }, Self::Checklist { .. }) | (Self::Ordered { .. }, Self::Ordered { .. }) => true,
       (kind, other) => kind == other,
@@ -277,30 +515,109 @@ impl ParagraphKind {
   }
 
   /// Whether this is a paragraph of the same sort as `other`, what a tool shows on: a heading of its level, an
-  /// item of a list of its sort however deep, of a checklist checked or not, a line of code in any language.
+  /// item of a list of its sort however deep, of a checklist checked or not, a line of code in any language, in
+  /// whatever blocks it stands. A paragraph in a quote, in a note or in a `<details>` block, whatever it is
+  /// there, is like the block's own.
   pub fn is_like(self, other: Self) -> bool {
-    match (self.canonical(), other.canonical()) {
-      (Self::Bullet { .. }, Self::Bullet { .. })
-      | (Self::Ordered { .. }, Self::Ordered { .. })
-      | (Self::Checklist { .. }, Self::Checklist { .. })
-      | (Self::Code { .. }, Self::Code { .. })
-      | (Self::Cell { .. }, Self::Cell { .. })
-      | (Self::Summary { .. }, Self::Summary { .. })
-      | (Self::Footnote { .. }, Self::Footnote { .. })
-      | (Self::Line { .. }, Self::Line { .. }) => true,
-      (kind, other) => kind == other,
+    let (kind, other) = (self.canonical(), other.canonical());
+    if kind == other {
+      return true;
+    }
+    match other {
+      Self::Quote => kind.blocks().any(|block| block == Container::Quote),
+      Self::Note(sort) => kind.blocks().any(|block| block == Container::Note(sort)),
+      Self::Detail => kind.is_details() && !matches!(kind.leaf(), Self::Summary { .. }),
+      Self::Body | Self::Within(_) => false,
+      other => match (kind.leaf(), other) {
+        (Self::Bullet { .. }, Self::Bullet { .. })
+        | (Self::Ordered { .. }, Self::Ordered { .. })
+        | (Self::Checklist { .. }, Self::Checklist { .. })
+        | (Self::Code { .. }, Self::Code { .. })
+        | (Self::Cell { .. }, Self::Cell { .. })
+        | (Self::Summary { .. }, Self::Summary { .. })
+        | (Self::Footnote { .. }, Self::Footnote { .. })
+        | (Self::Line { .. }, Self::Line { .. }) => true,
+        (kind, other) => kind == other,
+      },
     }
   }
 
-  /// The kind of a paragraph an edit splits off one of this kind: an item of a checklist is not checked, what
-  /// follows a divider or a footnote is body text, and what follows a summary is what its block holds.
+  /// The kind of a paragraph an edit splits off one of this kind, in the blocks it stands in: an item of a
+  /// checklist is not checked, what follows a divider or a footnote's first paragraph is body text, and what
+  /// follows a summary is what its block holds.
   pub(crate) fn split_off(self) -> Self {
     match self {
+      Self::Within(nest) => Self::within(nest.inside(), nest.kind().split_off()),
       Self::Checklist { depth, .. } => Self::Checklist { checked: false, depth },
       Self::Divider | Self::Footnote { .. } => Self::Body,
       Self::Summary { .. } => Self::Detail,
       kind => kind,
     }
+  }
+}
+
+/// A paragraph as the blocks around it see it: the blocks it stands in, outermost first
+/// ([`ParagraphKind::containers`]), and what it is in them ([`ParagraphKind::leaf`]).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Placed {
+  pub(crate) path: Vec<Container>,
+  pub(crate) leaf: ParagraphKind,
+}
+
+impl Placed {
+  /// Whether the paragraph starts a block of its own, its innermost: a summary its `<details>` block, a
+  /// footnote's first paragraph its footnote.
+  pub(crate) fn starts_block(&self) -> bool {
+    matches!(
+      self.leaf,
+      ParagraphKind::Summary { .. } | ParagraphKind::Footnote { .. }
+    )
+  }
+
+  /// Whether the block at `level` of its path is the one the paragraph before it, `before`, stands in there: the
+  /// same blocks down to it, and the paragraph does not start it.
+  pub(crate) fn goes_on(&self, before: Option<&Placed>, level: usize) -> bool {
+    let Some(before) = before else {
+      return false;
+    };
+    if before.path.len() <= level || self.path.len() <= level || before.path[..=level] != self.path[..=level] {
+      return false;
+    }
+    !(level + 1 == self.path.len() && self.starts_block())
+  }
+
+  /// Whether the block at `level` of its path is one the paragraph may stand in after `before`: what a
+  /// `<details>` block holds stands under its summary, what a footnote holds after its first paragraph, and what
+  /// an item holds after the item, after an item of a list in it, or after what one of those holds.
+  fn stands(&self, before: Option<&Placed>, level: usize) -> bool {
+    match self.path[level] {
+      Container::Quote | Container::Note(_) => true,
+      Container::Details | Container::Footnote(_) => {
+        (level + 1 == self.path.len() && self.starts_block()) || self.goes_on(before, level)
+      }
+      Container::Item { depth } => {
+        self.goes_on(before, level)
+          || before.is_some_and(|before| {
+            before.path.len() >= level
+              && before.path[..level] == self.path[..level]
+              && match before.path.get(level) {
+                None => before.leaf.is_item() && before.leaf.depth() >= depth,
+                Some(Container::Item { depth: held }) => *held > depth,
+                Some(_) => false,
+              }
+          })
+      }
+    }
+  }
+
+  /// The kind that says it.
+  pub(crate) fn kind(&self) -> ParagraphKind {
+    let inside = if self.starts_block() {
+      &self.path[..self.path.len().saturating_sub(1)]
+    } else {
+      &self.path[..]
+    };
+    ParagraphKind::within(inside, self.leaf)
   }
 }
 
@@ -385,6 +702,9 @@ pub struct ParagraphStyle {
   pub color: Option<TextColor>,
   /// The room before the text, in logical pixels.
   pub indent: f32,
+  /// The room after what a block of the kind holds, in logical pixels: a note's, inside its fill. Paragraphs
+  /// that are no block keep none.
+  pub indent_end: f32,
   pub marker: ParagraphMarker,
   /// A fill behind the paragraph, across the input: one fill behind a run of paragraphs of the kind.
   pub background: Option<TextColor>,
@@ -590,6 +910,12 @@ impl ParagraphStyle {
     self
   }
 
+  /// The room after what a block of the kind holds, inside its fill: a note's.
+  pub fn indent_end(mut self, indent: f32) -> Self {
+    self.indent_end = indent;
+    self
+  }
+
   pub fn marker(mut self, marker: ParagraphMarker) -> Self {
     self.marker = marker;
     self
@@ -722,6 +1048,9 @@ pub struct ParagraphStyles {
   pub detail: ParagraphStyle,
   /// The text of a footnote: its marker is its label ([`ParagraphMarker::Label`]).
   pub footnote: ParagraphStyle,
+  /// The lines of a block of HTML, in place of `body`: `None` draws them as body text, so that a block is as
+  /// high written as the text it says is where the document is read.
+  pub html: Option<ParagraphStyle>,
   /// The fill of every other row under a table's head, the second first, in place of the cells' own.
   pub stripe: Option<TextColor>,
   /// The least a column of a table is wide, in logical pixels. The columns of a table are of one width and fill
@@ -752,7 +1081,9 @@ impl ParagraphStyles {
     self
   }
 
-  /// How paragraphs of `kind` are drawn: lines of code in every language for any `Code`.
+  /// How paragraphs of `kind` are drawn: lines of code in every language for any `Code`. A kind in blocks
+  /// ([`ParagraphKind::Within`]) has no style of its own: it is drawn as what it is in them, in the room and
+  /// under the look its blocks' kinds give (`Quote`, `Note`, `Summary` and `Detail`, `Footnote`).
   pub fn with(mut self, kind: ParagraphKind, style: ParagraphStyle) -> Self {
     match kind.canonical() {
       ParagraphKind::Body => self.body = style,
@@ -770,8 +1101,11 @@ impl ParagraphStyles {
       ParagraphKind::Summary { .. } => self.summary = style,
       ParagraphKind::Detail => self.detail = style,
       ParagraphKind::Footnote { .. } => self.footnote = style,
-      // A line is drawn as the paragraph it goes on.
-      ParagraphKind::Line { .. } => {}
+      // A block of math is drawn as a block of code.
+      ParagraphKind::Math => self.code = style,
+      ParagraphKind::Html => self.html = Some(style),
+      // A line is drawn as the paragraph it goes on, and a paragraph in blocks as what it is in them.
+      ParagraphKind::Line { .. } | ParagraphKind::Within(_) => {}
     }
     self
   }
@@ -794,6 +1128,9 @@ impl ParagraphStyles {
       ParagraphKind::Summary { .. } => &self.summary,
       ParagraphKind::Detail => &self.detail,
       ParagraphKind::Footnote { .. } => &self.footnote,
+      ParagraphKind::Math => &self.code,
+      ParagraphKind::Html => self.html.as_ref().unwrap_or(&self.body),
+      ParagraphKind::Within(nest) => self.of(nest.kind()),
       // A line by itself, at the start of the text, is body text.
       ParagraphKind::Line { .. } => &self.body,
     }
@@ -820,52 +1157,59 @@ pub(crate) fn paragraph_of(ranges: &[Range<usize>], byte: usize) -> usize {
   ranges.partition_point(|range| range.start <= byte).saturating_sub(1)
 }
 
-/// `kinds` as an input keeps them over a text of `count` paragraphs: one for each, body where none was given.
+/// `kinds` as an input keeps them over a text of `count` paragraphs: one for each, body where none was given. A
+/// paragraph that says a block it cannot stand in where it is stands out of it: what a `<details>` block holds
+/// that is under no summary, what a footnote holds after no footnote, what an item holds after no item.
 pub(crate) fn normalize_kinds(mut kinds: Vec<ParagraphKind>, count: usize) -> Vec<ParagraphKind> {
   kinds.resize(count, ParagraphKind::Body);
+  // The paragraph the one being read follows, past the lines that go on it.
+  let mut before: Option<Placed> = None;
   for kind in &mut kinds {
     *kind = kind.canonical();
-  }
-  // What a `<details>` block holds stands under its summary: anywhere else it is body text. A line after a
-  // summary is the first of what the block holds: a summary is one line.
-  for index in 0..kinds.len() {
-    let before = index.checked_sub(1).map(|before| kinds[before]);
-    let under = before.is_some_and(|before| before.is_details() || before.is_line());
-    match kinds[index] {
-      ParagraphKind::Detail if !under || !details_before(&kinds, index) => kinds[index] = ParagraphKind::Body,
-      ParagraphKind::Line { .. } if matches!(before, Some(ParagraphKind::Summary { .. })) => {
-        kinds[index] = ParagraphKind::Detail;
+    if kind.is_line() {
+      // A line after a summary is the first of what the block holds: a summary is one line.
+      if let Some(owner) = before
+        .as_ref()
+        .filter(|owner| matches!(owner.leaf, ParagraphKind::Summary { .. }))
+      {
+        *kind = ParagraphKind::within(&owner.path, ParagraphKind::Body);
+        before = Some(kind.placed());
       }
-      _ => {}
+      continue;
     }
+    let mut placed = kind.placed();
+    let (mut level, mut moved) = (0, false);
+    while level < placed.path.len() {
+      if placed.stands(before.as_ref(), level) {
+        level += 1;
+      } else {
+        placed.path.remove(level);
+        moved = true;
+      }
+    }
+    if moved {
+      *kind = placed.kind();
+      placed = kind.placed();
+    }
+    before = Some(placed);
   }
   normalize_tables(&mut kinds);
   kinds
 }
 
-/// Whether the paragraph `index` goes on a `<details>` block: the paragraph it goes on, past the lines before it,
-/// is a summary or one of what a block holds.
-fn details_before(kinds: &[ParagraphKind], index: usize) -> bool {
-  kinds[..index]
-    .iter()
-    .rev()
-    .find(|kind| !kind.is_line())
-    .is_some_and(|kind| kind.is_details())
-}
-
-/// Makes the cells among `kinds` the tables they are, whatever an edit left of them: the cells of a run from its
-/// first to the last that is of the head (`header`, and not at column 0 after the first) are the table's head,
-/// numbered from 0; the cells after them are its rows, as many cells a row as the head has, each in the alignment
-/// of its column. A cell of a head at column 0 starts another table.
+/// Makes the cells among `kinds` the tables they are, whatever an edit left of them: the cells of a run in the
+/// same blocks, from its first to the last that is of the head (`header`, and not at column 0 after the first),
+/// are the table's head, numbered from 0; the cells after them are its rows, as many cells a row as the head has,
+/// each in the alignment of its column. A cell of a head at column 0 starts another table.
 fn normalize_tables(kinds: &mut [ParagraphKind]) {
-  let align_of = |kind: ParagraphKind| match kind {
-    ParagraphKind::Cell { align, .. } => align,
-    _ => CellAlign::Start,
+  let cell_of = |kind: ParagraphKind| match kind.leaf() {
+    ParagraphKind::Cell { column, header, align } => Some((column, header, align)),
+    _ => None,
   };
-  // A cell is one paragraph: a line that would go on it is body text.
+  // A cell is one paragraph: a line that would go on it is body text where the table stands.
   for index in 1..kinds.len() {
     if kinds[index].is_line() && kinds[index - 1].is_cell() {
-      kinds[index] = ParagraphKind::Body;
+      kinds[index] = kinds[index - 1].with_leaf(ParagraphKind::Body);
     }
   }
   let mut index = 0;
@@ -874,35 +1218,34 @@ fn normalize_tables(kinds: &mut [ParagraphKind]) {
       index += 1;
       continue;
     }
-    let start = index;
+    let (start, home) = (index, kinds[index]);
     let mut columns = 1;
     while columns < usize::from(ParagraphKind::MAX_COLUMNS)
-      && matches!(
-        kinds.get(start + columns),
-        Some(ParagraphKind::Cell { header: true, column, .. }) if *column != 0
-      )
+      && kinds
+        .get(start + columns)
+        .is_some_and(|next| next.same_blocks(home) && matches!(cell_of(*next), Some((column, true, _)) if column != 0))
     {
       columns += 1;
     }
     let aligns: Vec<CellAlign> = kinds[start..start + columns]
       .iter()
-      .map(|kind| align_of(*kind))
+      .map(|kind| cell_of(*kind).map_or(CellAlign::Start, |(.., align)| align))
       .collect();
     for (column, align) in aligns.iter().enumerate() {
-      kinds[start + column] = ParagraphKind::Cell {
+      kinds[start + column] = home.with_leaf(ParagraphKind::Cell {
         column: column as u8,
         header: true,
         align: *align,
-      };
+      });
     }
     let mut at = start + columns;
     let mut place = 0;
-    while at < kinds.len() && kinds[at].is_cell() && !kinds[at].starts_table() {
-      kinds[at] = ParagraphKind::Cell {
+    while at < kinds.len() && kinds[at].is_cell() && kinds[at].same_blocks(home) && !kinds[at].starts_table() {
+      kinds[at] = home.with_leaf(ParagraphKind::Cell {
         column: (place % columns) as u8,
         header: false,
         align: aligns[place % columns],
-      };
+      });
       place += 1;
       at += 1;
     }

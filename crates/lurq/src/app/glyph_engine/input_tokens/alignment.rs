@@ -35,10 +35,10 @@ impl DecoratedInputLayout {
         left + row.indent - row.left
       })
       .collect();
+    // What a table and a box round paragraphs draw stands where it was put: it is of no row.
     for glyph in &mut self.glyphs {
-      glyph.glyph.x += shifts[glyph.row];
+      glyph.glyph.x += shifts.get(glyph.row).copied().unwrap_or(0.0);
     }
-    // What a table draws stands where it was put: it is of no row.
     for fragment in &mut self.fragments {
       fragment.x += shifts.get(fragment.row).copied().unwrap_or(0.0);
     }
