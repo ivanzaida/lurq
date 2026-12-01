@@ -201,6 +201,9 @@ pub(crate) struct TextInputLayoutSignature {
   max_rows: Option<usize>,
   mask: Option<char>,
   styled: bool,
+  /// Whether what a `<details>` block holds is folded: an input built again to fold them, or not to, is laid out
+  /// again.
+  folds: bool,
 }
 
 impl TextInputState {
@@ -554,6 +557,7 @@ impl TextInputState {
       max_rows: inner.max_rows,
       mask: inner.mask,
       styled: inner.styled.is_bound(),
+      folds: inner.styled.folds(),
     }
   }
 

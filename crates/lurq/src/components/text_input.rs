@@ -499,6 +499,20 @@ impl TextInput {
     self
   }
 
+  /// Whether what a `<details>` block holds ([`ParagraphKind::Detail`](super::ParagraphKind)) is folded while the
+  /// block is not open, and a press on the chevron of its summary opens and closes it for this input alone, the
+  /// text left as it is: what an input that is read does. Off unless told: every block is then shown open, and
+  /// a press on a chevron turns what the text says of the block, where [`Self::checks_on_press`] is on.
+  #[cfg(feature = "markdown")]
+  pub fn folds_details(mut self, on: bool) -> Self {
+    self.update_node(|node| {
+      if let crate::node::node_kind::NodeKind::TextInput { state, .. } = node.node_kind() {
+        state.set_folds_details(on);
+      }
+    });
+    self
+  }
+
   /// Whether a press on the box of an item of a checklist ([`ParagraphKind::Checklist`](super::ParagraphKind))
   /// checks it or unchecks it, as one undo step, and leaves the caret where it was. Off unless told: an input
   /// that takes no edit leaves it off.

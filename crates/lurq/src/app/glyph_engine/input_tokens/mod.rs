@@ -202,6 +202,10 @@ pub(crate) struct ParagraphFormat {
   pub(crate) hidden: bool,
   /// The paragraph is a cell of a table: it stands beside the cells of its row, in its column.
   pub(crate) cell: Option<CellFormat>,
+  /// The paragraph goes on a run (`continues`) and starts a part of its own in it: it keeps the room above it,
+  /// and the paragraph before it the room under it, inside the run's edge. What a `<details>` block holds, under
+  /// its summary.
+  pub(crate) opens: bool,
 }
 
 /// A paragraph that is a cell of a table: where it stands in the table, and what the table draws round it. The
@@ -252,6 +256,10 @@ pub(crate) struct ParagraphBand {
   pub(crate) padding_x: f32,
   pub(crate) fill: Option<Color>,
   pub(crate) line: Option<(f32, Color)>,
+  /// An icon before the name: its type, its glyph, and the room between it and the name.
+  pub(crate) icon: Option<(TextStyle, char, f32)>,
+  /// The room over the name and under it inside the band: the name stands in the middle of what is left.
+  pub(crate) padding_y: (f32, f32),
 }
 
 /// What stands in the room before a paragraph's text. Only a styled input has kinds of paragraphs, and those

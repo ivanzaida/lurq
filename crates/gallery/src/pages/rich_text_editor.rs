@@ -55,6 +55,12 @@ const SERVICES: &str = "The services and where they listen:\n\n| Service | Owner
                         Ada | 8080 |\n| `web` | Grace | 3000 |\n| `jobs` | Linus | 9090 |\n\nRestart them after a \
                         change of a port.";
 
+/// A page with a note, a `<details>` block and a footnote, each edited in place.
+const NOTED: &str = "Deploys run from `main`[^1].\n\n> [!WARNING]\n> Restart **both** services after a change of a \
+                     port.\n>\n> The old port stays open for a minute.\n\n> [!TIP]\n> `make deploy` does all of \
+                     it.\n\n<details>\n<summary>What the script does</summary>\n\nIt builds the images and pushes \
+                     them.\n\nThen it waits for the health check.\n\n</details>\n\n[^1]: A tag starts one too.";
+
 /// A page with a table between its paragraphs, code in a cell and in a sentence.
 const TABLED: &str = "The services and where they listen:\n\n| Service | Port |\n|---|---|\n| `api` | 8080 |\n| `web` \
                       | 3000 |\n\nSee `deploy/compose.yaml` (`ports`), and the table above.\n\n> [!WARNING]\n> Restart \
@@ -205,6 +211,9 @@ pub struct RichTextEditorPage {
   /// A page with a table and the blocks the editor keeps as they are written, and where its caret was last told
   /// to be.
   tabled: Signal<RichText>,
+  /// A page with a note, a `<details>` block and a footnote, and whether it is read.
+  noted: Signal<RichText>,
+  noted_read: Signal<bool>,
   /// A page whose table the app's buttons change, and what works its editor.
   services: Signal<RichText>,
   tabling: RichTextController,
@@ -414,6 +423,8 @@ impl Component for RichTextEditorPage {
       tasks: ctx.signal(RichText::from_markdown(TASKS)),
       wiki: ctx.signal(RichText::from_markdown_with_wiki_links(WIKI_PAGE, page_title)),
       tabled: ctx.signal(RichText::from_markdown(TABLED)),
+      noted: ctx.signal(RichText::from_markdown(NOTED)),
+      noted_read: ctx.signal(false),
       services: ctx.signal(RichText::from_markdown(SERVICES)),
       tabling: RichTextController::new(),
       caret: ctx.signal(String::new()),
@@ -619,6 +630,35 @@ impl Component for RichTextEditorPage {
           .spacing(8.0)
           .child(quiet("document.to_markdown()", 12.0))
           .child(plain_block(&services)),
+      );
+
+    // A note, a `<details>` block and a footnote: edited in place, and the block folded where the page is read.
+    let noted: Vec<String> = self.noted.get().to_markdown().lines().map(str::to_owned).collect();
+    let noted_read = self.noted_read.get();
+    let turn_noted = self.noted_read.clone();
+    let notes_and_details = stack()
+      .child(
+        RichTextEditor::new(self.noted.clone())
+          .label("Deploy")
+          .read_only(noted_read)
+          .toolbar(false)
+          .rows(6, 28)
+          .key("noted")
+          .mount(ctx),
+      )
+      .child(
+        Button::new(if noted_read { "Edit" } else { "Read" })
+          .variant(ButtonVariant::Outline)
+          .size(ButtonSize::Sm)
+          .on_click(move |_| turn_noted.update(|read| *read = !*read)),
+      )
+      .child(
+        Column::new()
+          .width(560.0)
+          .max_width(FILL)
+          .spacing(8.0)
+          .child(quiet("document.to_markdown()", 12.0))
+          .child(plain_block(&noted)),
       );
 
     // A page with a table and blocks kept as they are written; where the caret is, as it is told.
@@ -1179,11 +1219,41 @@ impl Component for RichTextEditorPage {
           ),
         ),
         Section::new(
+          "Notes, details and footnotes",
+          "A note (`> [!WARNING]`), a `<details>` block and a footnote are text of the editor, each a kind of \
+           paragraph: a note under its title, in the color of its sort; a block's summary with its chevron, and \
+           what the block holds under it; a footnote after its label. Enter goes on in a note or a block, and in \
+           an empty paragraph of one ends it, as Backspace at its start does. `[!NOTE]` and a space at the start \
+           of a quote's paragraph makes it a note, `<details>` and a space a summary, `[^1]:` and a space the \
+           footnote 1, and `[^1]` in a sentence refers to it. While the editor is edited every block is shown \
+           open, and a press on its chevron turns what the document says (`<details open>`). Read, a block is \
+           folded until a press opens it, and the press changes nothing of the document. One that holds more than \
+           paragraphs (a list in a note) is kept as it is written.",
+          self.frame.demo(
+            11,
+            notes_and_details,
+            ".read_only(reading)",
+            &[
+              "let page = ctx.signal(RichText::from_markdown(\"> [!WARNING]\\n> Restart both services.\"));",
+              "RichTextEditor::new(page.clone()).read_only(reading).mount(ctx)",
+              "",
+              "// From an app's `/` menu.",
+              "controller.set_paragraphs(ParagraphKind::Note(NoteKind::Tip));",
+              "controller.set_paragraphs(ParagraphKind::Summary { open: false });",
+              "controller.set_paragraphs(ParagraphKind::footnote(\"1\"));",
+              "",
+              "// What the app stores.",
+              "page.get().to_markdown()",
+            ],
+          ),
+        ),
+        Section::new(
           "What it keeps",
           "A block the editor cannot hold so that it is written back the same is kept as it is written: a block of \
-           HTML, a note, `<details>`, a footnote. It is a block of its own that the editor draws as a document \
-           does and does not take apart, which Markdown writes back as it was; an edit around it keeps it. A \
-           table, a list in an item, a key, math and a link's title stay text it edits, written back as they were. \
+           HTML, a block of math, a note or a `<details>` block that holds more than paragraphs. It is a block of \
+           its own that the editor draws as a document does and does not take apart, which Markdown writes back \
+           as it was; an edit around it keeps it. A table, a note, a list in an item, a key, math in a sentence \
+           and a link's title stay text it edits, written back as they were. \
            `RichText::keeps(source)` says whether a document is kept whole. `on_caret` is told each move of the \
            caret and change of the selection, by the mouse or a key: what a bar of the app's that floats over the \
            selection is drawn again on.",

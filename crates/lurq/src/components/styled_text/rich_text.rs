@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use super::{
-  CellAlign, CodeForm, InlineObject, InlineObjectKind, OBJECT_CHARACTER, ParagraphKind, SpanStyle, StyledSpan,
-  StyledText, WikiLink, normalize, normalize_kinds, normalize_objects, paragraph_ranges, slice_objects,
+  CellAlign, CodeForm, InlineObject, InlineObjectKind, NoteKind, OBJECT_CHARACTER, ParagraphKind, SpanStyle,
+  StyledSpan, StyledText, WikiLink, normalize, normalize_kinds, normalize_objects, paragraph_ranges, slice_objects,
   text_with_labels,
 };
 use crate::{
@@ -150,11 +150,14 @@ impl RichText {
   /// A block the input cannot hold so that [`Self::to_markdown`] writes it
   /// back as the same block is kept as it is written, an object of its own
   /// paragraph ([`InlineObjectKind::Markdown`]) that the editor draws as a
-  /// document does and does not take apart: a table, a block of HTML, an item
-  /// of several blocks, a heading in an item, a quote that holds more than
-  /// paragraphs, a list in a quote, a note (`> [!WARNING]`), `<details>`, a
-  /// block of math, a footnote. What the document says is read back from what
-  /// it writes ([`Self::keeps`]).
+  /// document does and does not take apart: a block of HTML, an item of
+  /// several blocks, a heading in an item, a quote, a note (`> [!WARNING]`)
+  /// or a `<details>` block that holds more than paragraphs, a footnote of
+  /// several paragraphs, a block of math. A table, a note, a `<details>`
+  /// block and a footnote are read into paragraphs of their kinds
+  /// ([`ParagraphKind::Cell`], [`ParagraphKind::Note`],
+  /// [`ParagraphKind::Summary`], [`ParagraphKind::Footnote`]). What the
+  /// document says is read back from what it writes ([`Self::keeps`]).
   pub fn from_markdown(source: &str) -> Self {
     Self::read(source, None)
   }
@@ -372,6 +375,10 @@ impl RichText {
         continue;
       }
       let kind = if kind.is_line() { ParagraphKind::Body } else { *kind };
+      // The paragraph before this one, whose lines went on it, and whether a `<details>` block ends with it: the
+      // block is closed after the last paragraph it holds, before what follows it.
+      let before = previous;
+      let closes = before.is_some_and(ParagraphKind::is_details) && kind != ParagraphKind::Detail;
       // A table is written whole at its first cell: its other cells are written with it.
       if kind.is_cell() {
         if previous.is_some_and(|previous| kind.continues(previous)) {
@@ -379,6 +386,9 @@ impl RichText {
         }
         if previous.is_some() {
           out.push_str("\n\n");
+        }
+        if closes {
+          out.push_str("</details>\n\n");
         }
         let end = (index + 1..blocks.len())
           .find(|&next| !blocks[next].0.continues(blocks[next - 1].0))
@@ -415,8 +425,12 @@ impl RichText {
           (previous, kind) if previous.is_code() && previous == kind => "\n",
           _ if goes_on_list => "\n",
           (ParagraphKind::Quote, ParagraphKind::Quote) => "\n>\n",
+          (ParagraphKind::Note(before), ParagraphKind::Note(after)) if before == after => "\n>\n",
           _ => "\n\n",
         });
+      }
+      if closes {
+        out.push_str("</details>\n\n");
       }
       previous = Some(kind);
       if !goes_on_list {
@@ -453,6 +467,33 @@ impl RichText {
         ParagraphKind::Quote => {
           out.push_str("> ");
           owner = Some("> ".to_owned());
+        }
+        // The first paragraph of a note is under the line that says its sort.
+        ParagraphKind::Note(sort) => {
+          if before != Some(kind) {
+            out.push_str("> [!");
+            out.push_str(sort.word());
+            out.push_str("]\n");
+          }
+          out.push_str("> ");
+          owner = Some("> ".to_owned());
+        }
+        // A summary is plain text in its tags, and opens its block.
+        ParagraphKind::Summary { open } => {
+          out.push_str(if open {
+            "<details open>\n<summary>"
+          } else {
+            "<details>\n<summary>"
+          });
+          out.push_str(&escape_summary(&text_with_labels(&text.text, &objects[index])));
+          out.push_str("</summary>");
+          continue;
+        }
+        ParagraphKind::Footnote { label } => {
+          out.push_str("[^");
+          out.push_str(label);
+          out.push_str("]: ");
+          owner = Some("    ".to_owned());
         }
         // A divider holds no text.
         ParagraphKind::Divider => {
@@ -504,8 +545,17 @@ impl RichText {
         }
       }
     }
+    // A `<details>` block that ends the document is closed after it.
+    if previous.is_some_and(ParagraphKind::is_details) {
+      out.push_str("\n\n</details>");
+    }
     out
   }
+}
+
+/// A summary as HTML holds it: the characters that would open a tag or an entity written as entities.
+fn escape_summary(summary: &str) -> String {
+  summary.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 /// Writes a table: the cells of its head in a line, the line that says each column's alignment, and a line for
@@ -685,16 +735,34 @@ impl Reader<'_> {
         });
         self.inlines(children, &SpanStyle::default());
       }
-      MarkdownBlock::BlockQuote(blocks) | MarkdownBlock::Admonition { blocks, .. } => {
+      MarkdownBlock::BlockQuote(blocks) => {
         for block in blocks {
           self.block(block, ParagraphKind::Quote);
         }
       }
-      MarkdownBlock::Details { summary, blocks, .. } => {
-        self.start(kind);
-        self.push(summary, &SpanStyle::default());
+      // A note is its paragraphs, of its sort: one that holds nothing is one empty paragraph of it.
+      MarkdownBlock::Admonition { kind: sort, blocks } => {
+        use crate::markdown::MarkdownAdmonitionKind as Sort;
+        let note = ParagraphKind::Note(match sort {
+          Sort::Note => NoteKind::Note,
+          Sort::Tip => NoteKind::Tip,
+          Sort::Important => NoteKind::Important,
+          Sort::Warning => NoteKind::Warning,
+          Sort::Caution => NoteKind::Caution,
+        });
+        if blocks.is_empty() {
+          self.start(note);
+        }
         for block in blocks {
-          self.block(block, kind);
+          self.block(block, note);
+        }
+      }
+      // A `<details>` block is its summary and, under it, what it holds.
+      MarkdownBlock::Details { summary, open, blocks } => {
+        self.start(ParagraphKind::Summary { open: *open });
+        self.text.push_str(&summary.replace(['\n', '\r'], " "));
+        for block in blocks {
+          self.block(block, ParagraphKind::Detail);
         }
       }
       MarkdownBlock::List { ordered, start, items } => {
@@ -756,9 +824,14 @@ impl Reader<'_> {
           self.text.push_str(line.trim_end_matches('\r'));
         }
       }
-      MarkdownBlock::FootnoteDefinition { blocks, .. } => {
+      // A footnote is its text, a paragraph that has its label.
+      MarkdownBlock::FootnoteDefinition { label, blocks } => {
+        let note = ParagraphKind::footnote(label);
+        if blocks.is_empty() {
+          self.start(note);
+        }
         for block in blocks {
-          self.block(block, kind);
+          self.block(block, note);
         }
       }
       // An image written as a tag alone on its line is a block of HTML to Markdown: a paragraph of the image.
@@ -1546,3 +1619,7 @@ mod round_trip_tests;
 #[cfg(test)]
 #[path = "../../../tests/input/text_input/rich_text_tables.rs"]
 mod table_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/input/text_input/rich_text_notes.rs"]
+mod note_tests;

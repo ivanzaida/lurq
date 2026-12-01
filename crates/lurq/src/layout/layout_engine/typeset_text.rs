@@ -211,6 +211,7 @@ impl LayoutEngine {
         footer: None,
         hidden: false,
         cell: None,
+        opens: false,
       })
       .collect();
     InputConfig {

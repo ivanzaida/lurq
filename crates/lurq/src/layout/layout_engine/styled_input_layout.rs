@@ -112,7 +112,7 @@ impl LayoutEngine {
     // The runs drawn as blocks of their own, where they are still what the input was built with.
     let blocks = state.blocks();
     let blocks: Vec<&InputBlock> = blocks.iter().filter(|block| block.holds(&kinds)).collect();
-    let formats = self.paragraph_formats(&kinds, &looks, base, ranges.len(), &blocks);
+    let formats = self.paragraph_formats(&kinds, &looks, base, ranges.len(), &blocks, state.folds_details());
     // A mark is drawn over the type of the paragraph it is in: a span that runs over several is cut at each.
     let mut styles = Vec::with_capacity(spans.len());
     for span in spans.iter() {
@@ -190,6 +190,7 @@ impl LayoutEngine {
     base: &TextStyle,
     count: usize,
     blocks: &[&InputBlock],
+    folds: bool,
   ) -> Vec<ParagraphFormat> {
     let palette = self.palette.borrow();
     let finite = |value: f32| if value.is_finite() { value.max(0.0) } else { 0.0 };
@@ -200,6 +201,8 @@ impl LayoutEngine {
     let mut lists: Vec<(f32, Option<u32>)> = Vec::new();
     // The table the cells being read are of: where it starts, and how many columns and rows it has.
     let mut table = (0, 1, 1);
+    // Whether the `<details>` block being read is shown closed, where the input folds what such a block holds.
+    let mut folded = false;
     for index in 0..count {
       let kind = kinds.get(index).copied().unwrap_or_default();
       // A line goes on its paragraph: drawn as it is, with no marker, no band and no room before it.
@@ -212,8 +215,17 @@ impl LayoutEngine {
         (line.header_slot, line.footer) = (None, None);
         line.gap_before = 0.0;
         line.continues = true;
+        line.opens = false;
         formats.push(line);
         continue;
+      }
+      // What a `<details>` block holds starts a part of its own under its summary, and takes no room while the
+      // block is shown closed.
+      let under_summary = kind == ParagraphKind::Detail && matches!(before, Some(ParagraphKind::Summary { .. }));
+      match kind {
+        ParagraphKind::Summary { open } => folded = folds && !open,
+        ParagraphKind::Detail => {}
+        _ => folded = false,
       }
       let continues = std::mem::replace(&mut before, Some(kind)).is_some_and(|before| kind.continues(before));
       // A cell stands in its table: the engine lays the cells of a row out beside each other.
@@ -269,6 +281,7 @@ impl LayoutEngine {
           header_slot: None,
           footer: None,
           hidden: false,
+          opens: false,
           cell: Some(CellFormat {
             column: usize::from(column),
             columns,
@@ -372,6 +385,43 @@ impl LayoutEngine {
           thickness: finite(*thickness),
           color: color(line),
         },
+        // A summary's chevron is a box with no edge and no fill that shows its icon: a press on it is taken as
+        // one on the box of an item of a checklist is.
+        ParagraphMarker::Fold {
+          size,
+          gap,
+          color: ink,
+          open,
+          closed,
+        } => {
+          let size = finite(*size);
+          let icon = match kind {
+            ParagraphKind::Summary { open: true } => open,
+            _ => closed,
+          };
+          let style = TextStyle {
+            font_family: icon.family.clone(),
+            font_size: size,
+            line_height: 1.0,
+            color: color(ink),
+            ..TextStyle::default()
+          };
+          ParagraphMark::Check {
+            size,
+            gap: finite(*gap),
+            radius: 0.0,
+            edge: (0.0, color(ink)),
+            checked: Some((crate::node::color::Color::new(0, 0, 0, 0), Some((style, icon.glyph)))),
+          }
+        }
+        ParagraphMarker::Label { gap, color: ink } => match kind {
+          ParagraphKind::Footnote { label } => ParagraphMark::Text {
+            text: format!("[^{label}]").into(),
+            gap: finite(*gap),
+            color: color(ink),
+          },
+          _ => ParagraphMark::None,
+        },
       };
       let fill = look
         .background
@@ -379,6 +429,7 @@ impl LayoutEngine {
         .and_then(|fill| fill.resolve(&palette))
         .map(|fill| (fill, finite(look.background_radius)));
       let gap_before = match (continues, look.joined, look.item_gap) {
+        _ if under_summary => 0.0,
         (true, true, _) => 0.0,
         (true, false, Some(gap)) => finite(gap),
         _ => finite(looks.gap),
@@ -392,14 +443,24 @@ impl LayoutEngine {
         padding_x: 0.0,
         fill: None,
         line: None,
+        icon: None,
+        padding_y: (0.0, 0.0),
       });
       // The band that names the run this paragraph starts: a block of code's language.
       let header = look
         .header
         .as_ref()
         .filter(|_| !continues && block.is_none())
-        .zip(kind.language())
+        // The run's name: the language of a block of code, or the title the band has for every run of its kind.
+        .and_then(|header| {
+          let name = kind
+            .language()
+            .map(std::sync::Arc::<str>::from)
+            .or_else(|| header.title.clone())?;
+          Some((header, name))
+        })
         .map(|(header, language)| {
+          let language: &str = &language;
           let mut style = text.clone();
           if let Some(family) = &header.font_family {
             style.font_family = family.clone();
@@ -418,7 +479,19 @@ impl LayoutEngine {
             text: header
               .label
               .as_ref()
+              .filter(|_| header.title.is_none())
               .map_or_else(|| language.into(), |label| label.of(language).into()),
+            icon: header.icon.as_ref().map(|(icon, size, gap, ink)| {
+              let icon_style = TextStyle {
+                font_family: icon.family.clone(),
+                font_size: finite(*size),
+                line_height: 1.0,
+                color: ink.as_ref().map_or(style.color, &color),
+                ..TextStyle::default()
+              };
+              (icon_style, icon.glyph, finite(*gap))
+            }),
+            padding_y: (finite(header.padding_y.0), finite(header.padding_y.1)),
             style,
             height: finite(header.height),
             padding_x: finite(header.padding_x),
@@ -438,8 +511,9 @@ impl LayoutEngine {
         header: slotted.or(header),
         header_slot: slot.map(|(_, child)| child),
         footer: block.and_then(|block| block.footer.filter(|_| index == block.last_shown())),
-        hidden: block.is_some_and(|block| block.hides(index)),
+        hidden: block.is_some_and(|block| block.hides(index)) || (folded && kind == ParagraphKind::Detail),
         cell: None,
+        opens: under_summary,
         marker_text: look.marker_text(&text),
         base: text,
         indent: outer + finite(look.indent),

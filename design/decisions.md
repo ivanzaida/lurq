@@ -11,6 +11,42 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-01
 
+### A note, a `<details>` block and a footnote are edited in the editor
+
+- **Question.** The rest of step 2 of "`Markdown` is drawn by the editor's engine": after tables, the editor still
+  kept a note (`> [!WARNING]`), a `<details>` block and a footnote as they were written. Ivan, asked whether to go
+  on to them after the tables: "finish it".
+- **Decision (Ivan).** They are edited in `RichTextEditor`.
+- **Decided by Claude in the work, to be confirmed.**
+  - *Each is a kind of paragraph,* as a quote and a cell are. A note is a run of `ParagraphKind::Note(NoteKind)`
+    under the band that says its title, in the color of its sort; a `<details>` block a `Summary { open }` and,
+    under it, its `Detail` paragraphs; a footnote a `Footnote { label }`, its label before it. No block in a
+    block: one that holds more than paragraphs (a list in a note, code in a `<details>`) is still kept as it is
+    written, as a quote that holds a list is.
+  - *Drawn as `Markdown` draws them:* a note as a callout with a bar (its fill, its icon and its title in the
+    tone of its sort, the title from `Locale::editing`); a `<details>` block as a box, its summary on the bar's
+    fill with a chevron before it; a footnote with `[^label]` in the room before its text.
+  - *A `<details>` block folds where the editor is read, not where it is edited.* Read (`read_only`), what a
+    block holds takes no room until a press on its chevron opens it, and the press changes nothing of the
+    document: it is how this editor shows it. Edited, every block is shown open, so that its text is there to
+    edit, and a press on the chevron turns what the document says (`<details open>`), one step of the undo.
+  - *Keys.* Enter in a summary starts what the block holds; Enter in an empty paragraph of a note or of a block,
+    and Backspace at the start of one, make it body text, as they do in a quote. Enter at the end of a footnote
+    starts body text.
+  - *Typed.* `[!NOTE]` and a space at the start of a quote's paragraph makes it a note (any of the five words);
+    `[^1]:` and a space at the start of a paragraph makes it the footnote 1. An app's `/` menu runs
+    `set_paragraphs`.
+  - A summary is plain text: Markdown reads no mark in one, so a mark put on it is not written.
+  - `[^1]` typed in a sentence refers to the footnote: it is kept as it is written, not as brackets of plain
+    text.
+  - The parts of the recipe: `Note`, `NoteTitle`, `NoteMark`; `Details`, `DetailsSummary`, `DetailsMark`,
+    `DetailsContent`; `Footnote`, `FootnoteMark`. The colors of a note are its sort's, as a callout's are. A note
+    and an open block are as high edited as read (a test holds them within a pixel and a half, on lines of one
+    height).
+  - With it, `TextInput::folds_details`, and the engine's band over a run takes a title and an icon.
+- **State.** Built on `feat/editable-notes-details`. Looked at in the gallery (Rich Text Editor, "Notes, details
+  and footnotes"). With it step 2 is done; step 3 (`Markdown` is the editor that takes no change) is not begun.
+
 ### A table is edited in the editor: its cells are paragraphs
 
 - **Question.** Step 2 of the entry under this one. The editor kept a table as it was written, an object drawn by

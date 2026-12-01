@@ -62,6 +62,13 @@ pub(super) struct StyledState {
   text_marks: Option<Arc<crate::app::theme::ThemeTextMarks>>,
   /// Whether a press on the box of an item of a checklist checks it or unchecks it.
   checks_on_press: bool,
+  /// Whether what a `<details>` block holds is folded while the block is not open, and a press on its summary's
+  /// chevron turns it for this input alone: an input that is read. Else every block is shown open, and a press
+  /// turns what the text says of it.
+  folds_details: bool,
+  /// The `<details>` blocks a press turned from how the text says they begin, by their place among the blocks of
+  /// the text.
+  turned_details: Vec<usize>,
   /// The look of each link the input was built with, in the order of its text: empty where its links are drawn
   /// as the marks they are.
   link_looks: Arc<[spans_ops::InputLinkLook]>,
@@ -73,6 +80,11 @@ pub(super) struct StyledState {
 impl StyledState {
   pub(super) fn is_bound(&self) -> bool {
     self.spans.is_some()
+  }
+
+  /// Whether what a `<details>` block holds is folded while the block is not open.
+  pub(super) fn folds(&self) -> bool {
+    self.folds_details
   }
 
   pub(super) fn copy_runtime_state_from(&mut self, old: &Self) {
@@ -96,6 +108,8 @@ impl StyledState {
     // A drag of an object's handle goes on over the renders its own changes ask for.
     self.resize = old.resize.clone();
     self.handle_hovered = old.handle_hovered;
+    // What a person opened stays open over a render.
+    self.turned_details = old.turned_details.clone();
   }
 }
 
@@ -477,6 +491,27 @@ impl TextInputState {
   pub(crate) fn paragraph_display(&self) -> Option<(SnapshotParagraphs, Arc<ParagraphStyles>)> {
     let styles = self.inner.lock().styled.paragraph_styles.clone()?;
     let kinds = self.current_paragraphs()?;
+    // A `<details>` block a press turned is shown as it was turned, where the input folds them.
+    let kinds = {
+      let inner = self.inner.lock();
+      let turned = &inner.styled.turned_details;
+      if inner.styled.folds_details && !turned.is_empty() {
+        let mut shown = kinds.to_vec();
+        let summaries = shown
+          .iter_mut()
+          .filter(|kind| matches!(kind, ParagraphKind::Summary { .. }));
+        for (ordinal, kind) in summaries.enumerate() {
+          if let ParagraphKind::Summary { open } = kind
+            && turned.contains(&ordinal)
+          {
+            *open = !*open;
+          }
+        }
+        Arc::new(shown)
+      } else {
+        kinds
+      }
+    };
     let Some(composed) = self.composed_text() else {
       return Some((kinds, styles));
     };
@@ -1049,10 +1084,33 @@ impl TextInputState {
     self.inner.lock().styled.checks_on_press = on;
   }
 
-  /// Where the paragraph starts whose box of a checklist's item is under a point of the content box, where the
-  /// input lets a press check it.
+  /// Whether what a `<details>` block holds is folded while the block is not open: see
+  /// [`Self::set_folds_details`].
+  pub(crate) fn folds_details(&self) -> bool {
+    self.inner.lock().styled.folds_details
+  }
+
+  /// Sets whether what a `<details>` block holds is folded while the block is not open, a press on the chevron
+  /// of its summary turning it for this input alone. Off, every block is shown open, and a press on a chevron
+  /// turns what the text says of the block, where the input lets a press check a box.
+  pub(crate) fn set_folds_details(&self, on: bool) {
+    let mut inner = self.inner.lock();
+    if inner.styled.folds_details == on {
+      return;
+    }
+    inner.styled.folds_details = on;
+    drop(inner);
+    self.mark_layout_dirty_keeping_scroll();
+  }
+
+  /// Where the paragraph starts whose box is under a point of the content box, the box of an item of a
+  /// checklist or the chevron of a summary, where the input lets a press on it do something.
   fn check_under(&self, x: f32, y: f32) -> Option<usize> {
-    if !self.inner.lock().styled.checks_on_press {
+    let (checks, folds) = {
+      let inner = self.inner.lock();
+      (inner.styled.checks_on_press, inner.styled.folds_details)
+    };
+    if !checks && !folds {
       return None;
     }
     let layout = self.token_layout()?;
@@ -1060,7 +1118,57 @@ impl TextInputState {
       let inner = self.inner.lock();
       (x + inner.scroll_x, y + inner.scroll_y())
     };
-    layout.check_at(x, y)
+    let start = layout.check_at(x, y)?;
+    // An input that only folds takes a press on a chevron, and none on a box.
+    (checks || self.summary_at(start).is_some()).then_some(start)
+  }
+
+  /// The `<details>` block whose summary is the paragraph that starts at the byte `start`: its paragraph, and
+  /// its place among the blocks of the text.
+  fn summary_at(&self, start: usize) -> Option<(usize, usize)> {
+    let kinds = self.current_paragraphs()?;
+    let ranges = spans_ops::paragraph_ranges(&self.shared_value());
+    let index = spans_ops::paragraph_of(&ranges, start);
+    let summary = |kind: &ParagraphKind| matches!(kind, ParagraphKind::Summary { .. });
+    summary(kinds.get(index)?).then(|| (index, kinds[..index].iter().filter(|kind| summary(kind)).count()))
+  }
+
+  /// Turns the `<details>` block whose summary is the paragraph `index`, the `ordinal`-th of the text: for this
+  /// input alone where it folds them, and else in the text, as one undo step.
+  fn turn_details(&self, index: usize, ordinal: usize) -> bool {
+    if self.folds_details() {
+      let mut inner = self.inner.lock();
+      let turned = &mut inner.styled.turned_details;
+      match turned.iter().position(|at| *at == ordinal) {
+        Some(at) => {
+          turned.remove(at);
+        }
+        None => turned.push(ordinal),
+      }
+      drop(inner);
+      self.mark_layout_dirty_keeping_scroll();
+      return true;
+    }
+    let Some(kinds) = self.current_paragraphs() else {
+      return false;
+    };
+    let mut changed = kinds.to_vec();
+    let Some(ParagraphKind::Summary { open }) = changed.get_mut(index) else {
+      return false;
+    };
+    *open = !*open;
+    self.push_undo_snapshot();
+    self.write_paragraphs(changed);
+    if let Some(spans) = self.current_spans() {
+      self.commit_spans(
+        spans.to_vec(),
+        StyledEdit::Paragraphs {
+          range: index..index + 1,
+        },
+      );
+    }
+    self.mark_layout_dirty_keeping_scroll();
+    true
   }
 
   /// Whether a press at a point of the content box is on the box of a checklist's item that it checks.
@@ -1074,6 +1182,9 @@ impl TextInputState {
     let Some(start) = self.check_under(x, y) else {
       return false;
     };
+    if let Some((index, ordinal)) = self.summary_at(start) {
+      return self.turn_details(index, ordinal);
+    }
     let ranges = spans_ops::paragraph_ranges(&self.shared_value());
     let index = spans_ops::paragraph_of(&ranges, start);
     self.toggle_checks(index..index + 1)
