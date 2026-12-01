@@ -1317,12 +1317,17 @@ fn canonical_block(block: &MarkdownBlock) -> MarkdownBlock {
         })
         .collect(),
     },
-    MarkdownBlock::CodeBlock {
-      kind: MarkdownCodeBlockKind::Indented,
-      text,
-    } => MarkdownBlock::CodeBlock {
-      kind: MarkdownCodeBlockKind::Fenced { language: None },
-      text: text.clone(),
+    // A block of code at the end of a source with no line end after it has none after its text: it is the same.
+    MarkdownBlock::CodeBlock { kind, text } => MarkdownBlock::CodeBlock {
+      kind: match kind {
+        MarkdownCodeBlockKind::Indented => MarkdownCodeBlockKind::Fenced { language: None },
+        kind => kind.clone(),
+      },
+      text: if text.is_empty() || text.ends_with('\n') {
+        text.clone()
+      } else {
+        format!("{text}\n")
+      },
     },
     MarkdownBlock::FootnoteDefinition { label, blocks } => MarkdownBlock::FootnoteDefinition {
       label: label.clone(),

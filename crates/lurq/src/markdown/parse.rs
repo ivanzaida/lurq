@@ -61,7 +61,18 @@ pub(crate) fn parse_markdown_ranged(
 ) -> (MarkdownDocument, Vec<std::ops::Range<usize>>) {
   let mut parser = MarkdownParser::new();
   let document = parser.read(source, read);
-  (document, parser.ranges)
+  // A block starts at its line's start: the spaces before it are its own, as an indented block of code's are,
+  // which the parser starts at its text.
+  let mut ranges = parser.ranges;
+  let mut before = 0;
+  for range in &mut ranges {
+    let line = source[..range.start].trim_end_matches([' ', '\t']).len();
+    if line >= before && (line == 0 || source[..line].ends_with('\n')) {
+      range.start = line;
+    }
+    before = range.end;
+  }
+  (document, ranges)
 }
 
 /// Where each line break (a hard break) of `source` is written, as [`parse_markdown_with`] reads it with `read`,
