@@ -580,12 +580,14 @@ fn link_child_layout(child: &Node, span_boxes: &[SpanBox], top: f32) -> ChildLay
       target: Box::default(),
     },
   };
-  let first = output
-    .label
-    .first()
-    .or(output.target.first())
-    .copied()
-    .unwrap_or_default();
+  placed_link(output.label, output.target)
+}
+
+#[cfg(feature = "markdown")]
+/// A link's node placed on the rows of its words (`label`) and of what the pointer takes of it (`target`), in the
+/// coordinates of what it is a child of: its box is its first row's.
+pub(super) fn placed_link(label: Box<[InlineRect]>, target: Box<[InlineRect]>) -> ChildLayout {
+  let first = label.first().or(target.first()).copied().unwrap_or_default();
   let origin = Offset { x: first.x, y: first.y };
   ChildLayout {
     offset: origin,
@@ -594,7 +596,8 @@ fn link_child_layout(child: &Node, span_boxes: &[SpanBox], top: f32) -> ChildLay
       children: Vec::new(),
       text_layout: Some(Arc::new(TextLayoutOutput::InlineLink(InlineLinkOutput {
         origin,
-        ..output
+        label,
+        target,
       }))),
       dropped: false,
       holds: SubtreeHolds::UNKNOWN,

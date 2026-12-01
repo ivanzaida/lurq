@@ -113,6 +113,7 @@ fn input_tokens_context_empty_intermediate_span_keeps_public_shaped_order() {
     fragments: Vec::new(),
     carets: Vec::new(),
     objects: Vec::new(),
+    slots: Vec::new(),
     rows: Vec::new(),
     intervals: Vec::new(),
     size: Size::default(),

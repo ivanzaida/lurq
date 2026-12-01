@@ -14,13 +14,16 @@ impl LayoutEngine {
     // The size of each object a styled input shows, in the order of its text: `None` for one that has no
     // child node to take its size from.
     objects: &[Option<Size>],
+    // Of each child node of the input, whether it is under the pointer and whether it shows the keyboard's focus:
+    // what a link that is a node is colored by.
+    link_states: &[(bool, bool)],
   ) -> LayoutResult {
     #[cfg(feature = "markdown")]
-    if let Some(styled) = self.styled_input_styles(state, style, objects) {
+    if let Some(styled) = self.styled_input_styles(state, style, objects, link_states) {
       return self.layout_decorated_input(glyph_engine, state, style, constraints, styled, padding);
     }
     #[cfg(not(feature = "markdown"))]
-    let _ = objects;
+    let _ = (objects, link_states);
     if let Some(tokens) = state.tokens().filter(|tokens| !tokens.tokens.is_empty()) {
       return self.layout_input_tokens(glyph_engine, state, style, constraints, tokens, padding);
     }

@@ -47,6 +47,36 @@ impl DecoratedInputLayout {
     self.line_height = self.line_height.max(height);
   }
 
+  /// A paragraph that takes no room and draws nothing, from the byte `start` to the byte `end`: a row of no
+  /// height where the layout has come to, which the carets of its ends stand on. A line of a block past its fold.
+  pub(super) fn append_hidden_row(&mut self, start: usize, end: usize) {
+    let (row, y) = (self.rows.len(), self.size.height);
+    let caret = |byte| InputCaret {
+      byte,
+      x: 0.0,
+      y,
+      height: 0.0,
+      font_size: self.config.base.font_size,
+      row,
+    };
+    let ends = [caret(start), caret(end)];
+    self
+      .carets
+      .extend(ends.into_iter().take(if start == end { 1 } else { 2 }));
+    self.rows.push(InputRow {
+      range: start..end,
+      ending: None,
+      y,
+      height: 0.0,
+      band_top: 0.0,
+      band_height: 0.0,
+      left: 0.0,
+      width: 0.0,
+      rtl: false,
+      indent: 0.0,
+    });
+  }
+
   pub(super) fn append_row(
     &mut self,
     row: LayoutLine,
@@ -502,6 +532,30 @@ impl DecoratedInputLayout {
     };
     (top, row.band_height)
   }
+  /// The color the glyph of the byte `byte` of the text is drawn in, where a glyph is drawn for it: what a test
+  /// reads a mark's or a link's color by.
+  #[doc(hidden)]
+  pub fn ink_at(&self, byte: usize) -> Option<Color> {
+    self
+      .glyphs
+      .iter()
+      .find(|glyph| {
+        glyph.glyph.start <= byte
+          && byte < glyph.glyph.end
+          && self
+            .rows
+            .get(glyph.row)
+            .is_some_and(|row| row.range.start <= byte && byte < row.range.end)
+      })
+      .map(|glyph| glyph.color)
+  }
+
+  /// How high the row is whose top is `y`.
+  pub(crate) fn row_height(&self, y: f32) -> f32 {
+    let index = self.rows.partition_point(|row| row.y <= y + 0.01).saturating_sub(1);
+    self.rows.get(index).map_or(self.line_height, |row| row.height)
+  }
+
   pub(crate) fn allocated_bytes(&self) -> usize {
     size_of::<Self>()
       + self.config.source.len()
@@ -518,6 +572,7 @@ impl DecoratedInputLayout {
       + self.fragments.capacity() * size_of::<InputFragment>()
       + self.carets.capacity() * size_of::<InputCaret>()
       + self.objects.capacity() * size_of::<InputObjectBox>()
+      + self.slots.capacity() * size_of::<InputSlot>()
       + self.intervals.capacity() * size_of::<ClusterInterval>()
       + self.rows.capacity() * size_of::<InputRow>()
       + self.config.styles.capacity() * size_of::<TokenStyle>()

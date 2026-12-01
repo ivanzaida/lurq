@@ -177,6 +177,25 @@ pub(crate) struct ParagraphFormat {
   pub(crate) continues: bool,
   /// The band over the run it starts, which names it: a block of code's language.
   pub(crate) header: Option<ParagraphBand>,
+  /// The child node of the input that stands in the band's room, where the band is an element's: a block's bar.
+  pub(crate) header_slot: Option<usize>,
+  /// The room under the run it ends, inside its fill, and the child node of the input that stands in it: the
+  /// button under a folded block.
+  pub(crate) footer: Option<(f32, usize)>,
+  /// The paragraph takes no room and draws nothing: a line of a block past its fold.
+  pub(crate) hidden: bool,
+}
+
+/// The room a run of paragraphs keeps for a child node of the input, over it or under it, inside its fill: where
+/// the node is placed, in the coordinates the glyphs and the carets have.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct InputSlot {
+  pub(crate) child: usize,
+  pub(crate) x: f32,
+  pub(crate) y: f32,
+  pub(crate) width: f32,
+  pub(crate) height: f32,
+  row: usize,
 }
 
 /// The band over a run of paragraphs that names it, resolved: its name in its type, its height, the room before
@@ -283,6 +302,8 @@ pub struct DecoratedInputLayout {
   pub(crate) carets: Vec<InputCaret>,
   /// The boxes of the ranges that are objects, in the order they were laid out.
   pub(crate) objects: Vec<InputObjectBox>,
+  /// The rooms the runs of paragraphs keep for child nodes of the input.
+  pub(crate) slots: Vec<InputSlot>,
   rows: Vec<InputRow>,
   intervals: Vec<ClusterInterval>,
   pub(crate) size: Size,
@@ -328,6 +349,7 @@ impl DecoratedInputLayout {
       fragments: Vec::new(),
       carets: Vec::new(),
       objects: Vec::new(),
+      slots: Vec::new(),
       rows: Vec::new(),
       intervals: Vec::new(),
       size: Size::default(),

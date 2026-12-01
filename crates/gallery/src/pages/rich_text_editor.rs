@@ -1,16 +1,22 @@
 //! The page of the rich text editor: its playground, the board's document bound to a signal with the Markdown
 //! it writes, a comment box with a few tools, a document with pictures in it, a checklist and a divider, link
-//! triggers and wiki links, its states, and a controller that works it from outside.
+//! triggers and wiki links, a document read in an editor that takes no change, its states, and a controller that
+//! works it from outside.
 
 use std::sync::{Arc, Mutex};
 
 use lurq::{
-  app::{component::Component, ctx::Ctx, events::ClipboardImage},
-  components::{Column, InlineObject, ParagraphKind, RichText, Row, TextMark},
+  app::{
+    component::Component,
+    ctx::Ctx,
+    events::ClipboardImage,
+    theme::{MarkdownInlineStyle, PaletteColor},
+  },
+  components::{Column, InlineObject, MarkdownLinkPresentation, ParagraphKind, RichText, Row, TextHighlight, TextMark},
   core::Signal,
   images::ImageData,
   layout::Alignment,
-  node::Element,
+  node::{CursorIcon, Element, TextColor},
   ui::{
     Button, ButtonSize, ButtonVariant, FontFamily, LinkOffer, LinkTrigger, Picture, RICH_TEXT_MAX_ROWS,
     RICH_TEXT_MIN_ROWS, RichTextController, RichTextEditor, RichTextEditorPart, RichTextTool, icons,
@@ -47,6 +53,13 @@ const TABLED: &str = "The services and where they listen:\n\n| Service | Port |\
                       both after a change.\n\n- Deploy\n  - build the images\n  - push them\n- Check\n\nPress \
                       <kbd>Ctrl</kbd>+<kbd>R</kbd> to reload; the load is $n^2$ in the [services](/services \"All \
                       services\").";
+
+/// A document as it is read: a link that is followed, one that goes nowhere, and a script longer than its fold.
+const READ: &str = "## Deploy\n\nFollow [the runbook](/runbook) for a release; the page of [the old pipeline](/deleted-page) \
+                    is gone. The script grew to eight lines in this version:\n\n```bash\nset -euo pipefail\ncargo \
+                    build --release\ncargo test --workspace\n# the images\ndocker build -t app .\ndocker push \
+                    app\nkubectl rollout restart deploy/app\nkubectl rollout status deploy/app\n```\n\nThen watch \
+                    the board for a while.";
 
 /// The pages of the wiki: their titles, slugs and where they are.
 const PAGES: [(&str, &str, &str); 5] = [
@@ -185,6 +198,11 @@ pub struct RichTextEditorPage {
   tabled: Signal<RichText>,
   caret: Signal<String>,
   opened: Signal<String>,
+  /// A document that is read in an editor that takes no change, whether it is read or edited now, and what it
+  /// last told the app of a link.
+  read: Signal<RichText>,
+  reading: Signal<bool>,
+  followed: Signal<String>,
   /// The page's picture, drawn once: the same pixels each render.
   lake: ImageData,
   pasted: Pasted,
@@ -386,6 +404,9 @@ impl Component for RichTextEditorPage {
       tabled: ctx.signal(RichText::from_markdown(TABLED)),
       caret: ctx.signal(String::new()),
       opened: ctx.signal(String::new()),
+      read: ctx.signal(RichText::from_markdown(READ)),
+      reading: ctx.signal(true),
+      followed: ctx.signal(String::new()),
       picturing: RichTextController::new(),
       playing: RichTextController::new(),
       lake: super::picture::lake(640, 480),
@@ -563,6 +584,76 @@ impl Component for RichTextEditorPage {
           .spacing(8.0)
           .child(quiet("document.to_markdown()", 12.0))
           .child(plain_block(&wiki)),
+      );
+
+    // A document that is read: the editor that takes no change, where a `Markdown` would stand, with what a
+    // document has. Its links are followed by a plain press, one of them in the look of a link that goes nowhere;
+    // its script is a code card, folded; and the words another version changed are marked.
+    let read_only = self.reading.get();
+    let (follow, aside, turn) = (self.followed.clone(), self.followed.clone(), self.reading.clone());
+    let changed: Vec<TextHighlight> = self
+      .read
+      .with(|document| document.text.find("eight lines").map(|at| at..at + "eight lines".len()))
+      .map(|range| {
+        TextHighlight::new(range, PaletteColor::Highlight)
+          .radius(3.0)
+          .padding(2.0, 0.0)
+      })
+      .into_iter()
+      .collect();
+    let reading = stack()
+      .child(
+        RichTextEditor::new(self.read.clone())
+          .label("Deploy")
+          .read_only(read_only)
+          .toolbar(!read_only)
+          .footer(false)
+          .on_link_click(move |target| follow.set(format!("on_link_click(\"{target}\")")))
+          .on_link_open_aside(move |link, press| {
+            aside.set(format!(
+              "on_link_open_aside(\"{}\"), shift: {}",
+              link.destination(),
+              press.shift
+            ))
+          })
+          .link_presentation(|link| {
+            if link.destination() != "/deleted-page" {
+              return MarkdownLinkPresentation::link();
+            }
+            let mut muted = MarkdownInlineStyle::new();
+            muted.text.color = Some(TextColor::Palette(PaletteColor::MutedForeground));
+            MarkdownLinkPresentation::link()
+              .style(muted)
+              .tooltip("This page was deleted")
+              .cursor(CursorIcon::Default)
+              .pointer_only()
+          })
+          .code_blocks(|block, code| {
+            block
+              .title(if code.language == Some("bash") { "Bash" } else { "Code" })
+              .bar_meta(&format!("{} lines", code.lines()))
+              .fold(4)
+              .show_all_text(&format!("Show all {} lines", code.lines()))
+          })
+          .highlights(changed)
+          .rows(6, 28)
+          .key("read")
+          .mount(ctx),
+      )
+      .child(quiet(
+        &match self.followed.get() {
+          told if told.is_empty() => {
+            "press a link: a plain press follows it, a middle press or Ctrl with a press asks for it beside".to_owned()
+          }
+          told => told,
+        },
+        12.0,
+      ))
+      .child(
+        Button::new(if read_only { "Edit" } else { "Done" })
+          .variant(ButtonVariant::Outline)
+          .size(ButtonSize::Sm)
+          .on_click(move |_| turn.update(|reading| *reading = !*reading)),
       );
 
     let fixed = || self.terms.clone();
@@ -753,7 +844,35 @@ impl Component for RichTextEditorPage {
         "on_link_click",
         "impl Fn(&str)",
         "",
-        "Called with a link's target when it is clicked with Ctrl held (Cmd on a Mac): the app opens it.",
+        "Called with a link's target when it is followed: by a click with Ctrl held (Cmd on a Mac), and, read only, \
+         by a plain press or Enter on the link, which is then a stop of Tab.",
+      ),
+      (
+        "on_link_open_aside",
+        "impl Fn(&MarkdownLink, &MouseEvent)",
+        "",
+        "Read only: a middle press, or a press or Enter with Ctrl (Cmd) or Shift, asks for the link beside what is \
+         open, with its press, in place of following it.",
+      ),
+      (
+        "link_presentation",
+        "impl Fn(&MarkdownLink) -> MarkdownLinkPresentation",
+        "the theme's link",
+        "How each link is shown, by its target, as a `Markdown` document's is: its style, and, read only, its \
+         hovered and focused looks, its tooltip, its cursor and whether it is a stop of Tab.",
+      ),
+      (
+        "code_blocks",
+        "impl Fn(CodeBlock, &MarkdownCode) -> CodeBlock",
+        "",
+        "Draws each block of code as the `CodeBlock` it answers with: its frame, its bar with its meta and its copy \
+         button, its row height and its tokens' colors; read only, its fold.",
+      ),
+      (
+        "highlights",
+        "impl Into<Arc<[TextHighlight]>>",
+        "",
+        "Fills behind ranges of the text, in bytes of it: under the glyphs and under the selection.",
       ),
       (
         "on_image",
@@ -1014,6 +1133,44 @@ impl Component for RichTextEditorPage {
               "",
               "// What the app stores: `[[/onboarding]]` stays a wiki link.",
               "page.get().to_markdown()",
+            ],
+          ),
+        ),
+        Section::new(
+          "Read as a document",
+          "An editor that takes no change stands where a `Markdown` would, so that a page does not move when the \
+           caret comes in: press Edit, and the same editor takes changes. Read, a link is followed by a plain \
+           press and is a stop of Tab that Enter follows; a middle press, or Ctrl or Shift with a press, asks for \
+           it beside what is open. `link_presentation` gives a link the look of its target: the one that goes \
+           nowhere is muted, says why in a tooltip, and is no stop of Tab. `code_blocks` draws a block of code as \
+           the `CodeBlock` it answers with, the same closure a document takes: its bar, its count, its copy \
+           button, its colors, and, while it is read, its fold. `highlights` marks ranges of the text.",
+          self.frame.demo(
+            9,
+            reading,
+            ".read_only(true).code_blocks(..).link_presentation(..)",
+            &[
+              "RichTextEditor::new(page.clone())",
+              "    .read_only(reading)",
+              "    // A plain press on a link, or Enter on it.",
+              "    .on_link_click(|target| open(target))",
+              "    // A middle press, or Ctrl or Shift with a press.",
+              "    .on_link_open_aside(|link, press| open_in_a_tab(link.destination(), press.shift))",
+              "    .link_presentation(|link| match pages.has(link.destination()) {",
+              "        true => MarkdownLinkPresentation::link(),",
+              "        false => MarkdownLinkPresentation::link()",
+              "            .style(muted.clone())",
+              "            .tooltip(\"This page was deleted\")",
+              "            .cursor(CursorIcon::Default)",
+              "            .pointer_only(),",
+              "    })",
+              "    // The closure a `Markdown` takes with `MarkdownProps::code_blocks`.",
+              "    .code_blocks(|block, code| {",
+              "        block.title(\"Bash\").bar_meta(&format!(\"{} lines\", code.lines())).fold(4)",
+              "    })",
+              "    // What another version changed, in bytes of `page.get().text`.",
+              "    .highlights(changed.iter().map(|range| TextHighlight::new(range.clone(), PaletteColor::Highlight)).collect::<Vec<_>>())",
+              "    .mount(ctx)",
             ],
           ),
         ),

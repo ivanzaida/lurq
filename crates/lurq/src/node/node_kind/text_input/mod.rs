@@ -147,6 +147,8 @@ struct TextInputInner {
   kept_selection: Option<Option<crate::node::TextColor>>,
   /// Wavy lines under ranges of the text: see [`crate::components::InputSquiggles`].
   squiggles: Option<crate::components::InputSquiggles>,
+  /// Fills behind ranges of the text: see [`crate::components::TextInput::highlights`].
+  highlights: Arc<[crate::node::text_highlight::TextHighlight]>,
   /// What is drawn after the end of the text while the caret is there: see [`crate::components::InputGhost`].
   ghost: Option<crate::components::InputGhost>,
   /// What its empty paragraphs say: see [`crate::components::InputBlockPlaceholder`].
@@ -260,6 +262,7 @@ impl TextInputState {
         select_on_focus: false,
         kept_selection: None,
         squiggles: None,
+        highlights: Arc::from([]),
         ghost: None,
         block_placeholder: None,
         placeholder_after_tokens: false,

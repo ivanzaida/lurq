@@ -1789,6 +1789,7 @@ impl LayoutEngine {
             false,
             quads,
           );
+          self.push_text_input_highlights(node, state, result, (abs_x, abs_y), transform, clip, opacity, quads);
         }
 
         self.push_text_highlights(node, result, (abs_x, abs_y), transform, clip, opacity, quads);
@@ -2547,6 +2548,7 @@ impl LayoutEngine {
     } = *frame;
     #[cfg(feature = "markdown")]
     self.push_input_object_veils(node, result, (abs_x, abs_y), transform, clip, quads);
+    self.push_input_run_edges(node, result, (abs_x, abs_y), transform, clip, opacity, quads);
     // An input's children, the objects of its text, stand where a caret can: it is drawn over them.
     if let NodeKind::TextInput { state, style, .. } = node.node_kind()
       && !node.children().is_empty()
@@ -3435,6 +3437,23 @@ impl LayoutEngine {
         };
         #[cfg(not(feature = "markdown"))]
         let objects: Vec<Option<Size>> = Vec::new();
+        // A link that is a node of the input is colored by its state.
+        #[cfg(feature = "markdown")]
+        let link_states: Vec<(bool, bool)> = if node
+          .children()
+          .iter()
+          .any(|child| matches!(child.node_kind(), NodeKind::InlineLink { .. }))
+        {
+          node
+            .children()
+            .iter()
+            .map(|child| (child.is_style_hovered(), child.is_style_focus_visible()))
+            .collect()
+        } else {
+          Vec::new()
+        };
+        #[cfg(not(feature = "markdown"))]
+        let link_states: Vec<(bool, bool)> = Vec::new();
         return self.layout_text_input(
           glyph_engine,
           state,
@@ -3444,6 +3463,7 @@ impl LayoutEngine {
           constraints,
           padding,
           &objects,
+          &link_states,
         );
       }
       NodeKind::Checkbox { .. } => {

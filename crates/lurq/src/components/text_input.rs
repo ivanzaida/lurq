@@ -244,6 +244,36 @@ impl TextInput {
     self
   }
 
+  /// Fills behind ranges of the text, such as what a teammate's version of a document changed or the matches of a
+  /// search: one per laid-out row a range covers, as high as the row's line, each in its own color, with its
+  /// padding, its radius and its edge ([`TextHighlight`](super::TextHighlight)). They are drawn over the fills the
+  /// input's marks and paragraphs draw and under its selection and its glyphs, and do not move the text. Ranges
+  /// are UTF-8 bytes of the value as it is when the input is built, and may run over several paragraphs; an end
+  /// inside a character is moved back to its start, and a range past the end is cut at it. The app finds them
+  /// again after an edit. They are not part of the value: nothing of them is selected or copied, and none is
+  /// drawn while the text is masked or an input method composes over it.
+  ///
+  /// ```
+  /// use lurq::{app::theme::PaletteColor, components::{TextHighlight, TextInput}, core::Signal};
+  ///
+  /// let text = Signal::new("The plan ships in March.".to_owned());
+  /// let input = TextInput::new(text)
+  ///   .multiline()
+  ///   .highlights([TextHighlight::new(18..23, PaletteColor::Highlight).radius(3.0)]);
+  /// ```
+  pub fn highlights(
+    mut self,
+    highlights: impl Into<std::sync::Arc<[crate::node::text_highlight::TextHighlight]>>,
+  ) -> Self {
+    let highlights = highlights.into();
+    self.update_node(|node| {
+      if let crate::node::node_kind::NodeKind::TextInput { state, .. } = node.node_kind() {
+        state.set_highlights(highlights.clone());
+      }
+    });
+    self
+  }
+
   /// Draws a suggestion after the end of the text while the caret is there: see [`InputGhost`]. A plain input's:
   /// one with tokens or styled spans draws none.
   pub fn ghost(mut self, ghost: InputGhost) -> Self {
@@ -501,6 +531,160 @@ impl TextInput {
       if let crate::node::node_kind::NodeKind::TextInput { state, .. } = node.node_kind() {
         state.add_link_click_handler(f);
       }
+    });
+    self
+  }
+
+  /// How a styled input shows and follows its links ([`super::InputLinks`]): each link in the look its target
+  /// has, and, where the input follows its links, a node of the input on the link's words, which a plain press and
+  /// Enter follow ([`Self::on_link_click`] is told) and the pointer and the focus reach, as they reach a link of a
+  /// `Markdown` paragraph. A press on such a node is the link's: it moves neither the caret nor the selection, and
+  /// goes no further up the tree. It is called after [`Self::spans`] and after [`Self::objects`], which builds the
+  /// input's children anew, and makes the nodes for the links the spans hold then.
+  #[cfg(feature = "markdown")]
+  pub(crate) fn links(mut self, links: super::InputLinks) -> Self {
+    use crate::{
+      app::events::{MouseButton, MouseEvent},
+      components::markdown::{LinkTooltip, MarkdownLink, MarkdownLinkPresentation, TooltipKey},
+      node::{CursorIcon, EventHandler, Node, NodeUpdate, inline_link::InlineLink, node_kind::NodeKind},
+    };
+    self.update_node(|node| {
+      let NodeKind::TextInput { state, .. } = node.node_kind() else {
+        return;
+      };
+      let state = state.clone();
+      if links.presenter.is_none() && !links.follow {
+        state.set_link_looks(Vec::new());
+        return;
+      }
+      let (value, found) = (state.value(), state.tracked_links());
+      let mut looks = Vec::with_capacity(found.len());
+      // How many links to each target came so far: what tells two of one target apart.
+      let mut occurrences: std::collections::HashMap<std::sync::Arc<str>, usize> = std::collections::HashMap::new();
+      for (index, (range, target, title)) in found.into_iter().enumerate() {
+        let words = value.get(range.clone()).unwrap_or_default();
+        let link = MarkdownLink::new(target.clone(), title.as_deref().unwrap_or_default(), words, index);
+        let presentation = links
+          .presenter
+          .as_ref()
+          .map_or_else(MarkdownLinkPresentation::link, |present| present(&link));
+        let look = presentation.look(&links.theme);
+        let occurrence = {
+          let count = occurrences.entry(target.clone()).or_default();
+          *count += 1;
+          *count - 1
+        };
+        // Words that draw nothing are nothing to press.
+        let pressed = links.follow && !presentation.as_text && !words.trim().is_empty();
+        let child = pressed.then(|| {
+          let at = node.children().len();
+          let inline = InlineLink {
+            label: range.clone(),
+            trailing: 0..0,
+            target: range.clone(),
+            look: look.clone(),
+          };
+          let mut child = Node::inline_link(inline, words)
+            .cursor(presentation.cursor.unwrap_or(CursorIcon::Pointer))
+            .key(format!("link:{target}:{occurrence}"));
+          child = if presentation.pointer_only {
+            child.focusable(false)
+          } else {
+            child.tab_index(0)
+          };
+          let activate = EventHandler::new({
+            let (state, aside, link, range) = (state.clone(), links.on_open_aside.clone(), link.clone(), range.clone());
+            move |event: &MouseEvent| {
+              // Asked for beside what is open: a middle press, or a press or Enter with the platform's key or Shift.
+              let beside = event.button == MouseButton::Middle || crate::ui::shared::command_held(event) || event.shift;
+              if let Some(aside) = aside.as_ref().filter(|_| beside) {
+                event.prevent_default();
+                event.stop_propagation();
+                aside(&link, event);
+                return;
+              }
+              if event.button != MouseButton::Left {
+                return;
+              }
+              state.follow_link(&super::LinkClick {
+                target: link.destination.clone(),
+                range: range.clone(),
+              });
+              // The press is the link's: what is around the input is not told of it.
+              event.stop_propagation();
+            }
+          });
+          child = child
+            .on_click(activate.clone())
+            .on_mouse_down(|event: MouseEvent| {
+              // A middle press on a link starts its middle click, not a drag of what the link is in.
+              if event.button == MouseButton::Middle {
+                event.prevent_default();
+              }
+            })
+            .on_mouse_click(MouseButton::Middle, activate);
+          // Its look under the pointer and with the focus is the input's to draw again.
+          let (entered, left, focused, blurred) = (state.clone(), state.clone(), state.clone(), state.clone());
+          child = child
+            .on_mouse_enter(move || entered.link_state_changed())
+            .on_mouse_leave(move || left.link_state_changed())
+            .on_focus(move || focused.link_state_changed())
+            .on_blur(move || blurred.link_state_changed());
+          if let (Some(text), Some((hover, tooltips))) = (presentation.tooltip.clone(), &links.tooltips) {
+            let key = TooltipKey::new(target.clone(), occurrence);
+            let anchor = hover.anchor(&key);
+            tooltips
+              .lock()
+              .push(LinkTooltip::new(key.clone(), anchor.clone(), text));
+            let (enter, leave, enter_key) = (hover.clone(), hover.clone(), key.clone());
+            child = child
+              .ref_element(anchor)
+              .on_mouse_enter(move || enter.enter(&enter_key))
+              .on_mouse_leave(move || leave.leave(&key));
+          }
+          NodeUpdate::child(node, child);
+          at
+        });
+        looks.push(super::styled_text::InputLinkLook {
+          target,
+          as_text: presentation.as_text,
+          style: presentation.style.clone(),
+          hovered: look.hovered.color.clone(),
+          focused: look.focused.color.clone(),
+          child,
+        });
+      }
+      state.set_link_looks(looks);
+    });
+    self
+  }
+
+  /// Draws runs of paragraphs of a styled input as blocks of their own ([`super::InputBlock`]): each in a look
+  /// of its own, with an element over it and one under it, in the room the run keeps for them inside its fill,
+  /// its paragraphs past a fold taking no room, and its text in the colors given. Each block comes with the
+  /// element of its header and of its footer, where it has them: they are children of the input that the
+  /// pointer and the focus reach, and a press on one is not the input's. Called after [`Self::objects`], which
+  /// builds the input's children anew.
+  #[cfg(feature = "markdown")]
+  pub(crate) fn blocks(mut self, blocks: Vec<super::BuiltBlock>) -> Self {
+    self.update_node(|node| {
+      let crate::node::node_kind::NodeKind::TextInput { state, .. } = node.node_kind() else {
+        return;
+      };
+      let state = state.clone();
+      let mut built = Vec::with_capacity(blocks.len());
+      for (mut block, header, footer) in blocks {
+        let mut place = |room: Option<(f32, usize)>, element: Option<crate::node::Element>| {
+          let ((height, _), element) = room.zip(element)?;
+          let at = node.children().len();
+          node.push_child_element(element);
+          Some((height, at))
+        };
+        block.header = place(block.header, header);
+        block.footer = place(block.footer, footer);
+        built.push(block);
+      }
+      state.set_blocks(built);
     });
     self
   }

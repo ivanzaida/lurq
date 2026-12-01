@@ -81,6 +81,8 @@ pub use image::Image;
 #[cfg(feature = "router")]
 pub use link::Link;
 #[cfg(feature = "markdown")]
+pub(crate) use markdown::{LinkTooltip, LinkTooltips, LinkTooltipsProps, TooltipHover};
+#[cfg(feature = "markdown")]
 pub use markdown::{
   Markdown, MarkdownCode, MarkdownCodeBlocks, MarkdownLink, MarkdownLinkPresentation, MarkdownList, MarkdownProps,
   MarkdownRun,
@@ -109,6 +111,8 @@ pub use stack_outlet::{
   NavigationBar, NavigationBarBuilder, NavigationBarPart, NavigationBarScreen, NavigationBarState, NavigationItem,
   NavigationSearch, StackMotion, StackOutlet, StackOutletProps, StackPart,
 };
+#[cfg(feature = "markdown")]
+pub(crate) use styled_text::{BuiltBlock, InputBlock, InputLinks, LinkAside, LinkPresenter};
 #[cfg(feature = "markdown")]
 pub use styled_text::{
   CodeForm, HeaderLabel, InlineObject, InlineObjectKind, LinkClick, MarkPresence, ParagraphHeader, ParagraphKind,

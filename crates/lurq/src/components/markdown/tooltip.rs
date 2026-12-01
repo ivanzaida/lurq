@@ -30,13 +30,13 @@ const TOOLTIP_GAP: f32 = 4.0;
 /// destination come before it. A link added before it (a streamed reply
 /// growing) does not move another link's tooltip or anchor.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) struct TooltipKey {
+pub(crate) struct TooltipKey {
   destination: Arc<str>,
   occurrence: usize,
 }
 
 impl TooltipKey {
-  pub(super) fn new(destination: Arc<str>, occurrence: usize) -> Self {
+  pub(crate) fn new(destination: Arc<str>, occurrence: usize) -> Self {
     Self {
       destination,
       occurrence,
@@ -52,7 +52,7 @@ impl crate::app::component::DevtoolsInspectable for TooltipKey {}
 /// their anchors (and with them their node identity, focus and hover) from
 /// one render to the next.
 #[derive(Clone)]
-pub(super) struct TooltipHover {
+pub(crate) struct TooltipHover {
   /// A plain signal, not the document's state: setting it renders only the
   /// tooltip, which reads it.
   shown: Signal<Option<TooltipKey>>,
@@ -66,7 +66,7 @@ pub(super) struct TooltipHover {
 impl TooltipHover {
   /// A hover state whose timer `create_timeout` makes; call it once, in the
   /// document's `create`.
-  pub(super) fn new(create_timeout: impl FnOnce(Box<dyn Fn() + Send + Sync>) -> Timeout) -> Self {
+  pub(crate) fn new(create_timeout: impl FnOnce(Box<dyn Fn() + Send + Sync>) -> Timeout) -> Self {
     let shown = Signal::new(None);
     let pending = Arc::new(Mutex::new(None::<TooltipKey>));
     let timer = {
@@ -83,30 +83,30 @@ impl TooltipHover {
   }
 
   /// The anchor of `key`'s link, the same in every render.
-  pub(super) fn anchor(&self, key: &TooltipKey) -> ElementRef {
+  pub(crate) fn anchor(&self, key: &TooltipKey) -> ElementRef {
     self.anchors.lock().entry(key.clone()).or_default().clone()
   }
 
   /// Forgets the anchors of links that are gone.
-  pub(super) fn keep_anchors(&self, tooltips: &[LinkTooltip]) {
+  pub(crate) fn keep_anchors(&self, tooltips: &[LinkTooltip]) {
     self
       .anchors
       .lock()
       .retain(|key, _| tooltips.iter().any(|tooltip| tooltip.key == *key));
   }
 
-  pub(super) fn shown(&self) -> Signal<Option<TooltipKey>> {
+  pub(crate) fn shown(&self) -> Signal<Option<TooltipKey>> {
     self.shown.clone()
   }
 
   /// How long the pointer rests on a link before its tooltip shows.
-  pub(super) fn set_delay(&self, delay: Duration) {
+  pub(crate) fn set_delay(&self, delay: Duration) {
     *self.delay.lock() = delay;
     self.timer.set_duration(delay);
   }
 
   /// The pointer came onto `key`'s link.
-  pub(super) fn enter(&self, key: &TooltipKey) {
+  pub(crate) fn enter(&self, key: &TooltipKey) {
     if self.delay.lock().is_zero() {
       self.shown.set(Some(key.clone()));
       return;
@@ -116,7 +116,7 @@ impl TooltipHover {
   }
 
   /// The pointer left `key`'s link.
-  pub(super) fn leave(&self, key: &TooltipKey) {
+  pub(crate) fn leave(&self, key: &TooltipKey) {
     {
       let mut pending = self.pending.lock();
       if pending.as_ref() == Some(key) {
@@ -132,25 +132,25 @@ impl TooltipHover {
 
 /// A link with a tooltip: where it shows and what it says.
 #[derive(Clone)]
-pub(super) struct LinkTooltip {
+pub(crate) struct LinkTooltip {
   key: TooltipKey,
   anchor: ElementRef,
   text: Arc<str>,
 }
 
 impl LinkTooltip {
-  pub(super) fn new(key: TooltipKey, anchor: ElementRef, text: Arc<str>) -> Self {
+  pub(crate) fn new(key: TooltipKey, anchor: ElementRef, text: Arc<str>) -> Self {
     Self { key, anchor, text }
   }
 }
 
 #[derive(Clone)]
-pub(super) struct LinkTooltipsProps {
-  pub(super) tooltips: Arc<[LinkTooltip]>,
-  pub(super) shown: Signal<Option<TooltipKey>>,
-  pub(super) style: TextStyle,
-  pub(super) text: MarkdownInlineStyle,
-  pub(super) panel: MarkdownBlockStyle,
+pub(crate) struct LinkTooltipsProps {
+  pub(crate) tooltips: Arc<[LinkTooltip]>,
+  pub(crate) shown: Signal<Option<TooltipKey>>,
+  pub(crate) style: TextStyle,
+  pub(crate) text: MarkdownInlineStyle,
+  pub(crate) panel: MarkdownBlockStyle,
 }
 
 /// Every render of the document makes a new list, so props compare equal
@@ -167,7 +167,7 @@ impl PartialEq for LinkTooltipsProps {
 #[cfg(feature = "devtools")]
 impl crate::app::component::DevtoolsInspectable for LinkTooltipsProps {}
 
-pub(super) struct LinkTooltips;
+pub(crate) struct LinkTooltips;
 
 impl Component for LinkTooltips {
   type Props = LinkTooltipsProps;

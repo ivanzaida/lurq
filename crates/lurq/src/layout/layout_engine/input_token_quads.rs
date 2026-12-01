@@ -123,6 +123,77 @@ impl LayoutEngine {
     }
   }
 
+  /// The edges of an input's runs of paragraphs, drawn again over its children where a run holds an element over
+  /// it or under it (a block of code's bar): the element would hide the edge under it, and a card's edge is over
+  /// what the card holds.
+  #[allow(clippy::too_many_arguments)]
+  pub(super) fn push_input_run_edges(
+    &self,
+    node: &Node,
+    result: &LayoutResult,
+    origin: (f32, f32),
+    transform: Transform2D,
+    clip: ClipRect,
+    opacity: f32,
+    quads: &mut Vec<Quad>,
+  ) {
+    let NodeKind::TextInput { state, .. } = node.node_kind() else {
+      return;
+    };
+    let Some(layout) = state.painted_layout().filter(|layout| !layout.slots.is_empty()) else {
+      return;
+    };
+    let padding = self.resolved_padding_for_size(node, result.size);
+    let height = (result.size.height - padding.top - padding.bottom).max(0.0);
+    let clip = intersect_clip(
+      clip,
+      self
+        .text_input_viewport(node, state, result, origin, padding)
+        .transformed(transform),
+    );
+    let start = (
+      origin.0 + padding.left - state.scroll_x(),
+      origin.1 + padding.top + text_input_vertical_offset(state, height) - state.scroll_y(),
+    );
+    for part in layout
+      .fragments
+      .iter()
+      .filter(|part| part.token.is_none() && !part.check)
+    {
+      let Some((width, color)) = part.edge else {
+        continue;
+      };
+      let (x, y, xf, center) = transformed_quad_frame(start.0 + part.x, start.1 + part.y, transform);
+      let side = Some(ResolvedBorder {
+        width,
+        color,
+        placement: BorderPlacement::Inside,
+        dash: [0.0, 0.0],
+      });
+      quads.push(Quad {
+        x,
+        y,
+        width: part.width,
+        height: part.height,
+        opacity,
+        transform: xf,
+        transform_origin: center,
+        content: QuadContent::Rect {
+          color: part.color,
+          gradient: None,
+        },
+        border_radius: Some(BorderRadius::all(part.radius).clamped_to_rect(part.width, part.height)),
+        border: Some(ResolvedBorders {
+          top: side,
+          right: side,
+          bottom: side,
+          left: side,
+        }),
+        clip,
+      });
+    }
+  }
+
   /// The fills, lines and icons of an input's tokens. They are drawn in two passes, with the selection's highlight
   /// between them: `over_selection` false draws what the highlight lies over, and true the tokens that the
   /// selection covers in a look of their own, whose fill would be hidden in the band of the text by it.

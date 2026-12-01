@@ -68,7 +68,7 @@ use paragraph::{
 /// What a task's change tells the app: the task's index among the document's tasks, and whether it is checked now.
 pub(super) type TaskCallback = Arc<dyn Fn(usize, bool) + Send + Sync>;
 use sizing::{BlockWidth, FILL_WIDTH};
-use tooltip::{LinkTooltips, LinkTooltipsProps, TooltipHover};
+pub(crate) use tooltip::{LinkTooltip, LinkTooltips, LinkTooltipsProps, TooltipHover, TooltipKey};
 
 #[derive(Clone)]
 pub struct MarkdownProps {

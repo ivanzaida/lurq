@@ -19,6 +19,12 @@ use crate::{
 
 /// Which spans of its paragraph a link covers, and how the paragraph paints
 /// its states.
+///
+/// A link of a styled text input that follows its links is such a node too, a
+/// child of the input (`TextInput::links`): its `label` and its `target` are
+/// then the bytes of the input's text the link covers, it has no trailing
+/// runs, and the input places it on the rows of those bytes and paints its
+/// states.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct InlineLink {
   /// The spans of the link's words: filled, recolored and ringed.

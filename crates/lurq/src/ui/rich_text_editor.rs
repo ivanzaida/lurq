@@ -9,6 +9,7 @@ use parking_lot::Mutex;
 
 use super::{
   button::{Button, ButtonPart, ButtonSize, ButtonVariant},
+  code_block::{CodeBlock, CodePiece},
   field::{FieldControl, InField},
   icon::Icon,
   icons,
@@ -33,9 +34,11 @@ use crate::{
     theme::{BorderSize, IconSize, OpacityLevel, PaletteColor, RadiusSize, ShadowStyle, Theme, TypographyStyle},
   },
   components::{
-    Column, HeaderLabel, InlineObject, InlineObjectKind, LinkClick, MarkPresence, ParagraphHeader, ParagraphKind,
-    ParagraphMarker, ParagraphStyle, ParagraphStyles, Popup, RichText, Row, SelectionStyle, StyledChange, StyledSpan,
-    StyledText, TextInput, TextInputController, TextMark,
+    BuiltBlock, Column, HeaderLabel, InlineObject, InlineObjectKind, InputBlock, InputLinks, LinkAside, LinkClick,
+    LinkPresenter, LinkTooltip, LinkTooltips, LinkTooltipsProps, MarkPresence, MarkdownCode, MarkdownCodeBlocks,
+    MarkdownLink, MarkdownLinkPresentation, ParagraphHeader, ParagraphKind, ParagraphMarker, ParagraphStyle,
+    ParagraphStyles, Popup, RichText, Row, SelectionStyle, StyledChange, StyledSpan, StyledText, TextHighlight,
+    TextInput, TextInputController, TextMark, TooltipHover,
   },
   core::{ElementRef, Signal},
   layout::{Alignment, layout_kind::Justify, text_style::FontWeight},
@@ -597,6 +600,10 @@ pub struct RichTextEditor {
   code_bar_label: Option<HeaderLabel>,
   link_triggers: Vec<LinkTrigger>,
   wiki_links: Option<WikiTitle>,
+  highlights: Arc<[TextHighlight]>,
+  link_presentation: Option<LinkPresenter>,
+  on_link_open_aside: Option<LinkAside>,
+  code_blocks: Option<MarkdownCodeBlocks>,
   words: Words,
   states: Vec<Name>,
   rules: Recipe,
@@ -668,6 +675,10 @@ impl RichTextEditor {
       code_bar_label: None,
       link_triggers: Vec::new(),
       wiki_links: None,
+      highlights: Arc::from([]),
+      link_presentation: None,
+      on_link_open_aside: None,
+      code_blocks: None,
       words: Words::default(),
       states: Vec::new(),
       rules: Recipe::new(),
@@ -697,10 +708,103 @@ impl RichTextEditor {
     self
   }
 
-  /// Called with a link's target when it is clicked with Ctrl held (Cmd on a Mac): the app opens it. A plain
-  /// click places the caret.
+  /// Called with a link's target when the link is followed: the app opens it. In an editor that takes changes a
+  /// link is followed by a click with Ctrl held (Cmd on a Mac), and a plain click places the caret. In one that
+  /// takes none ([`read_only`](Self::read_only)) a link is followed as a `Markdown` document's is: by a plain
+  /// press, and by Enter while it has the focus. There each link is a stop of Tab under the pointer's cursor, and
+  /// a press on it is the link's alone: it moves neither the caret nor the selection, and what is around the
+  /// editor is not told of the click. The handler runs inside the input's dispatch, so
+  /// [`is_synthetic_input`](crate::app::events::is_synthetic_input) tells a person's press from synthetic input.
+  ///
+  /// ```
+  /// use lurq::{components::RichText, core::Signal, ui::RichTextEditor};
+  ///
+  /// # fn build(page: Signal<RichText>) -> RichTextEditor {
+  /// // Read: a plain press on "the roadmap" opens it.
+  /// RichTextEditor::new(page)
+  ///   .read_only(true)
+  ///   .on_link_click(|target| println!("open {target}"))
+  /// # }
+  /// ```
   pub fn on_link_click(mut self, handler: impl Fn(&str) + Send + Sync + 'static) -> Self {
     self.on_link_click.push(Arc::new(handler));
+    self
+  }
+
+  /// Called when a person asks for a link beside what is open, in place of following it, in an editor that takes
+  /// no change, as [`MarkdownProps::on_link_open_aside`](crate::components::MarkdownProps::on_link_open_aside) is
+  /// for a document: a middle press, or a press or Enter with Ctrl (Cmd on a Mac) or Shift held. An app with tabs
+  /// opens the link in a new one. It is given the link (its [`destination`](MarkdownLink::destination) is the
+  /// target, its [`text`](MarkdownLink::text) the words, its [`index`](MarkdownLink::index) its place among the
+  /// document's links) and the press, with its button and its keys. Such a press is its alone:
+  /// [`on_link_click`](Self::on_link_click) is not called. Without it a middle press does nothing, and a press
+  /// with a key follows the link. A second call takes the place of the first.
+  ///
+  /// ```
+  /// use lurq::{components::RichText, core::Signal, ui::RichTextEditor};
+  ///
+  /// # fn build(page: Signal<RichText>) -> RichTextEditor {
+  /// RichTextEditor::new(page)
+  ///   .read_only(true)
+  ///   .on_link_click(|target| println!("open {target}"))
+  ///   .on_link_open_aside(|link, press| {
+  ///     println!("open {} in a new tab, switched to: {}", link.destination(), press.shift)
+  ///   })
+  /// # }
+  /// ```
+  pub fn on_link_open_aside(mut self, handler: impl Fn(&MarkdownLink, &MouseEvent) + Send + Sync + 'static) -> Self {
+    self.on_link_open_aside = Some(Arc::new(handler));
+    self
+  }
+
+  /// Decides how each link is shown, by the link, as
+  /// [`MarkdownProps::link_presentation`](crate::components::MarkdownProps::link_presentation) does for a
+  /// document: one closure serves both. It is called once for each link as the editor is built, with the link's
+  /// target ([`destination`](MarkdownLink::destination)), its title, its words and its place among the
+  /// document's links; wiki links go through it as the others do. Without it every link is in the theme's look
+  /// ([`ThemeTextMarks::link`](crate::app::theme::ThemeTextMarks)).
+  ///
+  /// The presentation's [`style`](MarkdownLinkPresentation::style) is the link's over its paragraph's type, in an
+  /// editor that takes changes too, and [`text`](MarkdownLinkPresentation::text) draws the words as the text
+  /// around them, with nothing to press. In an editor that takes no change, where a link is followed by a plain
+  /// press, the rest of it holds as well: the hovered and focused looks (the words' color and a fill behind
+  /// them), the focus ring, the [`tooltip`](MarkdownLinkPresentation::tooltip) (of a mounted editor), the
+  /// [`cursor`](MarkdownLinkPresentation::cursor), and
+  /// [`pointer_only`](MarkdownLinkPresentation::pointer_only), which takes the link out of the stops of Tab. What
+  /// a presentation leaves unsaid of those is the theme's Markdown's (`link_hovered`, `link_focused`,
+  /// `link_focus_ring`, `link_radius`). Trailing runs are not drawn: an editor's text is its value. An
+  /// underline is in the words' color in every state.
+  ///
+  /// ```
+  /// use lurq::{
+  ///   app::theme::{MarkdownInlineStyle, PaletteColor},
+  ///   components::{MarkdownLinkPresentation, RichText},
+  ///   core::Signal,
+  ///   node::{CursorIcon, TextColor},
+  ///   ui::RichTextEditor,
+  /// };
+  ///
+  /// # fn build(page: Signal<RichText>) -> RichTextEditor {
+  /// RichTextEditor::new(page).read_only(true).link_presentation(|link| {
+  ///   if link.destination() != "/deleted-page" {
+  ///     return MarkdownLinkPresentation::link();
+  ///   }
+  ///   // A link that goes nowhere: muted, the same under the pointer, and no stop of Tab.
+  ///   let mut muted = MarkdownInlineStyle::new();
+  ///   muted.text.color = Some(TextColor::Palette(PaletteColor::MutedForeground));
+  ///   MarkdownLinkPresentation::link()
+  ///     .style(muted)
+  ///     .tooltip("This page was deleted")
+  ///     .cursor(CursorIcon::Default)
+  ///     .pointer_only()
+  /// })
+  /// # }
+  /// ```
+  pub fn link_presentation(
+    mut self,
+    presentation: impl Fn(&MarkdownLink) -> MarkdownLinkPresentation + Send + Sync + 'static,
+  ) -> Self {
+    self.link_presentation = Some(Arc::new(presentation));
     self
   }
 
@@ -880,6 +984,47 @@ impl RichTextEditor {
     self
   }
 
+  /// Draws each block of code as a [`CodeBlock`] draws it, by what the block lurq builds for it is given by
+  /// `blocks`, as [`MarkdownProps::code_blocks`](crate::components::MarkdownProps::code_blocks) gives a
+  /// document's: one closure serves both, and a document read in a `Markdown` and in an editor that takes no
+  /// change has its blocks of code as high in the one as in the other. `blocks` is given the block (its code, its
+  /// language) with the run's code and language, and what it returns is drawn:
+  ///
+  /// - the block's frame (its fill, its edge and its corners), its code's type and color, its
+  ///   [`row_height`](CodeBlock::row_height) and the room around its lines, from the theme's recipe of a `CodeBlock`
+  ///   and what `blocks` styles over it;
+  /// - its bar, where it has one: the [`title`](CodeBlock::title) or the language, the
+  ///   [`bar_meta`](CodeBlock::bar_meta), and the copy button, which copies the run's code and shows that it did;
+  /// - its tokens' colors, by its language's tokenizer or its own, kept in step as the code is typed;
+  /// - in an editor that takes no change, its [`fold`](CodeBlock::fold): the lines past it take no room, and its button
+  ///   under them shows them all, and fewer again. An editor that takes changes shows every line.
+  ///
+  /// The lines stay the editor's text: selected, copied and typed in as any, and they wrap at its width. A
+  /// block's line numbers, its picked lines, `wrap(false)` and its greatest height are a `CodeBlock`'s own and
+  /// are not drawn. Without `blocks` a run of code is drawn from the editor's own parts
+  /// ([`RichTextEditorPart::CodeBlock`], [`RichTextEditorPart::CodeBar`]), a bar that names its language and
+  /// nothing more. `blocks` is called for each run as the editor is built.
+  ///
+  /// ```
+  /// use lurq::{components::RichText, core::Signal, ui::RichTextEditor};
+  ///
+  /// # fn build(brief: Signal<RichText>) -> RichTextEditor {
+  /// RichTextEditor::new(brief).read_only(true).code_blocks(|block, code| {
+  ///   block
+  ///     .title(if code.language == Some("bash") { "Bash" } else { code.language.unwrap_or("Code") })
+  ///     .bar_meta(&format!("{} lines", code.lines()))
+  ///     .fold(8)
+  /// })
+  /// # }
+  /// ```
+  pub fn code_blocks(
+    mut self,
+    blocks: impl Fn(CodeBlock, &MarkdownCode<'_>) -> CodeBlock + Send + Sync + 'static,
+  ) -> Self {
+    self.code_blocks = Some(Arc::new(blocks));
+    self
+  }
+
   /// A string that opens a list of links as it is typed (`[[`, `KON-`), anchored under it and narrowed by what is
   /// typed after it. Up and Down move the offer Enter (or Tab) chooses, a click chooses one, and Escape puts the
   /// list away while the caret stays after that trigger. A choice puts a link in place of the trigger and what was
@@ -914,6 +1059,35 @@ impl RichTextEditor {
   /// back as they were: a link whose words are still the title it was read with as `[[target]]`.
   pub fn wiki_links(mut self, title: impl Fn(&str) -> Option<String> + Send + Sync + 'static) -> Self {
     self.wiki_links = Some(Arc::new(title));
+    self
+  }
+
+  /// Fills behind ranges of the document's text, as
+  /// [`MarkdownProps::highlights`](crate::components::MarkdownProps::highlights) gives a document that is read: what
+  /// a teammate's version changed, the matches of a search. One fill per laid-out row a range covers, each in its own
+  /// color, with its padding, its radius and its edge, over a mark's own fill and a block of code's and under the
+  /// selection and the glyphs; the text is not moved. Ranges are in bytes of the editor's text ([`RichText::text`]),
+  /// and may run over several paragraphs. They are the app's to find again after an edit: see
+  /// [`TextInput::highlights`](crate::components::TextInput::highlights).
+  ///
+  /// ```
+  /// use lurq::{
+  ///   app::theme::PaletteColor,
+  ///   components::{RichText, TextHighlight},
+  ///   core::Signal,
+  ///   ui::RichTextEditor,
+  /// };
+  ///
+  /// # fn build(page: Signal<RichText>) -> RichTextEditor {
+  /// // The words a teammate's version added, over the document as it reads.
+  /// let added = page.with(|page| page.text.find("in March").map(|at| at..at + "in March".len()));
+  /// RichTextEditor::new(page)
+  ///   .read_only(true)
+  ///   .highlights(added.map(|range| TextHighlight::new(range, PaletteColor::Highlight).radius(3.0)).into_iter().collect::<Vec<_>>())
+  /// # }
+  /// ```
+  pub fn highlights(mut self, highlights: impl Into<Arc<[TextHighlight]>>) -> Self {
+    self.highlights = highlights.into();
     self
   }
 
@@ -1096,6 +1270,10 @@ impl RichTextEditor {
       link_field: ElementRef::new(),
       refocus: Arc::default(),
       offers: Arc::default(),
+      link_hover: None,
+      link_tooltips: Arc::default(),
+      code_folds: Arc::default(),
+      code_lines: Arc::default(),
     };
     self.view(theme, kept, None)
   }
@@ -1170,6 +1348,10 @@ impl RichTextEditor {
       pending,
       link_triggers: self.link_triggers,
       wiki_links: self.wiki_links,
+      highlights: self.highlights,
+      link_presentation: self.link_presentation,
+      on_link_open_aside: self.on_link_open_aside,
+      code_blocks: self.code_blocks,
       rules: self.rules,
       forced: self.forced,
       kept,
@@ -1298,6 +1480,15 @@ struct Kept {
   refocus: Arc<AtomicBool>,
   /// The list of a link trigger: the offer Enter chooses, and whether Escape put it away.
   offers: Arc<Mutex<Offering>>,
+  /// Which link's tooltip the pointer shows, where the editor is mounted: the still form shows none.
+  link_hover: Option<TooltipHover>,
+  /// The tooltips of the links of the box as it was last built.
+  link_tooltips: Arc<Mutex<Vec<LinkTooltip>>>,
+  /// Whether each block of code that folds is folded, by its place among the document's blocks: what a press of
+  /// the button under it sets, where the app does not hold it itself.
+  code_folds: Arc<Mutex<Vec<Option<Signal<bool>>>>>,
+  /// What was tokenized of the lines of each block of code, by its place among the document's blocks.
+  code_lines: Arc<Mutex<Vec<Arc<std::sync::Mutex<crate::code::LineCache>>>>>,
 }
 
 /// What the list of a link trigger keeps from one render to the next.
@@ -1333,7 +1524,7 @@ struct RichTextEditorHost {
 impl Component for RichTextEditorHost {
   type Props = RichTextEditorProps;
 
-  fn create(_: &mut Ctx) -> Self {
+  fn create(ctx: &mut Ctx) -> Self {
     Self {
       kept: Kept {
         text: Signal::new(String::new()),
@@ -1348,6 +1539,12 @@ impl Component for RichTextEditorHost {
         link_field: ElementRef::new(),
         refocus: Arc::default(),
         offers: Arc::default(),
+        link_hover: Some(TooltipHover::new(|fire| {
+          ctx.create_timeout(std::time::Duration::ZERO, fire)
+        })),
+        link_tooltips: Arc::default(),
+        code_folds: Arc::default(),
+        code_lines: Arc::default(),
       },
       link_was_open: AtomicBool::new(false),
     }
@@ -1482,6 +1679,11 @@ pub struct RichTextEditorView {
   pending: Option<PendingTrigger>,
   link_triggers: Vec<LinkTrigger>,
   wiki_links: Option<WikiTitle>,
+  /// The fills behind ranges of the text.
+  pub highlights: Arc<[TextHighlight]>,
+  link_presentation: Option<LinkPresenter>,
+  on_link_open_aside: Option<LinkAside>,
+  code_blocks: Option<MarkdownCodeBlocks>,
   /// The rules the editor was given over the theme's recipe, which an offer is resolved with.
   rules: Recipe,
   forced: Option<Interaction>,
@@ -2015,6 +2217,162 @@ impl RichTextEditorView {
     Some(marks)
   }
 
+  /// The runs of code of the document as blocks of their own, where the app gives each what a `CodeBlock` has
+  /// ([`RichTextEditor::code_blocks`]): the look of the run from the block, the block's bar over it and the
+  /// button of its fold under it, each a piece of the block mounted by itself, the lines past a fold hidden
+  /// where the editor takes no change, and the colors of the code's tokens.
+  fn code_runs(&self) -> Vec<BuiltBlock> {
+    let Some(blocks) = &self.code_blocks else {
+      return Vec::new();
+    };
+    let theme = self.theme();
+    let kept = &self.kept;
+    let (text, kinds) = (kept.text.get_untracked(), kept.kinds.get_untracked());
+    let ranges = crate::components::styled_text::paragraph_ranges(&text);
+    let kind_at = |index: usize| kinds.get(index).copied().unwrap_or_default();
+    let mut runs = Vec::new();
+    let mut first = 0;
+    while first < ranges.len() {
+      let kind = kind_at(first);
+      if !kind.is_code() {
+        first += 1;
+        continue;
+      }
+      // The run: the lines of code that follow one another in one language.
+      let mut end = first + 1;
+      while end < ranges.len() && kind_at(end).is_code() && kind_at(end).continues(kind_at(end - 1)) {
+        end += 1;
+      }
+      let ordinal = runs.len();
+      let code = &text[ranges[first].start..ranges[end - 1].end];
+      let language = kind.language();
+      let mut block = CodeBlock::new(code);
+      if let Some(language) = language {
+        block = block.language(language);
+      }
+      block = blocks(block, &MarkdownCode { code, language });
+      // What was tokenized of the run's lines is kept: a keystroke tokenizes again from the line it changed.
+      let lines = {
+        let mut kept = kept.code_lines.lock();
+        if kept.len() <= ordinal {
+          kept.resize_with(ordinal + 1, Arc::default);
+        }
+        kept[ordinal].clone()
+      };
+      block = block.kept_lines(lines);
+      // Folded as the app holds it, or as the person left it here.
+      if !block.holds_fold() {
+        let folded = {
+          let mut folds = kept.code_folds.lock();
+          if folds.len() <= ordinal {
+            folds.resize(ordinal + 1, None);
+          }
+          folds[ordinal]
+            .get_or_insert_with(|| Signal::new(!block.starts_unfolded()))
+            .clone()
+        };
+        block = block.folded(folded);
+      }
+      let look = block.look(theme);
+      // A fold hides lines that are read, never lines that are edited.
+      let fold = look.fold.filter(|_| self.read_only && !self.disabled);
+      let (radius, (edge_width, edge)) = (corner_of(theme, &look.root), edge_of(theme, &look.root));
+      let mut style = ParagraphStyle::new()
+        .font_family(look.text.font_family.clone())
+        .font_size(look.text.font_size)
+        .weight(look.text.weight)
+        .line_height(look.text.line_height)
+        .color(look.text.color)
+        .indent(look.padding.0)
+        .padding_y(look.padding.2, look.padding.3)
+        .joined(true);
+      if let Some(fill) = fill_of(&look.root.background) {
+        style = style.background(fill, radius);
+      }
+      if edge_width > 0.0 {
+        style = style.edge(edge_width, edge);
+      }
+      // A piece of the block over the run or under it, cut by the corners of the block's frame at that end.
+      let piece = |piece: CodePiece, name: &str, corners: [f32; 4]| {
+        let mut held = Column::new().align_items(Alignment::Stretch).clip();
+        held.update_node(|node| {
+          node
+            .border_radius
+            .set(Some(crate::node::border::ThemedBorderRadius::new(
+              corners[0], corners[1], corners[2], corners[3],
+            )));
+        });
+        let key = match &self.id {
+          Some(id) => format!("{id}-code-{name}-{ordinal}"),
+          None => format!("code-{name}-{ordinal}"),
+        };
+        Element::from(held.child(block.clone().piece(piece, key)))
+      };
+      let header = look
+        .header
+        .map(|height| (height, piece(CodePiece::Bar, "bar", [radius, radius, 0.0, 0.0])));
+      let footer = fold.map(|(_, _, height)| (height, piece(CodePiece::Fold, "fold", [0.0, 0.0, radius, radius])));
+      runs.push((
+        InputBlock {
+          paragraphs: first..end,
+          style,
+          header: header.as_ref().map(|(height, _)| (*height, 0)),
+          footer: footer.as_ref().map(|(height, _)| (*height, 0)),
+          shown: fold.filter(|(_, folded, _)| *folded).map(|(lines, ..)| lines),
+          tokens: look.tokens.into(),
+          len: code.len(),
+        },
+        header.map(|(_, element)| element),
+        footer.map(|(_, element)| element),
+      ));
+      first = end;
+    }
+    runs
+  }
+
+  /// How the box shows and follows its links: each in the look the app gives its target, and, where the editor
+  /// takes no change, followed by a plain press as a document's are. The tooltips of the links are kept for
+  /// [`link_tooltips`](Self::link_tooltips), which shows them.
+  fn links(&self) -> InputLinks {
+    let theme = self.theme();
+    self.kept.link_tooltips.lock().clear();
+    let markdown = theme.markdown().resolve(&theme.palette());
+    if let Some(hover) = &self.kept.link_hover {
+      hover.set_delay(markdown.link_tooltip_delay);
+    }
+    InputLinks {
+      presenter: self.link_presentation.clone(),
+      follow: self.read_only && !self.disabled,
+      on_open_aside: self.on_link_open_aside.clone(),
+      theme: Arc::new(markdown),
+      tooltips: self
+        .kept
+        .link_hover
+        .clone()
+        .map(|hover| (hover, self.kept.link_tooltips.clone())),
+    }
+  }
+
+  /// The tooltip of the link the pointer rests on or the focus is on, a layer of its own: nothing where no link
+  /// of the box has one. Built after [`content`](Self::content), which finds the links.
+  pub fn link_tooltips(&self) -> Option<Element> {
+    let hover = self.kept.link_hover.as_ref()?;
+    let tooltips = std::mem::take(&mut *self.kept.link_tooltips.lock());
+    if tooltips.is_empty() {
+      return None;
+    }
+    let theme = self.theme();
+    let markdown = theme.markdown().resolve(&theme.palette());
+    let part = self.part(RichTextEditorPart::Content);
+    Some(Element::component::<LinkTooltips>(LinkTooltipsProps {
+      tooltips: tooltips.into(),
+      shown: hover.shown(),
+      style: text_box::ink(theme, &part.rest()),
+      text: markdown.link_tooltip.clone(),
+      panel: markdown.link_tooltip_box.clone(),
+    }))
+  }
+
   /// The box that is typed in: the engine's styled text input with kinds of paragraphs and objects, bound to
   /// what the editor keeps, with the editor's keys. Each change it makes is written to the app's signal and told
   /// to its handlers. It is a `textbox` of several lines to what reads the tree, and each picture in it a child
@@ -2052,6 +2410,10 @@ impl RichTextEditorView {
         (Some(picture), _) => picture(object),
         (None, _) => picture_of(object),
       })
+      // Each link in the look its target has; where the editor takes no change, a node a plain press follows.
+      .links(self.links())
+      // Each block of code as the app's `CodeBlock` draws it, where the app gives one.
+      .blocks(self.code_runs())
       // A selected picture is made wider or narrower by the handle on its corner.
       .resizable_objects(self.editable())
       // What is copied keeps its marks and kinds beside its text, and comes back with them.
@@ -2060,6 +2422,7 @@ impl RichTextEditorView {
       // A press on the box of a checklist's item checks it, where the editor takes changes.
       .checks_on_press(self.editable())
       .keep_selection(self.keep_selection)
+      .highlights(self.highlights.clone())
       .multiline()
       .rows(self.min_rows, self.max_rows)
       .part(&part)
@@ -2544,7 +2907,38 @@ impl RichTextEditorView {
     if self.has_footer {
       root = root.child(self.footer());
     }
+    if let Some(tooltips) = self.link_tooltips() {
+      root = root.child(tooltips);
+    }
     root.child(self.link_panel()).child(self.offer_panel()).into()
+  }
+}
+
+/// A part's fill as the color of a fill behind text.
+fn fill_of(fill: &Option<crate::node::BackgroundColor>) -> Option<TextColor> {
+  match fill {
+    Some(crate::node::BackgroundColor::Palette(role)) => Some(TextColor::Palette(role.clone())),
+    Some(crate::node::BackgroundColor::Color(color)) => Some(TextColor::Color(*color)),
+    _ => None,
+  }
+}
+
+/// The radius of a part's corners, in logical pixels: its top left one's.
+fn corner_of(theme: &Theme, part: &PartStyle) -> f32 {
+  part
+    .radius
+    .as_ref()
+    .map_or(0.0, |radius| radius.resolve(&theme.radii()).top_left)
+}
+
+/// The width and the color of a part's edge: no width where it has none.
+fn edge_of(theme: &Theme, part: &PartStyle) -> (f32, TextColor) {
+  match &part.border {
+    Some(border) => (
+      border.width.resolve(&theme.border_sizes()),
+      fill_of(&Some(border.color.clone())).unwrap_or(TextColor::Palette(PaletteColor::Border)),
+    ),
+    None => (0.0, TextColor::Palette(PaletteColor::Border)),
   }
 }
 

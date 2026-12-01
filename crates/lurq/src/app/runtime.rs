@@ -6133,10 +6133,13 @@ impl Tree {
     }
 
     if !evt.default_prevented() && (is_left_click || is_left_down) && !on_scrollbar {
+      // A press on what an input holds over its text (a link's node, the bar of a block of code) is that
+      // thing's: the input does not take it for its caret, its selection or its focus.
+      let on_input_child = pressed_inside_input(&hits);
       if is_left_down {
         if let Some((node, rect)) = hits
           .iter()
-          .find(|(node, _)| matches!(node.node_kind(), NodeKind::TextInput { .. }))
+          .find(|(node, _)| !on_input_child && matches!(node.node_kind(), NodeKind::TextInput { .. }))
           && let NodeKind::TextInput { state, .. } = node.node_kind()
         {
           if !evt.shift && !evt.ctrl {
@@ -6279,7 +6282,7 @@ impl Tree {
         }
       } else if let Some((node, rect)) = hits
         .iter()
-        .find(|(node, _)| matches!(node.node_kind(), NodeKind::TextInput { .. }))
+        .find(|(node, _)| !on_input_child && matches!(node.node_kind(), NodeKind::TextInput { .. }))
       {
         if let NodeKind::TextInput { state, .. } = node.node_kind() {
           let text_click_count = self.text_click_tracker.record(
@@ -13865,6 +13868,21 @@ fn collect_form_data(node: &Node, data: &mut crate::node::FormData) {
 
 /// Whether a press on `hits` (innermost first) blurs the focused element:
 /// only when neither a focusable nor a `focusable(false)` node is hit.
+/// Whether what is under the pointer first is a node an input holds over its text: a child of the nearest text
+/// input under the pointer, which takes the press in the input's place.
+fn pressed_inside_input(hits: &[(&Node, crate::app::hit_test::HitRect)]) -> bool {
+  let Some((first, _)) = hits.first() else {
+    return false;
+  };
+  if matches!(first.node_kind(), NodeKind::TextInput { .. }) {
+    return false;
+  }
+  hits
+    .iter()
+    .find(|(node, _)| matches!(node.node_kind(), NodeKind::TextInput { .. }))
+    .is_some_and(|(input, _)| find_node_by_id(input, first.node_id()).is_some())
+}
+
 fn press_blurs_focus(hits: &[(&Node, crate::app::hit_test::HitRect)]) -> bool {
   !hits
     .iter()
