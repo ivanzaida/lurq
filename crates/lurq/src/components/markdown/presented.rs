@@ -22,8 +22,10 @@
 //!   starts, at its right end, with the rest.
 //!
 //! Either way the runs follow the words, left to right, and no line puts another link's host or other text right
-//! after a link's words. Word joiners at the line break opportunities inside the link keep it on one line where
-//! the text's layout allows; the marks keep a break that still happens safe. The isolates nest at most three
+//! after a link's words. Where a link has runs, word joiners at the line break opportunities inside it keep it on
+//! one line where the text's layout allows; the marks keep a break that still happens safe. A link with no runs
+//! is its words alone: they break at the end of a row where any words do, as the same words break in an editor
+//! that is typed in, so that a document reads on the rows it is edited on. The isolates nest at most three
 //! deep: a sentence with a link has no directional control of its own
 //! ([`RichText::shown`](crate::components::RichText)), since Unicode bidi nests at most 125 levels deep and past
 //! that ignores an isolate, so 63 overrides before a link would reverse the host after it again.
@@ -95,7 +97,7 @@ pub(super) struct Back<'a> {
 #[derive(Default)]
 struct Block {
   before: String,
-  /// The bytes of the words a joiner stands before.
+  /// The bytes of the words a joiner stands before: none where the link has no runs.
   joins: Vec<usize>,
   after: String,
   /// The bytes of each run in `before` (true) or in `after`, with the run's place among the link's.
@@ -189,7 +191,8 @@ impl Block {
       offset = end;
     }
     // What stands before the first of the words goes before them, what stands after the last after them, and a
-    // joiner between two parts of them at the byte it stands before.
+    // joiner between two parts of them at the byte it stands before. A link with no runs has no joiner in its
+    // words: a row ends inside it where it would end inside the same words of an editor.
     let first = joined.iter().position(|(role, ..)| *role == Role::Words);
     let last = joined.iter().rposition(|(role, ..)| *role == Role::Words);
     let mut block = Self::default();
@@ -203,7 +206,9 @@ impl Block {
         continue;
       }
       if !before && !after {
-        block.joins.push(said);
+        if !runs.is_empty() {
+          block.joins.push(said);
+        }
         continue;
       }
       let out = if before { &mut block.before } else { &mut block.after };

@@ -233,6 +233,9 @@ enum Line {
     head: usize,
     tail: usize,
   },
+  /// A line of HTML, which is shown as the words it says: they are these bytes of the line, shown from this
+  /// byte.
+  Part { start: usize, from: usize, len: usize },
   /// Not in what is shown as it is here: a block kept as it was written.
   Gone,
 }
@@ -272,6 +275,8 @@ pub(crate) struct Shown {
   /// Where each line of the editor's text is.
   lines: Vec<Range<usize>>,
   found: Vec<Line>,
+  /// The lines that are shown apart from where they are written: the footnotes, at the end.
+  apart: Vec<bool>,
 }
 
 impl Shown {
@@ -291,6 +296,12 @@ impl Shown {
       matches!(
         value.paragraphs.get(index).map(|kind| kind.leaf()),
         Some(ParagraphKind::Footnote { .. })
+      )
+    };
+    let html = |index: usize| {
+      matches!(
+        value.paragraphs.get(index).map(|kind| kind.leaf()),
+        Some(ParagraphKind::Html)
       )
     };
     let mut found = vec![Line::Gone; lines.len()];
@@ -329,6 +340,20 @@ impl Shown {
         };
         taken[next] = true;
         next += 1;
+        continue;
+      }
+      // A line of HTML is shown as the words it says, which stand in it among its tags.
+      if html(index)
+        && !other.is_empty()
+        && let Some(from) = words.find(other)
+      {
+        found[index] = Line::Part {
+          start: like.start,
+          from,
+          len: other.len(),
+        };
+        taken[next] = true;
+        next += 1;
       }
     }
     // The footnotes stand at the end of what is shown, in the order they are referred to.
@@ -345,7 +370,8 @@ impl Shown {
         taken[at] = true;
       }
     }
-    Self { lines, found }
+    let apart = (0..lines.len()).map(footnote).collect();
+    Self { lines, found, apart }
   }
 
   /// Where the byte `at` of the editor's text is in what is shown: `None` in a line that is not there.
@@ -366,6 +392,7 @@ impl Shown {
           start + head
         })
       }
+      Line::Part { start, from, len } => Some(start + within.saturating_sub(from).min(len)),
       Line::Gone => None,
     }
   }
@@ -396,10 +423,12 @@ impl Shown {
     shown
   }
 
-  /// Where the byte `at` of what is shown is in the editor's text: in the line that is shown there, or `None`
-  /// where what is shown there is no line of the text as it is written.
+  /// Where the byte `at` of what is shown is in the editor's text: in the line that is shown there. Where what is
+  /// shown there is no line of the text as it is written (a block kept as it was written, a line of HTML that
+  /// shows other words than it says), it is the start of the first such line after the last line shown before
+  /// `at`: the block's source. `None` where the text has nothing there.
   pub(crate) fn back(&self, at: usize) -> Option<usize> {
-    self
+    let exact = self
       .lines
       .iter()
       .zip(&self.found)
@@ -415,8 +444,32 @@ impl Shown {
             line.start + head
           })
         }
+        Line::Part { start, from, len } if (start..=start + len).contains(&at) => {
+          Some(line.start + from + (at - start))
+        }
         _ => None,
-      })
+      });
+    if exact.is_some() {
+      return exact;
+    }
+    // The line that is shown last before `at`.
+    let shown_at = |found: &Line| match *found {
+      Line::Same(start) | Line::Like { start, .. } | Line::Part { start, .. } => Some(start),
+      Line::Gone => None,
+    };
+    let before = (0..self.lines.len())
+      .filter_map(|index| Some((shown_at(&self.found[index]).filter(|start| *start <= at)?, index)))
+      .max()
+      .map(|(_, index)| index);
+    // What is shown apart from where it is written has nothing of the text after it.
+    if let Some(index) = before.filter(|index| self.apart[*index]) {
+      return Some(self.lines[index].end);
+    }
+    let after = before.map_or(0, |index| index + 1);
+    match (after..self.lines.len()).find(|index| !self.lines[*index].is_empty()) {
+      Some(index) if matches!(self.found[index], Line::Gone) && !self.apart[index] => Some(self.lines[index].start),
+      _ => before.map(|index| self.lines[index].end),
+    }
   }
 
   /// `highlights`, told in bytes of the editor's text, in bytes of what is shown.
@@ -488,6 +541,35 @@ mod tests {
       !said.iter().any(|words| words.contains("Then type here")),
       "what stands between two stretches is in neither: {said:?}"
     );
+  }
+
+  #[test]
+  fn a_press_on_what_a_line_of_html_shows_is_in_that_line() {
+    // Issue #306: a block of HTML shows the words it says, not its tags.
+    let (value, text, shown) = shown_of("First.\n\n<div class=\"note\">An HTML block.</div>\n\nLast.");
+    let line = value.text.find("<div").unwrap();
+    let words = text.find("An HTML block.").expect("the block shows its words");
+    assert_eq!(
+      shown.back(words + "An ".len()),
+      Some(value.text.find("HTML block.").unwrap()),
+      "the byte pressed, among the tags"
+    );
+    assert!(value.text[line..].starts_with("<div"));
+    // What the line says round its words is shown where they start and end.
+    assert_eq!(shown.ranges(line..line + 4), vec![]);
+    let all = value.text.find("An HTML block.").unwrap();
+    assert_eq!(shown.ranges(all..all + 14), vec![words..words + 14]);
+  }
+
+  #[test]
+  fn a_press_on_a_block_shown_in_other_words_is_at_the_start_of_its_source() {
+    // Entities: the words shown are not in the line as it is written.
+    let (value, text, shown) = shown_of("First.\n\n<p>Fish &amp; chips</p>\n\nLast.");
+    let block = value.text.find("<p>").unwrap();
+    let pressed = text.find("chips").expect("the block shows its words");
+    assert_eq!(shown.back(pressed), Some(block));
+    // And never the document's end.
+    assert_ne!(shown.back(pressed), Some(value.text.len()));
   }
 
   #[test]
