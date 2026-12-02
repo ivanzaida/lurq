@@ -861,6 +861,23 @@ fn a_press_on_a_block_of_html_of_a_document_that_is_read_is_where_the_caret_star
 }
 
 #[test]
+fn a_mark_of_a_sentence_is_in_the_look_its_part_says_read_and_typed_in() {
+  // Issue #308: struck words in a color of their own, by the part of the recipe, in both.
+  let muted = Color::new(120, 121, 122, 255);
+  for read_only in [true, false] {
+    let reader = Reader::new("Keep ~~old~~ words.", move |editor| {
+      editor
+        .read_only(read_only)
+        .style(lurq::ui::RichTextEditorPart::Strikethrough, move |s| {
+          s.foreground(muted)
+        })
+    });
+    assert_eq!(reader.ink("old"), muted, "read only: {read_only}");
+    assert_ne!(reader.ink("Keep"), muted, "the words beside them are the text's");
+  }
+}
+
+#[test]
 fn a_document_that_is_read_is_a_document_to_what_reads_the_tree_and_scrolls_past_its_rows() {
   let long: String = (0..60).map(|line| format!("Paragraph {line}.\n\n")).collect();
   let source: &'static str = Box::leak(long.into_boxed_str());
