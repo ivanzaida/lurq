@@ -9,6 +9,33 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-02
+
+### `Markdown` and `RichTextEditor` look the same and behave the same
+
+- **Question.** After step 3 the two are laid out by one engine, and still differ: `Markdown` takes its look from
+  `ThemeMarkdown` and the editor from its recipe (step 3's "the looks stay two", decided by Claude), and a block
+  of code is a `ui::CodeBlock` in `Markdown` and lines of text in the editor. An app that shows one document in
+  both (Orchester's brief, `theme/recipes/documents/brief.rs`) keeps two tables of the same values by hand.
+- **Decision (Ivan, 2026-12-02).** "We need the same behaviour and the same look of these two." Asked which of
+  the two sources stays, and what a block of code is while a document is read:
+  - *The look is the editor's recipe.* `Markdown` is drawn from the parts and the states of the
+    `RichTextEditor` recipe the editor is drawn from. `ThemeMarkdown` and `MarkdownProps::theme` are deprecated.
+    This replaces step 3's "the looks stay two".
+  - *Read, a block of code is `Markdown`'s.* In `Markdown` and in an editor that is read only it is a
+    `ui::CodeBlock`: it scrolls sideways, folds and has its button to copy. Edited, it is lines of the text.
+- **Decided by Claude in the work, to be confirmed.**
+  - *One builder.* What builds the looks of a document's paragraphs and marks from the recipe is one thing both
+    call. What the recipe has no part for yet (a link's hovered and focused looks and its tooltip, a picture's
+    box and caption, a key, a tag) both take from the theme's `ThemeMarkdown`, until the recipe has parts for
+    them: the same in both.
+  - *An editor that is read only draws its document as `Markdown` does*, by the same code: its value written as
+    Markdown and read to be shown. Its highlights, told in the bytes of its value, are drawn where those bytes
+    are shown.
+  - *`MarkdownProps` takes the recipe's states* (`state`), as the editor does, so that an app that draws a
+    document in a state of its own draws it so in both.
+- **State.** Decided; in work on `feat/markdown-on-the-input` after part 3b.
+
 ## 2026-12-01
 
 ### Step 3: blocks in blocks are edited, and `Markdown` is the editor that takes no change
