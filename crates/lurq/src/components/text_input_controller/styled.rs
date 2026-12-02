@@ -101,6 +101,14 @@ impl TextInputController {
     Ok(self.state()?.set_paragraph_kind(kind))
   }
 
+  /// Makes every paragraph the selection touches a `kind` in the blocks it stands in
+  /// ([`ParagraphKind::with_leaf`]), as one undo step: a paragraph of a quote made an item is an item of a list
+  /// in the quote, where [`set_paragraphs`](Self::set_paragraphs) would take it out of the quote. `false` where
+  /// they all are already.
+  pub fn set_paragraph_leaves(&self, kind: ParagraphKind) -> Result<bool, InputEditError> {
+    Ok(self.state()?.set_paragraph_leaf(kind))
+  }
+
   /// Moves the items of lists the selection touches (the one the caret is in with nothing selected) one list in,
   /// as Tab does in an editor, or one list out with `deeper` false, as Shift+Tab does, as one undo step. An item
   /// goes at most one list deeper than the item before it. `false` where none moves: no item is touched, or each

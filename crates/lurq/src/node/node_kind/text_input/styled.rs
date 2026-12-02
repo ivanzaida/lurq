@@ -499,12 +499,12 @@ impl TextInputState {
         let mut shown = kinds.to_vec();
         let summaries = shown
           .iter_mut()
-          .filter(|kind| matches!(kind, ParagraphKind::Summary { .. }));
+          .filter(|kind| matches!(kind.leaf(), ParagraphKind::Summary { .. }));
         for (ordinal, kind) in summaries.enumerate() {
-          if let ParagraphKind::Summary { open } = kind
+          if let ParagraphKind::Summary { open } = kind.leaf()
             && turned.contains(&ordinal)
           {
-            *open = !*open;
+            *kind = kind.with_leaf(ParagraphKind::Summary { open: !open });
           }
         }
         Arc::new(shown)
@@ -577,6 +577,16 @@ impl TextInputState {
   /// step. `false` where they all are already, and for an input without
   /// kinds of paragraphs.
   pub(crate) fn set_paragraph_kind(&self, kind: ParagraphKind) -> bool {
+    self.set_paragraph_kinds(kind, false)
+  }
+
+  /// Makes every paragraph the selection touches a `kind` in the blocks it stands in
+  /// ([`ParagraphKind::with_leaf`]), as one undo step: an item of a list in a quote stays in the quote.
+  pub(crate) fn set_paragraph_leaf(&self, kind: ParagraphKind) -> bool {
+    self.set_paragraph_kinds(kind, true)
+  }
+
+  fn set_paragraph_kinds(&self, kind: ParagraphKind, held_blocks: bool) -> bool {
     let Some(kinds) = self.current_paragraphs() else {
       return false;
     };
@@ -588,10 +598,15 @@ impl TextInputState {
     let (range, _) = self.selected_paragraph_range();
     // An item made an item of another list stays as deep as it was, and a cell stays a cell of its table.
     let made = |held: ParagraphKind| {
+      let kind = if kind.is_item() && held.is_item() && kind.depth() == 0 {
+        kind.with_depth(held.depth())
+      } else {
+        kind
+      };
       if held.is_cell() {
         held
-      } else if kind.is_item() && held.is_item() && kind.depth() == 0 {
-        kind.with_depth(held.depth())
+      } else if held_blocks {
+        held.with_leaf(kind)
       } else {
         kind
       }
@@ -622,8 +637,8 @@ impl TextInputState {
     let mut kinds = spans_ops::splice_kinds(kinds, before, &after, range.clone(), inserted);
     // A divider holds no text: one an edit put text in is body text.
     for (kind, paragraph) in kinds.iter_mut().zip(&after) {
-      if *kind == ParagraphKind::Divider && !paragraph.is_empty() {
-        *kind = ParagraphKind::Body;
+      if kind.leaf() == ParagraphKind::Divider && !paragraph.is_empty() {
+        *kind = kind.with_leaf(ParagraphKind::Body);
       }
     }
     self.write_paragraphs(kinds);
@@ -995,7 +1010,7 @@ impl TextInputState {
     let kinds = self.current_paragraphs()?;
     // Code is pasted into code as it is written.
     let (touched, _) = self.selected_paragraph_range();
-    if kinds[touched.start].is_code() {
+    if kinds[touched.start].is_verbatim() {
       return None;
     }
     let source = match markdown {
@@ -1129,7 +1144,7 @@ impl TextInputState {
     let kinds = self.current_paragraphs()?;
     let ranges = spans_ops::paragraph_ranges(&self.shared_value());
     let index = spans_ops::paragraph_of(&ranges, start);
-    let summary = |kind: &ParagraphKind| matches!(kind, ParagraphKind::Summary { .. });
+    let summary = |kind: &ParagraphKind| matches!(kind.leaf(), ParagraphKind::Summary { .. });
     summary(kinds.get(index)?).then(|| (index, kinds[..index].iter().filter(|kind| summary(kind)).count()))
   }
 
@@ -1153,10 +1168,10 @@ impl TextInputState {
       return false;
     };
     let mut changed = kinds.to_vec();
-    let Some(ParagraphKind::Summary { open }) = changed.get_mut(index) else {
+    let Some(ParagraphKind::Summary { open }) = changed.get(index).map(|kind| kind.leaf()) else {
       return false;
     };
-    *open = !*open;
+    changed[index] = changed[index].with_leaf(ParagraphKind::Summary { open: !open });
     self.push_undo_snapshot();
     self.write_paragraphs(changed);
     if let Some(spans) = self.current_spans() {
@@ -1211,7 +1226,7 @@ impl TextInputState {
       let deepest = index
         .checked_sub(1)
         .map(|before| changed[before])
-        .filter(|before| before.is_item())
+        .filter(|before| before.is_item() && before.same_blocks(held))
         .map_or(0, |before| before.depth().saturating_add(1));
       let depth = (i16::from(held.depth()) + i16::from(by)).clamp(0, i16::from(deepest.min(ParagraphKind::MAX_DEPTH)));
       changed[index] = held.with_depth(u8::try_from(depth).unwrap_or(0));
@@ -1241,20 +1256,20 @@ impl TextInputState {
     let range = range.start.min(kinds.len())..range.end.min(kinds.len());
     let items: Vec<usize> = range
       .clone()
-      .filter(|index| matches!(kinds[*index], ParagraphKind::Checklist { .. }))
+      .filter(|index| matches!(kinds[*index].leaf(), ParagraphKind::Checklist { .. }))
       .collect();
     if items.is_empty() {
       return false;
     }
     let checked = !items
       .iter()
-      .all(|index| matches!(kinds[*index], ParagraphKind::Checklist { checked: true, .. }));
+      .all(|index| matches!(kinds[*index].leaf(), ParagraphKind::Checklist { checked: true, .. }));
     let mut changed = kinds.to_vec();
     for index in items {
-      changed[index] = ParagraphKind::Checklist {
+      changed[index] = kinds[index].with_leaf(ParagraphKind::Checklist {
         checked,
         depth: kinds[index].depth(),
-      };
+      });
     }
     self.push_undo_snapshot();
     self.write_paragraphs(changed);
@@ -1295,8 +1310,9 @@ impl TextInputState {
     };
     let mut changed = kinds.to_vec();
     if divider + 1 < changed.len() {
-      changed[divider] = ParagraphKind::Divider;
-      changed[divider + 1] = ParagraphKind::Body;
+      // The divider stands in the blocks the paragraph does, and so does what follows it.
+      changed[divider] = kind.with_leaf(ParagraphKind::Divider);
+      changed[divider + 1] = kind.with_leaf(ParagraphKind::Body);
     }
     self.write_paragraphs(changed);
     if let Some(spans) = self.current_spans() {
@@ -1410,7 +1426,7 @@ impl TextInputState {
   /// Where the caret is in a table: `None` where the paragraph it is in is no cell.
   pub(crate) fn caret_cell(&self) -> Option<crate::components::TablePlace> {
     let (index, kind, _) = self.caret_paragraph()?;
-    let ParagraphKind::Cell { align, .. } = kind else {
+    let ParagraphKind::Cell { align, .. } = kind.leaf() else {
       return None;
     };
     let kinds = self.current_paragraphs()?;

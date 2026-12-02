@@ -37,17 +37,20 @@ pub(crate) fn table_at(kinds: &[ParagraphKind], paragraph: usize) -> Option<Tabl
   if !kinds.get(paragraph)?.is_cell() {
     return None;
   }
+  // A table is a run of cells in the same blocks.
+  let home = kinds[paragraph];
+  let of_table = |kind: ParagraphKind| kind.is_cell() && kind.same_blocks(home);
   let mut first = paragraph;
-  while first > 0 && !kinds[first].starts_table() && kinds[first - 1].is_cell() {
+  while first > 0 && !kinds[first].starts_table() && of_table(kinds[first - 1]) {
     first -= 1;
   }
   let mut end = paragraph + 1;
-  while end < kinds.len() && kinds[end].is_cell() && !kinds[end].starts_table() {
+  while end < kinds.len() && of_table(kinds[end]) && !kinds[end].starts_table() {
     end += 1;
   }
   let columns = kinds[first..end]
     .iter()
-    .take_while(|kind| matches!(kind, ParagraphKind::Cell { header: true, .. }))
+    .take_while(|kind| matches!(kind.leaf(), ParagraphKind::Cell { header: true, .. }))
     .count()
     .max(1);
   Some(TableSpan { first, end, columns })
@@ -101,7 +104,14 @@ pub(crate) fn keep_tables(
     in_b.filter(|table| !covered(table)),
   );
   let flat = || text.replace(['\n', '\r'], " ");
-  let plain = |kind: ParagraphKind| if kind.is_cell() { ParagraphKind::Body } else { kind };
+  // What is no cell any more is body text in the blocks the table stands in.
+  let plain = |kind: ParagraphKind| {
+    if kind.is_cell() {
+      kind.with_leaf(ParagraphKind::Body)
+    } else {
+      kind
+    }
+  };
   let mut out = String::new();
   let mut left = kinds[..a].to_vec();
   let caret;
@@ -220,18 +230,35 @@ fn breaks(count: usize) -> String {
   "\n".repeat(count)
 }
 
-/// The cells of a row of `table`, as `kinds` say its head's columns are aligned.
+/// The cells of a row of `table`, as `kinds` say its head's columns are aligned, in the blocks it stands in.
 fn row_of(kinds: &[ParagraphKind], table: &TableSpan, header: bool) -> Vec<ParagraphKind> {
+  let home = kinds[table.first];
   (0..table.columns)
-    .map(|column| ParagraphKind::Cell {
-      column: column as u8,
-      header,
-      align: match kinds.get(table.first + column) {
-        Some(ParagraphKind::Cell { align, .. }) => *align,
-        _ => CellAlign::Start,
-      },
+    .map(|column| {
+      home.with_leaf(ParagraphKind::Cell {
+        column: column as u8,
+        header,
+        align: match kinds.get(table.first + column).map(|kind| kind.leaf()) {
+          Some(ParagraphKind::Cell { align, .. }) => align,
+          _ => CellAlign::Start,
+        },
+      })
     })
     .collect()
+}
+
+/// Changes what a cell says of itself (its column, whether it is of the head, its alignment), in the blocks it
+/// stands in. What is no cell stays what it is.
+fn recell(kind: &mut ParagraphKind, change: impl FnOnce(&mut u8, &mut bool, &mut CellAlign)) {
+  if let ParagraphKind::Cell {
+    mut column,
+    mut header,
+    mut align,
+  } = kind.leaf()
+  {
+    change(&mut column, &mut header, &mut align);
+    *kind = kind.with_leaf(ParagraphKind::Cell { column, header, align });
+  }
 }
 
 /// What `change` makes of the table the paragraph `paragraph` is a cell of. `None` where it is no cell, and
@@ -274,9 +301,7 @@ pub(crate) fn change_table(
       plan.edits.push((byte..byte, breaks(columns)));
       if over_head {
         for kind in &mut out[table.first..table.first + columns.min(table.end - table.first)] {
-          if let ParagraphKind::Cell { header, .. } = kind {
-            *header = false;
-          }
+          recell(kind, |_, header, _| *header = false);
         }
       }
       out.splice(at..at, row_of(kinds, &table, over_head));
@@ -303,7 +328,7 @@ pub(crate) fn change_table(
       let mut wider = Vec::with_capacity(table.end - table.first + rows);
       for (at, kind) in kinds[table.first..table.end].iter().enumerate() {
         let (held, place) = (at / columns, at % columns);
-        let new = ParagraphKind::cell(0, held == 0);
+        let new = kinds[table.first].with_leaf(ParagraphKind::cell(0, held == 0));
         if place == column && !after {
           wider.push(new);
         }
@@ -314,12 +339,11 @@ pub(crate) fn change_table(
       }
       // The cells of the head are numbered again: one at column 0 past the first would start a table.
       for (at, kind) in wider.iter_mut().enumerate() {
-        if let ParagraphKind::Cell {
-          column, header: true, ..
-        } = kind
-        {
-          *column = at.min(usize::from(ParagraphKind::MAX_COLUMNS)) as u8;
-        }
+        recell(kind, |column, header, _| {
+          if *header {
+            *column = at.min(usize::from(ParagraphKind::MAX_COLUMNS)) as u8;
+          }
+        });
       }
       out.splice(table.first..table.end, wider);
       plan.caret = Some(TableCaret::Start(
@@ -332,9 +356,7 @@ pub(crate) fn change_table(
       out.drain(from..to);
       if row == 0 {
         for kind in out.iter_mut().skip(from).take(columns) {
-          if let ParagraphKind::Cell { header, .. } = kind {
-            *header = true;
-          }
+          recell(kind, |_, header, _| *header = true);
         }
       }
       let left = table.end - (to - from);
@@ -364,12 +386,11 @@ pub(crate) fn change_table(
         .map(|(_, kind)| *kind)
         .collect();
       for (at, kind) in narrower.iter_mut().enumerate() {
-        if let ParagraphKind::Cell {
-          column, header: true, ..
-        } = kind
-        {
-          *column = at as u8;
-        }
+        recell(kind, |column, header, _| {
+          if *header {
+            *column = at as u8;
+          }
+        });
       }
       out.splice(table.first..table.end, narrower);
       plan.caret = Some(TableCaret::Start(
@@ -381,15 +402,16 @@ pub(crate) fn change_table(
         paragraphs[table.first].start..paragraphs[table.end - 1].end,
         String::new(),
       ));
-      out.splice(table.first..table.end, [ParagraphKind::Body]);
+      out.splice(
+        table.first..table.end,
+        [kinds[table.first].with_leaf(ParagraphKind::Body)],
+      );
       plan.caret = Some(TableCaret::Start(table.first));
     }
     TableChange::Align(align) => {
       for (at, kind) in out[table.first..table.end].iter_mut().enumerate() {
-        if let ParagraphKind::Cell { align: held, .. } = kind
-          && at % columns == column
-        {
-          *held = align;
+        if at % columns == column {
+          recell(kind, |_, _, held| *held = align);
         }
       }
     }
@@ -431,7 +453,7 @@ pub(crate) fn step_in_table(
     TableStep::Down => {
       let byte = paragraphs[table.end - 1].end;
       let mut out = kinds.to_vec();
-      out.insert(table.end, ParagraphKind::Body);
+      out.insert(table.end, kinds[table.first].with_leaf(ParagraphKind::Body));
       Some(TablePlan {
         edits: vec![(byte..byte, breaks(1))],
         kinds: out,
@@ -456,10 +478,12 @@ pub(crate) fn insert_table(
   }
   let columns = columns.clamp(1, usize::from(ParagraphKind::MAX_COLUMNS));
   let rows = rows.clamp(1, 512);
+  // The table stands in the blocks the paragraph does: in a quote, a table of the quote.
+  let home = kinds[paragraph];
   let cells: Vec<ParagraphKind> = (0..rows * columns)
-    .map(|at| ParagraphKind::cell((at % columns) as u8, at < columns))
+    .map(|at| home.with_leaf(ParagraphKind::cell((at % columns) as u8, at < columns)))
     .collect();
-  let empty = paragraphs[paragraph].is_empty() && kinds[paragraph] == ParagraphKind::Body;
+  let empty = paragraphs[paragraph].is_empty() && home.leaf() == ParagraphKind::Body;
   let mut out = kinds.to_vec();
   // The table is the paragraphs from `first`; what the text gains for them, and for the paragraph after.
   let (first, byte, mut added) = if empty {

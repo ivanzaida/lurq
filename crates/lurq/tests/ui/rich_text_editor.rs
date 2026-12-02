@@ -2826,9 +2826,11 @@ fn a_press_with_shift_selects_from_the_caret_to_it_and_a_drag_goes_on_from_the_s
 
 #[test]
 fn typing_beside_two_kept_blocks_leaves_no_empty_paragraph_between_them() {
-  let first = "<div align=\"right\">y</div>";
-  let html = "<div align=\"center\">x</div>";
+  // The definition of a link no link uses is kept as it is written.
+  let first = "[y]: https://y.z";
+  let html = "[x]: https://x.z";
   let mut editor = Editor::new(RichText::from_markdown(&format!("{first}\n\n{html}")));
+  assert_eq!(editor.document().objects.len(), 2);
   editor.focus();
   // A key before the first block, and one after the second.
   editor.select(0, 0);

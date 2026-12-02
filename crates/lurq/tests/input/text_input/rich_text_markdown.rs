@@ -241,16 +241,19 @@ fn rich_text_reads_a_table_as_its_cells_and_keeps_a_block_of_html_as_it_is_writt
   // Written back as it was: nothing of the table is lost, and no bar of it moved.
   assert_eq!(document.to_markdown(), source);
 
-  // Two tables and a block of HTML that is no image: the tables read, the block kept, in order.
+  // Two tables and a block of HTML that is no image: the tables read, and the block its lines as they are
+  // written, in order.
   let html = "<div align=\"center\">\n  <b>Kept</b>\n</div>";
   let second = "| C |\n|:-:|\n| 1 |";
   let more = read(&format!("{table}\n\n{html}\n\nWords.\n\n{second}"));
-  let kept: Vec<&str> = more
-    .objects
-    .iter()
-    .filter(|object| object.kind == InlineObjectKind::Markdown)
-    .map(|object| object.source.as_ref())
+  assert!(more.objects.is_empty());
+  let lines: Vec<&str> = more
+    .text
+    .split('\n')
+    .zip(&more.paragraphs)
+    .filter(|(_, kind)| **kind == ParagraphKind::Html)
+    .map(|(line, _)| line)
     .collect();
-  assert_eq!(kept, [html]);
+  assert_eq!(lines, html.split('\n').collect::<Vec<_>>());
   assert_eq!(more.to_markdown(), format!("{table}\n\n{html}\n\nWords.\n\n{second}"));
 }

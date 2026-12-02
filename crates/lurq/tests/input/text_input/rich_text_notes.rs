@@ -147,14 +147,24 @@ fn what_a_block_holds_stands_under_a_summary_or_is_body_text() {
 }
 
 #[test]
-fn a_block_that_holds_more_than_paragraphs_is_kept_as_it_is_written() {
+fn a_block_that_holds_more_than_paragraphs_is_read_too() {
+  use crate::components::styled_text::Container;
   let source = "<details>\n<summary>Steps</summary>\n\n- one\n- two\n\n</details>";
   let document = read(source);
-  assert!(!all_read(&document), "{:?}", document.paragraphs);
+  assert!(all_read(&document), "{:?}", document.paragraphs);
+  let item = ParagraphKind::within(&[Container::Details], ParagraphKind::bullet());
+  assert_eq!(document.paragraphs, [SUMMARY, item, item]);
   assert_eq!(document.to_markdown(), source);
   let note = "> [!NOTE]\n> Words.\n>\n> - an item";
   let document = read(note);
-  assert!(!all_read(&document), "{:?}", document.paragraphs);
+  assert!(all_read(&document), "{:?}", document.paragraphs);
+  assert_eq!(
+    document.paragraphs,
+    [
+      ParagraphKind::Note(NoteKind::Note),
+      ParagraphKind::within(&[Container::Note(NoteKind::Note)], ParagraphKind::bullet())
+    ]
+  );
   assert_eq!(document.to_markdown(), note);
 }
 

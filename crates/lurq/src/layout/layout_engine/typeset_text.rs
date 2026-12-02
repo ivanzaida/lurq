@@ -211,7 +211,8 @@ impl LayoutEngine {
         footer: None,
         hidden: false,
         cell: None,
-        opens: false,
+        frames: Vec::new(),
+        fill_flat: (false, false),
       })
       .collect();
     InputConfig {

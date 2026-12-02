@@ -202,10 +202,33 @@ pub(crate) struct ParagraphFormat {
   pub(crate) hidden: bool,
   /// The paragraph is a cell of a table: it stands beside the cells of its row, in its column.
   pub(crate) cell: Option<CellFormat>,
-  /// The paragraph goes on a run (`continues`) and starts a part of its own in it: it keeps the room above it,
-  /// and the paragraph before it the room under it, inside the run's edge. What a `<details>` block holds, under
-  /// its summary.
-  pub(crate) opens: bool,
+  /// The boxes the paragraph stands in, outermost first: a quote's, a note's, a `<details>` block's. Each keeps
+  /// room round what it holds, and the paragraph, with what it draws itself, is laid out in the room they leave.
+  pub(crate) frames: Vec<ParagraphFrame>,
+  /// Whether the upper corners of the paragraph's fill, and its lower ones, are square whatever its radius: a
+  /// summary's fill, in the corners of its block, is square under where the block is shown open.
+  pub(crate) fill_flat: (bool, bool),
+}
+
+/// A box a run of paragraphs stands in, drawn round all of it: what a quote, a note and a `<details>` block are
+/// to what they hold. Every paragraph of the box says it, the same.
+#[derive(Clone, PartialEq)]
+#[cfg_attr(not(feature = "markdown"), allow(dead_code))]
+pub(crate) struct ParagraphFrame {
+  /// What tells the box from another at its depth: the paragraphs that say the same are in one box.
+  pub(crate) id: usize,
+  /// The room it keeps before what it holds, and after it.
+  pub(crate) inset: (f32, f32),
+  /// The room it keeps above its first paragraph and under its last.
+  pub(crate) padding: (f32, f32),
+  /// Its fill, and the radius of its corners.
+  pub(crate) fill: Option<(Color, f32)>,
+  /// An edge inside it: its width, its color and the radius of its corners.
+  pub(crate) edge: Option<(f32, Color, f32)>,
+  /// A bar down its start: its width and its color.
+  pub(crate) bar: Option<(f32, Color)>,
+  /// The band over what it holds, which names it: a note's title.
+  pub(crate) header: Option<ParagraphBand>,
 }
 
 /// A paragraph that is a cell of a table: where it stands in the table, and what the table draws round it. The

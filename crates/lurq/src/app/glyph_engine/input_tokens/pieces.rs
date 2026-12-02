@@ -88,9 +88,13 @@ impl GlyphEngine {
     let mut first_style = 0;
     let formatted = !output.config.paragraphs.is_empty();
     // The fill and the bar of the run of paragraphs being laid out, which a paragraph that continues it grows,
-    // and every fill, to be made as wide as the input once that is known.
+    // and every fill, to be made as wide as the room it stands in once the input's width is known: with each,
+    // the room the boxes round it keep before it and after it.
     let (mut run_fill, mut run_bar, mut run_edge) = (None::<usize>, None::<usize>, None::<usize>);
-    let mut fills = Vec::new();
+    let mut fills: Vec<(usize, f32, f32)> = Vec::new();
+    let mut slots: Vec<(usize, f32, f32)> = Vec::new();
+    // The boxes open round the paragraph being laid out, outermost first.
+    let mut open: Vec<OpenFrame> = Vec::new();
     // The paragraphs up to this one are laid out already: the cells of a row are laid out with its first.
     let mut laid = 0;
     // Where the table being laid out starts, and how wide its columns are.
@@ -100,20 +104,6 @@ impl GlyphEngine {
         continue;
       }
       let (range, ending) = paragraphs[index].clone();
-      if output
-        .config
-        .paragraphs
-        .get(index)
-        .is_some_and(|format| format.cell.is_some() && !format.hidden)
-      {
-        (run_fill, run_bar, run_edge) = (None, None, None);
-        laid = index + self.append_table_row(output, &paragraphs, index, &mut table);
-        continue;
-      }
-      let styles = &output.config.styles;
-      while first_style < styles.len() && styles[first_style].range.end <= range.start {
-        first_style += 1;
-      }
       let format = output.config.paragraphs.get(index).cloned();
       // A line of a block past its fold: no room, nothing drawn, its carets where the layout has come to.
       if format.as_ref().is_some_and(|format| format.hidden) {
@@ -124,26 +114,106 @@ impl GlyphEngine {
         }
         continue;
       }
+      // The boxes the paragraph stands in: those it does not share with the one before end over it, and those
+      // it starts open under the room between the two.
+      let frames = format.as_ref().map_or(&[][..], |format| &format.frames[..]);
+      let kept = open
+        .iter()
+        .zip(frames)
+        .take_while(|(open, frame)| open.id == frame.id)
+        .count();
+      output.close_frames(&mut open, kept);
+      let cell = format.as_ref().and_then(|format| format.cell.as_ref());
+      let gap = format
+        .as_ref()
+        .filter(|_| index > 0 && cell.is_none_or(|cell| cell.first_row && cell.column == 0))
+        .map_or(0.0, |format| format.gap_before.max(0.0));
+      output.size.height += gap;
+      let indent = format
+        .as_ref()
+        .filter(|format| format.cell.is_none())
+        .map_or(0.0, |format| format.indent.max(0.0));
+      // The room the boxes keep before the paragraph and after it.
+      let (before, after) = frames.iter().fold((0.0, 0.0), |(before, after), frame| {
+        (before + frame.inset.0.max(0.0), after + frame.inset.1.max(0.0))
+      });
+      let (mut left, mut right) = frames[..kept].iter().fold((0.0, 0.0), |(left, right), frame| {
+        (left + frame.inset.0.max(0.0), right + frame.inset.1.max(0.0))
+      });
+      for frame in &frames[kept..] {
+        // What a box draws stands where it is put, whatever the alignment of the rows in it.
+        let top = output.size.height;
+        let part = |width: f32, color, radius, edge| super::InputFragment {
+          x: left,
+          y: top,
+          width,
+          height: 0.0,
+          color,
+          radius,
+          token: None,
+          edge,
+          check: false,
+          flat: (false, false),
+          row: NO_ROW,
+        };
+        let mut parts = [None; 3];
+        if let Some((color, radius)) = frame.fill {
+          parts[0] = Some(output.fragments.len());
+          fills.push((output.fragments.len(), left, right));
+          output.fragments.push(part(0.0, color, radius, None));
+        }
+        if let Some((width, color)) = frame.bar {
+          parts[1] = Some(output.fragments.len());
+          output.fragments.push(part(width, color, 0.0, None));
+        }
+        if let Some(band) = &frame.header
+          && let Some(rule) = self.append_band(output, band, left, NO_ROW)
+        {
+          fills.extend(rule.into_iter().map(|rule| (rule, left, right)));
+        }
+        if let Some((width, color, radius)) = frame.edge {
+          parts[2] = Some(output.fragments.len());
+          fills.push((output.fragments.len(), left, right));
+          output.fragments.push(part(
+            0.0,
+            crate::node::color::Color::new(0, 0, 0, 0),
+            radius,
+            Some((width, color)),
+          ));
+        }
+        output.size.height += frame.padding.0.max(0.0);
+        open.push(OpenFrame {
+          id: frame.id,
+          parts,
+          padding: frame.padding.1.max(0.0),
+        });
+        left += frame.inset.0.max(0.0);
+        right += frame.inset.1.max(0.0);
+      }
+      if cell.is_some() {
+        (run_fill, run_bar, run_edge) = (None, None, None);
+        let room = (output.config.width - before - after).max(0.0);
+        laid = index + self.append_table_row(output, &paragraphs, index, &mut table, (before, room, after));
+        continue;
+      }
+      let styles = &output.config.styles;
+      while first_style < styles.len() && styles[first_style].range.end <= range.start {
+        first_style += 1;
+      }
       let local = local_styles(&styles[first_style..], range.clone());
-      let indent = format.as_ref().map_or(0.0, |format| format.indent.max(0.0));
       let config = InputConfig {
         source: source[range.clone()].into(),
         base: format
           .as_ref()
           .map_or_else(|| output.config.base.clone(), |format| format.base.clone()),
         styles: local,
-        width: (output.config.width - indent).max(0.0),
+        width: (output.config.width - before - after - indent).max(0.0),
         min_width: 0.0,
         wrap: true,
         paragraphs: Vec::new(),
         exact_rows: format.is_some(),
       };
       let piece = self.paragraph_piece(config);
-      let gap = format
-        .as_ref()
-        .filter(|_| index > 0)
-        .map_or(0.0, |format| format.gap_before.max(0.0));
-      output.size.height += gap;
       let (top, first_row) = (output.size.height, output.rows_len());
       // The room a run keeps above its first paragraph and under its last, inside its fill and its bar.
       let (padding_top, padding_bottom) = format.as_ref().map_or((0.0, 0.0), |format| {
@@ -154,9 +224,9 @@ impl GlyphEngine {
           .iter()
           .skip(index + 1)
           .find(|next| !next.hidden)
-          .is_none_or(|next| !next.continues || next.opens);
+          .is_none_or(|next| !next.continues);
         (
-          if format.continues && !format.opens {
+          if format.continues {
             0.0
           } else {
             format.padding.0.max(0.0)
@@ -179,27 +249,25 @@ impl GlyphEngine {
           token: None,
           edge: None,
           check: false,
-          flat: (false, false),
+          flat: format.fill_flat,
           row: first_row,
         };
         match format.fill {
           Some((color, radius)) if run_fill.is_none() => {
             run_fill = Some(output.fragments.len());
-            fills.push(output.fragments.len());
+            fills.push((output.fragments.len(), before, after));
             output.fragments.push(part(-indent, 0.0, color, radius));
           }
           Some(_) => {}
-          // The run goes on past its fill (a summary's, over what its block holds): the fill is square under.
-          None => {
-            if let Some(fill) = run_fill.take().filter(|_| format.continues) {
-              output.fragments[fill].flat.1 = true;
-            }
-          }
+          None => run_fill = None,
         }
         match format.marker {
           ParagraphMark::Bar { width, color } if run_bar.is_none() => {
             run_bar = Some(output.fragments.len());
-            output.fragments.push(part(-indent, width, color, 0.0));
+            output.fragments.push(super::InputFragment {
+              flat: (false, false),
+              ..part(-indent, width, color, 0.0)
+            });
           }
           ParagraphMark::Bar { .. } => {}
           _ => run_bar = None,
@@ -212,11 +280,12 @@ impl GlyphEngine {
         .and_then(|format| format.header.as_ref())
       {
         let band_top = output.size.height;
-        if let Some(rule) = self.append_band(output, band, indent, first_row) {
-          fills.extend(rule);
+        if let Some(rule) = self.append_band(output, band, -indent, first_row) {
+          fills.extend(rule.into_iter().map(|rule| (rule, before, after)));
         }
         // The band is an element's: the input places its child node over the room.
         if let Some(child) = format.as_ref().and_then(|format| format.header_slot) {
+          slots.push((output.slots.len(), before, after));
           output.slots.push(InputSlot {
             child,
             x: -indent,
@@ -233,7 +302,7 @@ impl GlyphEngine {
           Some(edge) if run_edge.is_none() => {
             let radius = format.fill.map_or(0.0, |(_, radius)| radius);
             run_edge = Some(output.fragments.len());
-            fills.push(output.fragments.len());
+            fills.push((output.fragments.len(), before, after));
             output.fragments.push(super::InputFragment {
               x: -indent,
               y: top,
@@ -253,11 +322,13 @@ impl GlyphEngine {
         }
       }
       output.size.height += padding_top;
-      output.append_piece(&piece, range.start, indent);
+      output.append_piece(&piece, range.start, before + indent);
+      output.size.width = output.size.width.max(piece.size.width + before + indent + after);
       output.size.height += padding_bottom;
       // The room under the run for an element, inside its fill: the input places its child node there.
       if let Some((height, child)) = format.as_ref().and_then(|format| format.footer) {
         let height = height.max(0.0);
+        slots.push((output.slots.len(), before, after));
         output.slots.push(InputSlot {
           child,
           x: -indent,
@@ -273,7 +344,7 @@ impl GlyphEngine {
       }
       if let Some(format) = &format {
         if let Some(rule) = self.append_marker(output, format, first_row) {
-          fills.push(rule);
+          fills.push((rule, before, after));
         }
       }
       let ending = ending.as_str().len();
@@ -281,16 +352,17 @@ impl GlyphEngine {
         output.append_ending(range.end..range.end + ending);
       }
     }
+    output.close_frames(&mut open, 0);
     if formatted {
       // The rows an input counts its height in are of its own type, whatever its headings are.
       let base = &output.config.base;
       output.line_height = (base.font_size * base.line_height).max(1.0);
       let width = output.size.width.max(output.config.min_width).min(output.config.width);
-      for fill in fills {
-        output.fragments[fill].width = width;
+      for (fill, before, after) in fills {
+        output.fragments[fill].width = (width - before - after).max(0.0);
       }
-      for slot in &mut output.slots {
-        slot.width = width;
+      for (slot, before, after) in slots {
+        output.slots[slot].width = (width - before - after).max(0.0);
       }
     }
   }
@@ -302,13 +374,13 @@ impl GlyphEngine {
     &mut self,
     output: &mut DecoratedInputLayout,
     band: &super::ParagraphBand,
-    indent: f32,
+    start: f32,
     first_row: usize,
   ) -> Option<Vec<usize>> {
     let top = output.size.height;
     let height = band.height.max(0.0);
     let rect = |y: f32, height: f32, color| super::InputFragment {
-      x: -indent,
+      x: start,
       y,
       width: 0.0,
       height,
@@ -349,7 +421,7 @@ impl GlyphEngine {
       top + band.padding_y.0.max(0.0),
       (height - band.padding_y.0.max(0.0) - band.padding_y.1.max(0.0)).max(0.0),
     );
-    let mut left = band.padding_x - indent;
+    let mut left = start + band.padding_x;
     if let Some((style, glyph, gap)) = &band.icon {
       let piece = self.paragraph_piece(one_row(glyph.to_string().into(), style));
       let offset = inner_top + (inner - piece.size.height) * 0.5;
@@ -535,6 +607,7 @@ impl GlyphEngine {
     paragraphs: &[(std::ops::Range<usize>, cosmic_text::LineEnding)],
     first: usize,
     table: &mut (f32, f32),
+    (start, room, end): (f32, f32, f32),
   ) -> usize {
     let formats: Vec<ParagraphFormat> = {
       let all = &output.config.paragraphs;
@@ -557,6 +630,7 @@ impl GlyphEngine {
     let columns = look.columns.max(formats.len());
     let source = output.config.source.clone();
     let bounded = output.config.width.is_finite() && output.config.width < f32::MAX;
+    let room = if bounded { room } else { f32::MAX };
     let padding = (look.padding.0.max(0.0), look.padding.1.max(0.0));
     let shape = |engine: &mut Self, output: &DecoratedInputLayout, at: usize, format: &ParagraphFormat, width: f32| {
       let range = paragraphs[at].0.clone();
@@ -574,11 +648,8 @@ impl GlyphEngine {
       })
     };
     if look.first_row {
-      if first > 0 {
-        output.size.height += formats[0].gap_before.max(0.0);
-      }
       let column = if bounded {
-        (output.config.width / columns as f32).max(look.min_width)
+        (room / columns as f32).max(look.min_width)
       } else {
         // An input as wide as its text: the columns are as wide as the widest cell of the table.
         let all = output.config.paragraphs.clone();
@@ -630,13 +701,13 @@ impl GlyphEngine {
       output.fragments.push(super::InputFragment {
         radius: look.radius.max(0.0),
         flat: (!look.first_row, !look.last_row),
-        ..rect(0.0, top, width, height, fill)
+        ..rect(start, top, width, height, fill)
       });
     }
     for (at, (format, piece)) in formats.iter().zip(&pieces).enumerate() {
       let (range, ending) = paragraphs[first + at].clone();
       let align = format.cell.as_ref().map_or(look.align, |cell| cell.align);
-      let (left, rows) = (column * at as f32, output.rows.len());
+      let (left, rows) = (start + column * at as f32, output.rows.len());
       let piece_top = top + (height - piece.size.height) * 0.5;
       output.append_piece_at(piece, range.start, left + padding.0, piece_top);
       let last = output.rows.len().saturating_sub(1);
@@ -667,18 +738,22 @@ impl GlyphEngine {
     }
     if let Some((thickness, color)) = look.line.filter(|(thickness, _)| *thickness > 0.0) {
       for at in 1..columns {
-        output
-          .fragments
-          .push(rect(column * at as f32 - thickness, top, thickness, height, color));
+        output.fragments.push(rect(
+          start + column * at as f32 - thickness,
+          top,
+          thickness,
+          height,
+          color,
+        ));
       }
       if !look.last_row {
         output
           .fragments
-          .push(rect(0.0, top + height - thickness, width, thickness, color));
+          .push(rect(start, top + height - thickness, width, thickness, color));
       }
     }
     output.size.height = top + height;
-    output.size.width = output.size.width.max(width);
+    output.size.width = output.size.width.max(start + width + end);
     if look.last_row
       && let Some(edge) = look.line.filter(|(thickness, _)| *thickness > 0.0)
     {
@@ -686,7 +761,7 @@ impl GlyphEngine {
         radius: look.radius.max(0.0),
         edge: Some(edge),
         ..rect(
-          0.0,
+          start,
           table_top,
           width,
           top + height - table_top,
@@ -710,9 +785,32 @@ impl GlyphEngine {
   }
 }
 
+/// A box that is open round the paragraphs being laid out: what it draws, which grows with it, and the room it
+/// keeps under its last paragraph.
+struct OpenFrame {
+  id: usize,
+  /// Its fill, its bar and its edge, among the layout's fragments.
+  parts: [Option<usize>; 3],
+  padding: f32,
+}
+
 impl DecoratedInputLayout {
   fn rows_len(&self) -> usize {
     self.rows.len()
+  }
+
+  /// Ends the boxes of `open` past the first `kept`, the innermost first: each keeps its room under what it
+  /// held, and what it draws is as high as it.
+  fn close_frames(&mut self, open: &mut Vec<OpenFrame>, kept: usize) {
+    while open.len() > kept {
+      let Some(frame) = open.pop() else {
+        break;
+      };
+      self.size.height += frame.padding;
+      for part in frame.parts.into_iter().flatten() {
+        self.fragments[part].height = self.size.height - self.fragments[part].y;
+      }
+    }
   }
 
   /// The top and the height of a row.

@@ -11,6 +11,54 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-01
 
+### Step 3: blocks in blocks are edited, and `Markdown` is the editor that takes no change
+
+- **Question.** After step 2 the editor still kept as it is written whatever holds a block in a block (a list in
+  a quote, code in a note, an item of several blocks), a block of HTML and a block of math; and `Markdown` still
+  had its own renderer. Asked whether to begin step 3, Ivan: "why do you stop when it is not all done".
+- **Decision (Ivan).** Finish it: everything is edited, and `Markdown` is drawn by the editor's engine alone.
+- **Decided by Claude in the work, to be confirmed.**
+  - *In two parts, each merged by itself.* (3a) Blocks in blocks. (3b) `Markdown` on the input's engine, its own
+    renderer removed.
+  - *3a, the model.* A paragraph says the blocks it stands in beside what it is:
+    `ParagraphKind::Within(Nest)`, a path of `Container`s (`Quote`, `Note(sort)`, `Details`, `Footnote(label)`,
+    `Item { depth }`) outermost first and the kind inside them, kept once for the app's life so that the kind
+    stays `Copy`. The kinds there were stay what they were: `Quote` is body text in a quote, `Note`, `Detail`
+    likewise, and a path that ends so is written as them (`ParagraphKind::within` makes the one form). `Item` is
+    what an item holds besides its first paragraph: a second paragraph, code, a quote; a list in an item is still
+    items one list deeper. A footnote's first paragraph is `Footnote { label }`, what follows in it is
+    `Within([Footnote(label)], ..)`. A line (`Line`) says no path: it goes on its paragraph.
+  - *3a, drawn.* The engine draws the boxes a paragraph stands in as frames, outermost first
+    (`ParagraphFormat::frames`): each keeps room before and after what it holds and above and under it, and
+    draws a fill, an edge, a bar and the band over it. A quote's bar, a note's fill, bar and title, and a
+    `<details>` block's edge are frames, whatever they hold; a table, a block of code, a list are laid out in the
+    room the frames leave.
+  - *3a, two more kinds.* `ParagraphKind::Math`, a line of a block of math (`$$`), drawn as a block of code
+    named `math`, as the document drew it; `ParagraphKind::Html`, a line of a block of HTML, its source edited
+    as it is written.
+  - *3a, keys.* Enter goes on in the blocks the paragraph stands in; in an empty paragraph, and Backspace at the
+    start of one, it leaves the innermost.
+  - *3b, the input.* A `TextInput` may be a document (`TextInput::document`): it takes no change, no focus and
+    no caret, and is a `document` to what reads the tree; where it is selectable it is one of the selectable
+    texts of the page, selected through with the texts round it and copied with them, as `Markdown`'s leaves
+    were.
+  - *3b, `Markdown`.* `MarkdownProps` keeps its API. It reads its source into a `RichText` with nothing kept as
+    it is written (it writes nothing back), and builds the input with `ParagraphStyles` made from its
+    `ThemeMarkdown`. Its links are the nodes of the input, with their tooltips; a task's box tells
+    `on_task_change`; a footnote's reference jumps to it; `fit_content` is the input as wide as its text;
+    `list_view` draws a list as an element over its paragraphs. `rendered_text` is the input's text.
+  - What an editor still keeps as it is written is what does not read back the same (the safety net of #280):
+    drawn by `Markdown`, which is now the same engine.
+  - *3a, as built.* A tool of the bar that is no block (a list, a heading, code) makes and takes away its kind in
+    the blocks the paragraphs stand in (`RichTextController::set_paragraph_leaves`); `set_paragraphs` still says
+    the whole kind. A mark typed in a block makes a block of it. A box's room after what it holds is
+    `ParagraphStyle::indent_end`. A block of HTML is drawn as body text, so that it is as high written as the
+    text it says is where the document is read. Not done: an item that starts with what is no paragraph (a
+    heading, code) is read as an empty item that holds it; Enter in an empty paragraph an item holds leaves the
+    list, and starts no item.
+- **State.** 3a built on `feat/markdown-is-the-editor`, looked at in the gallery (Rich Text Editor, "Blocks in
+  blocks"). 3b not begun.
+
 ### A note, a `<details>` block and a footnote are edited in the editor
 
 - **Question.** The rest of step 2 of "`Markdown` is drawn by the editor's engine": after tables, the editor still
