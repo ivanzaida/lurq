@@ -32,7 +32,7 @@ pub(crate) mod text_input;
 
 pub(crate) use checkbox::CheckboxState;
 pub(crate) use slider::{SliderAxis, SliderChangeHandler, SliderPartRect, SliderState, SliderThumb};
-pub(crate) use text_input::{TextInputState, WeakTextInputState};
+pub(crate) use text_input::{InputHistory, TextInputState, WeakTextInputState};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextInputOverflow {
@@ -449,6 +449,9 @@ struct TextInner {
   sensitive: bool,
   caret: usize,
   selection_anchor: Option<usize>,
+  /// The selections made before the one that is being made, which a press with the platform's key held kept:
+  /// their bytes, in the order they were made.
+  kept: Vec<(usize, usize)>,
   carets: PaintedCarets,
   /// Where the text's first line sits below the top of its box, as painted,
   /// in logical pixels.
@@ -459,7 +462,13 @@ struct TextInner {
   highlights: Arc<[crate::node::text_highlight::TextHighlight]>,
   /// How a rich text is set by the engine of a text input, where it is: see [`crate::node::typeset`].
   typeset: Option<Arc<crate::node::typeset::Typeset>>,
+  /// What says the byte of the text at a point of its box, in place of the painted carets: the text is drawn by
+  /// something that knows its own rows, a text input that is a document.
+  locator: Option<TextLocator>,
 }
+
+/// The byte of a text at a point of its box, where what draws the text can say it.
+pub(crate) type TextLocator = Arc<dyn Fn(f32, f32) -> Option<usize> + Send + Sync>;
 
 impl TextInner {
   /// The parts of the lines that bytes `start..end` of `value` cover, in
@@ -485,14 +494,83 @@ impl TextState {
         sensitive: false,
         caret: 0,
         selection_anchor: None,
+        kept: Vec::new(),
         carets: PaintedCarets::unmeasured(),
         text_top: 0.0,
         display_text: None,
         render_wrap: false,
         highlights: Arc::from([]),
         typeset: None,
+        locator: None,
       })),
     }
+  }
+
+  /// What says the byte at a point of the text's box, in place of the painted carets.
+  pub(crate) fn set_locator(&self, locator: Option<TextLocator>) {
+    self.inner.lock().unwrap().locator = locator;
+  }
+
+  /// Takes the selection `old` has, where this text is selectable: the text drawn again keeps what was selected.
+  pub(crate) fn copy_selection_from(&self, old: &Self) {
+    if Arc::ptr_eq(&self.inner, &old.inner) {
+      return;
+    }
+    let (caret, anchor, kept) = {
+      let old = old.inner.lock().unwrap();
+      (old.caret, old.selection_anchor, old.kept.clone())
+    };
+    let mut inner = self.inner.lock().unwrap();
+    if inner.selectable {
+      (inner.caret, inner.selection_anchor, inner.kept) = (caret, anchor, kept);
+    }
+  }
+
+  /// Keeps the selection that is made beside the one that is made next: what a press with the platform's key
+  /// held does in a text that has one, so that two stretches of one text are selected at once.
+  pub(crate) fn keep_selection(&self, value: &str) {
+    let mut inner = self.inner.lock().unwrap();
+    if let Some(selected) = selection_range_indices(value, inner.selection_anchor, inner.caret) {
+      inner.kept.push(selected);
+    }
+  }
+
+  /// Forgets the selections kept beside the one that is made: a press without the key starts over.
+  pub(crate) fn forget_kept(&self) {
+    self.inner.lock().unwrap().kept.clear();
+  }
+
+  /// The selections kept beside the one that is made, as bytes of `value`.
+  pub(crate) fn kept_ranges(&self, value: &str) -> Vec<std::ops::Range<usize>> {
+    let inner = self.inner.lock().unwrap();
+    inner
+      .kept
+      .iter()
+      .map(|(start, end)| clamp_to_char_boundary(value, *start)..clamp_to_char_boundary(value, *end))
+      .filter(|range| range.start < range.end)
+      .collect()
+  }
+
+  /// Every selected stretch of `value`, in the order of the text: those kept and the one that is made, joined
+  /// where they meet.
+  pub(crate) fn selected_ranges(&self, value: &str) -> Vec<std::ops::Range<usize>> {
+    let mut ranges = self.kept_ranges(value);
+    ranges.extend(self.selected_range(value));
+    ranges.sort_by_key(|range| range.start);
+    let mut joined: Vec<std::ops::Range<usize>> = Vec::new();
+    for range in ranges {
+      match joined.last_mut() {
+        Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
+        _ => joined.push(range),
+      }
+    }
+    joined
+  }
+
+  /// The caret and where the selection started, as they are.
+  pub(crate) fn selection_ends(&self) -> (usize, Option<usize>) {
+    let inner = self.inner.lock().unwrap();
+    (inner.caret, inner.selection_anchor)
   }
 
   /// Sets the rich text by the engine of a text input, or by the glyph engine's rich text again.
@@ -545,15 +623,24 @@ impl TextState {
     self.inner.lock().unwrap().caret = caret;
   }
 
+  /// The byte the selection ends at: where the text was last pressed, or dragged to.
+  #[cfg_attr(not(feature = "markdown"), allow(dead_code))]
+  pub(crate) fn caret(&self) -> usize {
+    self.inner.lock().unwrap().caret
+  }
+
   pub(crate) fn clear_selection_at_point(&self, value: &str, x: f32, y: f32) {
     let caret = self.caret_index_at_point(value, x, y);
     let mut inner = self.inner.lock().unwrap();
     inner.caret = caret;
     inner.selection_anchor = None;
+    inner.kept.clear();
   }
 
   pub(crate) fn clear_selection(&self) {
-    self.inner.lock().unwrap().selection_anchor = None;
+    let mut inner = self.inner.lock().unwrap();
+    inner.selection_anchor = None;
+    inner.kept.clear();
   }
 
   pub(crate) fn set_selection_indices(&self, value: &str, anchor: usize, caret: usize) {
@@ -589,7 +676,7 @@ impl TextState {
 
   pub(crate) fn has_selection(&self, value: &str) -> bool {
     let inner = self.inner.lock().unwrap();
-    selection_range_indices(value, inner.selection_anchor, inner.caret).is_some()
+    !inner.kept.is_empty() || selection_range_indices(value, inner.selection_anchor, inner.caret).is_some()
   }
 
   /// Where the selection started, if one is in progress or made.
@@ -597,8 +684,16 @@ impl TextState {
     self.inner.lock().unwrap().selection_anchor
   }
 
+  /// What is selected of `value`: each selected stretch on a line of its own.
   pub(crate) fn selected_text(&self, value: &str) -> Option<String> {
-    self.selected_range(value).map(|range| value[range].to_owned())
+    let ranges = self.selected_ranges(value);
+    (!ranges.is_empty()).then(|| {
+      ranges
+        .into_iter()
+        .map(|range| &value[range])
+        .collect::<Vec<_>>()
+        .join("\n")
+    })
   }
 
   /// The selected bytes of `value`.
@@ -612,11 +707,12 @@ impl TextState {
     if !self.selectable() {
       return Vec::new();
     }
+    let ranges = self.selected_ranges(value);
     let inner = self.inner.lock().unwrap();
-    let Some((start, end)) = selection_range_indices(value, inner.selection_anchor, inner.caret) else {
-      return Vec::new();
-    };
-    inner.line_ranges(value, start, end)
+    ranges
+      .into_iter()
+      .flat_map(|range| inner.line_ranges(value, range.start, range.end))
+      .collect()
   }
 
   /// Each highlight with the parts of the lines it covers, in logical pixels
@@ -716,6 +812,11 @@ impl TextState {
 
   /// The caret nearest to `(x, y)` in the text's box, in logical pixels.
   pub(crate) fn caret_index_at_point(&self, value: &str, x: f32, y: f32) -> usize {
+    // Asked with the state unlocked: what draws the text reads its own.
+    let locator = self.inner.lock().unwrap().locator.clone();
+    if let Some(byte) = locator.and_then(|locate| locate(x, y)) {
+      return clamp_to_char_boundary(value, byte.min(value.len()));
+    }
     let inner = self.inner.lock().unwrap();
     let scale = inner.carets.scale;
     clamp_to_char_boundary(

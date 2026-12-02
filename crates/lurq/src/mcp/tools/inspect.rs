@@ -125,6 +125,8 @@ pub(super) fn semantic_state(node: &Node) -> serde_json::Value {
       state.insert("value".into(), serde_json::json!(input.caret_source_text()));
       state.insert("masked".into(), serde_json::json!(true));
     }
+    // A document is read, and is no field: what it says is its text.
+    NodeKind::TextInput { state: input, .. } if input.is_document() => {}
     NodeKind::TextInput { state: input, .. } => {
       state.insert("value".into(), serde_json::json!(input.value()));
     }

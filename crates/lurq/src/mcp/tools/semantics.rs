@@ -143,6 +143,8 @@ pub(super) fn can_invoke(node: &Node) -> bool {
 pub(super) fn node_value_summary(node: &Node) -> Option<String> {
   match node.node_kind() {
     NodeKind::TextInput { state, .. } if state.is_masked() => Some(format!("value={:?}", state.caret_source_text())),
+    // A document is read, and is no field: what it says is its text, and it has no value beside it.
+    NodeKind::TextInput { state, .. } if state.is_document() => None,
     NodeKind::TextInput { state, .. } => Some(format!("value={:?}", state.value())),
     NodeKind::Checkbox { state } => Some(format!("checked={}", state.is_checked())),
     NodeKind::Slider { state } => Some(format!("value={}", state.value_string())),

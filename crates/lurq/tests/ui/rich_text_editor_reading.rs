@@ -122,17 +122,37 @@ impl Reader {
     (selection.caret, selection.anchor)
   }
 
-  /// The color the glyph of the byte `at` of the text is drawn in.
-  fn ink(&self, at: usize) -> Color {
+  /// The color the first glyph of `words` is drawn in, where the text that is drawn says them first: the one it
+  /// is laid out in, or the one the state of its link paints over that (a link under the pointer or with the
+  /// focus is painted, not laid out). A document that is read shows marks round a link's words that its value
+  /// does not have, so the words are found in what is drawn.
+  fn ink(&self, words: &str) -> Color {
     self
       .stage
       .quads()
       .into_iter()
       .find_map(|quad| match &quad.content {
-        QuadContent::DecoratedInput { layout, .. } => layout.ink_at(at),
+        QuadContent::DecoratedInput { layout, ink } => {
+          let at = layout.text().find(words)?;
+          let painted = ink
+            .iter()
+            .flat_map(|ink| ink.iter())
+            .find(|(range, _)| range.contains(&at))
+            .map(|(_, color)| *color);
+          painted.or(layout.ink_at(at))
+        }
         _ => None,
       })
       .expect("a glyph is drawn for the byte")
+  }
+
+  /// The id of what has the focus.
+  fn focused_id(&self) -> Option<String> {
+    self
+      .stage
+      .tree
+      .focused_element()
+      .and_then(|element| element.id().map(str::to_owned))
   }
 
   /// What has the focus: its tag and its text.
@@ -295,15 +315,17 @@ fn a_plain_press_follows_a_link_of_an_editor_that_takes_no_change() {
   let mut reader = linked(|editor| editor.read_only(true));
   assert_eq!(link_range(&reader, "the roadmap"), 4..15);
   let link = reader.middle_of(MARK);
-  // A press beside the link puts the caret, and is heard around the editor.
+  // A press beside the link is heard around the editor: a document that is read has no caret to put.
   reader.click((link.0 + 160.0, link.1));
   assert_eq!(reader.heard(), ["around"]);
-  let before = reader.selection();
-  assert!(before.0 > 15, "the caret is past the link: {before:?}");
-  // A press on the link follows it: the caret stays, and what is around is not told.
+  assert_eq!(
+    reader.focused_id().as_deref(),
+    Some(CONTENT),
+    "the box of the document takes the focus"
+  );
+  // A press on the link follows it, and what is around is not told.
   reader.click(link);
   assert_eq!(reader.heard(), ["around", "follow /roadmap"]);
-  assert_eq!(reader.selection(), before, "the caret and the selection stay");
   // The pointer over a link is the hand, and the text's elsewhere.
   reader.stage.tree.mouse_move(link.0, link.1);
   assert_eq!(reader.stage.tree.cursor(), CursorIcon::Pointer);
@@ -435,20 +457,18 @@ fn a_link_looks_as_its_target_says() {
     let reader = Reader::new(PRESENTED, move |editor| {
       editor.read_only(read_only).link_presentation(presented)
     });
-    let text = reader.value.get().text;
-    let at = |words: &str| text.find(words).unwrap();
-    assert_eq!(reader.ink(at("here")), primary, "a link in the theme's look");
+    assert_eq!(reader.ink("here"), primary, "a link in the theme's look");
     assert_eq!(
-      reader.ink(at("gone")),
+      reader.ink("gone"),
       MUTED,
       "the look its target has, read only: {read_only}"
     );
     assert_eq!(
-      reader.ink(at("words")),
+      reader.ink("words"),
       foreground,
       "a link shown as text is the text around it"
     );
-    assert_eq!(reader.ink(at("and")), foreground);
+    assert_eq!(reader.ink("and"), foreground);
   }
 }
 
@@ -470,7 +490,7 @@ fn a_link_under_the_pointer_takes_its_hovered_look_and_shows_its_tooltip() {
   reader.stage.tree.mouse_move(here.0, here.1);
   reader.stage.pass();
   assert_eq!(
-    reader.ink(0),
+    reader.ink("here"),
     HOVERED,
     "the words in the color of the link under the pointer"
   );
@@ -486,7 +506,7 @@ fn a_link_under_the_pointer_takes_its_hovered_look_and_shows_its_tooltip() {
     .tick_timers_at(std::time::Instant::now() + std::time::Duration::from_secs(2));
   reader.stage.pass();
   assert_eq!(
-    reader.ink(0),
+    reader.ink("here"),
     ThemePalette::light().get(PaletteColor::Primary),
     "left, it is as it was"
   );
@@ -612,9 +632,8 @@ fn the_tokens_of_a_block_are_colored_as_the_code_is_typed() {
   const SNIPPET: &str = "Sum:\n\n```rust\nlet x = 1;\n```";
   let mut reader = Reader::new(SNIPPET, |editor| editor.code_blocks(|block, _| block));
   let text = reader.value.get().text;
-  let (word, name) = (text.find("let").unwrap(), text.find('x').unwrap());
-  let keyword = reader.ink(word);
-  assert_ne!(keyword, reader.ink(name), "a word of the language is in its own color");
+  let keyword = reader.ink("let");
+  assert_ne!(keyword, reader.ink("x"), "a word of the language is in its own color");
   // Typed, the code is colored again.
   reader.stage.tree.get_element_by_id_mut(CONTENT).unwrap().focus();
   reader.stage.pass();
@@ -626,14 +645,10 @@ fn the_tokens_of_a_block_are_colored_as_the_code_is_typed() {
   }
   let text = reader.value.get().text;
   assert!(text.contains("; fn"), "typed into the block: {text:?}");
-  assert_eq!(
-    reader.ink(text.find("fn").unwrap()),
-    keyword,
-    "the word typed is colored as it is"
-  );
+  assert_eq!(reader.ink("fn"), keyword, "the word typed is colored as it is");
   // Without the hook the code is in one color.
   let plain = Reader::new(SNIPPET, |editor| editor);
-  assert_eq!(plain.ink(word), plain.ink(name));
+  assert_eq!(plain.ink("let"), plain.ink("x"));
 }
 
 /// A block that folds past two lines, with a button that says how many it has.
@@ -681,4 +696,248 @@ fn a_block_folds_where_the_editor_takes_no_change() {
     "every line is shown where they are edited"
   );
   assert!(!editor.stage.paints("Show all 5 lines"));
+}
+
+/// A document whose text is not what it shows byte for byte: a link has marks round its words where it is
+/// read, a reference to a footnote is its number, a block of code is one thing, and the footnote stands at the end.
+const MIXED: &str =
+  "See [the roadmap](/roadmap) first[^n].\n\n[^n]: A note.\n\n```rust\nlet x = 1;\n```\n\nThen type here.";
+
+/// Where the document that is read draws the bytes `words` of its own text first: the box round them, in the
+/// window.
+fn drawn_at(reader: &Reader, words: &str) -> (f32, f32, f32, f32) {
+  reader
+    .stage
+    .quads()
+    .into_iter()
+    .find_map(|quad| match &quad.content {
+      QuadContent::DecoratedInput { layout, .. } => {
+        let at = layout.text().find(words)?;
+        let [x, y, width, height] = layout.range_box(at..at + words.len())?;
+        Some((quad.x + x, quad.y + y, width, height))
+      }
+      _ => None,
+    })
+    .expect("the words are drawn")
+}
+
+#[test]
+fn a_highlight_told_in_the_bytes_of_the_value_is_behind_its_words_where_the_document_shows_them() {
+  let value = RichText::from_markdown(MIXED);
+  let range = |words: &str| {
+    let at = value.text.find(words).unwrap();
+    at..at + words.len()
+  };
+  // Words after a link and a reference, words of the footnote, words of the code and words after it.
+  for words in ["first", "A note.", "x = 1", "type"] {
+    let marked = range(words);
+    let reader = Reader::new(MIXED, move |editor| {
+      editor
+        .read_only(true)
+        .highlights([TextHighlight::new(marked.clone(), MARK)])
+    });
+    let fills = reader.filled(MARK);
+    assert_eq!(fills.len(), 1, "one fill behind {words:?}");
+    if words == "x = 1" {
+      // The code is drawn by its block, which takes the fill.
+      continue;
+    }
+    let (x, y, width, height) = drawn_at(&reader, words);
+    let fill = &fills[0];
+    assert!(
+      (fill.x - x).abs() < 1.0 && (fill.width - width).abs() < 1.0,
+      "{words:?} at {x} for {width}, its fill at {} for {}",
+      fill.x,
+      fill.width
+    );
+    assert!(
+      fill.y < y + height && fill.y + fill.height > y,
+      "on the row of {words:?}: {} for {}, the words at {y} for {height}",
+      fill.y,
+      fill.height
+    );
+  }
+}
+
+#[test]
+fn the_controller_of_an_editor_that_is_read_gives_its_document() {
+  let reader = Reader::new(MIXED, |editor| editor.read_only(true));
+  let value = reader.editor.value().expect("the document, while it is read");
+  assert_eq!(value, reader.value.get());
+  assert_eq!(value.to_markdown(), RichText::from_markdown(MIXED).to_markdown());
+}
+
+#[test]
+fn a_press_where_a_document_is_read_is_where_the_caret_starts_as_the_editor_takes_changes() {
+  let reading = Signal::new(true);
+  let read = reading.clone();
+  let mut reader = Reader::new(MIXED, move |editor| editor.read_only(read.get()));
+  let text = reader.value.get().text;
+  // A press in the last paragraph, in the middle of a word.
+  let (x, y, width, height) = drawn_at(&reader, "type");
+  reader.click((x + width / 2.0, y + height / 2.0));
+  assert_eq!(
+    reader.focused_id().as_deref(),
+    Some(CONTENT),
+    "the box of the document takes the focus"
+  );
+  reading.set(false);
+  reader.stage.pass();
+  reader.stage.pass();
+  let (caret, anchor) = reader.selection();
+  let word = text.find("type").unwrap();
+  assert_eq!(anchor, None);
+  assert!(
+    (word..=word + "type".len()).contains(&caret),
+    "the caret is in the word that was pressed, {word} to {}: {caret}",
+    word + 4
+  );
+  // An editor that was never pressed while it was read starts as any editor does.
+  let reading = Signal::new(true);
+  let read = reading.clone();
+  let mut untouched = Reader::new(MIXED, move |editor| editor.read_only(read.get()));
+  reading.set(false);
+  untouched.stage.pass();
+  untouched.stage.pass();
+  let fresh = Reader::new(MIXED, |editor| editor);
+  assert_eq!(untouched.selection(), fresh.selection());
+}
+
+#[test]
+fn a_document_that_is_read_is_a_document_to_what_reads_the_tree_and_scrolls_past_its_rows() {
+  let long: String = (0..60).map(|line| format!("Paragraph {line}.\n\n")).collect();
+  let source: &'static str = Box::leak(long.into_boxed_str());
+  let mut reader = Reader::new(source, |editor| editor.read_only(true).rows(2, 6));
+  // The box is as high as its six rows and what is round them, not as its sixty paragraphs.
+  let (.., height) = reader.stage.bounds(CONTENT);
+  let (.., whole) = reader.stage.bounds("editor");
+  assert!(whole < 200.0, "the editor is as high as its rows say: {whole}");
+  assert!(height > whole, "and its document is higher, and scrolls: {height}");
+}
+
+#[test]
+fn a_highlight_in_a_role_of_the_palette_with_room_round_it_is_drawn_where_the_document_is_read() {
+  const DEPLOY: &str = "## Deploy\n\nFollow [the runbook](/runbook) for a release; the page of [the old \
+                        pipeline](/deleted-page) is gone. The script grew to eight lines in this \
+                        version:\n\n```bash\nset -euo pipefail\ncargo build --release\n```\n\nThen watch the board.";
+  let value = RichText::from_markdown(DEPLOY);
+  let at = value.text.find("eight lines").unwrap();
+  let reader = Reader::new(DEPLOY, move |editor| {
+    editor
+      .read_only(true)
+      .toolbar(false)
+      .link_presentation(presented)
+      .code_blocks(folded)
+      .highlights([
+        TextHighlight::new(at..at + "eight lines".len(), PaletteColor::Highlight)
+          .radius(3.0)
+          .padding(2.0, 0.0),
+      ])
+  });
+  let (x, _, width, height) = drawn_at(&reader, "eight lines");
+  // The light palette's highlight is its muted fill, which the box of an editor that takes no change is on: the
+  // fill behind the words is the one as high as their row.
+  let fills: Vec<Quad> = reader
+    .filled(ThemePalette::light().get(PaletteColor::Highlight))
+    .into_iter()
+    .filter(|fill| fill.height <= height + 1.0)
+    .collect();
+  assert_eq!(fills.len(), 1, "the fill behind the words that changed");
+  assert!(
+    (fills[0].x - (x - 2.0)).abs() < 1.0 && (fills[0].width - (width + 4.0)).abs() < 1.0,
+    "2 past the words at each end: {} for {}, the words at {x} for {width}",
+    fills[0].x,
+    fills[0].width
+  );
+}
+
+#[test]
+fn the_box_of_a_document_that_is_read_is_a_stop_of_tab_and_its_keys_are_heard_round_it() {
+  let keys = Arc::new(Mutex::new(Vec::new()));
+  let heard = keys.clone();
+  let value = Signal::new(RichText::from_markdown("Read [the roadmap](/roadmap) first."));
+  let mut stage = Stage::first_frame_in(lurq::app::App::new(), 640.0, 480.0, move |ctx| {
+    let heard = heard.clone();
+    Column::new()
+      .size(640.0, 480.0)
+      .on_key_down(move |event: lurq::app::events::KeyboardEvent| heard.lock().unwrap().push(event.key.to_string()))
+      .child(
+        RichTextEditor::new(value.clone())
+          .id("editor")
+          .read_only(true)
+          .toolbar(false)
+          .footer(false)
+          .mount(ctx),
+      )
+      .into()
+  });
+  stage.pass();
+  let focused = |stage: &Stage| {
+    stage
+      .tree
+      .focused_element()
+      .and_then(|element| element.id().map(str::to_owned))
+  };
+  stage.key("Tab");
+  assert_eq!(
+    focused(&stage).as_deref(),
+    Some(CONTENT),
+    "Tab comes to the box of the document"
+  );
+  // A key pressed there is heard by what the app listens with round the editor.
+  stage.key("Enter");
+  assert!(
+    keys.lock().unwrap().iter().any(|key| key == "Enter"),
+    "{:?}",
+    keys.lock().unwrap()
+  );
+  // Tab goes on to what the document holds: its link.
+  stage.key("Tab");
+  let link = stage
+    .tree
+    .focused_element()
+    .map(|element| element.text_content().unwrap_or_default().to_owned());
+  assert_eq!(
+    link.as_deref(),
+    Some("the roadmap"),
+    "and on to the link of the document"
+  );
+}
+
+#[test]
+fn the_steps_of_undo_outlive_a_time_the_editor_is_read() {
+  let reading = Signal::new(false);
+  let read = reading.clone();
+  let mut reader = Reader::new("First words.", move |editor| editor.read_only(read.get()));
+  // Typed at the end of the text.
+  reader.stage.tree.get_element_by_id_mut(CONTENT).unwrap().focus();
+  reader.stage.pass();
+  let end = reader.value.get().text.len();
+  assert!(reader.editor.select(end, end));
+  reader.stage.pass();
+  for key in [" ", "M", "o", "r", "e"] {
+    reader.stage.key(key);
+  }
+  assert_eq!(reader.value.get().text, "First words. More");
+  // Read, and edited again.
+  reading.set(true);
+  reader.stage.pass();
+  reader.stage.pass();
+  assert_eq!(
+    reader.editor.value().map(|value| value.text),
+    Some("First words. More".to_owned()),
+    "read, the editor gives its document"
+  );
+  assert!(!reader.editor.undo(), "a document that is read takes no change");
+  reading.set(false);
+  reader.stage.pass();
+  reader.stage.pass();
+  // What was typed before the document was read is undone.
+  assert!(reader.editor.undo(), "the steps of undo are there again");
+  reader.stage.pass();
+  assert_ne!(reader.value.get().text, "First words. More", "and take the text back");
+  assert!(reader.value.get().text.starts_with("First words."));
+  assert!(reader.editor.redo(), "and what was undone is done again");
+  reader.stage.pass();
+  assert_eq!(reader.value.get().text, "First words. More");
 }

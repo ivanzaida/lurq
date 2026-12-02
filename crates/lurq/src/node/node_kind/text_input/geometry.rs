@@ -351,16 +351,55 @@ impl TextInputState {
   }
 
   pub(crate) fn selection_ranges(&self) -> Vec<TextSelectionRange> {
+    // A document draws the selection the page made in it.
+    self.sync_document_selection();
     let value = self.value();
     let inner = self.inner.lock();
     // A composition is shown in place of the selection.
     if inner.composition.is_some() {
       return Vec::new();
     }
-    let Some((start, end)) = selection_range_indices(&value, inner.selection_anchor, inner.caret) else {
+    let selected = selection_range_indices(&value, inner.selection_anchor, inner.caret);
+    drop(inner);
+    // What is selected of a document is its glyphs, as of any text that is read: not the room a box of code
+    // keeps beside them. It may be several stretches, which a press with the platform's key held kept.
+    #[cfg(feature = "markdown")]
+    if self.is_document()
+      && let Some(layout) = self.token_layout()
+    {
+      let mut ranges = self.document_kept(&value);
+      ranges.extend(selected.map(|(start, end)| start..end));
+      ranges.sort_by_key(|range| range.start);
+      // What a document shows after a link's words is no part of its text, and is under no selection of it.
+      return joined_rows(
+        ranges
+          .into_iter()
+          .flat_map(|range| self.said(range))
+          .flat_map(|range| layout.body_rows(range)),
+      );
+    }
+    let Some((start, end)) = selected else {
       return Vec::new();
     };
-    drop(inner);
+    self.range_rects(start, end)
+  }
+
+  /// Where a fill behind the bytes `start..end` is drawn: as a selection of them is, and in a document over
+  /// their glyphs alone, as over any text that is read.
+  pub(crate) fn marked_rects(&self, start: usize, end: usize) -> Vec<TextSelectionRange> {
+    #[cfg(feature = "markdown")]
+    if self.is_document()
+      && let Some(layout) = self.token_layout()
+    {
+      let len = self.value().len();
+      // What a document shows after a link's words is no part of its text: no fill is behind it.
+      return joined_rows(
+        self
+          .said(start.min(len)..end.min(len))
+          .into_iter()
+          .flat_map(|range| layout.body_rows(range)),
+      );
+    }
     self.range_rects(start, end)
   }
 
@@ -578,3 +617,19 @@ impl TextInputState {
 /// What the empty paragraphs say, and those it is drawn in: each by its place among the paragraphs and the byte it
 /// starts at.
 pub(crate) type ShownBlockPlaceholder = (std::sync::Arc<str>, Vec<(usize, usize)>);
+
+/// `rows` with those that meet on a row as one: the parts of a text on either side of a mark that draws nothing
+/// are one stretch of it.
+#[cfg(feature = "markdown")]
+fn joined_rows(rows: impl Iterator<Item = TextSelectionRange>) -> Vec<TextSelectionRange> {
+  let mut joined: Vec<TextSelectionRange> = Vec::new();
+  for row in rows {
+    match joined.last_mut() {
+      Some(last) if last.y == row.y && (last.x + last.width - row.x).abs() < 0.5 => {
+        last.width = row.x + row.width - last.x;
+      }
+      _ => joined.push(row),
+    }
+  }
+  joined
+}

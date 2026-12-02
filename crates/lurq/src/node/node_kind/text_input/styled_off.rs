@@ -19,6 +19,15 @@ impl StyledState {
   pub(super) fn copy_runtime_state_from(&mut self, _old: &Self) {}
 }
 
+impl TextInputState {
+  /// No input is a document without the `markdown` feature.
+  pub(crate) fn is_document(&self) -> bool {
+    false
+  }
+
+  pub(super) fn sync_document_selection(&self) {}
+}
+
 pub(super) enum SpansBeforeEdit {}
 
 pub(super) type SnapshotSpans = Infallible;
@@ -132,6 +141,11 @@ impl TextInputState {
       return None;
     }
     self.selected_text()
+  }
+
+  /// No input shows what it does not say without the `markdown` feature.
+  pub(crate) fn said_text(&self) -> Option<String> {
+    self.rendered_text()
   }
 
   /// No input has links without the `markdown` feature.

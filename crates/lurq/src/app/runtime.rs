@@ -6138,9 +6138,7 @@ impl Tree {
       // thing's: the input does not take it for its caret, its selection or its focus.
       let on_input_child = pressed_inside_input(&hits);
       if is_left_down {
-        if let Some((node, rect)) = hits
-          .iter()
-          .find(|(node, _)| !on_input_child && matches!(node.node_kind(), NodeKind::TextInput { .. }))
+        if let Some((node, rect)) = hits.iter().find(|(node, _)| !on_input_child && is_typed_input(node))
           && let NodeKind::TextInput { state, .. } = node.node_kind()
         {
           if !evt.shift && !evt.ctrl {
@@ -6207,6 +6205,12 @@ impl Tree {
               let preserve_existing = evt.ctrl;
               if !preserve_existing {
                 clear_selectable_text_selections_except(root, Some(node.node_id()));
+              }
+              // With the key held, what is selected of this text stays selected beside what is selected next.
+              if preserve_existing {
+                state.keep_selection(&value);
+              } else {
+                state.forget_kept();
               }
               state.set_selection_indices(&value, caret, caret);
               self.selectable_text_anchor = Some(SelectableTextAnchor {
@@ -6281,10 +6285,7 @@ impl Tree {
           });
           builtin_needs_redraw = true;
         }
-      } else if let Some((node, rect)) = hits
-        .iter()
-        .find(|(node, _)| !on_input_child && matches!(node.node_kind(), NodeKind::TextInput { .. }))
-      {
+      } else if let Some((node, rect)) = hits.iter().find(|(node, _)| !on_input_child && is_typed_input(node)) {
         if let NodeKind::TextInput { state, .. } = node.node_kind() {
           let text_click_count = self.text_click_tracker.record(
             self.press_now(),
@@ -6316,6 +6317,16 @@ impl Tree {
             }
           }
           reset_text_input_caret_blink = true;
+          builtin_needs_redraw = true;
+        }
+      } else if let Some((node, rect)) = hits
+        .iter()
+        .find(|(node, rect)| !on_input_child && document_check_at(node, rect))
+        && let NodeKind::TextInput { state, .. } = node.node_kind()
+      {
+        // A press on a task's box or on a summary's chevron of a document is that box's, and selects nothing.
+        if is_left_click {
+          state.press_check_at_point(rect.local_x - rect.x, rect.local_y - rect.y);
           builtin_needs_redraw = true;
         }
       } else if let Some((node, rect)) = hits.iter().find(|(node, _)| is_selectable_text_node(node))
@@ -13917,8 +13928,10 @@ fn dispatch_builtin_pointer(
       });
     }
     match node.node_kind() {
-      // Focused on press, before the click.
-      NodeKind::TextInput { .. } | NodeKind::Select { .. } => return None,
+      // Focused on press, before the click. A text input that is a document takes no focus: a press on it is a
+      // press on text that is read, and focuses what it is in, where that takes the focus.
+      NodeKind::TextInput { .. } if is_typed_input(node) => return None,
+      NodeKind::Select { .. } => return None,
       NodeKind::Checkbox { state } => {
         state.toggle();
         return Some(FocusTarget {
@@ -14223,16 +14236,50 @@ fn selectable_text_state_and_value(node: &Node) -> Option<(TextState, String)> {
       Some((state.clone(), node.text_content().unwrap_or_default().to_owned()))
     }
     NodeKind::RichText { state, .. } if state.selectable() => Some((state.clone(), node.rich_text_value()?)),
+    // A text input that is a document is one text of the page's selection.
+    #[cfg(feature = "markdown")]
+    NodeKind::TextInput { state, .. } => Some((state.document_text()?, state.value())),
     _ => None,
   }
+}
+
+/// Whether a node is a text input that is typed in: one that is a document takes a press as text that is read
+/// does, with no caret and no focus.
+fn is_typed_input(node: &Node) -> bool {
+  matches!(node.node_kind(), NodeKind::TextInput { state, .. } if !state.is_document())
+}
+
+/// Whether a point is on a task's box or a summary's chevron of a text input that is a document.
+fn document_check_at(node: &Node, rect: &HitRect) -> bool {
+  matches!(
+    node.node_kind(),
+    NodeKind::TextInput { state, .. }
+      if state.is_document() && state.check_at_point(rect.local_x - rect.x, rect.local_y - rect.y)
+  )
 }
 
 /// The selected text of a selectable text node, without what a rich text
 /// draws as presentation (a link's isolate marks and trailing runs).
 fn selected_content(node: &Node, state: &TextState, value: &str) -> Option<String> {
+  // A document's paragraphs are lines of the copy, its items after their markers.
+  #[cfg(feature = "markdown")]
+  if let NodeKind::TextInput { state: input, .. } = node.node_kind() {
+    let copied: Vec<String> = state
+      .selected_ranges(value)
+      .into_iter()
+      .map(|range| input.document_copy(range))
+      .filter(|text| !text.is_empty())
+      .collect();
+    return (!copied.is_empty()).then(|| copied.join("\n"));
+  }
   if let NodeKind::RichText { .. } = node.node_kind() {
-    let range = state.selected_range(value)?;
-    return Some(node.rich_text_content(value, range)).filter(|text| !text.is_empty());
+    let copied: Vec<String> = state
+      .selected_ranges(value)
+      .into_iter()
+      .map(|range| node.rich_text_content(value, range))
+      .filter(|text| !text.is_empty())
+      .collect();
+    return (!copied.is_empty()).then(|| copied.join("\n"));
   }
   state.selected_text(value)
 }

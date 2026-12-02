@@ -6,7 +6,7 @@ use lurq::{
     component::Component,
     ctx::Ctx,
     events::MouseButton,
-    theme::{MarkdownInlineStyle, ThemeMarkdown},
+    theme::{TextMarkStyle, ThemeTextMarks},
   },
   components::{Column, Markdown, MarkdownProps, Row, ScrollVertical, Text},
   layout::{
@@ -81,12 +81,13 @@ fn markdown_inline_code_font_features_shape_their_span() {
       [include_bytes!("../assets/ligature_probe/LurqLigatureProbe-Regular.ttf").to_vec()],
       std::iter::empty::<(&str, &str)>(),
     );
-    let mut markdown = ThemeMarkdown {
-      inline_code: MarkdownInlineStyle::default(),
-      ..ThemeMarkdown::default()
+    // Code in a sentence is in the theme's mark of code.
+    let mut marks = ThemeTextMarks::default();
+    marks.code = TextMarkStyle {
+      font_features: inline_code_features,
+      ..TextMarkStyle::default()
     };
-    markdown.inline_code.text.font_features = inline_code_features;
-    app.theme().set_markdown(markdown);
+    app.theme().set_text_marks(marks);
     let mut tree = Tree::new();
     tree.resize(400, 100);
     tree.mount_root::<MarkdownRoot>(
@@ -286,10 +287,9 @@ fn markdown_plain_text_keeps_intrinsic_height_in_chat_like_layout() {
   let text = quads
     .iter()
     .find(|quad| {
-      matches!(
-        &quad.content,
-        QuadContent::Text { text, .. } if text == "Queued: Нурминский - Щемит в душе тоска"
-      )
+      quad.content.rich_spans().is_some_and(|spans| {
+        spans.iter().map(|span| span.text.as_str()).collect::<String>() == "Queued: Нурминский - Щемит в душе тоска"
+      })
     })
     .expect("markdown text should be rendered");
 
@@ -392,15 +392,12 @@ fn markdown_component_renders_code_block_box() {
 }
 
 #[test]
-fn markdown_component_uses_theme_markdown_overrides() {
-  let mut markdown = ThemeMarkdown {
-    strong: MarkdownInlineStyle::new(),
-    ..ThemeMarkdown::default()
-  };
-  markdown.strong.text.color = Some(Color::from_hex("#dc2626").into());
+fn markdown_component_uses_the_themes_text_marks() {
+  let mut marks = ThemeTextMarks::default();
+  marks.bold.color = Some(Color::from_hex("#dc2626").into());
 
   let mut app = App::new();
-  app.theme().set_markdown(markdown);
+  app.theme().set_text_marks(marks);
 
   let mut tree = Tree::new();
   tree.mount_root::<MarkdownRoot>(&mut app, MarkdownProps::new("Hello **danger**").width(320.0));
@@ -458,13 +455,14 @@ fn markdown_image_falls_back_to_alt_text_without_resource_images() {
   tree.mount_root::<MarkdownRoot>(&mut app, MarkdownProps::new("![Alt **image**](demo.png)").width(320.0));
   tree.pass(&mut app, &TestSurface);
 
+  // The place of the image, and under it its words as its caption: what an image says in place of itself is
+  // plain text, whatever marks its source has.
   let quads = crate::markdown::as_rich(tree.resolve_quads(tree.last_layout().expect("layout should be available")));
-  assert!(quads.iter().any(|quad| {
-    matches!(
-      &quad.content,
-      QuadContent::RichText { spans, .. } if spans.iter().map(|span| span.text.as_str()).collect::<Vec<_>>() == vec!["Alt ", "image"]
-    )
-  }));
+  assert!(
+    quads
+      .iter()
+      .any(|quad| matches!(&quad.content, QuadContent::Text { text, .. } if text == "Alt image"))
+  );
 }
 
 #[test]

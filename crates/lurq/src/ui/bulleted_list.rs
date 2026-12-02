@@ -16,9 +16,10 @@ use crate::{
   ui::{Length, PartStyle},
 };
 
-/// The numbers of the design's list (`pencil/lurq-design-system.pen`, Bulleted List `btfDc`, and the lists of the
-/// Markdown document): what [`BulletedList`]'s recipe is written with, and what a Markdown document's lists start
-/// from ([`ThemeMarkdown`](crate::app::theme::ThemeMarkdown)), so that the two are one look from one source.
+/// The numbers of the design's list (`pencil/lurq-design-system.pen`, Bulleted List `btfDc`): what
+/// [`BulletedList`]'s recipe is written with, and what the lists of the theme's Markdown
+/// ([`ThemeMarkdown`](crate::app::theme::ThemeMarkdown)) start from. A document's lists are the `RichTextEditor`
+/// recipe's, as an editor's are.
 pub(crate) mod look {
   /// How high a line of an item is: the board's 17 for its text of 14, where the font's own line is 16.8.
   pub const LINE: f32 = 17.0;

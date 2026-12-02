@@ -295,6 +295,55 @@ impl RichText {
     reader.finish()
   }
 
+  /// The document parsed Markdown says, read to be shown and never written back: what
+  /// [`Markdown`](crate::components::Markdown) draws. Nothing is kept as it is written. A block of HTML is the
+  /// text it says. `numbers` are the numbers of the footnotes the text refers to, by their labels: each
+  /// reference is its number, a link to [`FOOTNOTE_LINK`](super::FOOTNOTE_LINK) and the label, and the
+  /// footnotes stand at the end, in the order of their numbers, each after its number. A footnote nothing refers
+  /// to stays where it is written, after its label.
+  ///
+  /// With it, the links of the document in the order of the text ([`ReadLink`]), those with no words too. A
+  /// sentence with a link has no directional control or mark of its own (U+202A to U+202E, U+2066 to U+2069,
+  /// U+200E, U+200F, U+061C): what shows the document puts its own round each link, and one of the text's would
+  /// set which way they run. Its line and paragraph separators are line breaks, and those in a link's words are
+  /// spaces, as a link's words are one line of text.
+  ///
+  /// `with` says the rest: the `<details>` blocks a person turned, how many links, tasks, `<details>` blocks and
+  /// blocks of code were read of the document before these blocks, and what may draw a list in the document's
+  /// place ([`ShownWith`]).
+  pub(crate) fn shown(blocks: &[MarkdownBlock], with: ShownWith<'_>) -> Shown {
+    let numbers = with.numbers;
+    let mut reader = Reader {
+      shown: true,
+      numbers: Some(numbers),
+      turned: with.turned,
+      counts: with.counts,
+      on_list: with.on_list,
+      ..Reader::default()
+    };
+    let mut footnotes = Vec::new();
+    for block in blocks {
+      if let MarkdownBlock::FootnoteDefinition { label, .. } = block
+        && let Some(number) = numbers.get(label)
+      {
+        footnotes.push((*number, block));
+        continue;
+      }
+      reader.block(block, &[], None);
+    }
+    footnotes.sort_by_key(|(number, _)| *number);
+    for (_, block) in footnotes {
+      reader.block(block, &[], None);
+    }
+    Shown {
+      links: std::mem::take(&mut reader.links),
+      tasks: std::mem::take(&mut reader.tasks),
+      codes: std::mem::take(&mut reader.codes),
+      counts: reader.counts,
+      rich: reader.finish(),
+    }
+  }
+
   /// Whether a wiki link ([`WikiLink`]) is anywhere in the text.
   pub fn has_wiki_links(&self) -> bool {
     self.spans.iter().any(|span| span.style.wiki.is_some())
@@ -809,6 +858,98 @@ struct Reader<'a> {
   /// Whether the document is read to be shown and never written back: a block of HTML is then the text it says,
   /// as a document draws it, and not its source.
   shown: bool,
+  /// The number of each footnote the text refers to, by its label, where the document is read to be shown: a
+  /// reference is its number, and a footnote stands after its number.
+  numbers: Option<&'a std::collections::HashMap<String, usize>>,
+  /// The links of a document read to be shown, in the order of the text.
+  links: Vec<ReadLink>,
+  /// The words of a link of such a document are being read: a break in them is a space.
+  in_link: bool,
+  /// The sentence being read of such a document has a link: its directional controls are dropped.
+  strips: bool,
+  /// The `<details>` blocks of such a document that a person turned, by their place among its blocks.
+  turned: &'a [usize],
+  /// How many links, tasks, `<details>` blocks and blocks of code of such a document were read.
+  counts: Counts,
+  /// The tasks of such a document: the paragraph of each, and its place among the document's tasks.
+  tasks: Vec<(usize, usize)>,
+  /// The place of each block of code of such a document among the document's, in the order of the text.
+  codes: Vec<usize>,
+  /// How much longer the text such a document shows is than what was read: the code of its blocks of code and
+  /// the text of what is drawn in place of its lists stand in it where one character does here.
+  extra: usize,
+  /// What may draw a list of such a document in the document's place.
+  on_list: Option<ListHook<'a>>,
+}
+
+/// How many links, tasks, `<details>` blocks and blocks of code of a document were read: what gives the next of
+/// each its place among the document's, across the parts it is read in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Counts {
+  pub(crate) links: usize,
+  pub(crate) tasks: usize,
+  pub(crate) details: usize,
+  pub(crate) codes: usize,
+}
+
+/// A list of a document that is read to be shown, as what may draw it in the document's place is asked.
+pub(crate) struct ListRead<'a> {
+  pub(crate) ordered: bool,
+  pub(crate) start: Option<u64>,
+  pub(crate) items: &'a [MarkdownListItem],
+  /// How long the text the document shows is before the list.
+  pub(crate) said: usize,
+}
+
+/// What may draw a list of a document in the document's place: given the list and how many links, tasks,
+/// `<details>` blocks and blocks of code were read before it, which it counts on by what it draws, it says the
+/// text of what it drew, or nothing where the document draws the list.
+pub(crate) type ListHook<'a> = &'a mut dyn FnMut(&ListRead<'_>, &mut Counts) -> Option<String>;
+
+/// What a document is read to be shown with ([`RichText::shown`]).
+pub(crate) struct ShownWith<'a> {
+  /// The number of each footnote the text refers to, by its label.
+  pub(crate) numbers: &'a std::collections::HashMap<String, usize>,
+  /// The `<details>` blocks a person turned from how the source says they are, by their place among the
+  /// document's: each is read open where the source says closed, and closed where it says open.
+  pub(crate) turned: &'a [usize],
+  /// What was read of the document before these blocks.
+  pub(crate) counts: Counts,
+  pub(crate) on_list: Option<ListHook<'a>>,
+}
+
+/// A document read to be shown.
+pub(crate) struct Shown {
+  pub(crate) rich: RichText,
+  /// Its links, in the order of the text.
+  pub(crate) links: Vec<ReadLink>,
+  /// Its tasks: the paragraph of each, and its place among the document's tasks.
+  pub(crate) tasks: Vec<(usize, usize)>,
+  /// The place of each of its blocks of code among the document's, in the order of the text.
+  pub(crate) codes: Vec<usize>,
+  /// What was read of the document with these blocks.
+  pub(crate) counts: Counts,
+}
+
+/// A link of a document read to be shown ([`RichText::shown`]): its place among the document's links, the bytes
+/// of its words in the text, which are none where it has no words, and where it leads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ReadLink {
+  pub(crate) index: usize,
+  pub(crate) words: std::ops::Range<usize>,
+  pub(crate) destination: Arc<str>,
+  pub(crate) title: Arc<str>,
+}
+
+/// Whether a link is among `inlines`, at any depth.
+fn has_link(inlines: &[MarkdownInline]) -> bool {
+  inlines.iter().any(|inline| match inline {
+    MarkdownInline::Link { .. } | MarkdownInline::WikiLink { .. } => true,
+    MarkdownInline::Emphasis(children) | MarkdownInline::Strong(children) | MarkdownInline::Strikethrough(children) => {
+      has_link(children)
+    }
+    _ => false,
+  })
 }
 
 impl Reader<'_> {
@@ -822,9 +963,26 @@ impl Reader<'_> {
   }
 
   fn push(&mut self, text: &str, style: &SpanStyle) {
-    // A line break inside what the source holds as one text starts a paragraph of the kind it is in.
+    // A sentence with a link has no directional control of its own, and its separators are line breaks: spaces
+    // in the words of a link.
+    let stripped;
+    let text = if self.strips {
+      let plain = crate::markdown::strip_bidi_controls(text);
+      stripped = if self.in_link {
+        crate::markdown::paragraph_breaks_as_spaces(&plain).into_owned()
+      } else {
+        crate::markdown::paragraph_breaks_as_line_feeds(&plain).into_owned()
+      };
+      stripped.as_str()
+    } else {
+      text
+    };
+    // A line break inside what the source holds as one text starts a paragraph of the kind it is in, and in a
+    // document that is shown a line of the paragraph it is in.
     for (index, line) in text.split('\n').enumerate() {
-      if index > 0 || !self.open {
+      if index > 0 && self.shown && self.open {
+        self.start(ParagraphKind::Line { spaces: false });
+      } else if index > 0 || !self.open {
         self.start(self.kinds.last().copied().unwrap_or_default());
       }
       let line = line.trim_end_matches('\r');
@@ -864,7 +1022,7 @@ impl Reader<'_> {
     match block {
       MarkdownBlock::Paragraph(children) => {
         self.start(here(first.unwrap_or_default()));
-        self.inlines(children, &SpanStyle::default());
+        self.sentence(children);
       }
       MarkdownBlock::Heading { level, children } => {
         let level = match level {
@@ -876,7 +1034,7 @@ impl Reader<'_> {
           MarkdownHeadingLevel::H6 => 6,
         };
         self.start(here(ParagraphKind::Heading(level)));
-        self.inlines(children, &SpanStyle::default());
+        self.sentence(children);
       }
       // A quote is what it holds, in it: one that holds nothing is one empty paragraph of it.
       MarkdownBlock::BlockQuote(blocks) => {
@@ -907,8 +1065,19 @@ impl Reader<'_> {
       }
       // A `<details>` block is its summary and, under it, what it holds.
       MarkdownBlock::Details { summary, open, blocks } => {
-        self.start(here(ParagraphKind::Summary { open: *open }));
-        self.text.push_str(&summary.replace(['\n', '\r'], " "));
+        // A block a person turned is read as it was turned.
+        let open = *open != (self.shown && self.turned.contains(&self.counts.details));
+        self.start(here(ParagraphKind::Summary { open }));
+        let summary = summary.replace(['\n', '\r'], " ");
+        if self.shown {
+          // Shown, the summary is what turns its block: a link of the document's own, by the block's place.
+          let state = if open { "open" } else { "closed" };
+          let target = format!("{}{}:{state}", super::DETAILS_LINK, self.counts.details);
+          self.counts.details += 1;
+          self.push(&summary, &SpanStyle::default().link(target.as_str()));
+        } else {
+          self.text.push_str(&summary);
+        }
         self.open = false;
         let inner = held(Container::Details);
         for block in blocks {
@@ -922,10 +1091,19 @@ impl Reader<'_> {
           crate::markdown::MarkdownCodeBlockKind::Fenced { language } => language.as_deref(),
           crate::markdown::MarkdownCodeBlockKind::Indented => None,
         };
+        // Shown, a block of code is one thing in a paragraph of its own, which a `CodeBlock` draws.
+        if self.shown {
+          self.code_object(here(ParagraphKind::Body), text, language.unwrap_or_default());
+          self.open = false;
+          return;
+        }
         for line in text.strip_suffix('\n').unwrap_or(text).split('\n') {
           self.start(here(ParagraphKind::code(language)));
           self.text.push_str(line.trim_end_matches('\r'));
         }
+      }
+      MarkdownBlock::Math { text } if self.shown => {
+        self.code_object(here(ParagraphKind::Body), text, "math");
       }
       MarkdownBlock::Math { text } => {
         for line in text.strip_suffix('\n').unwrap_or(text).split('\n') {
@@ -934,29 +1112,31 @@ impl Reader<'_> {
         }
       }
       // A footnote is its first paragraph, which has its label, and what follows it in the footnote.
-      MarkdownBlock::FootnoteDefinition { label, blocks } => match ParagraphKind::footnote(label) {
-        head @ ParagraphKind::Footnote { label } => {
-          let mut rest = blocks.as_slice();
-          match rest.first() {
-            Some(first) if first_paragraph(first) => {
-              self.block(first, inside, Some(head));
-              rest = &rest[1..];
+      MarkdownBlock::FootnoteDefinition { label, blocks } => {
+        match ParagraphKind::footnote(&self.footnote_mark(label)) {
+          head @ ParagraphKind::Footnote { label } => {
+            let mut rest = blocks.as_slice();
+            match rest.first() {
+              Some(first) if first_paragraph(first) => {
+                self.block(first, inside, Some(head));
+                rest = &rest[1..];
+              }
+              _ => self.start(here(head)),
             }
-            _ => self.start(here(head)),
+            let inner = held(Container::Footnote(label));
+            for block in rest {
+              self.open = false;
+              self.block(block, &inner, None);
+            }
           }
-          let inner = held(Container::Footnote(label));
-          for block in rest {
-            self.open = false;
-            self.block(block, &inner, None);
+          // A label no footnote is read of: what it holds is read where it stands.
+          _ => {
+            for block in blocks {
+              self.block(block, inside, None);
+            }
           }
         }
-        // A label no footnote is read of: what it holds is read where it stands.
-        _ => {
-          for block in blocks {
-            self.block(block, inside, None);
-          }
-        }
-      },
+      }
       // An image written as a tag alone on its line is a block of HTML to Markdown: a paragraph of the image.
       MarkdownBlock::Html(html) => {
         if let Some(images) = Image::all_of(html) {
@@ -995,7 +1175,7 @@ impl Reader<'_> {
                 _ => CellAlign::Start,
               },
             }));
-            self.inlines(cell, &SpanStyle::default());
+            self.sentence(cell);
           }
         }
       }
@@ -1008,6 +1188,32 @@ impl Reader<'_> {
   /// ([`Container::Item`]). An item that starts with what is no paragraph is an empty one that holds it.
   fn list(&mut self, ordered: bool, start: Option<u64>, items: &[MarkdownListItem], inside: &[Container], depth: u8) {
     let depth = depth.min(ParagraphKind::MAX_DEPTH);
+    // What draws lists in the document's place is asked first: what it draws stands where the list would, in
+    // the item the list is in.
+    if let Some(draw) = self.on_list.take() {
+      let said = self.text.len() + self.extra + usize::from(!self.kinds.is_empty());
+      let mut counts = self.counts;
+      let drawn = draw(
+        &ListRead {
+          ordered,
+          start,
+          items,
+          said,
+        },
+        &mut counts,
+      );
+      self.on_list = Some(draw);
+      if let Some(text) = drawn {
+        self.counts = counts;
+        let held = match depth.checked_sub(1) {
+          Some(depth) => [inside, &[Container::Item { depth }]].concat(),
+          None => inside.to_vec(),
+        };
+        self.view_object(ParagraphKind::within(&held, ParagraphKind::Body), &text);
+        self.open = false;
+        return;
+      }
+    }
     let item = if ordered {
       ParagraphKind::Ordered {
         depth,
@@ -1037,6 +1243,7 @@ impl Reader<'_> {
         }
       }
       let mut rest = blocks.as_slice();
+      let paragraph = self.kinds.len();
       match rest.first() {
         Some(first) if first_paragraph(first) => {
           self.block(first, inside, Some(kind));
@@ -1046,6 +1253,10 @@ impl Reader<'_> {
           self.start(ParagraphKind::within(inside, kind));
           self.open = false;
         }
+      }
+      if matches!(kind, ParagraphKind::Checklist { .. }) {
+        self.tasks.push((paragraph, self.counts.tasks));
+        self.counts.tasks += 1;
       }
       for block in rest {
         match block {
@@ -1058,6 +1269,53 @@ impl Reader<'_> {
     }
   }
 
+  /// What stands before a footnote's text: its label as an editor keeps it, and as a document shows it its
+  /// number (`1.`), or `[^label]` where nothing refers to it.
+  fn footnote_mark(&self, label: &str) -> String {
+    match (self.shown, self.numbers.and_then(|numbers| numbers.get(label))) {
+      (_, Some(number)) => format!("{number}."),
+      (true, None) => format!("[^{label}]"),
+      (false, None) => label.to_owned(),
+    }
+  }
+
+  /// Puts a block of code a document shows in a paragraph of its own, as an object: its code, without the line
+  /// end after it, and its language.
+  fn code_object(&mut self, kind: ParagraphKind, code: &str, language: &str) {
+    self.start(kind);
+    let at = self.text.len();
+    self.text.push(OBJECT_CHARACTER);
+    let code = code.trim_end_matches('\n');
+    self.extra += code.len();
+    self.extra -= OBJECT_CHARACTER.len_utf8().min(self.extra);
+    self.codes.push(self.counts.codes);
+    self.counts.codes += 1;
+    self.objects.push(InlineObject {
+      kind: InlineObjectKind::Code,
+      at,
+      source: code.into(),
+      label: language.into(),
+      width: None,
+      title: None,
+    });
+  }
+
+  /// Puts what is drawn in place of a list of a document that is shown in a paragraph of its own, as an object:
+  /// `text` is what it says.
+  fn view_object(&mut self, kind: ParagraphKind, text: &str) {
+    self.start(kind);
+    let at = self.text.len();
+    self.text.push(OBJECT_CHARACTER);
+    self.objects.push(InlineObject {
+      kind: InlineObjectKind::View,
+      at,
+      source: text.into(),
+      label: "".into(),
+      width: None,
+      title: None,
+    });
+  }
+
   /// Keeps a block of Markdown as it is written, an object alone in a paragraph of its own.
   fn kept(&mut self, markdown: &str) {
     self.start(ParagraphKind::Body);
@@ -1066,12 +1324,40 @@ impl Reader<'_> {
     self.objects.push(InlineObject::markdown(at, markdown));
   }
 
+  /// Reads the inlines of a paragraph, a heading or a cell, in the paragraph that is open.
+  fn sentence(&mut self, children: &[MarkdownInline]) {
+    self.strips = self.shown && has_link(children);
+    self.inlines(children, &SpanStyle::default());
+    self.strips = false;
+  }
+
+  /// Reads the words of a link in `linked`, and where the document is read to be shown keeps the link.
+  fn link(&mut self, destination: &str, title: &str, linked: &SpanStyle, words: impl FnOnce(&mut Self, &SpanStyle)) {
+    let start = self.text.len();
+    let outer = std::mem::replace(&mut self.in_link, self.shown);
+    words(self, linked);
+    self.in_link = outer;
+    if self.shown {
+      self.counts.links += 1;
+      self.links.push(ReadLink {
+        index: self.counts.links - 1,
+        words: start..self.text.len(),
+        destination: Arc::from(destination),
+        title: Arc::from(title),
+      });
+    }
+  }
+
   fn inlines(&mut self, children: &[MarkdownInline], style: &SpanStyle) {
     let mut style = style.clone();
     for child in children {
       match child {
         MarkdownInline::Text(text) => self.push(text, &style),
         MarkdownInline::Code(text) => self.push(text, &style.clone().code_form(CodeForm::Backticks)),
+        // Shown, math in a sentence is its source between its dollars, in the type of code.
+        MarkdownInline::Math(text) if self.shown => {
+          self.push(&format!("${text}$"), &style.clone().code_form(CodeForm::Math));
+        }
         MarkdownInline::Math(text) => self.push(text, &style.clone().code_form(CodeForm::Math)),
         MarkdownInline::Kbd(text) => self.push(text, &style.clone().code_form(CodeForm::Kbd)),
         MarkdownInline::Emphasis(children) => self.inlines(children, &style.clone().italic()),
@@ -1086,7 +1372,9 @@ impl Reader<'_> {
           if !title.is_empty() {
             linked = linked.link_title(title.as_str());
           }
-          self.inlines(children, &linked);
+          self.link(destination, title, &linked, |reader, linked| {
+            reader.inlines(children, linked)
+          });
         }
         MarkdownInline::WikiLink { target, words } if words.is_empty() => {
           // An empty title would leave the link with nothing to show.
@@ -1099,10 +1387,11 @@ impl Reader<'_> {
           let titled = style
             .clone()
             .wiki_link(target.as_str(), WikiLink::Titled(Arc::from(title.as_str())));
-          self.push(&title, &titled);
+          self.link(target, "", &titled, |reader, titled| reader.push(&title, titled));
         }
         MarkdownInline::WikiLink { target, words } => {
-          self.inlines(words, &style.clone().wiki_link(target.as_str(), WikiLink::Worded));
+          let worded = style.clone().wiki_link(target.as_str(), WikiLink::Worded);
+          self.link(target, "", &worded, |reader, worded| reader.inlines(words, worded));
         }
         MarkdownInline::Image {
           destination,
@@ -1122,27 +1411,53 @@ impl Reader<'_> {
           "</u>" => style.underline = false,
           _ => match Image::of_tag(html.trim()) {
             Some(image) => self.object(image, &style),
+            // Shown, any other tag is the text it says: none, and a line break for `<br>`.
+            None if self.shown => {
+              let text = crate::markdown::markdown_html_text(html);
+              if !text.is_empty() {
+                self.push(&text, &style);
+              }
+            }
             // Any other tag, `<br>` too, is kept as it is written.
             None => self.push(html, &style.clone().code_form(CodeForm::Source)),
           },
         },
-        MarkdownInline::FootnoteReference(label) => {
-          self.push(&format!("[^{label}]"), &style.clone().code_form(CodeForm::Source));
-        }
+        // Shown, a reference to a footnote the document has is its number, a link to the footnote.
+        MarkdownInline::FootnoteReference(label) => match self.numbers.and_then(|numbers| numbers.get(label)) {
+          Some(number) => {
+            let target = format!("{}{label}", super::FOOTNOTE_LINK);
+            self.push(&number.to_string(), &style.clone().link(target.as_str()));
+          }
+          None if self.shown => self.push(&format!("[^{label}]"), &style),
+          None => self.push(&format!("[^{label}]"), &style.clone().code_form(CodeForm::Source)),
+        },
         MarkdownInline::SoftBreak => self.push(" ", &style),
+        // A line break in the words of a link that is shown is a space: the words are one line of text.
+        MarkdownInline::HardBreak if self.in_link => self.push(" ", &style),
         // A line break starts a line of the paragraph.
         MarkdownInline::HardBreak => {
           let spaces = self.spaced_breaks.pop_front().unwrap_or(false);
           self.start(ParagraphKind::Line { spaces });
         }
         MarkdownInline::TaskListMarker(checked) => self.push(if *checked { "[x] " } else { "[ ] " }, &style),
-        // A tag is shown beside a range, and is no word of the document.
+        // A tag is shown beside a range, and is no word of a document that is edited.
+        MarkdownInline::Tag(text) if self.shown => self.push(text, &style.clone().code_form(CodeForm::Tag)),
         MarkdownInline::Tag(_) => {}
       }
     }
   }
 
   fn finish(self) -> RichText {
+    // Shown, each mark the source writes is a run of its own: two keys with nothing between them are two boxes.
+    if self.shown {
+      let kinds = normalize_kinds(self.kinds, paragraph_ranges(&self.text).len());
+      return RichText {
+        objects: normalize_objects(&self.text, self.objects),
+        text: self.text,
+        spans: self.spans,
+        paragraphs: kinds,
+      };
+    }
     RichText::new(self.text, self.spans, self.kinds).with_objects(self.objects)
   }
 }
@@ -1411,7 +1726,7 @@ impl Mark {
       Self::Code(CodeForm::Backticks) => "`",
       Self::Code(CodeForm::Math) => "$",
       Self::Code(CodeForm::Kbd) => "<kbd>",
-      Self::Code(CodeForm::Source) => "",
+      Self::Code(CodeForm::Source | CodeForm::Tag) => "",
     });
   }
 

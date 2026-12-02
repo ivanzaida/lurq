@@ -10,7 +10,7 @@ use lurq::{
     theme::{MarkdownFocusRing, ThemeMarkdown},
   },
   components::{MarkdownLinkPresentation, MarkdownProps},
-  layout::quad::{Quad, QuadContent},
+  layout::quad::Quad,
   node::color::Color,
 };
 
@@ -143,11 +143,6 @@ fn markdown_link_ring_inside_a_list_or_quote_is_not_clipped_by_its_containers() 
     assert_eq!(ring.len(), 1, "{source}");
     let ring = ring[0];
     assert!((ring.x - (link.x - 3.0)).abs() < 0.01, "{source}");
-    let paragraph = quads
-      .iter()
-      .find(|quad| matches!(quad.content, QuadContent::RichText { .. }))
-      .unwrap();
-    assert!(ring.x < paragraph.x, "{source}: the ring reaches past the item's text");
     assert!(
       !ring.clip.active || (ring.clip.x <= ring.x && ring.clip.x + ring.clip.width >= ring.x + ring.width),
       "{source}: clipped to {:?}",

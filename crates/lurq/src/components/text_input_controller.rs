@@ -103,6 +103,10 @@ impl std::error::Error for InputEditError {}
 #[derive(Default)]
 struct Binding {
   state: Option<WeakTextInputState>,
+  /// A selection for the input the controller is bound to next: the anchor and the caret.
+  pending: Option<(usize, usize)>,
+  /// The history the input the controller is bound to next starts with.
+  history: Option<crate::node::node_kind::InputHistory>,
 }
 
 /// Retain one controller per keyed input. Bind it with [`super::TextInput::controller`].
@@ -123,6 +127,63 @@ impl TextInputController {
     // Runtime reconciliation owns identity and editing-state preservation.
     // The controller observes that state and must not retain a removed field.
     binding.state = Some(state.downgrade());
+    if let Some(history) = binding.history.take() {
+      state.restore_history(history);
+    }
+    if let Some((anchor, caret)) = binding.pending.take() {
+      state.controller_select(anchor, caret);
+    }
+  }
+
+  /// The steps of undo and of redo of the input the controller is bound to, where it is one that is typed in:
+  /// `None` for a document, and where it is bound to nothing.
+  #[cfg(feature = "markdown")]
+  pub(crate) fn typed_history(&self) -> Option<crate::node::node_kind::InputHistory> {
+    let state = self
+      .binding
+      .lock()
+      .state
+      .as_ref()
+      .and_then(WeakTextInputState::upgrade)?;
+    (!state.is_document()).then(|| state.history())
+  }
+
+  /// Has the input the controller is bound to next start with `history`, where its text is the text the history
+  /// is of: what an editor does as it takes changes again after its document was read.
+  #[cfg(feature = "markdown")]
+  pub(crate) fn restore_once_bound(&self, history: crate::node::node_kind::InputHistory) {
+    self.binding.lock().history = Some(history);
+  }
+
+  /// Has the input the controller is bound to next start with a selection: what an editor does as it starts to
+  /// take changes where its document was pressed while it was read.
+  #[cfg(feature = "markdown")]
+  pub(crate) fn select_once_bound(&self, anchor: usize, caret: usize) {
+    self.binding.lock().pending = Some((anchor, caret));
+  }
+
+  /// Where the document the controller is bound to was last pressed, as a byte of the text the document shows
+  /// ([`MarkdownProps::rendered_text`](super::MarkdownProps::rendered_text)): `None` unless it is bound to a
+  /// document that is selectable.
+  #[cfg(feature = "markdown")]
+  pub(crate) fn document_press(&self) -> Option<usize> {
+    let state = self
+      .binding
+      .lock()
+      .state
+      .as_ref()
+      .and_then(WeakTextInputState::upgrade)?;
+    let caret = state.document_text()?.caret();
+    // What the document shows and does not say is before no byte of what it says.
+    let mut byte: usize = state.said(0..caret).iter().map(|said| said.len()).sum();
+    // The text it shows has the code of each block of code where the document has one character.
+    let object = super::OBJECT_CHARACTER.len_utf8();
+    for held in state.shown_objects()?.iter().take_while(|held| held.at < caret) {
+      if matches!(held.kind, super::InlineObjectKind::Code | super::InlineObjectKind::View) {
+        byte = (byte + held.source.len()).saturating_sub(object);
+      }
+    }
+    Some(byte)
   }
 
   pub(crate) fn reference(&self) -> ElementRefMut {

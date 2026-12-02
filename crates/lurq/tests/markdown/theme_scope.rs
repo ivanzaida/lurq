@@ -95,12 +95,12 @@ fn assert_in(tree: &Tree, theme: &Theme, other: &Theme, what: &str) {
   for (text, expected) in [
     ("Heading", PaletteColor::Foreground),
     ("Words with a", PaletteColor::Foreground),
-    ("link", PaletteColor::Info),
+    ("link", PaletteColor::Primary),
     ("Quoted words.", PaletteColor::MutedForeground),
     ("radius", PaletteColor::Foreground),
     ("Noted words.", PaletteColor::Foreground),
     ("fn", PaletteColor::Info),
-    ("The footnote.", PaletteColor::MutedForeground),
+    ("The footnote.", PaletteColor::Foreground),
   ] {
     assert_eq!(
       color_of(tree, text),

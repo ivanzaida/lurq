@@ -686,6 +686,9 @@ pub enum ParagraphMarker {
   /// The label of a footnote as Markdown writes it where the text refers to it (`[^1]`), in the paragraph's
   /// type, ending `gap` before the text.
   Label { gap: f32, color: TextColor },
+  /// What a footnote's label says, as it is, ending `gap` before the text: the number of a footnote of a
+  /// document that is read (`1.`).
+  Mark { gap: f32, color: TextColor },
 }
 
 /// How the paragraphs of one kind are drawn: their type where it is not the
@@ -699,7 +702,12 @@ pub struct ParagraphStyle {
   pub weight: Option<FontWeight>,
   pub line_height: Option<f32>,
   pub font_family: Option<std::sync::Arc<str>>,
+  /// Upright or italic, in place of the input's: a quote's text.
+  pub font_style: Option<crate::layout::text_style::FontStyle>,
   pub color: Option<TextColor>,
+  /// A line under the paragraph, across its room, under the room it keeps under its text: its thickness in
+  /// logical pixels and its color. What a document draws under a heading of the second level.
+  pub rule_under: Option<(f32, TextColor)>,
   /// The room before the text, in logical pixels.
   pub indent: f32,
   /// The room after what a block of the kind holds, in logical pixels: a note's, inside its fill. Paragraphs
@@ -1008,6 +1016,9 @@ impl ParagraphStyle {
     if let Some(family) = &self.font_family {
       text.font_family = family.clone();
     }
+    if let Some(style) = self.font_style {
+      text.style = style;
+    }
     text
   }
 }
@@ -1053,6 +1064,9 @@ pub struct ParagraphStyles {
   pub html: Option<ParagraphStyle>,
   /// The fill of every other row under a table's head, the second first, in place of the cells' own.
   pub stripe: Option<TextColor>,
+  /// The line over the footnotes a document shows at its end, numbered: its thickness, its color, how wide it
+  /// is and the room under it. Over the first of them, which is numbered `1.`.
+  pub footnotes_rule: Option<(f32, TextColor, f32, f32)>,
   /// The least a column of a table is wide, in logical pixels. The columns of a table are of one width and fill
   /// the input's; a table of more columns than there is room for is wider than the input.
   pub column_min_width: f32,

@@ -84,6 +84,12 @@ pub(crate) struct TokenChip {
   /// The box is a block of its own paragraph (a table kept as it is written): a row that holds nothing else is
   /// exactly as high as the box, with no line of text under it, as a document draws the block.
   pub(crate) block: bool,
+  /// The box is as wide as the room its paragraph has, whatever its own width: a block of code of a document.
+  pub(crate) fills: bool,
+  /// The box is laid out as wide as it is by itself, at most the room, and is then made as wide as the room its
+  /// paragraph has in the input once the input's width is known: a block of code of a document that is as wide
+  /// as its widest block.
+  pub(crate) stretches: bool,
 }
 
 /// An icon at the end of a token, drawn in the room its padding keeps for it.
@@ -97,10 +103,13 @@ pub(crate) struct TokenIcon {
   pub(crate) inset: f32,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct TextLines {
   pub(crate) underline: bool,
   pub(crate) strikethrough: bool,
+  /// What the underline has of its own, where its style says it: its color, its thickness and how far under the
+  /// baseline it is. What it leaves unsaid is the text's color and the usual line of its size.
+  pub(crate) under: Option<crate::layout::text_style::TextUnderline>,
 }
 
 /// Where a span of the text lies on one of its rows: see [`DecoratedInputLayout::span_rows`].
@@ -156,9 +165,20 @@ impl InputConfig {
   /// row's, as wide as the row and as high as keeps its shape. The row keeps the room of a caret after its
   /// widest box, so that the caret after a box as wide as the row is inside the input and seen.
   pub(crate) fn object_size(&self, token: usize) -> Option<(f32, f32)> {
-    let (width, height) = self.styles.get(token)?.chip.object?;
+    let chip = &self.styles.get(token)?.chip;
+    let (width, height) = chip.object?;
     let (width, height) = (width.max(0.0), height.max(0.0));
-    let room = (self.width - OBJECT_CARET_ROOM).max(0.0);
+    // A block of code of a document is as wide as the room its paragraph has, and as high as it is: it scrolls
+    // what is wider, and no caret stands after it.
+    if chip.fills && self.width.is_finite() && self.width < f32::MAX {
+      return Some((self.width.max(0.0), height));
+    }
+    // One that is stretched has no caret after it either: it may be as wide as the room.
+    let room = if chip.stretches {
+      self.width.max(0.0)
+    } else {
+      (self.width - OBJECT_CARET_ROOM).max(0.0)
+    };
     if width > room && room.is_finite() && width > 0.0 {
       return Some((room, height * (room / width)));
     }
@@ -208,6 +228,15 @@ pub(crate) struct ParagraphFormat {
   /// Whether the upper corners of the paragraph's fill, and its lower ones, are square whatever its radius: a
   /// summary's fill, in the corners of its block, is square under where the block is shown open.
   pub(crate) fill_flat: (bool, bool),
+  /// A line under the paragraph, across its room, under the room it keeps under its text: its thickness and its
+  /// color.
+  pub(crate) rule_under: Option<(f32, Color)>,
+  /// A line over the paragraph, from the start of the text, under the room before the paragraph: its thickness,
+  /// its color, how wide it is and the room under it.
+  pub(crate) rule_over: Option<(f32, Color, f32, f32)>,
+  /// A child node of the input that stands over the box the paragraph draws before its text (a task's): the
+  /// node is what the pointer, the focus and what reads the tree reach, and the box is what is seen.
+  pub(crate) marker_child: Option<usize>,
 }
 
 /// A box a run of paragraphs stands in, drawn round all of it: what a quote, a note and a `<details>` block are
@@ -340,6 +369,23 @@ pub(crate) struct InputGlyph {
   row: usize,
   pub(crate) color: Color,
   pub(crate) shadow: Option<TextShadow>,
+  /// The glyph is of what the layout draws beside its text and the text does not hold: the number of an item,
+  /// the name and the icon of a band, the tick of a box. Its bytes are those of its own word, and say nothing of
+  /// where it is in the text.
+  pub(crate) label: bool,
+}
+
+/// Words a layout draws that its text does not hold: the number of an item of a list, the mark of a footnote,
+/// the name of a band. Their glyphs are among the layout's.
+#[derive(Clone, PartialEq)]
+pub(crate) struct InputLabel {
+  pub(crate) text: Arc<str>,
+  pub(crate) style: TextStyle,
+  pub(crate) glyphs: Range<usize>,
+  pub(crate) row: usize,
+  /// The fill that draws it in place of glyphs, by its place among the layout's: the dot of a bulleted item,
+  /// which is read and copied as `-`.
+  pub(crate) dot: Option<usize>,
 }
 
 pub(crate) struct InputFragment {
@@ -356,6 +402,10 @@ pub(crate) struct InputFragment {
   /// Whether the rectangle is the box of an item of a checklist, which a press checks.
   #[cfg_attr(not(feature = "markdown"), allow(dead_code))]
   pub(crate) check: bool,
+  /// The token the rectangle is the underline of, and whether the line is in a color of its own: what paints it
+  /// draws it in the color of its link's state, where the link has one.
+  #[cfg_attr(not(feature = "markdown"), allow(dead_code))]
+  pub(crate) line: Option<(usize, bool)>,
   /// Whether its upper corners, and its lower ones, are square whatever its radius: the fill of a table's first
   /// row is round above only.
   pub(crate) flat: (bool, bool),
@@ -404,6 +454,11 @@ pub struct DecoratedInputLayout {
   intervals: Vec<ClusterInterval>,
   /// The boxes of the cells of its tables, in the order of the text.
   cells: Vec<InputCell>,
+  /// The words it draws that its text does not hold, in the order they were laid out.
+  pub(crate) labels: Vec<InputLabel>,
+  /// Of each glyph, the lowest baseline of the glyphs up to it and the highest of those from it on: what finds
+  /// the glyphs in a band of a long text without reading them all. Made when a band is first asked for.
+  bands: std::sync::OnceLock<(Vec<f32>, Vec<f32>)>,
   pub(crate) size: Size,
   pub(crate) line_height: f32,
   pub(crate) viewport_width: f32,
@@ -467,6 +522,8 @@ impl DecoratedInputLayout {
       rows: Vec::new(),
       intervals: Vec::new(),
       cells: Vec::new(),
+      labels: Vec::new(),
+      bands: std::sync::OnceLock::new(),
       size: Size::default(),
       line_height: 1.0,
       viewport_width: 0.0,

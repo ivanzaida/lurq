@@ -12,7 +12,7 @@ use lurq::{
   markdown::{is_bidi_control, isolate_bidi},
 };
 
-use super::links::{colored, has_element_with_text, mount, quads, rich_text_quads, texts};
+use super::links::{colored, has_element_with_text, laid_out_text, mount, quads, rich_text_quads, texts};
 use crate::support::{GlyphSnapshot, render_pass, render_pass_with_app};
 
 const HOST: &str = "github.com";
@@ -156,19 +156,13 @@ fn markdown_paragraph_with_a_link_keeps_only_its_own_isolate_marks() {
     })
     .width(800.0),
   );
-  let quads = quads(&tree);
-  let spans = rich_text_quads(&quads)[0];
-  for span in spans {
-    let own_mark = matches!(
-      span.text.as_str(),
-      "\u{200E}" | "\u{200F}" | "\u{2066}" | "\u{2067}" | "\u{2068}" | "\u{2069}"
-    );
-    assert!(
-      own_mark || !span.text.chars().any(is_bidi_control),
-      "only lurq's own marks are directional controls: {:?}",
-      span.text
-    );
-  }
+  // Each of the two links of a left-to-right paragraph is `LRM LRI words run PDI LRM`: of the 70 overrides, the
+  // isolate and the three marks of the source, none is left in the text that is laid out.
+  let controls: String = laid_out_text(&tree).chars().filter(|ch| is_bidi_control(*ch)).collect();
+  assert_eq!(
+    controls, "\u{200E}\u{2066}\u{2069}\u{200E}\u{200E}\u{2066}\u{2069}\u{200E}",
+    "only lurq's own marks are directional controls"
+  );
 }
 
 #[test]
@@ -203,11 +197,7 @@ fn markdown_link_words_runs_and_address_drop_directional_controls() {
   assert!(shown.iter().all(|text| !text.chars().any(is_bidi_control)), "{shown:?}");
   // Each link, its words and its runs, sits in its own left-to-right
   // isolate between left-to-right marks.
-  let all = spans
-    .iter()
-    .map(|span| span.text.as_str())
-    .collect::<String>()
-    .replace('\u{2060}', "");
+  let all = laid_out_text(&tree).replace('\u{2060}', "");
   for link in ["words github.com", "mail (mailto:ab@c.d)"] {
     assert!(
       all.contains(&format!("\u{200E}\u{2066}{link}\u{2069}\u{200E}")),

@@ -9,6 +9,67 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-02
+
+### `Markdown` and `RichTextEditor` look the same and behave the same
+
+- **Question.** After step 3 the two are laid out by one engine, and still differ: `Markdown` takes its look from
+  `ThemeMarkdown` and the editor from its recipe (step 3's "the looks stay two", decided by Claude), and a block
+  of code is a `ui::CodeBlock` in `Markdown` and lines of text in the editor. An app that shows one document in
+  both (Orchester's brief, `theme/recipes/documents/brief.rs`) keeps two tables of the same values by hand.
+- **Decision (Ivan, 2026-12-02).** "We need the same behaviour and the same look of these two." Asked which of
+  the two sources stays, and what a block of code is while a document is read:
+  - *The look is the editor's recipe.* `Markdown` is drawn from the parts and the states of the
+    `RichTextEditor` recipe the editor is drawn from. `ThemeMarkdown` and `MarkdownProps::theme` are deprecated.
+    This replaces step 3's "the looks stay two".
+  - *Read, a block of code is `Markdown`'s.* In `Markdown` and in an editor that is read only it is a
+    `ui::CodeBlock`: it scrolls sideways, folds and has its button to copy. Edited, it is lines of the text.
+- **Decided by Claude in the work, to be confirmed.**
+  - *One builder.* What builds the looks of a document's paragraphs and marks from the recipe is one thing both
+    call (`ui::rich_text_editor::DocumentLook`). The marks of a sentence are the theme's (`Theme::text_marks`),
+    with the recipe's `InlineCode` part over its code; what those leave unsaid is the design system's: a key as
+    `ui::Kbd` draws it, a tag as a secondary `ui::Badge`, a picture as `ui::Picture`. What neither has (a link's
+    hovered and focused looks and its tooltip, the number of a footnote's reference, the rule over the
+    footnotes, a caption, the gap beside a box, the scale of a table's type) both take from the theme's
+    `ThemeMarkdown`: the same in both.
+  - *The recipe has a part for each level of a heading* (`Heading4` to `Heading6`, 16, 14 and 12 in the muted
+    foreground), and a heading's `underline` is a line under it. Before, an editor drew every level under the
+    third as the third; a document has six.
+  - *An editor that is read only draws its document as `Markdown` does*, by the same code
+    (`components::markdown::ReadState`, which the `Markdown` component is made of too): its value written as
+    Markdown and read to be shown, in the editor's own recipe as it resolved it. So it is a document while it
+    is read: no caret and no focus of its own, a selection that goes through it with the texts round it, a
+    footnote at the end under its number. Its highlights, told in the bytes of its value, are drawn where the
+    document shows those bytes (`Shown`: a line of the value for a line of what is shown). The controller gives
+    the document (`value`) and says where a byte of what is shown stands; it takes no change.
+  - *What this costs, and what keeps it small.* The text that is typed in is not on the screen while the
+    document is read, so the history of what was typed does not outlive a time it is read. A press on the
+    document is where the caret starts once the editor takes changes again, so an app that opens a document for
+    editing by a press on it (Orchester's brief) loses nothing of that.
+  - *`MarkdownProps` takes the recipe's states and rules* (`state`, `part_style`, `rules`), as the editor does,
+    so that an app that draws a document in a state of its own draws it so in both.
+- **Asked and decided (Ivan, 2026-12-02, after the work above was shown).**
+  - *The numbers of the recipe stay the editor's*: 14 on rows of 18, 10 between blocks, headings of 28, 22, 18
+    and, new, 16, 14 and 12. The document's former numbers (15 at 1.65, 16 between blocks) are not brought back.
+  - *Code in a sentence is `ui::InlineCode`'s, in both*: its fill, its room and its type, where the theme's marks
+    say nothing of code. This replaces "the marks of a sentence are the theme's" for code that the theme left as
+    lurq gives it; a theme that sets its mark of code is still obeyed, and the recipe's `InlineCode` part is over
+    both.
+  - *The history of what was typed outlives a time the editor is read.* The cost named above is not accepted.
+    Built as: the steps of undo and of redo of the text, and its caret, are taken from its input as the document
+    starts to be read (`TextInputState::history`), and given to the input that is mounted when the editor takes
+    changes again, where the text is still the one they are steps from. No input stays mounted out of sight.
+  - *An editor that is read only is a stop of Tab*: its box takes the focus, by Tab and by a press, and the keys
+    pressed there are heard round the editor; what it shows in it is still a document. For it a press on a text
+    input that is a document focuses what the document is in, as a press on any text that is read does.
+- **For an app that moves to it.** What it set in `ThemeMarkdown` for blocks (headings, lists, tasks, quotes,
+  tables, notes, the room between blocks) it sets on the parts of the `RichTextEditor` recipe, once, for both.
+  A document it drew with `MarkdownProps::theme(..)` in a look of its own takes that look as a state of the
+  recipe (`MarkdownProps::state`).
+- **State.** Built on `feat/markdown-on-the-input`: `Markdown` is drawn from the recipe, an editor that takes no
+  change shows its document by `Markdown`'s code, and a test holds the two to the same quads for a document of
+  every kind of block (`tests/ui/markdown_editor_parity.rs`).
+
 ## 2026-12-01
 
 ### Step 3: blocks in blocks are edited, and `Markdown` is the editor that takes no change
@@ -56,8 +117,64 @@ dropped). When a decision is replaced, the old entry stays and says what replace
     text it says is where the document is read. Not done: an item that starts with what is no paragraph (a
     heading, code) is read as an empty item that holds it; Enter in an empty paragraph an item holds leaves the
     list, and starts no item.
-- **State.** 3a built on `feat/markdown-is-the-editor`, looked at in the gallery (Rich Text Editor, "Blocks in
-  blocks"). 3b not begun.
+  - *3b, the looks stay two.* `Markdown` is drawn from its `ThemeMarkdown` (and the recipes it drew on: the
+    quote's, the callout's, the code block's, the checkbox's), the editor from its recipe: an app keeps both
+    knobs. The defaults of the two say the same, and a test holds a document as high read in `Markdown` as in a
+    read-only editor. Not one source for both: either would take a knob from every app that set it.
+  - *3b, in this order.* (1) `TextInput::document`, done. (2) `RichText` read to be shown (`Reader::shown`: no
+    block kept, a block of HTML as the text it says, footnotes at the end by their numbers, a reference its
+    number). (3) `ParagraphStyles` from a `ThemeMarkdown`; the marks of a sentence by their form (a key, a tag,
+    math), which the input draws as code today. (4) `MarkdownProps` builds the input: links with the app's
+    hooks, tooltips, tasks, code blocks, pictures, `list_view`, `fit_content`, highlights, `rendered_text`.
+    (5) The old renderer goes, and the tests that read its nodes read the input.
+  - *3b, found in the work (2026-12-02), and what was done of each.*
+    - *A block of code scrolls sideways and paints the lines in its window.* The input wraps a line of code and
+      paints every line. In a document a block of code stays a `ui::CodeBlock`, an element in a paragraph of its
+      own (an object of the input, `InlineObjectKind::Code`), as a picture is: it keeps its scroll, its fold and
+      its window. Its code is in `rendered_text`, a highlight in it is the block's, and a copy of the document
+      over it takes its language and its code.
+    - *A task's box is a checkbox and a summary a button, to the keyboard and to what reads the tree.* Asked
+      whether to give them back as nodes, Ivan (2026-12-02): "give them back". A task's box is a `ui::Checkbox`
+      in the room of its paragraph's marker (`TextInput::marker_elements`), read only and in the state
+      `read_only` unless the app takes its change. A summary is a node on its words that turns its block, a
+      link of the document's own (`#details:N`): a stop of Tab, Enter turns it, a button with `a11y_expanded`
+      to a tool. A mounted document keeps which blocks were turned, and is rendered again as it was turned. Tab
+      walks a document's stops in the order of its text, whichever kind each is.
+    - *A list's number, a note's title, a footnote's mark are no texts of the tree.* The engine draws them. They
+      are read from the layout (`DecoratedInputLayout::labels`, with `-` for a bullet's dot), which is what a
+      copy takes before a paragraph it copies from its start.
+    - *Ctrl and a drag adds a selection in another paragraph of the same document.* One document is one text.
+      Asked whether to give it back, Ivan (2026-12-02): "give it back". A text keeps the selections a press with
+      the key held was made beside (`TextState::keep_selection`): they are drawn and copied with the one that is
+      made, each on its line. It holds in any selectable text, not in a document alone.
+    - *Links.* What a document shows of a link beyond its words (the marks that keep its runs after its words in
+      a paragraph of either direction, the joiners that keep it on a row, the runs the app puts after it) is put
+      into the input's text as bytes the text does not say (`TextInput::generated`, `markdown/presented.rs`):
+      laid out and drawn, in no copy, under no selection, in nothing that reads the text. A sentence with a
+      link has no directional control of its own. The look of a link under the pointer or with the focus is
+      painted over the layout and lays nothing out again; the line under a link has the color and the thickness
+      its style gives it.
+    - *The way back from a footnote* is an arrow after its first paragraph, a link of the document's own
+      (`#fnref:label`), where the document is mounted; a short line stands over the footnotes
+      (`ParagraphStyles::footnotes_rule`). A jump scrolls to a byte of the document's text
+      (`Ctx::scroll_range_into_view`, which takes a text input now).
+    - *`list_view`.* What the app returns is an object of the document where the list would be
+      (`InlineObjectKind::View`); `MarkdownList::inlines` and `blocks` each build a document of their own in it,
+      whose links, tasks, `<details>` blocks and blocks of code have their place among the document's
+      (`styled_text::Counts`), and whose text is in `rendered_text` where the list is.
+    - *`fit_content`.* The input is as wide as its text. A block of code is then as wide as its own lines while
+      the width is found, and as wide as the document after (`TokenChip::stretches`).
+    - *A long document.* It is one layout: it draws the glyphs and the fills in the band its clip shows
+      (`DecoratedInputLayout::glyphs_between`), and its links are placed in one reading of the layout. Two
+      searches that read a long text through for each of its paragraphs were made to start from its end.
+    - *Different from the renderer that went, on purpose.* A picture's caption is plain text, whatever marks its
+      alternative text has. A table's head is one fill, not one a cell. A task's box is not copied; a bullet is
+      copied as `- ` and a footnote after its number. A document's paragraphs are no elements of the tree: a
+      test reads them from the layout.
+- **State.** 3a built on `feat/markdown-is-the-editor` (#302). 3b built on `feat/markdown-on-the-input`: the
+  renderer of `components/markdown` is gone (`blocks.rs`, `paragraph.rs`, `link_block.rs`, `bidi_paragraphs.rs`,
+  `document_text.rs`), every suite passes on the input's engine, and the gallery's Markdown page was looked at.
+  Merged together, so that the thread is not settled before the work is done.
 
 ### A note, a `<details>` block and a footnote are edited in the editor
 

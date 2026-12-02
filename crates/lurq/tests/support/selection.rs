@@ -50,12 +50,16 @@ pub struct Ink {
   pub end: usize,
 }
 
-/// One text of the tree: where it sits in `Page::text` and on screen.
+/// One text of the tree: where it sits in `Page::text` and on screen. A document is one element laid out by the
+/// engine of a text input: each of its paragraphs that is drawn is a text of the page.
 #[derive(Clone, Debug)]
 struct TextNode {
   text: String,
   offset: usize,
   bounds: ElementRect,
+  /// What a copy of the text from its start has before it: what a document draws before a paragraph and reads
+  /// (the number of an item, `-` for its dot, the mark of a footnote).
+  prefix: String,
 }
 
 impl TextNode {
@@ -138,10 +142,20 @@ impl Page {
         .iter()
         .any(|color| color.iter().zip(glyph.color).all(|(a, b)| (a - b).abs() < 0.01))
     };
+    // What a document draws beside its text and puts into it is no text of the page: the number of an item, the
+    // name of a note, the arrow after a footnote.
+    let unsaid = unsaid_boxes(&self.tree);
+    let scale = self.scale;
+    let beside = |glyph: &GlyphSnapshot| {
+      let (x, y) = (glyph.x + glyph.width / 2.0, glyph.y + glyph.height / 2.0);
+      unsaid.iter().any(|[left, top, width, height]| {
+        x >= left * scale && x <= (left + width) * scale && y >= top * scale && y <= (top + height) * scale
+      })
+    };
     let mut glyphs: Vec<GlyphSnapshot> = snapshot
       .glyphs
       .into_iter()
-      .filter(|glyph| glyph.width > 0.0 && !ignored(glyph))
+      .filter(|glyph| glyph.width > 0.0 && !ignored(glyph) && !beside(glyph))
       .collect();
     glyphs.sort_by(|a, b| a.order.cmp(&b.order));
     let mut glyphs = glyphs.into_iter();
@@ -298,6 +312,11 @@ impl Page {
       if let Some(previous) = previous {
         copied.push(if previous.beside(node) { ' ' } else { '\n' });
       }
+      // A paragraph copied from its start is copied after what marks it.
+      if start <= node.offset && !node.prefix.is_empty() {
+        copied.push_str(&node.prefix);
+        copied.push(' ');
+      }
       copied.push_str(&node.text[start.saturating_sub(node.offset)..end.min(node_end) - node.offset]);
       previous = Some(node);
     }
@@ -434,9 +453,12 @@ pub fn rows_of(mut glyphs: Vec<GlyphSnapshot>) -> Vec<(Row, GlyphSnapshot)> {
 /// The texts of the tree in tree order, with where they sit in the page's
 /// text and on screen. A link is part of its paragraph's text, not a text.
 fn text_nodes(tree: &mut Tree) -> Vec<TextNode> {
+  let mut documents = documents(tree);
   let mut nodes: Vec<TextNode> = Vec::new();
+  // How many elements with text were read: a document is one element and several texts.
+  let mut read = 0;
   loop {
-    let skip = nodes.len();
+    let skip = read;
     let seen = Cell::new(0);
     let text = RefCell::new(String::new());
     let found = tree.find_element(|element| {
@@ -455,13 +477,100 @@ fn text_nodes(tree: &mut Tree) -> Vec<TextNode> {
     let Some(element) = found else {
       return nodes;
     };
+    let (text, bounds) = (text.into_inner(), element.bounds());
+    // A document: each of its paragraphs that is drawn, where the engine drew it. The documents are drawn in the
+    // order of the tree, and each is one element's: a document an app drew in place of a list of another may
+    // start where that one does.
+    let document = documents.iter().position(|(origin, layout)| {
+      (origin.0 - bounds.x).abs() < 0.5
+        && (origin.1 - bounds.y).abs() < 0.5
+        && layout.text().split('\n').count() == text.split('\n').count()
+    });
+    if let Some((origin, layout)) = document.map(|at| documents.remove(at)) {
+      let labels = layout.labels();
+      let mut from = 0;
+      for (said, laid) in text.split('\n').zip(layout.text().split('\n')) {
+        let range = from..from + laid.len();
+        from = range.end + 1;
+        // An object of the document (a block of code, a picture) is an element of its own, and no glyph.
+        let said = said.replace('\u{FFFC}', "   ");
+        let Some([x, y, width, height]) = layout.range_box(range).filter(|_| !said.trim().is_empty()) else {
+          continue;
+        };
+        let bounds = ElementRect {
+          x: origin.0 + x,
+          y: origin.1 + y,
+          relative_x: x,
+          relative_y: y,
+          width,
+          height,
+        };
+        // What is drawn before the paragraph, on its first row.
+        let prefix = labels
+          .iter()
+          .filter(|(_, _, [left, top, wide, high])| {
+            let middle = top + high / 2.0;
+            middle >= y && middle <= y + height && left + wide <= x + 0.5
+          })
+          .min_by(|a, b| a.2[1].total_cmp(&b.2[1]))
+          .map(|(label, ..)| label.clone())
+          .unwrap_or_default();
+        let offset = nodes.last().map_or(0, |node| node.offset + node.text.len() + 1);
+        nodes.push(TextNode {
+          text: said,
+          offset,
+          bounds,
+          prefix,
+        });
+      }
+      // The element was read, whatever it drew: the next search starts after it.
+      read += 1;
+      continue;
+    }
+    read += 1;
     let offset = nodes.last().map_or(0, |node| node.offset + node.text.len() + 1);
     nodes.push(TextNode {
-      text: text.into_inner(),
+      text,
       offset,
-      bounds: element.bounds(),
+      bounds,
+      prefix: String::new(),
     });
   }
+}
+
+/// The documents the tree draws: where each starts, and its layout.
+fn documents(tree: &Tree) -> Vec<((f32, f32), std::sync::Arc<lurq::layout::quad::DecoratedInputLayout>)> {
+  let Some(layout) = tree.last_layout() else {
+    return Vec::new();
+  };
+  tree
+    .resolve_quads(layout)
+    .into_iter()
+    .filter_map(|quad| match quad.content {
+      lurq::layout::quad::QuadContent::DecoratedInput { layout, .. } => Some(((quad.x, quad.y), layout)),
+      _ => None,
+    })
+    .collect()
+}
+
+/// The boxes of what the documents of the tree draw that is no text of theirs, in logical pixels, as left, top,
+/// width and height: what stands before a paragraph or names a note, and a glyph of the icons' face a document
+/// puts into its text (the arrow after a footnote).
+fn unsaid_boxes(tree: &Tree) -> Vec<[f32; 4]> {
+  let mut boxes = Vec::new();
+  for (origin, layout) in documents(tree) {
+    let placed = |[x, y, width, height]: [f32; 4]| [origin.0 + x, origin.1 + y, width, height];
+    boxes.extend(layout.labels().into_iter().map(|(.., drawn)| placed(drawn)));
+    boxes.extend(
+      layout
+        .text()
+        .char_indices()
+        .filter(|(_, ch)| ('\u{e000}'..='\u{f8ff}').contains(ch))
+        .filter_map(|(at, ch)| layout.range_box(at..at + ch.len_utf8()))
+        .map(placed),
+    );
+  }
+  boxes
 }
 
 /// Every pair of glyphs `(from, to)` with `from <= to`, `step` apart, so a

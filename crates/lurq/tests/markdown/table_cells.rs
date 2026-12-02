@@ -2,30 +2,25 @@
 //! whatever the column's alignment.
 
 use lurq::{
-  app::theme::{MarkdownBlockStyle, MarkdownFocusRing, ThemeMarkdown},
+  app::theme::{MarkdownFocusRing, ThemeMarkdown},
   components::MarkdownProps,
-  layout::{
-    quad::{Quad, QuadContent},
-    text_style::TextAlign,
-  },
-  node::{color::Color, padding::Padding},
+  layout::{quad::QuadContent, text_style::TextAlign},
+  node::color::Color,
+  ui::RichTextEditorPart,
 };
 
 use super::links::{mount, pass, quads, rects_of};
 
 const CELL: &str = "#123456";
 
-/// A quad's left, top, right and bottom edges.
+/// A box's left, top, right and bottom edges.
 type Edges = [f32; 4];
 
-fn edges(quad: &Quad) -> Edges {
-  [quad.x, quad.y, quad.x + quad.width, quad.y + quad.height]
-}
-
-/// A cell's words: their edges and their alignment.
-struct Words {
+/// A cell of the table a document draws: its box, and the box round the rows of its words.
+#[derive(Clone, Copy, Debug)]
+struct Cell {
   edges: Edges,
-  align: TextAlign,
+  words: Edges,
 }
 
 /// The cells of a table's header row, or of its body.
@@ -35,86 +30,105 @@ enum Part {
   Body,
 }
 
-/// The edges of the body cells and of their words, for a table whose body
-/// cells have the background `CELL` and the padding `[4, 8]`.
-fn body_cells(source: &str) -> (Vec<Edges>, Vec<Words>) {
+/// The body cells of a table whose body cells have the background `CELL` and the padding `[4, 8]`.
+fn body_cells(source: &str) -> Vec<Cell> {
   cells_of(MarkdownProps::new(source), Part::Body)
 }
 
-fn body_cells_of(props: MarkdownProps) -> (Vec<Edges>, Vec<Words>) {
+fn body_cells_of(props: MarkdownProps) -> Vec<Cell> {
   cells_of(props, Part::Body)
 }
 
-/// The edges of `part`'s cells and of their words: its cells, and only they,
-/// have the background `CELL` and the padding `[4, 8]`.
-fn cells_of(props: MarkdownProps, part: Part) -> (Vec<Edges>, Vec<Words>) {
-  let marked = MarkdownBlockStyle {
-    background: Some(Color::from_hex(CELL).into()),
-    padding: Some(Padding::symmetric(8.0, 4.0)),
-    ..MarkdownBlockStyle::new()
+/// `part`'s cells: they, and only they, have the background `CELL` and the padding `[4, 8]`. A table is laid out
+/// by the engine that lays the document out, which knows the box of each cell and where its words are drawn; the
+/// fill of `CELL` is behind every one of them.
+fn cells_of(props: MarkdownProps, part: Part) -> Vec<Cell> {
+  let marked = match part {
+    Part::Header => RichTextEditorPart::TableHeader,
+    Part::Body => RichTextEditorPart::TableCell,
   };
-  let mut theme = ThemeMarkdown::default();
-  match part {
-    Part::Header => theme.table_header_box = marked,
-    Part::Body => theme.table_cell_box = marked,
-  }
-  let (_app, tree) = mount(props.theme(theme).width(600.0));
-  let quads = quads(&tree);
-  let cells = rects_of(&quads, Color::from_hex(CELL))
-    .into_iter()
-    .map(edges)
-    .collect::<Vec<_>>();
-  let words = quads
+  let props = props
+    .part_style(marked, |s| {
+      s.background(Color::from_hex(CELL)).padding_x(8.0).padding_y(4.0)
+    })
+    // No stripe over the fill of a cell.
+    .part_style(RichTextEditorPart::TableStripe, |s| s.background(Color::from_hex(CELL)));
+  let (_app, tree) = mount(props.width(600.0));
+  let raw = tree.resolve_quads(tree.last_layout().expect("a layout"));
+  let (origin, layout) = raw
     .iter()
-    .filter_map(|quad| {
-      let align = match &quad.content {
-        QuadContent::Text { style, .. } => style.text_align,
-        QuadContent::RichText { spans, .. } => spans[0].style.text_align,
-        _ => return None,
-      };
-      let edges = edges(quad);
-      cells
-        .iter()
-        .any(|cell| inside(edges, *cell))
-        .then_some(Words { edges, align })
+    .find_map(|quad| match &quad.content {
+      QuadContent::DecoratedInput { layout, .. } => Some(((quad.x, quad.y), layout.clone())),
+      _ => None,
+    })
+    .expect("the document is drawn");
+  let head = layout.cells().first().expect("a table").y;
+  let cells: Vec<Cell> = layout
+    .cells()
+    .iter()
+    .filter(|cell| (cell.y == head) == matches!(part, Part::Header))
+    .map(|cell| {
+      let [x, y, width, height] = layout
+        .range_box(cell.range.clone())
+        .expect("the cell's words are drawn");
+      Cell {
+        edges: [
+          origin.0 + cell.x,
+          origin.1 + cell.y,
+          origin.0 + cell.x + cell.width,
+          origin.1 + cell.y + cell.height,
+        ],
+        words: [origin.0 + x, origin.1 + y, origin.0 + x + width, origin.1 + y + height],
+      }
     })
     .collect();
-  (cells, words)
+  let quads = quads(&tree);
+  let fills: Vec<Edges> = rects_of(&quads, Color::from_hex(CELL))
+    .into_iter()
+    .map(|quad| [quad.x, quad.y, quad.x + quad.width, quad.y + quad.height])
+    .collect();
+  for cell in &cells {
+    assert!(
+      fills.iter().any(|fill| inside(cell.edges, *fill)),
+      "the cell {cell:?} is on the fill of its part: {fills:?}"
+    );
+  }
+  cells
 }
 
 fn inside(inner: Edges, outer: Edges) -> bool {
-  inner[0] >= outer[0] && inner[1] >= outer[1] && inner[2] <= outer[2] && inner[3] <= outer[3]
+  let near = 0.01;
+  inner[0] >= outer[0] - near
+    && inner[1] >= outer[1] - near
+    && inner[2] <= outer[2] + near
+    && inner[3] <= outer[3] + near
 }
 
-/// Asserts the gaps between the cell's edges and its words': left, top,
-/// right, bottom.
-fn assert_insets(cell: Edges, words: Edges, expected: [f32; 4]) {
-  let actual = [
-    words[0] - cell[0],
-    words[1] - cell[1],
-    cell[2] - words[2],
-    cell[3] - words[3],
-  ];
+/// Asserts a cell's words sit inside its padding of `[4, 8]` as its column is aligned: 8 from the edge they are
+/// aligned to, with the rest of the room on the other side, and as far from both where they are centered; 4 under
+/// the top of the cell and over its bottom.
+fn assert_placed(cell: Cell, align: TextAlign) {
+  let (left, right) = (cell.words[0] - cell.edges[0], cell.edges[2] - cell.words[2]);
+  match align {
+    TextAlign::Right => assert!((right - 8.0).abs() < 0.01 && left >= 8.0, "right: {left} and {right}"),
+    TextAlign::Center => assert!(
+      (left - right).abs() < 0.5 && left >= 8.0,
+      "centered: {left} and {right}"
+    ),
+    _ => assert!((left - 8.0).abs() < 0.01 && right >= 8.0, "left: {left} and {right}"),
+  }
+  let (above, below) = (cell.words[1] - cell.edges[1], cell.edges[3] - cell.words[3]);
   assert!(
-    actual
-      .iter()
-      .zip(expected)
-      .all(|(actual, expected)| (actual - expected).abs() < 0.01),
-    "left, top, right, bottom: {actual:?}, expected {expected:?}"
+    (above - 4.0).abs() < 0.01 && (below - 4.0).abs() < 0.01,
+    "4 above and below: {above} and {below}"
   );
 }
 
-/// Asserts each cell's words sit inside its padding, in its column's
-/// alignment.
-fn assert_cells((cells, words): (Vec<Edges>, Vec<Words>), aligns: &[TextAlign]) {
-  assert_eq!(
-    (cells.len(), words.len()),
-    (aligns.len(), aligns.len()),
-    "every body cell, each with its words"
-  );
-  for ((cell, words), align) in cells.iter().zip(&words).zip(aligns) {
-    assert_insets(*cell, words.edges, [8.0, 4.0, 8.0, 4.0]);
-    assert!(words.align == *align, "the column keeps its alignment");
+/// Asserts each cell's words sit inside its padding, in its column's alignment.
+fn assert_cells(cells: Vec<Cell>, aligns: &[TextAlign]) {
+  assert_eq!(cells.len(), aligns.len(), "every cell of the part");
+  for (cell, align) in cells.into_iter().zip(aligns) {
+    assert_placed(cell, *align);
   }
 }
 
@@ -138,65 +152,51 @@ fn markdown_table_cell_with_a_link_keeps_its_words_inside_the_cell_padding() {
 /// column's alignment places them in the cell, inside its padding.
 #[test]
 fn markdown_fitting_table_cell_places_its_words_inside_the_padding_by_column_alignment() {
-  let (cells, words) = body_cells_of(
+  let cells = body_cells_of(
     MarkdownProps::new("| a | b |\n|:--|--:|\n| left | right |\n| a much wider left cell | a much wider right cell |")
       .fit_content(true),
   );
-  assert_eq!(
-    (cells.len(), words.len()),
-    (4, 4),
-    "every body cell, each with its words"
-  );
-  let (left, right) = ((cells[0], &words[0]), (cells[1], &words[1]));
+  assert_eq!(cells.len(), 4, "every body cell");
+  let (left, right) = (cells[0], cells[1]);
   assert!(
-    right.1.edges[2] - right.1.edges[0] < right.0[2] - right.0[0] - 16.0,
+    right.words[2] - right.words[0] < right.edges[2] - right.edges[0] - 16.0,
     "the words are narrower than the cell"
   );
   assert!(
-    (left.1.edges[0] - left.0[0] - 8.0).abs() < 0.01,
+    (left.words[0] - left.edges[0] - 8.0).abs() < 0.01,
     "left column: 8 px at the left"
   );
   assert!(
-    left.0[2] - left.1.edges[2] > 8.0,
+    left.edges[2] - left.words[2] > 8.0,
     "left column: the room is at the right"
   );
   assert!(
-    (right.0[2] - right.1.edges[2] - 8.0).abs() < 0.01,
+    (right.edges[2] - right.words[2] - 8.0).abs() < 0.01,
     "right column: 8 px at the right"
   );
   assert!(
-    right.1.edges[0] - right.0[0] > 8.0,
+    right.words[0] - right.edges[0] > 8.0,
     "right column: the room is at the left"
   );
 }
 
 #[test]
 fn markdown_table_header_cell_words_sit_inside_the_header_padding() {
-  let (cells, words) = cells_of(
-    MarkdownProps::new("| left | middle | right |\n|:--|:-:|--:|\n| a | b | c |"),
-    Part::Header,
+  assert_cells(
+    cells_of(
+      MarkdownProps::new("| left | middle | right |\n|:--|:-:|--:|\n| a | b | c |"),
+      Part::Header,
+    ),
+    &[TextAlign::Left, TextAlign::Center, TextAlign::Right],
   );
-  assert_eq!(
-    (cells.len(), words.len()),
-    (3, 3),
-    "every header cell, each with its words"
-  );
-  for ((cell, words), align) in cells
-    .iter()
-    .zip(&words)
-    .zip([TextAlign::Left, TextAlign::Center, TextAlign::Right])
-  {
-    assert_insets(*cell, words.edges, [8.0, 4.0, 8.0, 4.0]);
-    assert!(words.align == align, "the column keeps its alignment");
-  }
 }
 
 #[test]
 fn markdown_short_table_cell_centers_its_words_in_a_taller_row() {
   const WRAPPING: &str = "two two two two two two two two two two two two two two two two two two two two";
-  let (cells, words) = body_cells(&format!("| a | b |\n|---|---|\n| one | {WRAPPING} |"));
-  let (short, words) = (cells[0], words[0].edges);
-  let (above, below) = (words[1] - short[1], short[3] - words[3]);
+  let cells = body_cells(&format!("| a | b |\n|---|---|\n| one | {WRAPPING} |"));
+  let short = cells[0];
+  let (above, below) = (short.words[1] - short.edges[1], short.edges[3] - short.words[3]);
   assert!(above > 4.0 + 5.0, "the words sit lower than the 4 px padding: {above}");
   assert!((above - below).abs() < 0.01, "centered: {above} above, {below} below");
 }
@@ -209,15 +209,12 @@ const RING: &str = "#ff00ff";
 fn markdown_table_cell_does_not_clip_a_link_focus_ring() {
   let theme = ThemeMarkdown {
     link_focus_ring: Some(MarkdownFocusRing::new(2.0, Color::from_hex(RING)).offset(1.0)),
-    table_cell_box: MarkdownBlockStyle {
-      padding: None,
-      ..MarkdownBlockStyle::new()
-    },
     ..ThemeMarkdown::default()
   };
   let (mut app, mut tree) = mount(
     MarkdownProps::new("| a | b |\n|---|---|\n| x | [Docs](/docs) |")
       .theme(theme)
+      .part_style(RichTextEditorPart::TableCell, |s| s.padding_x(0.0).padding_y(0.0))
       .width(400.0),
   );
   tree.key_down("Tab".into(), "Tab".into(), false, false, false);

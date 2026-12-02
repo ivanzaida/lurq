@@ -17,6 +17,10 @@ use crate::{
   node::node_kind::TextInputState,
 };
 
+/// How wide a space of a sentence is, in ems of its type: what the room beside a box makes up to the theme's gap
+/// (as a document's paragraph counted it).
+const SPACE_EM: f32 = if cfg!(target_vendor = "apple") { 0.205 } else { 0.27 };
+
 impl LayoutEngine {
   /// What a styled input draws: its text (with a composition in progress),
   /// a style per span, and a format per paragraph where it has kinds of
@@ -27,14 +31,13 @@ impl LayoutEngine {
   /// a box of the size `sizes` gives for it, in the order of the text: one
   /// with no size yet is a square of its line.
   ///
-  /// `link_states` says of each child node of the input whether it is under the pointer and whether it shows the
-  /// keyboard's focus: a link that is a node is drawn in the color of its state.
+  /// A link is laid out as it is at rest: the look of its state is painted over that
+  /// ([`LayoutEngine::input_link_ink`]).
   pub(super) fn styled_input_styles(
     &self,
     state: &TextInputState,
     base: &TextStyle,
     sizes: &[Option<Size>],
-    link_states: &[(bool, bool)],
   ) -> Option<(Arc<str>, Vec<TokenStyle>, Vec<ParagraphFormat>)> {
     let objects = state.shown_objects().unwrap_or_default();
     let own_marks = state.text_marks();
@@ -62,7 +65,9 @@ impl LayoutEngine {
         .iter()
         .find(|(link, _)| link.start <= range.start && range.start < link.end)
         .map(|(_, look)| *look);
-      let mut resolved = match look {
+      // What the underline has of its own, where the link's style says it.
+      let mut under = None;
+      let resolved = match look {
         // A link in a look of its own is drawn over what its other marks make of the paragraph's type, in
         // place of the theme's mark of a link; one shown as text is its other marks alone.
         Some(look) if look.as_text || look.style.is_some() => {
@@ -70,49 +75,97 @@ impl LayoutEngine {
           plain.link = None;
           let mut resolved = marks.resolve(&plain, base, &palette);
           if let Some(style) = &look.style {
-            // An input draws its lines itself, in the text's color: the style's own are told to it.
-            let (under, through) = (resolved.text.underline.take(), resolved.text.strikethrough.take());
+            // An input draws its lines itself: the style's own are told to it, the underline with its look.
+            let (kept, through) = (resolved.text.underline.take(), resolved.text.strikethrough.take());
             resolved.text = style.resolve(&palette).apply(&resolved.text);
-            resolved.underline |= resolved.text.underline.take().is_some();
+            under = resolved.text.underline.take();
+            resolved.underline |= under.is_some();
             resolved.strikethrough |= resolved.text.strikethrough.take().is_some();
-            (resolved.text.underline, resolved.text.strikethrough) = (under, through);
+            (resolved.text.underline, resolved.text.strikethrough) = (kept, through);
           }
           resolved
         }
         _ => marks.resolve(&span.style, base, &palette),
       };
-      // The color of the link's state, the focus over the pointer.
-      if let Some(look) = look
-        && let Some((hovered, focused)) = look.child.and_then(|child| link_states.get(child))
+      // The box of code, of a key or of a tag stands the theme's gap from a word a space parts it from: the
+      // space stays the sentence's, and the box's room makes up what it lacks. Between two boxes a space apart
+      // only the first one's room is wider.
+      let mut chip = TokenChip {
+        height: resolved.height,
+        border: resolved.border,
+        ..TokenChip::default()
+      };
+      let mut padding = resolved.padding;
+      if let Some(gap) = marks.box_gap
+        && span.style.code
+        && resolved.fill.is_some()
+        && resolved.padding > 0.0
       {
-        let color = [(*focused, &look.focused), (*hovered, &look.hovered)]
-          .into_iter()
-          .find_map(|(on, color)| color.as_ref().filter(|_| on)?.resolve(&palette));
-        if let Some(color) = color {
-          resolved.text.color = color;
-        }
+        let extra = (gap - SPACE_EM * base.font_size).max(0.0);
+        let boxed_before = spans
+          .iter()
+          .any(|other| other.style.code && other.range.end + 1 == range.start);
+        let before = text.get(..range.start).is_some_and(|before| before.ends_with(' ')) && !boxed_before;
+        let after = text.get(range.end..).is_some_and(|after| after.starts_with(' '));
+        let margin = (if before { extra } else { 0.0 }, if after { extra } else { 0.0 });
+        padding = resolved.padding + margin.0;
+        chip.padding_end = Some(resolved.padding + margin.1);
+        chip.margin = margin;
       }
       TokenStyle {
         range,
         text: resolved.text,
-        padding: resolved.padding,
+        padding,
         fill: resolved.fill,
         lines: TextLines {
           underline: resolved.underline,
           strikethrough: resolved.strikethrough,
+          under,
+        },
+        chip,
+      }
+    };
+    // What a document shows after a link's words, each run in its style over the type of its paragraph.
+    let run = |range: &Range<usize>, style: &crate::app::theme::MarkdownInlineStyle, base: &TextStyle| {
+      let mut shown = style.resolve(&palette).apply(base);
+      let (under, through) = (shown.underline.take(), shown.strikethrough.take());
+      TokenStyle {
+        range: range.clone(),
+        text: shown,
+        padding: 0.0,
+        fill: None,
+        lines: TextLines {
+          underline: under.is_some(),
+          strikethrough: through.is_some(),
+          under,
         },
         chip: TokenChip::default(),
       }
     };
+    let runs: Vec<&(Range<usize>, crate::app::theme::MarkdownInlineStyle)> = looks
+      .iter()
+      .flat_map(|look| look.runs.iter())
+      .filter(|(range, _)| range.start < range.end && text.get(range.clone()).is_some())
+      .collect();
     let Some((kinds, looks)) = state.paragraph_display().filter(|_| kinds_drawn) else {
-      let styles = spans.iter().map(|span| token(span.range.clone(), span, base)).collect();
+      let mut styles: Vec<TokenStyle> = spans.iter().map(|span| token(span.range.clone(), span, base)).collect();
+      if !runs.is_empty() {
+        styles.extend(runs.iter().map(|(range, style)| run(range, style, base)));
+        styles.sort_by_key(|style| style.range.start);
+      }
       return Some((text, with_objects(styles, &objects, sizes, |_| base), Vec::new()));
     };
     let ranges = paragraph_ranges(&text);
     // The runs drawn as blocks of their own, where they are still what the input was built with.
     let blocks = state.blocks();
     let blocks: Vec<&InputBlock> = blocks.iter().filter(|block| block.holds(&kinds)).collect();
-    let formats = self.paragraph_formats(&kinds, &looks, base, ranges.len(), &blocks, state.folds_details());
+    let mut formats = self.paragraph_formats(&kinds, &looks, base, ranges.len(), &blocks, state.folds_details());
+    // A node stands over the box a paragraph draws before its text, where the input was given one.
+    for (paragraph, child) in state.marker_children().iter() {
+      if let Some(format) = formats.get_mut(*paragraph) {
+        format.marker_child = Some(*child);
+      }
+    }
     // A mark is drawn over the type of the paragraph it is in: a span that runs over several is cut at each.
     let mut styles = Vec::with_capacity(spans.len());
     for span in spans.iter() {
@@ -127,6 +180,14 @@ impl LayoutEngine {
           styles.push(token(start..end, span, &formats[index].base));
         }
       }
+    }
+    if !runs.is_empty() {
+      styles.extend(
+        runs
+          .iter()
+          .map(|(range, style)| run(range, style, &formats[paragraph_of(&ranges, range.start)].base)),
+      );
+      styles.sort_by_key(|style| style.range.start);
     }
     // The colors of a block's tokens, over the type of the line each is in, while the block's text is the one
     // they were found in. A mark's own style stands over a token's color.
@@ -171,7 +232,15 @@ impl LayoutEngine {
       styles.sort_by_key(|style| style.range.start);
     }
     // A box stands in the type of the paragraph it is in.
-    let styles = with_objects(styles, &objects, sizes, |at| &formats[paragraph_of(&ranges, at)].base);
+    let fits = state.document_fits();
+    let mut styles = with_objects(styles, &objects, sizes, |at| &formats[paragraph_of(&ranges, at)].base);
+    // In a document as wide as its text a block of code is as wide as its own lines when the width is found,
+    // and then as wide as the document is.
+    if fits {
+      for style in &mut styles {
+        style.chip.stretches = std::mem::take(&mut style.chip.fills);
+      }
+    }
     Some((text, styles, formats))
   }
 
@@ -469,6 +538,9 @@ impl LayoutEngine {
           hidden,
           frames,
           fill_flat: (false, false),
+          rule_under: None,
+          rule_over: None,
+          marker_child: None,
           cell: Some(CellFormat {
             column: usize::from(column),
             columns,
@@ -623,6 +695,14 @@ impl LayoutEngine {
           },
           _ => ParagraphMark::None,
         },
+        ParagraphMarker::Mark { gap, color: ink } => match leaf {
+          ParagraphKind::Footnote { label } => ParagraphMark::Text {
+            text: label.into(),
+            gap: finite(*gap),
+            color: color(ink),
+          },
+          _ => ParagraphMark::None,
+        },
       };
       // What a box draws is the box's: a summary and a footnote's first paragraph keep their own fill alone.
       let head = placed.starts_block();
@@ -679,6 +759,7 @@ impl LayoutEngine {
           .get(index + 1)
           .is_some_and(|next| next.is_line() || next.placed().goes_on(Some(&placed), path.len() - 1));
       formats.push(ParagraphFormat {
+        marker_child: None,
         header: slotted.or(header),
         header_slot: slot.map(|(_, child)| child),
         footer: block.and_then(|block| block.footer.filter(|_| index == block.last_shown())),
@@ -686,6 +767,29 @@ impl LayoutEngine {
         cell: None,
         frames,
         fill_flat: (false, open_under),
+        rule_under: look
+          .rule_under
+          .as_ref()
+          .filter(|_| !plain)
+          .and_then(|(thickness, line)| Some((finite(*thickness), line.resolve(&palette)?))),
+        // The line over the footnotes a document shows at its end: over the first of them, which is numbered 1.
+        rule_over: looks
+          .footnotes_rule
+          .as_ref()
+          .filter(|_| {
+            // A footnote's first paragraph stands in the footnote it starts, and in nothing else here.
+            path.len() <= 1
+              && path.iter().all(|block| matches!(block, Container::Footnote(_)))
+              && matches!(leaf, ParagraphKind::Footnote { label } if label == "1.")
+          })
+          .and_then(|(thickness, line, width, room)| {
+            Some((
+              finite(*thickness),
+              line.resolve(&palette)?,
+              finite(*width),
+              finite(*room),
+            ))
+          }),
         marker_text: look.marker_text(&text),
         base: text,
         indent: if plain || matches!(leaf, ParagraphKind::Footnote { .. }) {
@@ -735,7 +839,11 @@ fn with_objects<'a>(
       chip: TokenChip {
         atomic: true,
         object: Some((size.width, size.height)),
-        block: object.kind == crate::components::InlineObjectKind::Markdown,
+        block: object.kind != crate::components::InlineObjectKind::Picture,
+        fills: matches!(
+          object.kind,
+          crate::components::InlineObjectKind::Code | crate::components::InlineObjectKind::View
+        ),
         ..TokenChip::default()
       },
     }

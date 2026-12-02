@@ -1,7 +1,6 @@
 use std::{
-  cell::{Cell, RefCell},
   collections::{HashMap, HashSet},
-  sync::{Arc, Mutex},
+  sync::Arc,
 };
 
 use crate::{
@@ -10,35 +9,24 @@ use crate::{
     ctx::Ctx,
     theme::{MarkdownBlockStyle, Theme, ThemeMarkdown},
   },
-  components::{Column, Rect, Row, Text},
+  components::Column,
   core::{Memo, Signal},
-  layout::{
-    Alignment,
-    layout_kind::Justify,
-    text_style::{TextAlign, TextStyle},
-  },
-  markdown::{
-    MarkdownBlock, MarkdownCodeBlockKind, MarkdownDocument, MarkdownHeadingLevel, MarkdownInline, MarkdownListItem,
-    MarkdownTableAlignment, MarkdownTableRow, markdown_html_text, markdown_inline_rich_text,
-  },
-  node::{Element, Node, TextColor, dimension::Dimension, node_kind::NodeKind, text_highlight::TextHighlight},
-  ui::{
-    Blockquote, BlockquotePart, BlockquoteState, Case, CodeBlock, InlineCode, InlineCodePart, Kbd, KbdPart, Length,
-  },
+  layout::text_style::TextStyle,
+  markdown::{MarkdownBlock, MarkdownDocument, MarkdownInline},
+  node::{Element, Node, dimension::Dimension, node_kind::NodeKind, text_highlight::TextHighlight},
+  ui::CodeBlock,
 };
 
-mod bidi_paragraphs;
-mod blocks;
-mod document_text;
-mod link_block;
+mod document;
 mod links;
 mod list_view;
 mod mounted_code;
-mod paragraph;
+mod presented;
+mod reading;
 mod sizing;
 mod tooltip;
 
-use document_text::DocumentText;
+pub(crate) use links::{MarkdownJump, MarkdownLinkActivator, MarkdownLinkCallback, MarkdownLinkPresenter};
 pub use links::{MarkdownLink, MarkdownLinkPresentation, MarkdownRun};
 pub use list_view::MarkdownList;
 
@@ -61,13 +49,11 @@ impl MarkdownCode<'_> {
   }
 }
 use list_view::MarkdownListView;
-use paragraph::{
-  FlowItem, LinkSession, MarkdownJump, MarkdownLinkActivator, MarkdownLinkCallback, MarkdownLinkPresenter, Paragraph,
-};
 
 /// What a task's change tells the app: the task's index among the document's tasks, and whether it is checked now.
 pub(super) type TaskCallback = Arc<dyn Fn(usize, bool) + Send + Sync>;
-use sizing::{BlockWidth, FILL_WIDTH};
+pub(crate) use reading::{PictureDrawer, ReadState, ReadWith, Shown};
+use sizing::FILL_WIDTH;
 pub(crate) use tooltip::{LinkTooltip, LinkTooltips, LinkTooltipsProps, TooltipHover, TooltipKey};
 
 #[derive(Clone)]
@@ -87,10 +73,19 @@ pub struct MarkdownProps {
   on_task_change: Option<TaskCallback>,
   code_block: Option<MarkdownCodeBlocks>,
   wiki_title: Option<WikiTitle>,
+  /// The states of the `RichTextEditor` recipe the document is drawn in.
+  states: Vec<crate::ui::Name>,
+  /// The rules laid over that recipe for this document.
+  rules: Option<Arc<crate::ui::Recipe>>,
+  /// What draws a picture in place of lurq's own: a rich text editor's, for the document it shows.
+  picture: Option<PictureDrawer>,
+  /// The controller of the text of the editor that shows the document: it is bound to the document's input, so
+  /// that it says where a byte of the text stands, and its element is the document's.
+  reader: Option<crate::components::TextInputController>,
 }
 
 /// What gives a wiki link's target its title, where the document reads wiki links.
-type WikiTitle = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+pub(crate) type WikiTitle = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 impl PartialEq for MarkdownProps {
   fn eq(&self, other: &Self) -> bool {
@@ -108,6 +103,9 @@ impl PartialEq for MarkdownProps {
       && same_callback(&self.on_task_change, &other.on_task_change)
       && same_callback(&self.code_block, &other.code_block)
       && same_callback(&self.wiki_title, &other.wiki_title)
+      && self.states == other.states
+      && same_callback(&self.rules, &other.rules)
+      && same_callback(&self.picture, &other.picture)
       && self.highlights == other.highlights
   }
 }
@@ -130,7 +128,58 @@ impl MarkdownProps {
       on_task_change: None,
       code_block: None,
       wiki_title: None,
+      states: Vec::new(),
+      rules: None,
+      picture: None,
+      reader: None,
     }
+  }
+
+  /// Puts the document in a state the theme's `RichTextEditor` recipe names, or takes it out. A document is
+  /// drawn from the parts of that recipe, as an editor that is read only is: one in the same states looks the
+  /// same.
+  ///
+  /// ```
+  /// use lurq::components::MarkdownProps;
+  ///
+  /// // The app's theme gives a brief its own headings and gaps: `recipe.state("brief", Heading1, ..)`.
+  /// let brief = MarkdownProps::new("# Brief\n\nWhat is to be built.").state("brief", true);
+  /// ```
+  pub fn state(mut self, state: impl Into<crate::ui::Name>, on: bool) -> Self {
+    let state = state.into();
+    self.states.retain(|held| *held != state);
+    if on {
+      self.states.push(state);
+    }
+    self
+  }
+
+  /// Styles one part of the `RichTextEditor` recipe for this document, over what the theme gives it
+  /// ([`RichTextEditorPart`](crate::ui::RichTextEditorPart)): a heading, a list, a quote, a table.
+  ///
+  /// ```
+  /// use lurq::{components::MarkdownProps, ui::RichTextEditorPart};
+  ///
+  /// let notes = MarkdownProps::new("- one\n- two").part_style(RichTextEditorPart::Bullet, |s| s.gap(6.0));
+  /// ```
+  ///
+  /// Props built with it compare unequal to those built before, and render the document again: keep the rules
+  /// ([`Self::rules`]) where the document is rendered often.
+  pub fn part_style(
+    mut self,
+    part: impl Into<crate::ui::Name>,
+    style: impl FnOnce(crate::ui::PartStyle) -> crate::ui::PartStyle,
+  ) -> Self {
+    let rules = self.rules.take().map(|rules| (*rules).clone()).unwrap_or_default();
+    self.rules = Some(Arc::new(rules.base(part, style)));
+    self
+  }
+
+  /// Lays rules over the theme's `RichTextEditor` recipe for this document. Kept by the app and given again, they
+  /// render nothing again.
+  pub fn rules(mut self, rules: Arc<crate::ui::Recipe>) -> Self {
+    self.rules = Some(rules);
+    self
   }
 
   /// Reads `[[target]]` and `[[target|words]]` as wiki links: links to `target`, which show their words, or where
@@ -159,7 +208,7 @@ impl MarkdownProps {
   }
 
   /// Turns the wiki links of `document` into links, titled by the app's resolver.
-  fn titled(&self, document: &mut MarkdownDocument) {
+  pub(crate) fn titled(&self, document: &mut MarkdownDocument) {
     if let Some(title) = &self.wiki_title
       && document.has_wiki_links()
     {
@@ -214,6 +263,12 @@ impl MarkdownProps {
     self
   }
 
+  /// A Markdown theme of this document's own, for what the `RichTextEditor` recipe has no part for: a link's
+  /// looks under the pointer and with the focus, its ring and its tooltip, a key, a tag, a footnote's number, a
+  /// picture's place and its caption. Everything else of a document's look is that recipe's
+  /// ([`Self::state`], [`Self::part_style`]), which an editor is drawn from too: what this theme says of headings,
+  /// lists, quotes, tables, notes and the room between blocks is not read.
+  #[deprecated(note = "a document is drawn from the `RichTextEditor` recipe: use `state`, `part_style` or `rules`")]
   pub fn theme(mut self, theme: ThemeMarkdown) -> Self {
     self.theme = Some(theme);
     self
@@ -255,49 +310,98 @@ impl MarkdownProps {
   /// The document built in `theme` with nothing kept, and its rendered text.
   fn still(&self, ui: &Theme) -> (Element, String) {
     let document = self.read(&self.source);
+    let (element, text) = self.still_of(&document, ui, None);
+    (self.framed(element), text)
+  }
+
+  /// `document` built in `theme` with nothing kept, in no root of its own, and its rendered text. `recipe` is
+  /// the `RichTextEditor` recipe as an editor that shows the document resolved it.
+  fn still_of(
+    &self,
+    document: &MarkdownDocument,
+    ui: &Theme,
+    recipe: Option<crate::ui::ResolvedRecipe>,
+  ) -> (Element, String) {
     let theme = self
       .theme
       .clone()
       .unwrap_or_else(|| ui.markdown().clone())
       .resolve(&ui.palette());
-    let links = LinkSession::new(
-      self.link_presentation.clone(),
-      None,
-      None,
-      #[cfg(feature = "router")]
-      None,
-      TooltipHover::new(crate::app::ctx::Timeout::detached),
-    );
-    let (code_fill, kbd_fill) = mark_fills(ui);
-    let links = links.with_fills(code_fill, kbd_fill).with_tag_fill(tag_fill(ui));
-    links.set_footnotes(footnote_numbers(&document));
-    let text = DocumentText::new(&self.highlights);
-    let render_ctx = MarkdownRenderContext {
-      width: BlockWidth::new(self.fit_content),
-      links: &links,
-      list_view: self.list_view.as_ref(),
-      code_blocks: Cell::new(0),
-      text: &text,
-      ui: ui.clone(),
-      depth: Cell::new(0),
-      tasks: Cell::new(0),
-      on_task_change: self.on_task_change.as_ref(),
-      details: Cell::new(0),
-      details_turned: Vec::new(),
-      turn_details: None,
-      mount: None,
-      selectable: self.selectable,
-      code_block: self.code_block.as_ref(),
+    let follow = document::Follow {
+      activate: self.on_link_activate.clone(),
+      aside: self.on_link_open_aside.clone(),
+      select: Some(self.follows(
+        #[cfg(feature = "router")]
+        None,
+        None,
+      )),
+      tooltips: None,
+      turn: None,
+      jumps: false,
     };
-    let style = document_style(&self.style, ui);
-    let mut element: Element = render_document(&document, &style, &theme, &render_ctx).into();
+    let drawn = document::draw(
+      self,
+      document,
+      ui,
+      &theme,
+      &document::Held::new(),
+      follow,
+      None,
+      None,
+      &[],
+      recipe,
+    );
+    let _ = drawn.landed;
+    (drawn.element, drawn.text)
+  }
+
+  /// The document's root: a column the input stands in, as wide as the props say.
+  fn framed(&self, input: Element) -> Element {
+    let mut root = Column::new().overflow_visible().child(input);
+    if self.fit_content {
+      root = root.width(Dimension::Auto).max_width(FILL_WIDTH);
+    }
+    let mut element: Element = root.into();
     if let Some(width) = self.width {
       element = element.map_node(|node| node.width(width));
     }
-    if self.selectable {
-      element.node.selectable_recursive(true);
-    }
-    (element, text.into_text())
+    element
+  }
+
+  /// What a plain press on a link and Enter do: a reference to a footnote goes to the footnote, in the
+  /// document; any other link is told to `on_link_select`, and without it and without `on_link_activate` a link
+  /// to a path of the app navigates the router, where there is one.
+  fn follows(
+    &self,
+    #[cfg(feature = "router")] navigator: Option<crate::router::Navigator>,
+    jump: Option<MarkdownJump>,
+  ) -> Arc<dyn Fn(&MarkdownLink) + Send + Sync> {
+    let select = self.on_link_select.clone();
+    #[cfg(feature = "router")]
+    let activates = self.on_link_activate.is_some();
+    Arc::new(move |link: &MarkdownLink| {
+      if link
+        .destination()
+        .starts_with(crate::components::styled_text::FOOTNOTE_LINK)
+        || link.destination().starts_with(document::REFERENCE_LINK)
+      {
+        if let Some(jump) = &jump {
+          jump(link.destination());
+        }
+        return;
+      }
+      if let Some(select) = &select {
+        select(link);
+        return;
+      }
+      #[cfg(feature = "router")]
+      if !activates
+        && let Some(navigator) = &navigator
+        && links::is_router_link(link.destination())
+      {
+        navigator.push(link.destination().to_owned());
+      }
+    })
   }
 
   pub fn selectable(mut self, selectable: bool) -> Self {
@@ -466,41 +570,8 @@ pub struct Markdown {
   /// Whether the document reads wiki links.
   wiki: Signal<bool>,
   document: Memo<MarkdownDocument>,
-  hover: TooltipHover,
-  /// The `<details>` a person turned from how they began, by ordinal.
-  details: Signal<Vec<usize>>,
-  /// A jump asked for (a footnote, the way back from one): the anchor, and the render that takes it.
-  pending_jump: Arc<Mutex<Option<String>>>,
-  jumps: Signal<u64>,
-}
-
-struct MarkdownRenderContext<'a> {
-  width: BlockWidth,
-  links: &'a LinkSession,
-  list_view: Option<&'a MarkdownListView>,
-  /// How many code blocks this render has drawn: the next one's ordinal.
-  code_blocks: Cell<usize>,
-  /// The rendered text so far, and the highlights its leaves take.
-  text: &'a DocumentText<'a>,
-  /// The theme the system's parts in the document are built in: a task's box, an admonition.
-  ui: Theme,
-  /// How many lists deep the block being drawn is.
-  depth: Cell<usize>,
-  /// How many tasks this render has drawn: the next one's index.
-  tasks: Cell<usize>,
-  on_task_change: Option<&'a TaskCallback>,
-  /// How many `<details>` this render has drawn: the next one's ordinal.
-  details: Cell<usize>,
-  /// The `<details>` a person turned from how they began.
-  details_turned: Vec<usize>,
-  turn_details: Option<Signal<Vec<usize>>>,
-  /// What a mounted document mounts its code blocks with, each on its own (see `mounted_code`); none for a
-  /// document built once, which builds them in place.
-  mount: Option<&'a dyn mounted_code::MountCode>,
-  /// The document's words are selectable: what a code block mounted on its own makes of its own.
-  selectable: bool,
-  /// What gives its code blocks what a code block has.
-  code_block: Option<&'a MarkdownCodeBlocks>,
+  /// What the document keeps while it is on the screen.
+  state: ReadState,
 }
 
 impl Markdown {
@@ -520,15 +591,11 @@ impl Component for Markdown {
       let options = crate::markdown::MarkdownOptions::new().wiki_links(memo_wiki.get());
       crate::markdown::parse_markdown_with(&memo_source.get(), options)
     });
-    let hover = TooltipHover::new(|fire| ctx.create_timeout(std::time::Duration::ZERO, fire));
     Self {
       source,
       wiki,
       document,
-      hover,
-      details: ctx.signal(Vec::new()),
-      pending_jump: Arc::new(Mutex::new(None)),
-      jumps: ctx.signal(0),
+      state: ReadState::new(ctx),
     }
   }
 
@@ -540,119 +607,23 @@ impl Component for Markdown {
     if self.wiki.get_untracked() != props.wiki_title.is_some() {
       self.wiki.set(props.wiki_title.is_some());
     }
-    let ui = ctx.theme().clone();
-    // The document's colors are the palette's roles: drawn in the theme it is in.
-    let theme = props
-      .theme
-      .clone()
-      .unwrap_or_else(|| ui.markdown().clone())
-      .resolve(&ui.palette());
-    self.hover.set_delay(theme.link_tooltip_delay);
     let mut document = self.document.get();
     // The titles are the app's as it renders: a page renamed is shown by its new title.
     props.titled(&mut document);
-    // A jump to a footnote or back: the render it asks for scrolls to the anchor.
-    let _ = self.jumps.get();
-    let jump: MarkdownJump = {
-      let (pending, jumps) = (self.pending_jump.clone(), self.jumps.clone());
-      Arc::new(move |target: &str| {
-        *pending.lock().unwrap() = Some(target.to_owned());
-        jumps.update(|count| *count += 1);
-      })
-    };
-    let (code_fill, kbd_fill) = mark_fills(&ui);
-    let links = LinkSession::new(
-      props.link_presentation.clone(),
-      props.on_link_select.clone(),
-      props.on_link_activate.clone(),
-      #[cfg(feature = "router")]
-      ctx.use_context::<crate::router::Navigator>(),
-      self.hover.clone(),
-    )
-    .with_jump(jump)
-    .with_open_aside(props.on_link_open_aside.clone())
-    .with_fills(code_fill, kbd_fill)
-    .with_tag_fill(tag_fill(&ui));
-    links.set_footnotes(footnote_numbers(&document));
-    let text = DocumentText::new(&props.highlights);
-    // A style that keeps the default text color names none: the document is drawn in the theme's foreground.
-    let base_style = document_style(&props.style, &ui);
-    let mut root = {
-      let mount = RefCell::new(&mut *ctx);
-      let render_ctx = MarkdownRenderContext {
-        width: BlockWidth::new(props.fit_content),
-        links: &links,
-        list_view: props.list_view.as_ref(),
-        code_blocks: Cell::new(0),
-        text: &text,
-        ui: ui.clone(),
-        depth: Cell::new(0),
-        tasks: Cell::new(0),
-        on_task_change: props.on_task_change.as_ref(),
-        details: Cell::new(0),
-        details_turned: self.details.get(),
-        turn_details: Some(self.details.clone()),
-        mount: Some(&mount),
-        selectable: props.selectable,
-        code_block: props.code_block.as_ref(),
-      };
-      render_document(&document, &base_style, &theme, &render_ctx)
-    };
-    let target = self.pending_jump.lock().unwrap().take();
-    if let Some(anchor) = target.and_then(|target| links.anchor_of(&target)) {
-      ctx.scroll_into_view(&anchor);
+    let read = self.state.draw(ctx, &props, &document, None);
+    let mut root = Column::new().overflow_visible().child(read.element);
+    if props.fit_content {
+      root = root.width(Dimension::Auto).max_width(FILL_WIDTH);
     }
-    let tooltips = links.take_tooltips();
-    if !tooltips.is_empty() {
-      root = root.child(ctx.mount::<LinkTooltips>(LinkTooltipsProps {
-        tooltips: tooltips.into(),
-        shown: self.hover.shown(),
-        style: base_style,
-        text: theme.link_tooltip.clone(),
-        panel: theme.link_tooltip_box.clone(),
-      }));
+    if let Some(tooltips) = read.tooltips {
+      root = root.child(tooltips);
     }
     let mut element: Element = root.into();
-
     if let Some(width) = props.width {
       element = element.map_node(|node| node.width(width));
     }
-    if props.selectable {
-      element.node.selectable_recursive(true);
-    }
     element
   }
-}
-
-/// The document's own containers (the document, flows, lists, quotes,
-/// footnotes) let what their blocks draw past them show, as CSS blocks do: a
-/// link's focus ring reaches outside its words. Code blocks and tables keep
-/// clipping to their boxes.
-fn render_document(
-  document: &MarkdownDocument,
-  base_style: &TextStyle,
-  theme: &ThemeMarkdown,
-  render_ctx: &MarkdownRenderContext<'_>,
-) -> Column {
-  let mut root = render_ctx
-    .width
-    .blocks(Column::new().overflow_visible().spacing(theme.document_spacing));
-  let mut footnotes = Vec::new();
-  for block in &document.blocks {
-    // A footnote the text refers to goes to the end, by its number.
-    if let MarkdownBlock::FootnoteDefinition { label, blocks } = block
-      && let Some(number) = render_ctx.links.footnote_number(label)
-    {
-      footnotes.push((number, label.as_str(), blocks.as_slice()));
-      continue;
-    }
-    root = root.child(render_block(block, base_style, theme, render_ctx));
-  }
-  if !footnotes.is_empty() {
-    footnotes.sort_by_key(|(number, ..)| *number);
-    root = root.child(blocks::render_footnotes(&footnotes, base_style, theme, render_ctx));
-  }
-  root
 }
 
 /// The number of each footnote the text refers to, by label: in the order
@@ -716,558 +687,12 @@ fn footnote_numbers(document: &MarkdownDocument) -> HashMap<String, usize> {
     .collect()
 }
 
-/// The fills behind code and keys in a sentence: `ui::InlineCode`'s box and
-/// `ui::Kbd`'s, as the theme draws them. A fill's vertical padding is the
-/// part's; the paragraph sets it to the height of the part's box.
-fn mark_fills(ui: &Theme) -> (Option<TextHighlight>, Option<TextHighlight>) {
-  let code = ui.resolve::<InlineCode>(&Case::new(), None).part(InlineCodePart::Root);
-  let key = ui.resolve::<Kbd>(&Case::new(), None).part(KbdPart::Key);
-  let code_fill = crate::ui::fill_of(&code, 0..0);
-  // A key's box is as high as the part says: its padding is that height.
-  let key_height = match key.rest().height.and_then(|height| height.resolve(ui)) {
-    Some(Dimension::Px(px)) => px,
-    _ => 20.0,
-  };
-  let kbd_fill = crate::ui::fill_of(&key, 0..0).map(|fill| {
-    let across = fill.padding.0;
-    fill.padding(across, key_height)
-  });
-  let _ = Length::Fill;
-  (code_fill, kbd_fill)
-}
-
-/// The fill behind a tag in a sentence: a secondary `ui::Badge`'s box, as high as its part says.
-fn tag_fill(ui: &Theme) -> Option<TextHighlight> {
-  let badge = ui
-    .resolve::<crate::ui::Badge>(&Case::new().variant(crate::ui::BadgeVariant::Secondary), None)
-    .part(crate::ui::BadgePart::Root);
-  let height = match badge.rest().height.and_then(|height| height.resolve(ui)) {
-    Some(Dimension::Px(px)) => px,
-    _ => 22.0,
-  };
-  crate::ui::fill_of(&badge, 0..0).map(|fill| {
-    let across = fill.padding.0;
-    fill.padding(across, height)
-  })
-}
-
-fn render_block(
-  block: &MarkdownBlock,
-  base_style: &TextStyle,
-  theme: &ThemeMarkdown,
-  render_ctx: &MarkdownRenderContext<'_>,
-) -> Element {
-  match block {
-    MarkdownBlock::Paragraph(inlines) => render_inline_block(inlines, base_style.clone(), theme, render_ctx),
-    MarkdownBlock::Heading { level, children } => {
-      let heading = render_inline_block(
-        children,
-        heading_style(theme, *level, base_style, &render_ctx.ui),
-        theme,
-        render_ctx,
-      );
-      // A heading of the second level has a line under it.
-      match (level, theme.heading_2_rule.clone()) {
-        (MarkdownHeadingLevel::H2, Some(line)) => render_ctx
-          .width
-          .blocks(Column::new().overflow_visible().padding_top(8.0).padding_bottom(6.0))
-          .border_bottom(crate::node::border::Border::inside(1.0, line))
-          .child(heading)
-          .into(),
-        _ => heading,
-      }
-    }
-    MarkdownBlock::BlockQuote(blocks) => render_blockquote(blocks, base_style, theme, render_ctx),
-    MarkdownBlock::Admonition { kind, blocks } => {
-      blocks::render_admonition(*kind, blocks, base_style, theme, render_ctx)
-    }
-    MarkdownBlock::Details { summary, open, blocks } => {
-      blocks::render_details(summary, *open, blocks, base_style, theme, render_ctx)
-    }
-    MarkdownBlock::List { ordered, start, items } => {
-      render_list(*ordered, *start, items, base_style, theme, render_ctx)
-    }
-    MarkdownBlock::Table { alignments, rows } => render_table(alignments, rows, base_style, theme, render_ctx),
-    MarkdownBlock::CodeBlock { kind, text } => render_code_block(kind, text, render_ctx),
-    MarkdownBlock::Math { text } => render_math_block(text, render_ctx),
-    MarkdownBlock::FootnoteDefinition { label, blocks } => {
-      render_footnote_definition(label, blocks, base_style, theme, render_ctx)
-    }
-    MarkdownBlock::Html(text) => render_ctx.width.leaf(render_ctx.text.leaf(Text::styled(
-      &markdown_html_text(text.trim_end_matches('\n')),
-      base_style.clone(),
-    ))),
-    MarkdownBlock::ThematicBreak => render_ctx.width.leaf(
-      Rect::new(Dimension::Auto, 1.0).background(
-        theme
-          .rule
-          .background
-          .clone()
-          .unwrap_or_else(|| theme.table_marker.apply(base_style).color.into()),
-      ),
-    ),
-  }
-}
-
-/// A paragraph, a heading or a table cell: one rich-text node, links in it.
-/// Images other than a lone one break it into a wrapping row of texts and
-/// images.
-fn render_inline_block(
-  inlines: &[MarkdownInline],
-  style: TextStyle,
-  theme: &ThemeMarkdown,
-  render_ctx: &MarkdownRenderContext<'_>,
-) -> Element {
-  if let Some(image @ MarkdownInline::Image { title, alt, .. }) = single_image(inlines) {
-    let picture = render_picture(image, &style, theme, render_ctx);
-    return blocks::render_figure(picture, Some(alt), title, &style, theme, render_ctx);
-  }
-
-  if let [MarkdownInline::Text(text)] = inlines {
-    return render_ctx.width.leaf(render_ctx.text.leaf(Text::styled(text, style)));
-  }
-
-  if has_image(inlines) {
-    return render_inline_flow(inlines, style, theme, render_ctx);
-  }
-
-  let mut paragraph = Paragraph::new(inlines, false, theme, render_ctx.links);
-  paragraph.push_inlines(inlines, &style, &mut None);
-  render_ctx
-    .width
-    .leaf(render_ctx.text.leaf(Element::from_node(paragraph.take_node())))
-}
-
-fn render_inline_flow(
-  inlines: &[MarkdownInline],
-  style: TextStyle,
-  theme: &ThemeMarkdown,
-  render_ctx: &MarkdownRenderContext<'_>,
-) -> Element {
-  let mut hard_break_segments = inlines.split(|inline| matches!(inline, MarkdownInline::HardBreak));
-  let Some(first_segment) = hard_break_segments.next() else {
-    return render_inline_flow_row(inlines, &style, theme, render_ctx);
-  };
-
-  let remaining_segments = hard_break_segments.collect::<Vec<_>>();
-  if remaining_segments.is_empty() {
-    return render_inline_flow_row(first_segment, &style, theme, render_ctx);
-  }
-
-  let mut column = render_ctx
-    .width
-    .blocks(Column::new().overflow_visible().spacing(0.0).min_width(0.0));
-  column = column.child(render_inline_flow_row(first_segment, &style, theme, render_ctx));
-  for segment in remaining_segments {
-    column = column.child(render_inline_flow_row(segment, &style, theme, render_ctx));
-  }
-  column.into()
-}
-
-/// A wrapping row of the texts between images, and the images.
-fn render_inline_flow_row(
-  inlines: &[MarkdownInline],
-  style: &TextStyle,
-  theme: &ThemeMarkdown,
-  render_ctx: &MarkdownRenderContext<'_>,
-) -> Element {
-  let mut flow = Vec::new();
-  let mut paragraph = Paragraph::new(inlines, true, theme, render_ctx.links);
-  paragraph.push_inlines(inlines, style, &mut Some(&mut flow));
-  if !paragraph.is_empty() {
-    flow.push(FlowItem::Text(Box::new(paragraph.take_node())));
-  }
-  let mut row = render_ctx.width.row(
-    Row::new()
-      .overflow_visible()
-      .wrap()
-      .spacing(0.0)
-      .align_items(Alignment::Center)
-      .min_width(0.0),
-  );
-  for item in flow {
-    row = row.child(match item {
-      FlowItem::Text(mut node) => {
-        render_ctx.text.append(&mut node);
-        Element::from_node((*node).max_width(FILL_WIDTH).min_width(0.0))
-      }
-      FlowItem::Image(image, style) => render_markdown_image(image, &style, theme),
-    });
-  }
-  row.into()
-}
-
-/// Whether an image outside any link is among `inlines`: an image in a link
-/// is part of the link's words (its alt text).
-fn has_image(inlines: &[MarkdownInline]) -> bool {
-  inlines.iter().any(|inline| match inline {
-    MarkdownInline::Image { .. } => true,
-    MarkdownInline::Emphasis(children) | MarkdownInline::Strong(children) | MarkdownInline::Strikethrough(children) => {
-      has_image(children)
-    }
-    _ => false,
-  })
-}
-
-fn single_image(inlines: &[MarkdownInline]) -> Option<&MarkdownInline> {
-  let mut image = None;
-  for inline in inlines {
-    match inline {
-      MarkdownInline::Image { .. } if image.is_none() => image = Some(inline),
-      MarkdownInline::Text(text) if text.trim().is_empty() => {}
-      MarkdownInline::SoftBreak | MarkdownInline::HardBreak => {}
-      _ => return None,
-    }
-  }
-  image
-}
-
-/// A lone image: the image where the app draws images, or else the box of its place.
-fn render_picture(
-  inline: &MarkdownInline,
-  base_style: &TextStyle,
-  theme: &ThemeMarkdown,
-  render_ctx: &MarkdownRenderContext<'_>,
-) -> Element {
-  #[cfg(all(feature = "image", feature = "http"))]
-  {
-    let _ = (base_style, theme, render_ctx);
-    render_markdown_image(inline, base_style, theme)
-  }
-  #[cfg(not(all(feature = "image", feature = "http")))]
-  {
-    let _ = inline;
-    blocks::image_place(base_style, theme, render_ctx)
-  }
-}
-
-#[allow(deprecated)]
-fn render_markdown_image(inline: &MarkdownInline, base_style: &TextStyle, theme: &ThemeMarkdown) -> Element {
-  let MarkdownInline::Image {
-    destination,
-    title: _,
-    alt,
-  } = inline
-  else {
-    return Element::from_node(Node::rich_text(markdown_inline_rich_text(
-      std::slice::from_ref(inline),
-      base_style,
-      theme,
-    )));
-  };
-  let _ = destination;
-  let _ = alt;
-
-  #[cfg(all(feature = "image", feature = "http"))]
-  {
-    crate::components::Image::from_resource(destination)
-      .max_width(FILL_WIDTH)
-      .into()
-  }
-
-  #[cfg(not(all(feature = "image", feature = "http")))]
-  {
-    let style = theme.image_caption.apply(base_style);
-    Element::from_node(Node::rich_text(markdown_inline_rich_text(alt, &style, theme)))
-  }
-}
-
-/// A quote: a `ui::Blockquote` of its blocks, their words in the quote's text
-/// (the theme's `blockquote` recipe, its `label` part), in its color where the
-/// recipe names one.
-fn render_blockquote(
-  blocks: &[MarkdownBlock],
-  base_style: &TextStyle,
-  theme: &ThemeMarkdown,
-  render_ctx: &MarkdownRenderContext<'_>,
-) -> Element {
-  let ui = &render_ctx.ui;
-  let label = ui
-    .resolve::<Blockquote>(&Case::new().state(BlockquoteState::Body, true), None)
-    .part(BlockquotePart::Label);
-  let mut style = label.rest().text.resolve(ui);
-  style.color = match label.rest().foreground {
-    Some(TextColor::Color(color)) => color,
-    Some(TextColor::Palette(role)) => ui.palette_color(role),
-    None => base_style.color,
-  };
-  let children: Vec<Element> = blocks
-    .iter()
-    .map(|block| render_block(block, &style, theme, render_ctx))
-    .collect();
-  let mut quote = Blockquote::new("").children(children).build(ui);
-  // A link's focus ring, a code block's bar, reach past the quote's room.
-  quote = quote.map_node(Node::overflow_visible);
-  for child in &mut quote.node.children {
-    let node = std::mem::take(child);
-    *child = node.overflow_visible();
-  }
-  render_ctx.width.leaf(quote)
-}
-
-fn render_list(
-  ordered: bool,
-  start: Option<u64>,
-  items: &[MarkdownListItem],
-  base_style: &TextStyle,
-  theme: &ThemeMarkdown,
-  render_ctx: &MarkdownRenderContext<'_>,
-) -> Element {
-  if let Some(list_view) = render_ctx.list_view {
-    let list = MarkdownList {
-      ordered,
-      start,
-      items,
-      style: base_style,
-      theme,
-      render_ctx,
-    };
-    // A view that declines draws nothing that stays: forget the links it
-    // drew and the code blocks it counted to decide, so the list's own are
-    // numbered as if it had not.
-    let checkpoint = render_ctx.links.checkpoint();
-    let code_blocks = render_ctx.code_blocks.get();
-    if let Some(element) = list_view(&list) {
-      return element;
-    }
-    render_ctx.links.restore(checkpoint);
-    render_ctx.code_blocks.set(code_blocks);
-  }
-  blocks::render_items(ordered, start.unwrap_or(1), items, base_style, theme, render_ctx)
-}
-
-/// A code block: a `ui::CodeBlock` of its code, named by its language, its
-/// code one text of the document's words. Its look is the theme's
-/// `code_block` recipe.
-fn render_code_block(kind: &MarkdownCodeBlockKind, text: &str, render_ctx: &MarkdownRenderContext<'_>) -> Element {
-  let ordinal = render_ctx.code_blocks.get();
-  render_ctx.code_blocks.set(ordinal + 1);
-  let code = text.trim_end_matches('\n');
-  // Mounted on its own, it is not built again while it is as it was. A list view that may decline what it built
-  // would leave a mounted block behind: under one, the block is built in place.
-  if let Some(mount) = &render_ctx.mount
-    && render_ctx.list_view.is_none()
-  {
-    let language = match kind {
-      MarkdownCodeBlockKind::Fenced {
-        language: Some(language),
-      } => Some(Arc::from(language.as_str())),
-      _ => None,
-    };
-    let props = mounted_code::MountedCodeProps {
-      code: Arc::from(code),
-      language,
-      fit: render_ctx.width == BlockWidth::Fit,
-      selectable: render_ctx.selectable,
-      highlights: render_ctx.text.append_words(code).into(),
-      blocks: render_ctx.code_block.cloned(),
-    };
-    return mount.mount_code(&code_block_key(ordinal, kind), props);
-  }
-  // The document makes its words selectable, or not, all together.
-  let mut block = CodeBlock::new(code)
-    .key(code_block_key(ordinal, kind))
-    .selectable(false);
-  if let MarkdownCodeBlockKind::Fenced {
-    language: Some(language),
-  } = kind
-  {
-    block = block.language(language);
-  }
-  if let Some(blocks) = render_ctx.code_block {
-    let language = match kind {
-      MarkdownCodeBlockKind::Fenced { language } => language.as_deref(),
-      _ => None,
-    };
-    block = blocks(block, &MarkdownCode { code, language });
-  }
-  let mut element = block.build(&render_ctx.ui);
-  if let Some(node) = code_text(&mut element.node, code) {
-    render_ctx.text.append(node);
-  }
-  if render_ctx.width == BlockWidth::Fit {
-    // Fitting, the block is as wide as its longest line, at most the document's width: its box, its bar and the
-    // room its code scrolls in are of their content's width, where the block's own fill the width they are given.
-    fit(&mut element.node, 3);
-  }
-  element
-}
-
-/// `node`, and what is in it `depth` levels down, as wide as their content, at most the width they are given.
-fn fit(node: &mut Node, depth: usize) {
-  let taken = std::mem::take(node);
-  *node = taken.width(Dimension::Auto).max_width(FILL_WIDTH);
-  if depth > 0 {
-    for child in &mut node.children {
-      fit(child, depth - 1);
-    }
-  }
-}
-
 /// The text of `code` in a code block's nodes.
 fn code_text<'n>(node: &'n mut Node, code: &str) -> Option<&'n mut Node> {
   if matches!(node.node_kind, NodeKind::RichText { .. }) && node.text_content() == Some(code) {
     return Some(node);
   }
   node.children.iter_mut().find_map(|child| code_text(child, code))
-}
-
-/// Keys a code block's box and its scroll node by the block's ordinal among
-/// the document's code blocks and its language: the key holds while the
-/// block's code streams in, token by token, and while paragraphs are added
-/// or removed around it, so a scrolled block keeps its scroll and a
-/// selection in it, and its node ids and MCP refs stay. A code block
-/// inserted above it or removed from above it shifts the ordinals, and the
-/// blocks after it take the scroll of the block that had their ordinal.
-fn code_block_key(ordinal: usize, kind: &MarkdownCodeBlockKind) -> Arc<str> {
-  match kind {
-    MarkdownCodeBlockKind::Fenced {
-      language: Some(language),
-    } => format!("markdown-code:{ordinal}:{language}").into(),
-    _ => format!("markdown-code:{ordinal}").into(),
-  }
-}
-
-fn render_math_block(text: &str, render_ctx: &MarkdownRenderContext<'_>) -> Element {
-  let kind = MarkdownCodeBlockKind::Fenced {
-    language: Some("math".to_owned()),
-  };
-  render_code_block(&kind, text, render_ctx)
-}
-
-fn render_footnote_definition(
-  label: &str,
-  blocks: &[MarkdownBlock],
-  base_style: &TextStyle,
-  theme: &ThemeMarkdown,
-  render_ctx: &MarkdownRenderContext<'_>,
-) -> Element {
-  let marker_style = theme.link.apply(base_style);
-  let mut body = render_ctx
-    .width
-    .row_body(Column::new().overflow_visible().spacing(theme.nested_block_spacing));
-  for block in blocks {
-    body = body.child(render_block(block, base_style, theme, render_ctx));
-  }
-
-  render_ctx
-    .width
-    .row(
-      Row::new()
-        .overflow_visible()
-        .spacing(theme.list_marker_gap)
-        .align_items(Alignment::Start)
-        .child(Text::styled(&format!("[^{label}]"), marker_style).width(theme.ordered_list_marker_width))
-        .child(body),
-    )
-    .into()
-}
-
-fn render_table(
-  alignments: &[MarkdownTableAlignment],
-  rows: &[MarkdownTableRow],
-  base_style: &TextStyle,
-  theme: &ThemeMarkdown,
-  render_ctx: &MarkdownRenderContext<'_>,
-) -> Element {
-  // The design's table: its rows one under another with a line between two,
-  // the header on its fill and every other body row striped, the columns of
-  // one width with a line between two.
-  let mut table = Column::new().width(FILL_WIDTH);
-  let line_color = table_line_color(theme);
-  let mut body_rows = 0;
-  for (row_index, row) in rows.iter().enumerate() {
-    let mut row_node = Row::new().align_items(Alignment::Stretch).width(FILL_WIDTH);
-    // The header's fill is its cells'; a body row's stripe is the row's.
-    let fill = if row.header {
-      None
-    } else {
-      body_rows += 1;
-      theme.table_stripe.clone().filter(|_| body_rows % 2 == 0)
-    };
-    if let Some(fill) = fill {
-      row_node = row_node.background(fill);
-    }
-    if row_index + 1 < rows.len()
-      && let Some(line) = line_color.clone()
-    {
-      row_node = row_node.border_bottom(crate::node::border::Border::inside(1.0, line));
-    }
-    let count = row.cells.len();
-    for (cell_index, cell) in row.cells.iter().enumerate() {
-      let alignment = alignments.get(cell_index).copied().unwrap_or_default();
-      let mut element = render_table_cell(row.header, cell, alignment, base_style, theme, render_ctx);
-      if cell_index + 1 < count
-        && let Some(line) = line_color.clone()
-      {
-        crate::node::NodeUpdate::border_right(&mut *element.node, crate::node::border::Border::inside(1.0, line));
-      }
-      row_node = row_node.child(element);
-    }
-    table = table.child(row_node);
-  }
-  table = apply_column_box(table, &theme.table_box, true);
-  table.into()
-}
-
-fn table_line_color(theme: &ThemeMarkdown) -> Option<crate::node::TextColor> {
-  theme
-    .table_box
-    .border_color
-    .clone()
-    .or_else(|| theme.table_box.background.clone())
-}
-
-fn render_table_cell(
-  header: bool,
-  cell: &[MarkdownInline],
-  alignment: MarkdownTableAlignment,
-  base_style: &TextStyle,
-  theme: &ThemeMarkdown,
-  render_ctx: &MarkdownRenderContext<'_>,
-) -> Element {
-  let mut style = if header {
-    theme.table_header.apply(base_style)
-  } else {
-    theme.table_cell.apply(base_style)
-  };
-  style.text_align = table_text_align(alignment);
-
-  let box_style = if header {
-    theme.table_header_box.clone()
-  } else {
-    theme.table_cell_box.clone()
-  };
-  // The words are the cell's content, not the cell (see `apply_column_box`),
-  // centered in its height as a stretched text leaf centers its words.
-  let content = Column::new()
-    .overflow_visible()
-    .align_items(table_cell_alignment(alignment))
-    .justify(Justify::Center)
-    .child(render_inline_block(cell, style, theme, render_ctx));
-  // The columns share the table's width alike, as the design's cells fill it.
-  apply_column_box(content, &box_style, true)
-    .min_width(theme.table_cell_min_width.min(40.0))
-    .flex_full(1.0, 1.0, Some(0.0))
-    .into()
-}
-
-fn table_text_align(alignment: MarkdownTableAlignment) -> TextAlign {
-  match alignment {
-    MarkdownTableAlignment::None | MarkdownTableAlignment::Left => TextAlign::Left,
-    MarkdownTableAlignment::Center => TextAlign::Center,
-    MarkdownTableAlignment::Right => TextAlign::Right,
-  }
-}
-
-/// Where a cell puts content narrower than the cell (an image, a fitting
-/// text).
-fn table_cell_alignment(alignment: MarkdownTableAlignment) -> Alignment {
-  match alignment {
-    MarkdownTableAlignment::None | MarkdownTableAlignment::Left => Alignment::Start,
-    MarkdownTableAlignment::Center => Alignment::Center,
-    MarkdownTableAlignment::Right => Alignment::End,
-  }
 }
 
 /// Gives `column` the box `style`. A Markdown box is always a container
@@ -1288,43 +713,4 @@ fn apply_column_box(mut column: Column, style: &MarkdownBlockStyle, include_bord
     column = column.rounded(radius);
   }
   column
-}
-
-/// A heading's style: the theme's type of its level (`TypographyStyle::Heading1`
-/// to `Heading6`, the sixth in capitals) in the document's color, with what
-/// the Markdown theme says of headings and of its level over it.
-fn heading_style(theme: &ThemeMarkdown, level: MarkdownHeadingLevel, base_style: &TextStyle, ui: &Theme) -> TextStyle {
-  use crate::app::theme::TypographyStyle;
-  let role = match level {
-    MarkdownHeadingLevel::H1 => TypographyStyle::Heading1,
-    MarkdownHeadingLevel::H2 => TypographyStyle::Heading2,
-    MarkdownHeadingLevel::H3 => TypographyStyle::Heading3,
-    MarkdownHeadingLevel::H4 => TypographyStyle::Heading4,
-    MarkdownHeadingLevel::H5 => TypographyStyle::Heading5,
-    MarkdownHeadingLevel::H6 => TypographyStyle::Heading6,
-  };
-  let mut scale = ui.typography_style(role);
-  scale.color = base_style.color;
-  let shared = theme.heading.apply(&scale);
-  match level {
-    MarkdownHeadingLevel::H1 => theme.heading_1.apply(&shared),
-    MarkdownHeadingLevel::H2 => theme.heading_2.apply(&shared),
-    MarkdownHeadingLevel::H3 => theme.heading_3.apply(&shared),
-    MarkdownHeadingLevel::H4 => theme.heading_4.apply(&shared),
-    MarkdownHeadingLevel::H5 => theme.heading_5.apply(&shared),
-    MarkdownHeadingLevel::H6 => theme.heading_6.apply(&shared),
-  }
-}
-
-/// The document's text: the style the app gives, or the theme's `Article`
-/// (15 on lines of 1.65) where it gives none, in the theme's foreground where
-/// it names no color.
-fn document_style(style: &TextStyle, ui: &Theme) -> TextStyle {
-  let mut style = if *style == TextStyle::default() {
-    ui.typography_style(crate::app::theme::TypographyStyle::Article)
-  } else {
-    style.clone()
-  };
-  style.color = ui.palette().text_color(&style);
-  style
 }

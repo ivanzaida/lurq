@@ -6,6 +6,9 @@ use crate::{app::glyph_engine::GlyphEngine, layout::quad::DecoratedInputLayout};
 #[path = "../../../tests/input/text_input/token_paint.rs"]
 mod tests;
 
+/// A text of more glyphs than this draws those in view alone, and keeps no commands for all of them.
+const LONG_TEXT_GLYPHS: usize = 4096;
+
 /// `ink` are colors that ranges of the layout's text are painted in, in place of its own: see
 /// `QuadContent::DecoratedInput`.
 #[allow(clippy::too_many_arguments)]
@@ -25,10 +28,21 @@ fn paint_input_glyphs(
     transformed_text_raster_scale(quad.transform)
   };
   let origin = (quad.x, quad.y);
+  let ink = ink.filter(|ink| !ink.is_empty());
+  // A long text (a document) draws the glyphs of what is seen of it: those in the band its clip shows, and
+  // a row beside it. Its glyphs are rasterized as they come into view, never all at once.
+  let seen = (clip.active && quad.transform.is_identity() && layout.glyphs.len() > LONG_TEXT_GLYPHS).then(|| {
+    let top = clip.y / scale - quad.y;
+    let beside = (layout.line_height * 4.0).max(128.0);
+    layout.glyphs_between(top - beside, top + clip.height / scale + beside)
+  });
   // The common case, an untransformed input without text shadows, reuses
   // the glyph commands of the frame before.
-  let ink = ink.filter(|ink| !ink.is_empty());
-  if ink.is_none() && quad.transform.is_identity() && layout.glyphs.iter().all(|glyph| glyph.shadow.is_none()) {
+  if seen.is_none()
+    && ink.is_none()
+    && quad.transform.is_identity()
+    && layout.glyphs.iter().all(|glyph| glyph.shadow.is_none())
+  {
     let start = out.len();
     engine.rasterize_input_glyphs(layout, origin, scale, out);
     for command in &mut out[start..] {
@@ -47,10 +61,11 @@ fn paint_input_glyphs(
       (quad.x + quad.width * 0.5) * scale,
       (quad.y + quad.height * 0.5) * scale,
     ]);
-  for glyph in &layout.glyphs {
+  for glyph in seen.unwrap_or(&layout.glyphs) {
     let start = out.len();
     engine.rasterize_input_glyph(glyph, origin, scale * raster, out);
-    let inked = ink.and_then(|ink| {
+    // A glyph of what the layout draws beside its text has the bytes of its own word, and is no part of a range.
+    let inked = ink.filter(|_| !glyph.label).and_then(|ink| {
       let at = glyph.glyph.start;
       ink
         .iter()

@@ -65,12 +65,36 @@ impl LayoutEngine {
 
   pub(super) fn input_content(
     &self,
+    node: &Node,
     state: &TextInputState,
     style: &TextStyle,
     placeholder: Option<&TextStyle>,
   ) -> QuadContent {
     if let Some(layout) = state.painted_layout() {
-      return QuadContent::DecoratedInput { layout, ink: None };
+      // The words of a link under the pointer or with the focus, and what follows them, in the colors of its
+      // state: painted, not laid out.
+      #[cfg(feature = "markdown")]
+      let ink = {
+        let ink: Vec<_> = self
+          .input_link_ink(node, state)
+          .into_iter()
+          .flat_map(|ink| {
+            [
+              ink.color.map(|color| (ink.label.clone(), color)),
+              ink.trailing_color.map(|color| (ink.trailing.clone(), color)),
+            ]
+          })
+          .flatten()
+          .filter(|(range, _)| !range.is_empty())
+          .collect();
+        (!ink.is_empty()).then(|| ink.into())
+      };
+      #[cfg(not(feature = "markdown"))]
+      let ink = {
+        let _ = node;
+        None
+      };
+      return QuadContent::DecoratedInput { layout, ink };
     }
     let mut display = super::text_input_display_style(state, style, placeholder).clone();
     display.color = self.palette.borrow().text_color(&display);
@@ -232,10 +256,31 @@ impl LayoutEngine {
       origin.0 + padding.left - state.scroll_x(),
       origin.1 + padding.top + text_input_vertical_offset(state, height) - state.scroll_y(),
     );
+    #[cfg(feature = "markdown")]
+    let inked = self.input_link_ink(node, state);
+    // Of a long text (a document) what is out of the band its clip shows is not drawn.
+    let seen = (clip.active && transform.is_identity()).then(|| (clip.y, clip.y + clip.height));
     for (at, part) in layout.fragments.iter().enumerate() {
       if over(at) != over_selection {
         continue;
       }
+      if let Some((top, bottom)) = seen
+        && (start.1 + part.y + part.height < top || start.1 + part.y > bottom)
+      {
+        continue;
+      }
+      // The line under the words of a link is in the color of the link's state, where it has one.
+      #[cfg(feature = "markdown")]
+      let color = part
+        .line
+        .and_then(|(token, own)| {
+          let at = layout.config.styles.get(token)?.range.start;
+          let ink = inked.iter().find(|ink| ink.label.contains(&at))?;
+          ink.underline_color.or(ink.color.filter(|_| !own))
+        })
+        .unwrap_or(part.color);
+      #[cfg(not(feature = "markdown"))]
+      let color = part.color;
       let (x, y, xf, center) = transformed_quad_frame(start.0 + part.x, start.1 + part.y, transform);
       let edge = part
         .token
@@ -263,10 +308,7 @@ impl LayoutEngine {
         opacity,
         transform: xf,
         transform_origin: center,
-        content: QuadContent::Rect {
-          color: part.color,
-          gradient: None,
-        },
+        content: QuadContent::Rect { color, gradient: None },
         border_radius: Some(part.corners()),
         border: edge,
         clip,

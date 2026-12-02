@@ -190,6 +190,17 @@ struct TextInputSnapshot {
   objects: Option<styled::SnapshotObjects>,
 }
 
+/// The steps of undo and of redo of an input, kept apart from it: see [`TextInputState::history`].
+#[derive(Clone)]
+pub(crate) struct InputHistory {
+  /// The text the steps are from.
+  value: String,
+  undo: Vec<TextInputSnapshot>,
+  redo: Vec<TextInputSnapshot>,
+  caret: usize,
+  selection_anchor: Option<usize>,
+}
+
 #[derive(Clone, PartialEq)]
 pub(crate) struct TextInputLayoutSignature {
   tokens: Option<crate::components::InputTokens>,
@@ -624,6 +635,41 @@ impl TextInputState {
         (value, caret)
       }
     }
+  }
+
+  /// The steps of undo and of redo the input has, with the text they are steps from and where its caret is:
+  /// what an editor keeps of them while its text is not on the screen.
+  #[cfg_attr(not(feature = "markdown"), allow(dead_code))]
+  pub(crate) fn history(&self) -> InputHistory {
+    let value = self.value();
+    let inner = self.inner.lock();
+    InputHistory {
+      value,
+      undo: inner.undo_stack.clone(),
+      redo: inner.redo_stack.clone(),
+      caret: inner.caret,
+      selection_anchor: inner.selection_anchor,
+    }
+  }
+
+  /// Gives the input the steps of undo and of redo `history` holds, and its caret, where its text is the text
+  /// they are steps from: a history of another text is left out.
+  #[cfg_attr(not(feature = "markdown"), allow(dead_code))]
+  pub(crate) fn restore_history(&self, history: InputHistory) -> bool {
+    let value = self.value();
+    if value != history.value {
+      return false;
+    }
+    let mut inner = self.inner.lock();
+    inner.undo_stack = history.undo;
+    inner.redo_stack = history.redo;
+    inner.last_value = value.clone();
+    inner.caret = clamp_to_char_boundary(&value, history.caret.min(value.len()));
+    inner.selection_anchor = history
+      .selection_anchor
+      .map(|anchor| clamp_to_char_boundary(&value, anchor.min(value.len())));
+    inner.selection_set = true;
+    true
   }
 
   /// How many edits there are to undo, and how many to redo.

@@ -141,6 +141,8 @@ impl LayoutEngine {
       over_selection: false,
       object: None,
       block: false,
+      fills: false,
+      stretches: false,
     };
     TokenStyle {
       range,
@@ -172,12 +174,18 @@ impl LayoutEngine {
     } else {
       Self::decorated_input_width(state, constraints)
     };
+    // A field is never narrower than a field is; a document is as wide as it is given, or as its text.
+    let least = if state.is_document() {
+      0.0
+    } else {
+      DEFAULT_TEXT_INPUT_WIDTH
+    };
     let layout = glyphs.decorated_input(InputConfig {
       source,
       base: base.clone(),
       styles,
       width,
-      min_width: constraints.min_width.max(DEFAULT_TEXT_INPUT_WIDTH).min(width),
+      min_width: constraints.min_width.max(least).min(width),
       wrap: multiline,
       // Kinds of paragraphs are laid out where the text wraps, a paragraph at a time.
       paragraphs: if wrap { paragraphs } else { Vec::new() },
@@ -185,7 +193,7 @@ impl LayoutEngine {
     });
     let preferred = Size::new(
       if wrap {
-        layout.size.width.max(DEFAULT_TEXT_INPUT_WIDTH)
+        layout.size.width.max(least)
       } else if multiline {
         layout.size.width + self.caret.borrow().width().max(super::TEXT_INPUT_CARET_WIDTH)
       } else {

@@ -19,7 +19,9 @@ mod paragraphs;
 mod rich_text;
 mod tables;
 pub(crate) use blocks::{BuiltBlock, InputBlock};
-pub(crate) use links::{FoundLink, InputLinkLook, InputLinks, LinkAside, LinkPresenter, link_ranges, looks_of};
+pub(crate) use links::{
+  FoundLink, InputLinkLook, InputLinks, LinkAside, LinkPresenter, ShownLink, link_ranges, looks_of,
+};
 pub use objects::{InlineObject, InlineObjectKind, OBJECT_CHARACTER};
 pub(crate) use objects::{normalize_objects, place_objects, slice_objects, splice_objects, text_with_labels};
 pub(crate) use ops::{insertion_style, normalize, restyle, slice, splice, style_at, summarize};
@@ -29,6 +31,14 @@ pub use paragraphs::{
 };
 pub(crate) use paragraphs::{Placed, normalize_kinds, paragraph_of, paragraph_ranges, place_kinds, splice_kinds};
 pub use rich_text::RichText;
+
+/// What a reference to a footnote links to in a document that is read: this and the footnote's label.
+pub(crate) const FOOTNOTE_LINK: &str = "#fn:";
+/// What the summary of a `<details>` block of a document that is shown is a link to, before the block's place
+/// among the document's and whether it is open (`#details:0:open`, `#details:1:closed`): a press on it turns the
+/// block.
+pub(crate) const DETAILS_LINK: &str = "#details:";
+pub(crate) use rich_text::{Counts, ListRead, ReadLink, Shown, ShownWith};
 pub(crate) use tables::{
   TableCaret, TablePlan, TableStep, change_table, insert_table, keep_tables, step_in_table, table_at,
 };
@@ -73,6 +83,9 @@ pub enum CodeForm {
   /// Markdown the input does not take apart, written back as it is: a tag of HTML (`<span>`), a reference to a
   /// footnote (`[^1]`), a line break written `<br>`.
   Source,
+  /// A small tag in a sentence, `<tag>changed later</tag>`: what a document that is read shows as a badge. An
+  /// editor reads none: a tag is no word of the document it edits.
+  Tag,
 }
 
 /// How a wiki link's words came to it, which says how it is written back.

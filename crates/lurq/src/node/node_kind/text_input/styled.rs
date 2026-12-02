@@ -75,6 +75,20 @@ pub(super) struct StyledState {
   /// The runs of paragraphs drawn as blocks of their own, as the input was built: see
   /// [`spans_ops::InputBlock`].
   blocks: Arc<[spans_ops::InputBlock]>,
+  /// The input is a document: read, with no focus and no caret of its own. Its selection is this state's, which
+  /// the selectable texts of the page share, where the document is selectable.
+  document: Option<crate::node::node_kind::TextState>,
+  /// Whether a document is as wide as its text ([`TextInputState::set_document_fits`]).
+  document_fits: bool,
+  /// The bytes of a document's text that are how it is shown and no part of what it says
+  /// ([`TextInputState::set_generated`]), in the order of the text.
+  generated: Arc<[Range<usize>]>,
+  /// The paragraphs whose marker is a child node of the input, each with the node's place among the input's
+  /// children ([`TextInputState::set_marker_children`]).
+  marker_children: Arc<[(usize, usize)]>,
+  /// What is told a `<details>` block is turned, with its place among the blocks of the text, in place of the
+  /// input turning it for itself ([`TextInputState::set_details_turned`]).
+  details_turned: Option<Arc<dyn Fn(usize) + Send + Sync>>,
 }
 
 impl StyledState {
@@ -110,6 +124,10 @@ impl StyledState {
     self.handle_hovered = old.handle_hovered;
     // What a person opened stays open over a render.
     self.turned_details = old.turned_details.clone();
+    // What is selected of a document stays selected over a render.
+    if let (Some(new), Some(previous)) = (&self.document, &old.document) {
+      new.copy_selection_from(previous);
+    }
   }
 }
 
@@ -1082,10 +1100,9 @@ impl TextInputState {
   }
 
   /// A link's node came under the pointer or left it, or took the focus or lost it: the link is drawn again in
-  /// the look of its state.
-  pub(crate) fn link_state_changed(&self) {
-    self.mark_layout_dirty_keeping_scroll();
-  }
+  /// the look of its state, which is painted over the text as it is laid out
+  /// (`LayoutEngine::input_link_ink`). Nothing is laid out again.
+  pub(crate) fn link_state_changed(&self) {}
 
   /// Tells the input's link handlers that `click`'s link is followed.
   pub(crate) fn follow_link(&self, click: &LinkClick) {
@@ -1118,6 +1135,249 @@ impl TextInputState {
     self.mark_layout_dirty_keeping_scroll();
   }
 
+  /// Makes the input a document: what it shows is read, it takes no focus and no caret, and where `selectable`
+  /// its text is one of the selectable texts of the page, selected through with the texts round it and copied
+  /// with them. Its selection is drawn while it is not focused, which it never is.
+  pub(crate) fn set_document(&self, selectable: bool) {
+    let text = crate::node::node_kind::TextState::new();
+    text.set_selectable(selectable);
+    // The byte at a point is the input's to say: it knows its rows, its boxes and its tables. Held weakly, as
+    // the state of the text is the input's own.
+    let (value, inner, dirty, subscribers) = (
+      self.value.clone(),
+      Arc::downgrade(&self.inner),
+      self.layout_dirty.clone(),
+      self.layout_subscribers.clone(),
+    );
+    text.set_locator(Some(Arc::new(move |x, y| {
+      let state = TextInputState {
+        value: value.clone(),
+        inner: inner.upgrade()?,
+        on_input: Arc::default(),
+        layout_dirty: dirty.clone(),
+        layout_subscribers: subscribers.clone(),
+      };
+      Some(state.closest_caret_to_point(x, y))
+    })));
+    let mut inner = self.inner.lock();
+    inner.styled.document = Some(text);
+    // In the selection's own color: what is selected of a document is never the selection of a field left behind.
+    inner.kept_selection = Some(Some(crate::node::TextColor::Palette(
+      crate::app::theme::PaletteColor::Selection,
+    )));
+  }
+
+  /// Whether a document is as wide as its text and no wider: its blocks of code are then as wide as their own
+  /// lines, where they fill the document's width otherwise.
+  pub(crate) fn set_document_fits(&self, fits: bool) {
+    self.inner.lock().styled.document_fits = fits;
+  }
+
+  pub(crate) fn document_fits(&self) -> bool {
+    self.inner.lock().styled.document_fits
+  }
+
+  /// Says which bytes of a document's text are how it is shown and no part of what it says: the marks that keep
+  /// a link's words in their order, and what the document shows after them (a host, an address). They are laid
+  /// out and drawn with the text, and are in no copy of it, under no selection of it and in nothing that reads
+  /// it. `generated` is in the order of the text, no range over another.
+  pub(crate) fn set_generated(&self, generated: Vec<Range<usize>>) {
+    let mut inner = self.inner.lock();
+    if inner.styled.generated.as_ref() != generated.as_slice() {
+      inner.styled.generated = generated.into();
+    }
+  }
+
+  /// The parts of the bytes `range` that the text says: `range` without what is only shown
+  /// ([`Self::set_generated`]).
+  pub(crate) fn said(&self, range: Range<usize>) -> Vec<Range<usize>> {
+    let generated = self.inner.lock().styled.generated.clone();
+    let mut said = Vec::new();
+    let mut from = range.start;
+    for shown in generated.iter() {
+      if shown.end <= from {
+        continue;
+      }
+      if shown.start >= range.end {
+        break;
+      }
+      if from < shown.start {
+        said.push(from..shown.start);
+      }
+      from = from.max(shown.end);
+    }
+    if from < range.end {
+      said.push(from..range.end);
+    }
+    said
+  }
+
+  /// The text as it is read by what is not shown it: an element's text, a tool that inspects it. What a
+  /// document only shows ([`Self::set_generated`]) is left out.
+  pub(crate) fn said_text(&self) -> Option<String> {
+    let text = self.rendered_text()?;
+    if self.inner.lock().styled.generated.is_empty() || self.value().len() != text.len() {
+      return Some(text);
+    }
+    Some(
+      self
+        .said(0..text.len())
+        .into_iter()
+        .filter_map(|range| text.get(range))
+        .collect(),
+    )
+  }
+
+  /// Whether the input is a document ([`Self::set_document`]).
+  pub(crate) fn is_document(&self) -> bool {
+    self.inner.lock().styled.document.is_some()
+  }
+
+  /// The state of a document's selection, where the document is selectable: what the page's selection of texts
+  /// reads and writes.
+  pub(crate) fn document_text(&self) -> Option<crate::node::node_kind::TextState> {
+    self
+      .inner
+      .lock()
+      .styled
+      .document
+      .clone()
+      .filter(|text| text.selectable())
+  }
+
+  /// The bytes `range` of a document as a copy takes them: each paragraph on a line of its own, an item of a list
+  /// and a footnote that is copied from its start after what marks it (`- `, `1. `), the cells of a table's row
+  /// on one line, each object as its label and a block of code as its language and its code.
+  pub(crate) fn document_copy(&self, range: Range<usize>) -> String {
+    let value = self.value();
+    let objects = self.shown_objects().unwrap_or_default();
+    let kinds = self.current_paragraphs();
+    let kind_at = |index: usize| {
+      kinds
+        .as_ref()
+        .and_then(|kinds| kinds.get(index).copied())
+        .unwrap_or_default()
+    };
+    let mut out = String::new();
+    // The number of the last item of each numbered list the paragraphs so far stand in, by its depth.
+    let mut numbers: Vec<u32> = Vec::new();
+    for (index, paragraph) in spans_ops::paragraph_ranges(&value).into_iter().enumerate() {
+      let kind = kind_at(index);
+      let leaf = kind.leaf();
+      let depth = usize::from(leaf.depth());
+      let number = match leaf {
+        ParagraphKind::Ordered { start, .. } => {
+          numbers.truncate(depth + 1);
+          let next = numbers.get(depth).map_or(start, |last| last.saturating_add(1));
+          numbers.resize(depth, 0);
+          numbers.push(next);
+          Some(next)
+        }
+        leaf if leaf.is_item() => {
+          numbers.truncate(depth);
+          None
+        }
+        ParagraphKind::Line { .. } => None,
+        _ => {
+          numbers.clear();
+          None
+        }
+      };
+      let (start, end) = (range.start.max(paragraph.start), range.end.min(paragraph.end));
+      // What the document only shows is not copied.
+      let said = if start < end { self.said(start..end) } else { Vec::new() };
+      // An empty paragraph between what is copied is an empty line of it.
+      let inside = if paragraph.is_empty() {
+        range.start < paragraph.start && paragraph.end < range.end
+      } else {
+        !said.is_empty()
+      };
+      if !inside {
+        continue;
+      }
+      if !out.is_empty() {
+        // The cells of a row stand on one line.
+        let beside = matches!(leaf, ParagraphKind::Cell { column, .. } if column > 0);
+        out.push(if beside { ' ' } else { '\n' });
+      }
+      // What stands before a paragraph and is read is copied before it: the number of an item, `-` for the
+      // dot of one, the mark of a footnote. The box of a task is no word, and is not copied.
+      if start == paragraph.start {
+        match (leaf, number) {
+          (_, Some(number)) => out.push_str(&format!("{number}. ")),
+          (ParagraphKind::Bullet { .. }, _) => out.push_str("- "),
+          (ParagraphKind::Footnote { label }, _) if kind.containers().is_empty() => {
+            out.push_str(label);
+            out.push(' ');
+          }
+          _ => {}
+        }
+      }
+      for piece in said {
+        let held = spans_ops::slice_objects(&objects, piece.clone());
+        // A block of code is copied as it is read: the language its bar names on a line, and its code.
+        match held.as_slice() {
+          [code] if code.kind == spans_ops::InlineObjectKind::Code && piece.len() == code.range().len() => {
+            if !code.label.is_empty() {
+              out.push_str(&code.label);
+              out.push('\n');
+            }
+            out.push_str(&code.source);
+          }
+          // What an app draws in place of a list is copied as what it says.
+          [view] if view.kind == spans_ops::InlineObjectKind::View && piece.len() == view.range().len() => {
+            out.push_str(&view.source);
+          }
+          _ => out.push_str(&spans_ops::text_with_labels(&value[piece], &held)),
+        }
+      }
+    }
+    out
+  }
+
+  /// Where in a document's text each child node of the input stands that stands for something of the text: the
+  /// node's place among the input's children, and the byte of the object it is, or of the paragraph it is the
+  /// marker of. What walks a document's stops in the order it is read goes by it; a link's node says its own
+  /// bytes.
+  pub(crate) fn document_children(&self) -> Vec<(usize, usize)> {
+    let mut placed = Vec::new();
+    if let Some(objects) = self.shown_objects() {
+      placed.extend(
+        objects
+          .iter()
+          .zip(self.object_children())
+          .filter_map(|(object, child)| Some((child?, object.at))),
+      );
+    }
+    let markers = self.marker_children();
+    if !markers.is_empty() {
+      let ranges = spans_ops::paragraph_ranges(&self.shared_value());
+      placed.extend(
+        markers
+          .iter()
+          .filter_map(|(paragraph, child)| Some((*child, ranges.get(*paragraph)?.start))),
+      );
+    }
+    placed
+  }
+
+  /// The stretches of a document's text that stay selected beside the one that is made: those a press with the
+  /// platform's key held kept.
+  pub(super) fn document_kept(&self, value: &str) -> Vec<Range<usize>> {
+    let text = self.inner.lock().styled.document.clone();
+    text.map_or_else(Vec::new, |text| text.kept_ranges(value))
+  }
+
+  /// Takes the selection the page made in a document as the input's own, which is what it draws.
+  pub(super) fn sync_document_selection(&self) {
+    let Some(text) = self.inner.lock().styled.document.clone() else {
+      return;
+    };
+    let (caret, anchor) = text.selection_ends();
+    let mut inner = self.inner.lock();
+    (inner.caret, inner.selection_anchor) = (caret, anchor);
+  }
+
   /// Where the paragraph starts whose box is under a point of the content box, the box of an item of a
   /// checklist or the chevron of a summary, where the input lets a press on it do something.
   fn check_under(&self, x: f32, y: f32) -> Option<usize> {
@@ -1148,9 +1408,50 @@ impl TextInputState {
     summary(kinds.get(index)?).then(|| (index, kinds[..index].iter().filter(|kind| summary(kind)).count()))
   }
 
+  /// Says which paragraphs have a child node of the input over the box they draw before their text (a task's):
+  /// the paragraph's place among the text's, and the node's among the input's children.
+  pub(crate) fn set_marker_children(&self, children: Vec<(usize, usize)>) {
+    let mut inner = self.inner.lock();
+    if inner.styled.marker_children.as_ref() == children.as_slice() {
+      return;
+    }
+    inner.styled.marker_children = children.into();
+    drop(inner);
+    self.mark_layout_dirty_keeping_scroll();
+  }
+
+  pub(crate) fn marker_children(&self) -> Arc<[(usize, usize)]> {
+    self.inner.lock().styled.marker_children.clone()
+  }
+
+  /// Sets what is told that a `<details>` block is turned, with the block's place among those of the text: what
+  /// holds the document turns it, and the input does not turn it for itself.
+  pub(crate) fn set_details_turned(&self, turned: Option<Arc<dyn Fn(usize) + Send + Sync>>) {
+    self.inner.lock().styled.details_turned = turned;
+  }
+
+  /// Turns the `ordinal`-th `<details>` block of the text, as a press on the chevron of its summary does.
+  pub(crate) fn turn_summary(&self, ordinal: usize) -> bool {
+    let Some(kinds) = self.current_paragraphs() else {
+      return false;
+    };
+    let index = kinds
+      .iter()
+      .enumerate()
+      .filter(|(_, kind)| matches!(kind.leaf(), ParagraphKind::Summary { .. }))
+      .nth(ordinal)
+      .map(|(index, _)| index);
+    index.is_some_and(|index| self.turn_details(index, ordinal))
+  }
+
   /// Turns the `<details>` block whose summary is the paragraph `index`, the `ordinal`-th of the text: for this
   /// input alone where it folds them, and else in the text, as one undo step.
   fn turn_details(&self, index: usize, ordinal: usize) -> bool {
+    let told = self.inner.lock().styled.details_turned.clone();
+    if let Some(told) = told {
+      told(ordinal);
+      return true;
+    }
     if self.folds_details() {
       let mut inner = self.inner.lock();
       let turned = &mut inner.styled.turned_details;

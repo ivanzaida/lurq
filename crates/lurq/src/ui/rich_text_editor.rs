@@ -47,6 +47,10 @@ use crate::{
   node::{CursorIcon, Element, TextColor, border::Border},
 };
 
+mod look;
+
+pub(crate) use look::{DocumentLook, document_recipe};
+
 /// The parts of a rich text editor a recipe styles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RichTextEditorPart {
@@ -76,10 +80,17 @@ pub enum RichTextEditorPart {
   /// inside a quote's bar and a block of code's fill), and its gap the room between two paragraphs of the kind,
   /// in place of the content's: what a list's items are closer by. Neither is there unless told.
   Heading1,
-  /// A heading of the second level.
+  /// A heading of the second level. A heading's underline is a line under it, as wide as the document: the rule
+  /// a document's second level has in some looks. None unless told.
   Heading2,
-  /// A heading of the third level, and of every level under it.
+  /// A heading of the third level.
   Heading3,
+  /// A heading of the fourth level.
+  Heading4,
+  /// A heading of the fifth level.
+  Heading5,
+  /// A heading of the sixth level.
+  Heading6,
   /// An item of a bulleted list: the room before its text (its start padding).
   Bullet,
   /// The dot before an item: its width is the dot's, its gap the room to the text, its foreground the color.
@@ -185,6 +196,9 @@ names!(RichTextEditorPart {
   Heading1 => "heading1",
   Heading2 => "heading2",
   Heading3 => "heading3",
+  Heading4 => "heading4",
+  Heading5 => "heading5",
+  Heading6 => "heading6",
   Bullet => "bullet",
   BulletMark => "bullet_mark",
   Ordered => "ordered",
@@ -434,6 +448,8 @@ pub struct RichTextController {
   input: TextInputController,
   /// Changed to have the editor drawn again where its text did not change: the caret moved, a tool was run.
   tick: Signal<u64>,
+  /// The document of an editor that takes no change, which shows it read and has no text that is typed in.
+  read: Arc<Mutex<Option<RichText>>>,
 }
 
 impl Default for RichTextController {
@@ -447,6 +463,7 @@ impl RichTextController {
     Self {
       input: TextInputController::new(),
       tick: Signal::new(0),
+      read: Arc::default(),
     }
   }
 
@@ -617,8 +634,12 @@ impl RichTextController {
     done
   }
 
-  /// The document the editor holds now; `None` while it is not on the screen.
+  /// The document the editor holds now; `None` while it is not on the screen. An editor that takes no change
+  /// gives the document it shows read.
   pub fn value(&self) -> Option<RichText> {
+    if let Some(read) = self.read.lock().clone() {
+      return Some(read);
+    }
     self.input.rich_text().ok().flatten()
   }
 }
@@ -708,10 +729,11 @@ pub struct RichTextEditor {
   key: Option<Arc<str>>,
 }
 
-/// What an editor draws for a picture unless it is told ([`RichTextEditor::picture`]): a [`Picture`] of its
-/// source, which is an address where it starts as one (`http://`, `https://`) and the path of a file otherwise,
-/// called by its label, as wide as the document says it is and never wider than its line.
-fn picture_of(object: &InlineObject) -> Element {
+/// What an editor draws for a picture unless it is told ([`RichTextEditor::picture`]), and what a document that
+/// is read draws for one: a [`Picture`] of its source, which is an address where it starts as one (`http://`,
+/// `https://`) and the path of a file otherwise, called by its label, as wide as the document says it is and
+/// never wider than its line.
+pub(crate) fn picture_of(object: &InlineObject) -> Element {
   let source = object.source.as_ref();
   let mut picture = if source.starts_with("http://") || source.starts_with("https://") {
     Picture::from_url(source)
@@ -1205,6 +1227,25 @@ impl RichTextEditor {
   }
 
   /// Whether it can be read, selected and copied, and not changed: its tools take no input.
+  ///
+  /// An editor that takes no change shows its document as [`Markdown`](crate::components::Markdown) draws it,
+  /// by the same code: its value written as Markdown and read, in this editor's recipe and in its box. So what
+  /// is in the box is a document to what reads the tree, with no caret; a drag selects through it with the texts
+  /// round it; a link is followed by a plain press; a block of code is a `CodeBlock` that scrolls a long line
+  /// sideways, folds and copies its code; a reference to a footnote is its number, and the footnotes stand at
+  /// the end. What the app gave the editor for its links, its blocks of code, its pictures, its wiki links and
+  /// its highlights is the document's. The box is a stop of Tab and takes the focus on a press, and a key
+  /// pressed there is heard by what the app listens with round the editor. A press on the document is where the
+  /// caret starts once the editor takes changes again, and what was typed before is undone then as it was.
+  ///
+  /// ```
+  /// use lurq::{components::RichText, core::Signal, ui::RichTextEditor};
+  ///
+  /// # fn brief(notes: Signal<RichText>, editing: bool) -> RichTextEditor {
+  /// // Read until the app opens it for editing: the same document, drawn from the same recipe, either way.
+  /// RichTextEditor::new(notes).read_only(!editing).toolbar(false)
+  /// # }
+  /// ```
   pub fn read_only(mut self, read_only: bool) -> Self {
     self.boxed.read_only = read_only;
     self
@@ -1371,12 +1412,19 @@ impl RichTextEditor {
       link_tooltips: Arc::default(),
       code_folds: Arc::default(),
       code_lines: Arc::default(),
+      read: None,
+      parsed: Arc::default(),
+      pressed: Arc::default(),
+      history: Arc::default(),
+      read_box: ElementRef::new(),
     };
     self.view(theme, kept, None)
   }
 
   fn view(self, theme: &Theme, kept: Kept, ctx: Option<&mut Ctx>) -> Element {
-    let focused = kept.controller.input.element_ref().focus_signal().get();
+    // The focus is in the text that is typed in, or on the box of the document that is read.
+    let typed = kept.controller.input.element_ref().focus_signal().get();
+    let focused = typed || kept.read_box.focus_signal().get();
     let case = self
       .boxed
       .case(self.states.clone())
@@ -1430,6 +1478,7 @@ impl RichTextEditor {
       word_count: words,
       recipe,
       toolbar: None,
+      reading: None,
       held: self.value,
       on_change: self.on_change,
       on_link_click: self.on_link_click,
@@ -1456,12 +1505,27 @@ impl RichTextEditor {
       id: self.id,
       key: self.key,
     };
+    let mut ctx = ctx;
     if view.has_toolbar {
       let bar = view.bar();
-      view.toolbar = Some(match ctx {
+      view.toolbar = Some(match ctx.as_deref_mut() {
         Some(ctx) => bar.overflow(true).mount(ctx),
         None => bar.build(theme),
       });
+    }
+    // An editor that takes no change shows its document read, as `Markdown` draws it.
+    if view.reads() {
+      // The text that was typed in goes from the screen: its steps of undo are kept for when it is back.
+      if let Some(history) = view.kept.controller.input.typed_history() {
+        *view.kept.history.lock() = Some(history);
+      }
+      view.reading = Some(view.read(ctx));
+    } else {
+      if let Some(history) = view.kept.history.lock().take() {
+        view.kept.controller.input.restore_once_bound(history);
+      }
+      view.start_where_pressed();
+      *view.kept.controller.read.lock() = None;
     }
     match theme.renderer::<RichTextEditor>() {
       Some(renderer) => renderer(view),
@@ -1586,6 +1650,33 @@ struct Kept {
   code_folds: Arc<Mutex<Vec<Option<Signal<bool>>>>>,
   /// What was tokenized of the lines of each block of code, by its place among the document's blocks.
   code_lines: Arc<Mutex<Vec<Arc<std::sync::Mutex<crate::code::LineCache>>>>>,
+  /// What the document keeps while it is read, where the editor is mounted: the still form keeps nothing.
+  read: Option<crate::components::ReadState>,
+  /// The document as it was last read from the value, while the value is the same.
+  parsed: Arc<Mutex<Option<Parsed>>>,
+  /// Whether the document was pressed while it was read: the caret starts there as the editor takes changes.
+  pressed: Arc<AtomicBool>,
+  /// The steps of undo and of redo the text had as the editor started to show its document read: the text that
+  /// is typed in is not on the screen then, and takes them again as it comes back.
+  history: Arc<Mutex<Option<crate::node::node_kind::InputHistory>>>,
+  /// The box of the document that is read: it takes the focus, as the text that is typed in does.
+  read_box: ElementRef,
+}
+
+/// A value read as the document an editor shows while it takes no change.
+struct Parsed {
+  value: RichText,
+  /// Whether it was read with wiki links.
+  wiki: bool,
+  source: Arc<str>,
+  document: crate::markdown::MarkdownDocument,
+}
+
+/// The document an editor shows while it takes no change, drawn.
+struct Reading {
+  document: Element,
+  /// The layer of the tooltips of its links.
+  tooltips: Option<Element>,
 }
 
 /// What the list of a link trigger keeps from one render to the next.
@@ -1642,6 +1733,11 @@ impl Component for RichTextEditorHost {
         link_tooltips: Arc::default(),
         code_folds: Arc::default(),
         code_lines: Arc::default(),
+        read: Some(crate::components::ReadState::new(ctx)),
+        parsed: Arc::default(),
+        pressed: Arc::default(),
+        history: Arc::default(),
+        read_box: ElementRef::new(),
       },
       link_was_open: AtomicBool::new(false),
     }
@@ -1759,6 +1855,8 @@ pub struct RichTextEditorView {
   pub recipe: ResolvedRecipe,
   /// The bar of tools, built: `None` where the editor has none.
   pub toolbar: Option<Element>,
+  /// The document as it is read, where the editor takes no change.
+  reading: Option<Reading>,
   held: Held,
   on_change: Vec<ChangeHandler>,
   on_link_click: Vec<LinkHandler>,
@@ -1800,6 +1898,176 @@ impl RichTextEditorView {
 
   pub fn theme(&self) -> &Theme {
     self.recipe.theme()
+  }
+
+  /// Whether the editor shows its document read: it takes no change, and is not disabled.
+  pub fn reads(&self) -> bool {
+    self.read_only && !self.disabled
+  }
+
+  /// The document of an editor that takes no change, drawn as [`Markdown`](crate::components::Markdown) draws
+  /// it, by the same code: the value written as Markdown and read to be shown, in this editor's recipe, with the
+  /// looks of its links, its blocks of code and its pictures as the app gave them to the editor.
+  fn read(&self, ctx: Option<&mut Ctx>) -> Reading {
+    use crate::components::{MarkdownProps, ReadWith, ShownDocument};
+    let kept = &self.kept;
+    let value = RichText::new(
+      kept.text.get_untracked(),
+      kept.spans.get_untracked(),
+      kept.kinds.get_untracked(),
+    )
+    .with_objects(kept.objects.get_untracked());
+    *kept.controller.read.lock() = Some(value.clone());
+    let wiki = self.wiki_links.is_some();
+    // The source is written once for a value, and read once.
+    let source = {
+      let parsed = kept.parsed.lock();
+      parsed
+        .as_ref()
+        .filter(|parsed| parsed.wiki == wiki && parsed.value == value)
+        .map(|parsed| parsed.source.clone())
+    };
+    let fresh = source.is_none();
+    let source = source.unwrap_or_else(|| Arc::from(value.to_markdown()));
+    let clicked = self.on_link_click.clone();
+    let select = (!clicked.is_empty()).then(|| {
+      let select: crate::components::MarkdownLinkCallback = Arc::new(move |link: &MarkdownLink| {
+        for handler in &clicked {
+          handler(link.destination());
+        }
+      });
+      select
+    });
+    let mut props = MarkdownProps::read_with(ReadWith {
+      source: source.clone(),
+      highlights: Arc::from([]),
+      presenter: self.link_presentation.clone(),
+      select,
+      aside: self.on_link_open_aside.clone(),
+      code_blocks: self.code_blocks.clone(),
+      wiki: self.wiki_links.clone(),
+      picture: self.picture.clone(),
+      controller: Some(kept.controller.input.clone()),
+    });
+    let mut document = if fresh {
+      let document = props.parsed();
+      *kept.parsed.lock() = Some(Parsed {
+        value: value.clone(),
+        wiki,
+        source,
+        document: document.clone(),
+      });
+      document
+    } else {
+      kept
+        .parsed
+        .lock()
+        .as_ref()
+        .map(|parsed| parsed.document.clone())
+        .unwrap_or_default()
+    };
+    // The titles are the app's as it renders: a page renamed is shown by its new title.
+    props.titled(&mut document);
+    // The highlights are told in the bytes of the value: they are drawn where the document shows those bytes.
+    if !self.highlights.is_empty() {
+      let shown = ShownDocument::of(&value, &MarkdownProps::shown_text(&document));
+      props = props.marked(shown.highlights(&self.highlights));
+    }
+    let recipe = self.recipe.clone();
+    match (ctx, &kept.read) {
+      (Some(ctx), Some(state)) => {
+        let read = state.draw(ctx, &props, &document, Some(recipe));
+        Reading {
+          document: read.element,
+          tooltips: read.tooltips,
+        }
+      }
+      _ => Reading {
+        document: props.still_in(&document, self.theme(), recipe),
+        tooltips: None,
+      },
+    }
+  }
+
+  /// Has the caret of an editor that starts to take changes stand where its document was pressed while it was
+  /// read: the press that has an app open it for editing is where the person goes on typing.
+  fn start_where_pressed(&self) {
+    use crate::components::{MarkdownProps, ShownDocument};
+    let kept = &self.kept;
+    if !kept.pressed.swap(false, Ordering::Relaxed) || !self.editable() {
+      return;
+    }
+    let Some(pressed) = kept.controller.input.document_press() else {
+      return;
+    };
+    let Some(value) = kept.controller.read.lock().clone() else {
+      return;
+    };
+    let parsed = kept.parsed.lock();
+    let Some(parsed) = parsed.as_ref().filter(|parsed| parsed.value == value) else {
+      return;
+    };
+    let mut document = parsed.document.clone();
+    if let Some(title) = &self.wiki_links
+      && document.has_wiki_links()
+    {
+      document.resolve_wiki_links(&|target| title(target));
+    }
+    let shown = ShownDocument::of(&value, &MarkdownProps::shown_text(&document));
+    if let Some(at) = shown.back(pressed).filter(|at| value.text.is_char_boundary(*at)) {
+      kept.controller.input.select_once_bound(at, at);
+    }
+  }
+
+  /// The box of a document that is read: the content's box, as high as the editor's rows say, which scrolls what
+  /// is higher. What it shows while it holds nothing is the placeholder.
+  fn read_box(&self, document: Element) -> Element {
+    let theme = self.theme();
+    let part = self.part(RichTextEditorPart::Content).forced(self.forced);
+    let style = part.rest();
+    let text = text_box::ink(theme, &style);
+    let row = (text.font_size * text.line_height).max(1.0);
+    let spacing = theme.spacing();
+    let [top, _, bottom, _] = style.paddings();
+    let room = |side: Option<crate::node::SpacingValue>| side.map_or(0.0, |side| side.resolve(&spacing, 0.0));
+    let padded = room(top) + room(bottom);
+    let empty = self.kept.text.with_untracked(String::is_empty);
+    let shown: Element = match (&self.placeholder, empty) {
+      (Some(placeholder), true) => crate::components::Text::styled(
+        placeholder,
+        text_box::ink(
+          theme,
+          &style.clone().merged(&self.part(RichTextEditorPart::Placeholder).rest()),
+        ),
+      )
+      .into(),
+      _ => document,
+    };
+    // A stop of Tab, as the text that is typed in is: the keys go to what the app listens with round the editor.
+    let mut held = Column::new()
+      .align_items(Alignment::Stretch)
+      .part(&part)
+      .ref_element(self.kept.read_box.clone())
+      .tab_index(0)
+      .describe("a11y_readonly", "true")
+      .cursor(CursorIcon::Default)
+      .min_height(self.min_rows as f32 * row + padded)
+      .on_mouse_down({
+        let pressed = self.kept.pressed.clone();
+        move |_: MouseEvent| pressed.store(true, Ordering::Relaxed)
+      })
+      .child(shown);
+    if let Some(id) = self.sub_id("content") {
+      held = held.id(id);
+    }
+    // Rows past the most the editor grows to are scrolled to.
+    if self.max_rows >= usize::MAX / 2 {
+      return held.into();
+    }
+    crate::components::ScrollVertical::new(held)
+      .width(crate::node::dimension::Dimension::Pct(100.0))
+      .max_height(self.max_rows as f32 * row + padded)
+      .into()
   }
 
   fn sub_id(&self, suffix: &str) -> Option<String> {
@@ -2099,391 +2367,23 @@ impl RichTextEditorView {
   }
 
   /// How each kind of paragraph is drawn, from the parts of the recipe: the content's type with what each
-  /// kind's part lays over it, the room before its text, its marker, and the room between two paragraphs.
+  /// kind's part lays over it, the room before its text, its marker, and the room between two paragraphs. What
+  /// `Markdown` draws the same document with ([`DocumentLook`]).
   pub fn paragraph_styles(&self) -> ParagraphStyles {
-    let theme = self.theme();
-    let content = self.part(RichTextEditorPart::Content).rest();
-    let px = |value: &Option<crate::node::spacing_value::SpacingValue>| {
-      value.as_ref().map_or(0.0, |value| value.resolve(&theme.spacing(), 0.0))
-    };
-    let length = |length: Option<Length>| match length.and_then(|length| length.resolve(theme)) {
-      Some(crate::node::dimension::Dimension::Px(px)) => px,
-      _ => 0.0,
-    };
-    let ink =
-      |part: &PartStyle, fallback: PaletteColor| part.foreground.clone().unwrap_or(TextColor::Palette(fallback));
-    let room = |value: Option<&crate::node::spacing_value::SpacingValue>| {
-      value.map_or(0.0, |value| value.resolve(&theme.spacing(), 0.0))
-    };
-    let kind = |part: RichTextEditorPart| {
-      let over = self.part(part).rest();
-      let text = content.clone().merged(&over).text.resolve(theme);
-      let mut style = ParagraphStyle::new()
-        .font_size(text.font_size)
-        .weight(text.weight)
-        .line_height(text.line_height)
-        .font_family(text.font_family.clone())
-        .indent(px(&over.padding_start))
-        .padding_y(
-          room(over.padding_top.as_ref().or(over.padding_y.as_ref())),
-          room(over.padding_bottom.as_ref().or(over.padding_y.as_ref())),
-        );
-      if let Some(gap) = &over.gap {
-        style = style.item_gap(room(Some(gap)));
-      }
-      if let Some(color) = &over.foreground {
-        style = style.color(color.clone());
-      }
-      (style, over)
-    };
-    let tint = |fill: &Option<crate::node::BackgroundColor>| match fill {
-      Some(crate::node::BackgroundColor::Palette(role)) => Some(TextColor::Palette(role.clone())),
-      Some(crate::node::BackgroundColor::Color(color)) => Some(TextColor::Color(*color)),
-      _ => None,
-    };
-    let corner = |part: &PartStyle| {
-      part
-        .radius
-        .as_ref()
-        .map_or(0.0, |radius| radius.resolve(&theme.radii()).top_left)
-    };
-    let edge_of = |part: &PartStyle| match &part.border {
-      Some(border) => (
-        border.width.resolve(&theme.border_sizes()),
-        match &border.color {
-          crate::node::BackgroundColor::Palette(role) => TextColor::Palette(role.clone()),
-          crate::node::BackgroundColor::Color(color) => TextColor::Color(*color),
-          _ => TextColor::Palette(PaletteColor::Border),
-        },
-      ),
-      None => (0.0, TextColor::Palette(PaletteColor::Border)),
-    };
-    let dot = self.part(RichTextEditorPart::BulletMark).rest();
-    let number = self.part(RichTextEditorPart::OrderedMark).rest();
-    // A number in a type of its own, where the mark's part says one.
-    let (mut ordered, ordered_part) = kind(RichTextEditorPart::Ordered);
-    let typed = &number.text;
-    if typed.role.is_some() || typed.family.is_some() || typed.size.is_some() || typed.weight.is_some() {
-      let text = content
-        .clone()
-        .merged(&ordered_part)
-        .merged(&number)
-        .text
-        .resolve(theme);
-      if typed.role.is_some() || typed.family.is_some() {
-        ordered = ordered.marker_font_family(text.font_family.clone());
-      }
-      if typed.role.is_some() || typed.size.is_some() {
-        ordered = ordered.marker_font_size(text.font_size);
-      }
-      if typed.role.is_some() || typed.weight.is_some() {
-        ordered = ordered.marker_weight(text.weight);
-      }
-    }
-    let check = self.part(RichTextEditorPart::ChecklistMark).rest();
-    let check_on = check
-      .clone()
-      .merged(&self.part(RichTextEditorPart::ChecklistMarkChecked).rest());
-    let tick = theme.icon(icons::CHECK);
-    let check_mark = |part: &PartStyle| {
-      let (edge_width, edge) = edge_of(part);
-      ParagraphMarker::Check {
-        size: match length(part.width) {
-          0.0 => 14.0,
-          size => size,
-        },
-        gap: px(&part.gap),
-        radius: corner(part),
-        edge_width,
-        edge,
-        fill: tint(&part.background).unwrap_or(TextColor::Palette(PaletteColor::Primary)),
-        tick: part
-          .foreground
-          .clone()
-          .unwrap_or(TextColor::Palette(PaletteColor::PrimaryForeground)),
-        icon: tick.clone(),
-      }
-    };
-    let (checklist, _) = kind(RichTextEditorPart::Checklist);
-    let mut checked = checklist.clone();
-    if let Some(color) = &self.part(RichTextEditorPart::ChecklistChecked).rest().foreground {
-      checked = checked.color(color.clone());
-    }
-    let (divider, divider_part) = kind(RichTextEditorPart::Divider);
-    let divider = divider.marker(ParagraphMarker::Rule {
-      thickness: match length(divider_part.height) {
-        0.0 => 1.0,
-        thickness => thickness,
-      },
-      color: tint(&divider_part.background).unwrap_or(TextColor::Palette(PaletteColor::Border)),
-    });
-    // A table's cells: the room round the text of each is its part's padding, and what the table's part says is
-    // told with the cells under the head.
-    let table_part = self.part(RichTextEditorPart::Table).rest();
-    let written = content.text.resolve(theme).font_size;
-    let cell_of = |part: RichTextEditorPart| {
-      let (style, over) = kind(part);
-      // A part that says no size is in the document's: the content's at the scale of the theme's Markdown.
-      let scale = match part {
-        RichTextEditorPart::TableHeader => theme.markdown().table_header.text.font_size_scale,
-        _ => theme.markdown().table_cell.text.font_size_scale,
-      }
-      .filter(|scale| over.text.size.is_none() && over.text.role.is_none() && scale.is_finite() && *scale > 0.0);
-      let style = match scale {
-        Some(scale) => style.font_size(written * scale),
-        None => style,
-      };
-      let style = style
-        .indent(room(over.padding_start.as_ref().or(over.padding_x.as_ref())))
-        .padding_y(room(over.padding_top.as_ref().or(over.padding_y.as_ref())), 0.0);
-      let mut style = match tint(&over.background) {
-        Some(fill) => style.background(fill, 0.0),
-        None => style,
-      };
-      style.background_radius = corner(&table_part);
-      style
-    };
-    let header_cell = cell_of(RichTextEditorPart::TableHeader);
-    let cell = match edge_of(&table_part) {
-      (width, color) if width > 0.0 => cell_of(RichTextEditorPart::TableCell).edge(width, color),
-      _ => cell_of(RichTextEditorPart::TableCell),
-    };
-    let stripe = tint(&self.part(RichTextEditorPart::TableStripe).rest().background);
-    let column_min_width = length(table_part.min_width);
-    let bar = self.part(RichTextEditorPart::QuoteMark).rest();
-    let (code, code_part) = kind(RichTextEditorPart::CodeBlock);
-    let code = match tint(&code_part.background) {
-      Some(fill) => code.background(fill, corner(&code_part)),
-      None => code,
-    }
-    .joined(true);
-    // The edge of a block of code, where its part gives it a border: a code card's.
-    let code = match edge_of(&code_part) {
-      (width, color) if width > 0.0 => code.edge(width, color),
-      _ => code,
-    };
-    // The bar that names a block's language, where the part gives it a height.
-    let bar_part = self.part(RichTextEditorPart::CodeBar).rest();
-    let code = match length(bar_part.height) {
-      0.0 => code,
-      height => {
-        let text = content.clone().merged(&code_part).merged(&bar_part).text.resolve(theme);
-        let mut header = ParagraphHeader::new(height, px(&bar_part.padding_start))
-          .font_family(text.font_family.clone())
-          .font_size(text.font_size)
-          .weight(text.weight);
-        if let Some(color) = &bar_part.foreground {
-          header = header.color(color.clone());
-        }
-        if let Some(label) = &self.code_bar_label {
-          header = header.label(label.clone());
-        }
-        if let Some(fill) = tint(&bar_part.background) {
-          header = header.background(fill);
-        }
-        if let Some(line) = &bar_part.underline {
-          let color = match &line.color {
-            crate::node::BackgroundColor::Palette(role) => TextColor::Palette(role.clone()),
-            crate::node::BackgroundColor::Color(color) => TextColor::Color(*color),
-            _ => TextColor::Palette(PaletteColor::Border),
-          };
-          header = header.line(line.width.resolve(&theme.border_sizes()), color);
-        }
-        code.header(header)
-      }
-    };
-    let mut styles = ParagraphStyles::new()
-      .gap(px(&content.gap))
-      .column_min_width(column_min_width)
-      .with(ParagraphKind::cell(0, false), cell)
-      .with(ParagraphKind::cell(0, true), header_cell);
-    styles.stripe = stripe;
-    // The type of a part that says no size: the content's at the scale the theme's Markdown gives what a note and
-    // a `<details>` block hold (14 in a document of 15).
-    let in_document = |style: ParagraphStyle, over: &PartStyle| {
-      if over.text.size.is_none() && over.text.role.is_none() {
-        style.font_size(written * 14.0 / 15.0)
-      } else {
-        style
-      }
-    };
-    let across = |over: &PartStyle| room(over.padding_start.as_ref().or(over.padding_x.as_ref()));
-    let across_end = |over: &PartStyle| room(over.padding_end.as_ref().or(over.padding_x.as_ref()));
-    let (above, under) = (
-      |over: &PartStyle| room(over.padding_top.as_ref().or(over.padding_y.as_ref())),
-      |over: &PartStyle| room(over.padding_bottom.as_ref().or(over.padding_y.as_ref())),
-    );
-    // A note of each sort: its fill and its bar in the color of the sort, its title in the locale's word.
-    let locale = super::current_locale();
-    let words = &locale.editing;
-    let note_title = self.part(RichTextEditorPart::NoteTitle).rest();
-    let note_mark = self.part(RichTextEditorPart::NoteMark).rest();
-    for sort in NoteKind::ALL {
-      let (variant, icon, title) = match sort {
-        NoteKind::Note => (AlertVariant::Info, icons::INFO, &words.note),
-        NoteKind::Tip => (AlertVariant::Success, icons::LIGHTBULB, &words.tip),
-        NoteKind::Important => (AlertVariant::Neutral, icons::MEGAPHONE, &words.important),
-        NoteKind::Warning => (AlertVariant::Warning, icons::WARNING, &words.warning),
-        NoteKind::Caution => (AlertVariant::Destructive, icons::ALERT_OCTAGON, &words.caution),
-      };
-      let (style, over) = kind(RichTextEditorPart::Note);
-      let titled = content.clone().merged(&note_title).text.resolve(theme);
-      let title_size = titled.font_size;
-      let side = match length(note_mark.height) {
-        0.0 => 16.0,
-        side => side,
-      };
-      // The band: the room over the note, its title's line and the room under the title.
-      let line = (title_size * titled.line_height).max(side);
-      let mut header = ParagraphHeader::new(above(&over) + line + px(&note_title.gap), across(&over))
-        .font_family(titled.font_family.clone())
-        .font_size(title_size)
-        .weight(titled.weight)
-        .color(TextColor::Palette(variant.accent()))
-        .title(title.clone())
-        .padding_y(above(&over), px(&note_title.gap));
-      if let Some(icon) = theme.icon(icon) {
-        header = header.icon(icon, side, px(&note_mark.gap));
-      }
-      let style = in_document(style, &over)
-        .indent(across(&over))
-        .indent_end(across_end(&over))
-        .padding_y(0.0, under(&over))
-        .background(TextColor::Palette(variant.tint()), corner(&over))
-        .marker(ParagraphMarker::Bar {
-          width: length(note_mark.width),
-          color: TextColor::Palette(variant.accent()),
-        })
-        .header(header);
-      styles = styles.with(ParagraphKind::Note(sort), style);
-    }
-    // A `<details>` block: its summary on its fill with the chevron before it, what it holds under it, one edge
-    // round both.
-    let details = self.part(RichTextEditorPart::Details).rest();
-    let details_mark = self.part(RichTextEditorPart::DetailsMark).rest();
-    let chevron = match length(details_mark.width) {
-      0.0 => 16.0,
-      side => side,
-    };
-    let boxed = |style: ParagraphStyle| match edge_of(&details) {
-      (width, color) if width > 0.0 => style.edge(width, color),
-      _ => style,
-    };
-    let (summary, summary_part) = kind(RichTextEditorPart::DetailsSummary);
-    let mut summary = in_document(summary, &summary_part)
-      .indent(across(&summary_part) + chevron + px(&details_mark.gap))
-      .padding_y(above(&summary_part), under(&summary_part));
-    summary = match tint(&summary_part.background) {
-      Some(fill) => summary.background(fill, corner(&details)),
-      None => summary,
-    };
-    // The corners of the block's edge, whatever fill its summary has.
-    summary.background_radius = corner(&details);
-    if let (Some(open), Some(closed)) = (theme.icon(icons::CHEVRON_DOWN), theme.icon(icons::CHEVRON_RIGHT)) {
-      summary = summary.marker(ParagraphMarker::Fold {
-        size: chevron,
-        gap: px(&details_mark.gap),
-        color: ink(&details_mark, PaletteColor::Foreground),
-        open,
-        closed,
-      });
-    }
-    let (detail, detail_part) = kind(RichTextEditorPart::DetailsContent);
-    let detail = in_document(detail, &detail_part)
-      .indent(across(&detail_part))
-      .indent_end(across_end(&detail_part))
-      .padding_y(above(&detail_part), under(&detail_part));
-    // A footnote: its label in the mark's type and color, before its text.
-    let footnote_mark = self.part(RichTextEditorPart::FootnoteMark).rest();
-    let (mut footnote, footnote_part) = kind(RichTextEditorPart::Footnote);
-    let labelled = &footnote_mark.text;
-    if labelled.role.is_some() || labelled.family.is_some() || labelled.size.is_some() || labelled.weight.is_some() {
-      let text = content
-        .clone()
-        .merged(&footnote_part)
-        .merged(&footnote_mark)
-        .text
-        .resolve(theme);
-      if labelled.role.is_some() || labelled.family.is_some() {
-        footnote = footnote.marker_font_family(text.font_family.clone());
-      }
-      if labelled.role.is_some() || labelled.size.is_some() {
-        footnote = footnote.marker_font_size(text.font_size);
-      }
-      if labelled.role.is_some() || labelled.weight.is_some() {
-        footnote = footnote.marker_weight(text.weight);
-      }
-    }
-    let footnote = footnote.marker(ParagraphMarker::Label {
-      gap: px(&footnote_mark.gap),
-      color: ink(&footnote_mark, PaletteColor::Info),
-    });
-    let styles = styles
-      .with(ParagraphKind::Summary { open: false }, boxed(summary))
-      .with(ParagraphKind::Detail, boxed(detail))
-      .with(ParagraphKind::Footnote { label: "" }, footnote);
-    styles
-      .with(ParagraphKind::Heading(1), kind(RichTextEditorPart::Heading1).0)
-      .with(ParagraphKind::Heading(2), kind(RichTextEditorPart::Heading2).0)
-      .with(ParagraphKind::Heading(3), kind(RichTextEditorPart::Heading3).0)
-      .with(ParagraphKind::Heading(4), kind(RichTextEditorPart::Heading3).0)
-      .with(ParagraphKind::Heading(5), kind(RichTextEditorPart::Heading3).0)
-      .with(ParagraphKind::Heading(6), kind(RichTextEditorPart::Heading3).0)
-      .with(
-        ParagraphKind::bullet(),
-        kind(RichTextEditorPart::Bullet).0.marker(ParagraphMarker::Dot {
-          size: length(dot.width),
-          gap: px(&dot.gap),
-          color: ink(&dot, PaletteColor::MutedForeground),
-        }),
-      )
-      .with(
-        ParagraphKind::ordered(),
-        ordered.marker(ParagraphMarker::Number {
-          gap: px(&number.gap),
-          color: ink(&number, PaletteColor::MutedForeground),
-        }),
-      )
-      .with(
-        ParagraphKind::Quote,
-        kind(RichTextEditorPart::Quote).0.marker(ParagraphMarker::Bar {
-          width: length(bar.width),
-          color: ink(&bar, PaletteColor::Border),
-        }),
-      )
-      .with(ParagraphKind::Code { language: None }, code)
-      .with(ParagraphKind::checklist(false), checklist.marker(check_mark(&check)))
-      .with(ParagraphKind::checklist(true), checked.marker(check_mark(&check_on)))
-      .with(ParagraphKind::Divider, divider)
+    self.look().paragraph_styles()
   }
 
-  /// The look of the marks in the box where the recipe says one of inline code (`InlineCode`): the theme's,
-  /// with what the part says over its code. `None` where it says nothing, and the box draws the theme's.
-  fn text_marks(&self) -> Option<crate::app::theme::ThemeTextMarks> {
-    let theme = self.theme();
-    let part = self.part(RichTextEditorPart::InlineCode).rest();
-    let across = part.padding_start.as_ref().or(part.padding_x.as_ref());
-    if part.background.is_none() && part.radius.is_none() && across.is_none() && part.foreground.is_none() {
-      return None;
+  /// The look of the marks of a sentence in the box ([`DocumentLook::text_marks`]).
+  fn text_marks(&self) -> crate::app::theme::ThemeTextMarks {
+    self.look().text_marks()
+  }
+
+  /// The looks of the document, from the recipe as this editor is to be drawn.
+  fn look(&self) -> DocumentLook<'_> {
+    DocumentLook {
+      recipe: &self.recipe,
+      code_bar_label: self.code_bar_label.as_ref(),
     }
-    let mut marks = crate::app::theme::ThemeTextMarks::clone(&theme.text_marks());
-    match &part.background {
-      Some(crate::node::BackgroundColor::Palette(role)) => {
-        marks.code.background = Some(TextColor::Palette(role.clone()));
-      }
-      Some(crate::node::BackgroundColor::Color(color)) => marks.code.background = Some(TextColor::Color(*color)),
-      _ => {}
-    }
-    if let Some(radius) = &part.radius {
-      marks.code.background_radius = radius.resolve(&theme.radii()).top_left;
-    }
-    if let Some(across) = across {
-      marks.code.padding = across.resolve(&theme.spacing(), 0.0);
-    }
-    if let Some(color) = &part.foreground {
-      marks.code.color = Some(color.clone());
-    }
-    Some(marks)
   }
 
   /// The runs of code of the document as blocks of their own, where the app gives each what a `CodeBlock` has
@@ -2494,110 +2394,18 @@ impl RichTextEditorView {
     let Some(blocks) = &self.code_blocks else {
       return Vec::new();
     };
-    let theme = self.theme();
     let kept = &self.kept;
     let (text, kinds) = (kept.text.get_untracked(), kept.kinds.get_untracked());
-    let ranges = crate::components::styled_text::paragraph_ranges(&text);
-    let kind_at = |index: usize| kinds.get(index).copied().unwrap_or_default();
-    let mut runs = Vec::new();
-    let mut first = 0;
-    while first < ranges.len() {
-      let kind = kind_at(first);
-      if !kind.is_code() && !kind.is_math() {
-        first += 1;
-        continue;
-      }
-      // The run: the lines of code that follow one another in one language, in the same blocks.
-      let mut end = first + 1;
-      while end < ranges.len() && kind_at(end) == kind {
-        end += 1;
-      }
-      let ordinal = runs.len();
-      let code = &text[ranges[first].start..ranges[end - 1].end];
-      // A block of math is a block of code named `math`, as a document draws it.
-      let language = if kind.is_math() { Some("math") } else { kind.language() };
-      let mut block = CodeBlock::new(code);
-      if let Some(language) = language {
-        block = block.language(language);
-      }
-      block = blocks(block, &MarkdownCode { code, language });
-      // What was tokenized of the run's lines is kept: a keystroke tokenizes again from the line it changed.
-      let lines = {
-        let mut kept = kept.code_lines.lock();
-        if kept.len() <= ordinal {
-          kept.resize_with(ordinal + 1, Arc::default);
-        }
-        kept[ordinal].clone()
-      };
-      block = block.kept_lines(lines);
-      // Folded as the app holds it, or as the person left it here.
-      if !block.holds_fold() {
-        let folded = {
-          let mut folds = kept.code_folds.lock();
-          if folds.len() <= ordinal {
-            folds.resize(ordinal + 1, None);
-          }
-          folds[ordinal]
-            .get_or_insert_with(|| Signal::new(!block.starts_unfolded()))
-            .clone()
-        };
-        block = block.folded(folded);
-      }
-      let look = block.look(theme);
-      // A fold hides lines that are read, never lines that are edited.
-      let fold = look.fold.filter(|_| self.read_only && !self.disabled);
-      let (radius, (edge_width, edge)) = (corner_of(theme, &look.root), edge_of(theme, &look.root));
-      let mut style = ParagraphStyle::new()
-        .font_family(look.text.font_family.clone())
-        .font_size(look.text.font_size)
-        .weight(look.text.weight)
-        .line_height(look.text.line_height)
-        .color(look.text.color)
-        .indent(look.padding.0)
-        .padding_y(look.padding.2, look.padding.3)
-        .joined(true);
-      if let Some(fill) = fill_of(&look.root.background) {
-        style = style.background(fill, radius);
-      }
-      if edge_width > 0.0 {
-        style = style.edge(edge_width, edge);
-      }
-      // A piece of the block over the run or under it, cut by the corners of the block's frame at that end.
-      let piece = |piece: CodePiece, name: &str, corners: [f32; 4]| {
-        let mut held = Column::new().align_items(Alignment::Stretch).clip();
-        held.update_node(|node| {
-          node
-            .border_radius
-            .set(Some(crate::node::border::ThemedBorderRadius::new(
-              corners[0], corners[1], corners[2], corners[3],
-            )));
-        });
-        let key = match &self.id {
-          Some(id) => format!("{id}-code-{name}-{ordinal}"),
-          None => format!("code-{name}-{ordinal}"),
-        };
-        Element::from(held.child(block.clone().piece(piece, key)))
-      };
-      let header = look
-        .header
-        .map(|height| (height, piece(CodePiece::Bar, "bar", [radius, radius, 0.0, 0.0])));
-      let footer = fold.map(|(_, _, height)| (height, piece(CodePiece::Fold, "fold", [0.0, 0.0, radius, radius])));
-      runs.push((
-        InputBlock {
-          paragraphs: first..end,
-          style,
-          header: header.as_ref().map(|(height, _)| (*height, 0)),
-          footer: footer.as_ref().map(|(height, _)| (*height, 0)),
-          shown: fold.filter(|(_, folded, _)| *folded).map(|(lines, ..)| lines),
-          tokens: look.tokens.into(),
-          len: code.len(),
-        },
-        header.map(|(_, element)| element),
-        footer.map(|(_, element)| element),
-      ));
-      first = end;
-    }
-    runs
+    code_block_runs(&CodeRuns {
+      theme: self.theme(),
+      text: &text,
+      kinds: &kinds,
+      blocks: Some(blocks),
+      lines: &kept.code_lines,
+      folds: &kept.code_folds,
+      id: self.id.as_deref(),
+      folds_shown: self.read_only && !self.disabled,
+    })
   }
 
   /// How the box shows and follows its links: each in the look the app gives its target, and, where the editor
@@ -2612,8 +2420,11 @@ impl RichTextEditorView {
     }
     InputLinks {
       presenter: self.link_presentation.clone(),
+      shown: None,
       follow: self.read_only && !self.disabled,
       on_open_aside: self.on_link_open_aside.clone(),
+      on_activate: None,
+      on_follow: None,
       theme: Arc::new(markdown),
       tooltips: self
         .kept
@@ -2644,9 +2455,10 @@ impl RichTextEditorView {
   }
 
   /// The box that is typed in: the engine's styled text input with kinds of paragraphs and objects, bound to
-  /// what the editor keeps, with the editor's keys. Each change it makes is written to the app's signal and told
-  /// to its handlers. It is a `textbox` of several lines to what reads the tree, and each picture in it a child
-  /// of it.
+  /// what the editor keeps, with the editor's keys. An editor that takes no change shows its document read in
+  /// its place ([`reads`](Self::reads)), which [`render`](Self::render) builds. Each change it makes is written to the
+  /// app's signal and told to its handlers. It is a `textbox` of several lines to what reads the tree, and each
+  /// picture in it a child of it.
   pub fn content(&self) -> TextInput {
     let part = self.part(RichTextEditorPart::Content).forced(self.forced);
     let text = text_box::ink(self.theme(), &part.rest());
@@ -2699,10 +2511,7 @@ impl RichTextEditorView {
       .rows(self.min_rows, self.max_rows)
       .part(&part)
       .describe("a11y_multiline", "true");
-    let input = match self.text_marks() {
-      Some(marks) => input.text_marks(marks),
-      None => input,
-    };
+    let input = input.text_marks(self.text_marks());
     let mut input = text_box::text_box(input, &self.boxed, Vec::new());
     if let Some(placeholder) = &self.placeholder {
       input = input.placeholder(placeholder);
@@ -3176,6 +2985,17 @@ impl RichTextEditorView {
     if let Some(toolbar) = self.toolbar.take() {
       root = root.child(toolbar);
     }
+    // Read, the document is in the box in place of the text that is typed in.
+    if let Some(reading) = self.reading.take() {
+      root = root.child(self.read_box(reading.document));
+      if self.has_footer {
+        root = root.child(self.footer());
+      }
+      return match reading.tooltips {
+        Some(tooltips) => root.child(tooltips).into(),
+        None => root.into(),
+      };
+    }
     root = root.child(self.content());
     if self.has_footer {
       root = root.child(self.footer());
@@ -3287,6 +3107,133 @@ fn command_key(editor: &RichTextController, event: &KeyboardEvent, open_link: &R
     _ => return false,
   }
   true
+}
+
+/// What the blocks of code of a text are drawn from, as `CodeBlock` draws them: see [`code_block_runs`].
+pub(crate) struct CodeRuns<'a> {
+  pub(crate) theme: &'a Theme,
+  pub(crate) text: &'a str,
+  pub(crate) kinds: &'a [ParagraphKind],
+  /// What gives each block what a `CodeBlock` has.
+  pub(crate) blocks: Option<&'a crate::components::MarkdownCodeBlocks>,
+  /// What was tokenized of each block's lines, kept over the renders.
+  pub(crate) lines: &'a Mutex<Vec<Arc<std::sync::Mutex<crate::code::LineCache>>>>,
+  /// Whether each block is folded, as the person left it.
+  pub(crate) folds: &'a Mutex<Vec<Option<Signal<bool>>>>,
+  /// What the keys of the blocks' pieces start with.
+  pub(crate) id: Option<&'a str>,
+  /// Whether a fold hides lines: where the text is read, never where it is edited.
+  pub(crate) folds_shown: bool,
+}
+
+/// The blocks of code of a text, and of math, each as a `CodeBlock` draws it: the look of the run from the block,
+/// the block's bar over it and the button of its fold under it, each a piece of the block mounted by itself, the
+/// lines past a fold hidden, and the colors of the code's tokens.
+pub(crate) fn code_block_runs(of: &CodeRuns<'_>) -> Vec<BuiltBlock> {
+  let (theme, text, kinds, blocks) = (of.theme, of.text, of.kinds, of.blocks);
+  let ranges = crate::components::styled_text::paragraph_ranges(&text);
+  let kind_at = |index: usize| kinds.get(index).copied().unwrap_or_default();
+  let mut runs = Vec::new();
+  let mut first = 0;
+  while first < ranges.len() {
+    let kind = kind_at(first);
+    if !kind.is_code() && !kind.is_math() {
+      first += 1;
+      continue;
+    }
+    // The run: the lines of code that follow one another in one language, in the same blocks.
+    let mut end = first + 1;
+    while end < ranges.len() && kind_at(end) == kind {
+      end += 1;
+    }
+    let ordinal = runs.len();
+    let code = &text[ranges[first].start..ranges[end - 1].end];
+    // A block of math is a block of code named `math`, as a document draws it.
+    let language = if kind.is_math() { Some("math") } else { kind.language() };
+    let mut block = CodeBlock::new(code);
+    if let Some(language) = language {
+      block = block.language(language);
+    }
+    if let Some(blocks) = blocks {
+      block = blocks(block, &MarkdownCode { code, language });
+    }
+    // What was tokenized of the run's lines is kept: a keystroke tokenizes again from the line it changed.
+    let lines = {
+      let mut kept = of.lines.lock();
+      if kept.len() <= ordinal {
+        kept.resize_with(ordinal + 1, Arc::default);
+      }
+      kept[ordinal].clone()
+    };
+    block = block.kept_lines(lines);
+    // Folded as the app holds it, or as the person left it here.
+    if !block.holds_fold() {
+      let folded = {
+        let mut folds = of.folds.lock();
+        if folds.len() <= ordinal {
+          folds.resize(ordinal + 1, None);
+        }
+        folds[ordinal]
+          .get_or_insert_with(|| Signal::new(!block.starts_unfolded()))
+          .clone()
+      };
+      block = block.folded(folded);
+    }
+    let look = block.look(theme);
+    // A fold hides lines that are read, never lines that are edited.
+    let fold = look.fold.filter(|_| of.folds_shown);
+    let (radius, (edge_width, edge)) = (corner_of(theme, &look.root), edge_of(theme, &look.root));
+    let mut style = ParagraphStyle::new()
+      .font_family(look.text.font_family.clone())
+      .font_size(look.text.font_size)
+      .weight(look.text.weight)
+      .line_height(look.text.line_height)
+      .color(look.text.color)
+      .indent(look.padding.0)
+      .padding_y(look.padding.2, look.padding.3)
+      .joined(true);
+    if let Some(fill) = fill_of(&look.root.background) {
+      style = style.background(fill, radius);
+    }
+    if edge_width > 0.0 {
+      style = style.edge(edge_width, edge);
+    }
+    // A piece of the block over the run or under it, cut by the corners of the block's frame at that end.
+    let piece = |piece: CodePiece, name: &str, corners: [f32; 4]| {
+      let mut held = Column::new().align_items(Alignment::Stretch).clip();
+      held.update_node(|node| {
+        node
+          .border_radius
+          .set(Some(crate::node::border::ThemedBorderRadius::new(
+            corners[0], corners[1], corners[2], corners[3],
+          )));
+      });
+      let key = match of.id {
+        Some(id) => format!("{id}-code-{name}-{ordinal}"),
+        None => format!("code-{name}-{ordinal}"),
+      };
+      Element::from(held.child(block.clone().piece(piece, key)))
+    };
+    let header = look
+      .header
+      .map(|height| (height, piece(CodePiece::Bar, "bar", [radius, radius, 0.0, 0.0])));
+    let footer = fold.map(|(_, _, height)| (height, piece(CodePiece::Fold, "fold", [0.0, 0.0, radius, radius])));
+    runs.push((
+      InputBlock {
+        paragraphs: first..end,
+        style,
+        header: header.as_ref().map(|(height, _)| (*height, 0)),
+        footer: footer.as_ref().map(|(height, _)| (*height, 0)),
+        shown: fold.filter(|(_, folded, _)| *folded).map(|(lines, ..)| lines),
+        tokens: look.tokens.into(),
+        len: code.len(),
+      },
+      header.map(|(_, element)| element),
+      footer.map(|(_, element)| element),
+    ));
+    first = end;
+  }
+  runs
 }
 
 /// The paragraph the caret is in where nothing is selected: its kind, where its text is, and the caret.
@@ -3724,6 +3671,20 @@ impl Themed for RichTextEditor {
       })
       .base(Heading3, |s| {
         s.font_size(18.0).weight(FontWeight::SemiBold).line_height(22.0 / 18.0)
+      })
+      // The levels a document that is read may have under the third: 16, the text's 14 and 12 in the muted
+      // foreground, all at 600.
+      .base(Heading4, |s| {
+        s.font_size(16.0).weight(FontWeight::SemiBold).line_height(20.0 / 16.0)
+      })
+      .base(Heading5, |s| {
+        s.font_size(14.0).weight(FontWeight::SemiBold).line_height(18.0 / 14.0)
+      })
+      .base(Heading6, |s| {
+        s.font_size(12.0)
+          .weight(FontWeight::SemiBold)
+          .line_height(16.0 / 12.0)
+          .foreground(MutedForeground)
       })
       .base(Bullet, |s| s.padding_start(21.0))
       .base(BulletMark, |s| s.width(5.0).gap(10.0).foreground(MutedForeground))

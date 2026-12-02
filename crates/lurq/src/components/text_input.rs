@@ -423,7 +423,13 @@ impl TextInput {
         std::hash::Hash::hash(&(&object.source, &object.label, nth), &mut hasher);
         let key = format!("object-{:016x}", std::hash::Hasher::finish(&hasher));
         // What the element holds takes neither the pointer nor the focus: a press on it is a press on the text.
-        let child = super::Stack::new().child(element(object)).inert(true).key(key);
+        // A block of code of a document is its own: it scrolls, folds and is copied from.
+        // So does what an app draws in place of a list: its links are followed and its text is selected.
+        let live = matches!(
+          object.kind,
+          super::InlineObjectKind::Code | super::InlineObjectKind::View
+        );
+        let child = super::Stack::new().child(element(object)).inert(!live).key(key);
         node.push_child_element(child.into());
       }
       state.set_objects(objects, built);
@@ -499,6 +505,53 @@ impl TextInput {
     self
   }
 
+  /// Makes the input a document: what it shows is read. It takes no change, no focus and no caret, and a press
+  /// on it places none; it is a `document` to what reads the tree. Where `selectable`, its text is one of the
+  /// selectable texts of the page ([`Text::selectable`](super::Text::selectable)): a drag selects through it and
+  /// the texts round it, and a copy takes them together. The links, the boxes of a checklist and the chevrons of
+  /// its `<details>` blocks still take a press. What [`Markdown`](super::Markdown) is drawn as.
+  #[cfg(feature = "markdown")]
+  pub fn document(mut self, selectable: bool) -> Self {
+    self.update_node(|node| {
+      if let crate::node::node_kind::NodeKind::TextInput { state, .. } = node.node_kind() {
+        state.set_document(selectable);
+      }
+    });
+    self.focusable(false).describe("a11y_role", "document")
+  }
+
+  /// Says which bytes of a document's text ([`Self::document`]) are how it is shown and no part of what it says:
+  /// they are laid out and drawn with the text, and are in no copy of it, under no selection of it and in nothing
+  /// that reads it. In the order of the text, no range over another.
+  #[cfg(feature = "markdown")]
+  pub(crate) fn generated(mut self, generated: Vec<std::ops::Range<usize>>) -> Self {
+    self.update_node(|node| {
+      let crate::node::node_kind::NodeKind::TextInput { state, .. } = node.node_kind() else {
+        return;
+      };
+      state.set_generated(generated);
+      // The node says what the text says from the start: it is the same node when it is built again with the
+      // same text, and keeps its layout.
+      let said = state.said_text();
+      if node.text_content() != said.as_deref() {
+        node.text_content.set(said);
+      }
+    });
+    self
+  }
+
+  /// Whether a document ([`Self::document`]) is as wide as its text and no wider, at most the width it is
+  /// given: its blocks of code are then as wide as their lines, where they fill the document otherwise.
+  #[cfg(feature = "markdown")]
+  pub fn fits_content(mut self, fits: bool) -> Self {
+    self.update_node(|node| {
+      if let crate::node::node_kind::NodeKind::TextInput { state, .. } = node.node_kind() {
+        state.set_document_fits(fits);
+      }
+    });
+    self
+  }
+
   /// Whether what a `<details>` block holds ([`ParagraphKind::Detail`](super::ParagraphKind)) is folded while the
   /// block is not open, and a press on the chevron of its summary opens and closes it for this input alone, the
   /// text left as it is: what an input that is read does. Off unless told: every block is then shown open, and
@@ -509,6 +562,40 @@ impl TextInput {
       if let crate::node::node_kind::NodeKind::TextInput { state, .. } = node.node_kind() {
         state.set_folds_details(on);
       }
+    });
+    self
+  }
+
+  /// What is told that a `<details>` block is turned, by a press on the chevron of its summary or on the summary
+  /// itself, with the block's place among those of the text: what holds the document turns it, by what it says
+  /// of the block when it builds the input again, and the input does not turn it for itself.
+  #[cfg(feature = "markdown")]
+  pub(crate) fn on_details_turn(mut self, turned: impl Fn(usize) + Send + Sync + 'static) -> Self {
+    self.update_node(|node| {
+      if let crate::node::node_kind::NodeKind::TextInput { state, .. } = node.node_kind() {
+        state.set_details_turned(Some(std::sync::Arc::new(turned)));
+      }
+    });
+    self
+  }
+
+  /// Puts an element over the box each of the paragraphs given draws before its text (a task's), by the
+  /// paragraph's place among the text's: the box is what is seen, and the element what the pointer, the focus and
+  /// what reads the tree reach. The elements are children of the input, and a press on one is not the input's.
+  /// Called after [`Self::objects`], which builds the input's children anew.
+  #[cfg(feature = "markdown")]
+  pub(crate) fn marker_elements(mut self, markers: Vec<(usize, crate::node::Element)>) -> Self {
+    self.update_node(|node| {
+      let crate::node::node_kind::NodeKind::TextInput { state, .. } = node.node_kind() else {
+        return;
+      };
+      let state = state.clone();
+      let mut placed = Vec::with_capacity(markers.len());
+      for (paragraph, element) in markers {
+        placed.push((paragraph, node.children().len()));
+        node.push_child_element(element);
+      }
+      state.set_marker_children(placed);
     });
     self
   }
@@ -567,22 +654,61 @@ impl TextInput {
         return;
       };
       let state = state.clone();
-      if links.presenter.is_none() && !links.follow {
+      if links.presenter.is_none() && links.shown.is_none() && !links.follow {
         state.set_link_looks(Vec::new());
         return;
       }
-      let (value, found) = (state.value(), state.tracked_links());
-      let mut looks = Vec::with_capacity(found.len());
+      // The links, each as it is shown: a document found that before it built the input, and any other input's
+      // are asked of what presents them here, each by its place among them.
+      let shown: Vec<crate::components::styled_text::ShownLink> = match &links.shown {
+        Some(shown) => shown.to_vec(),
+        None => {
+          let value = state.value();
+          state
+            .tracked_links()
+            .into_iter()
+            .enumerate()
+            .map(|(index, (range, target, title))| {
+              let words = value.get(range.clone()).unwrap_or_default();
+              let link = MarkdownLink::new(target, title.as_deref().unwrap_or_default(), words, index);
+              let presentation = links
+                .presenter
+                .as_ref()
+                .map_or_else(MarkdownLinkPresentation::link, |present| present(&link));
+              crate::components::styled_text::ShownLink {
+                link,
+                presentation,
+                label: range.clone(),
+                trailing: 0..0,
+                target: range,
+                runs: Vec::new(),
+              }
+            })
+            .collect()
+        }
+      };
+      let mut looks = Vec::with_capacity(shown.len());
       // How many links to each target came so far: what tells two of one target apart.
       let mut occurrences: std::collections::HashMap<std::sync::Arc<str>, usize> = std::collections::HashMap::new();
-      for (index, (range, target, title)) in found.into_iter().enumerate() {
-        let words = value.get(range.clone()).unwrap_or_default();
-        let link = MarkdownLink::new(target.clone(), title.as_deref().unwrap_or_default(), words, index);
-        let presentation = links
-          .presenter
-          .as_ref()
-          .map_or_else(MarkdownLinkPresentation::link, |present| present(&link));
+      for shown in shown {
+        let crate::components::styled_text::ShownLink {
+          link,
+          presentation,
+          label: range,
+          trailing,
+          target: reach,
+          runs,
+        } = shown;
+        let (target, words) = (link.destination.clone(), link.text().to_owned());
+        let words = words.as_str();
         let look = presentation.look(&links.theme);
+        // The summary of a `<details>` block of a document is such a node too, which turns its block.
+        let summary = target
+          .strip_prefix(crate::components::styled_text::DETAILS_LINK)
+          .and_then(|told| {
+            let (ordinal, open) = told.split_once(':')?;
+            Some((ordinal.parse::<usize>().ok()?, open == "open"))
+          });
         let occurrence = {
           let count = occurrences.entry(target.clone()).or_default();
           *count += 1;
@@ -594,8 +720,8 @@ impl TextInput {
           let at = node.children().len();
           let inline = InlineLink {
             label: range.clone(),
-            trailing: 0..0,
-            target: range.clone(),
+            trailing,
+            target: reach,
             look: look.clone(),
           };
           let mut child = Node::inline_link(inline, words)
@@ -606,9 +732,29 @@ impl TextInput {
           } else {
             child.tab_index(0)
           };
+          if let Some((_, open)) = summary {
+            NodeUpdate::describe(&mut child, "a11y_role".into(), "button".into());
+            NodeUpdate::describe(
+              &mut child,
+              "a11y_expanded".into(),
+              if open { "true" } else { "false" }.into(),
+            );
+          }
           let activate = EventHandler::new({
             let (state, aside, link, range) = (state.clone(), links.on_open_aside.clone(), link.clone(), range.clone());
+            let (told, follow) = (links.on_activate.clone(), links.on_follow.clone());
             move |event: &MouseEvent| {
+              // A summary turns its block, and is no link to follow.
+              if let Some((ordinal, _)) = summary {
+                if event.button == MouseButton::Left {
+                  state.turn_summary(ordinal);
+                  event.stop_propagation();
+                }
+                return;
+              }
+              if let Some(told) = &told {
+                told(&link, event);
+              }
               // Asked for beside what is open: a middle press, or a press or Enter with the platform's key or Shift.
               let beside = event.button == MouseButton::Middle || crate::ui::shared::command_held(event) || event.shift;
               if let Some(aside) = aside.as_ref().filter(|_| beside) {
@@ -620,10 +766,13 @@ impl TextInput {
               if event.button != MouseButton::Left {
                 return;
               }
-              state.follow_link(&super::LinkClick {
-                target: link.destination.clone(),
-                range: range.clone(),
-              });
+              match &follow {
+                Some(follow) => follow(&link),
+                None => state.follow_link(&super::LinkClick {
+                  target: link.destination.clone(),
+                  range: range.clone(),
+                }),
+              }
               // The press is the link's: what is around the input is not told of it.
               event.stop_propagation();
             }
@@ -663,8 +812,7 @@ impl TextInput {
           target,
           as_text: presentation.as_text,
           style: presentation.style.clone(),
-          hovered: look.hovered.color.clone(),
-          focused: look.focused.color.clone(),
+          runs,
           child,
         });
       }

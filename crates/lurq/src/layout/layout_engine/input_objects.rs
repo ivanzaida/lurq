@@ -7,7 +7,7 @@
 //! scrolled: the input lays out again when it scrolls, so they move with its text, and they are cut by its box as
 //! anything in it is. As a paragraph places its links ([`super::inline_links`]), so an input places its objects.
 
-use std::sync::Arc;
+use std::{ops::Range, sync::Arc};
 
 use super::{DEFAULT_TEXT_SELECTION_COLOR, LayoutEngine, intersect_clip, text_input_vertical_offset};
 use crate::{
@@ -51,11 +51,41 @@ impl LayoutEngine {
     let children = node.children();
     let room = room.max(0.0);
     let finite = |size: Size| size.width.is_finite() && size.height.is_finite();
+    #[cfg(feature = "markdown")]
+    let kinds: Vec<_> = state
+      .shown_objects()
+      .map(|objects| objects.iter().map(|object| object.kind).collect())
+      .unwrap_or_default();
     state
       .object_children()
       .into_iter()
-      .map(|child| {
+      .enumerate()
+      .map(|(index, child)| {
         let child = children.get(child?)?;
+        // A block of code of a document is as wide as the room, and as high as it is in it. In a document as
+        // wide as its text it is as wide as its own lines, at most the room: it scrolls what is wider.
+        #[cfg(feature = "markdown")]
+        if matches!(
+          kinds.get(index),
+          Some(crate::components::InlineObjectKind::Code | crate::components::InlineObjectKind::View)
+        ) {
+          let fitted = self
+            .layout_node(glyph_engine, child, Constraints::loose(Size::new(room, f32::INFINITY)))
+            .size;
+          let height = if fitted.height.is_finite() { fitted.height } else { 0.0 };
+          if !state.document_fits() {
+            return Some(Size::new(room, height));
+          }
+          let own = self.layout_node(glyph_engine, child, Constraints::unbounded()).size;
+          let width = if own.width.is_finite() {
+            own.width.min(room)
+          } else {
+            room
+          };
+          return Some(Size::new(width, height));
+        }
+        #[cfg(not(feature = "markdown"))]
+        let _ = index;
         let own = self.layout_node(glyph_engine, child, Constraints::unbounded()).size;
         // One that takes no width by itself fills what it is in, as a document does: it is laid out in the room.
         if finite(own) && own.width <= room && (own.width > 0.0 || own.height <= 0.0) {
@@ -176,37 +206,57 @@ impl LayoutEngine {
     let children = node.children();
     let links = state.current_links();
     let matched = crate::components::styled_text::looks_of(&links, &looks);
-    for ((range, ..), look) in links.iter().zip(matched) {
-      let Some(index) = look.and_then(|look| look.child).filter(|index| {
-        placed.get(*index).is_some_and(Option::is_none)
-          && matches!(children[*index].node_kind(), NodeKind::InlineLink { .. })
-      }) else {
-        continue;
-      };
-      let rows: Vec<InlineRect> = layout
-        .selection(range.clone(), (0.0, 0.0))
-        .into_iter()
-        .filter_map(|row| {
-          let height = layout.row_height(row.y);
-          // Cut by the input's box: what is scrolled out of it is not under the pointer.
-          let (left, top) = ((origin.0 + row.x).max(0.0), (origin.1 + row.y).max(0.0));
-          let right = (origin.0 + row.x + row.width).min(size.width);
-          let bottom = (origin.1 + row.y + height).min(size.height);
-          (right > left && bottom > top).then_some(InlineRect {
+    // The links that have a node, each with the bytes of its words and of what the pointer takes as the link's:
+    // in a document, the words, what it shows after them and the marks between.
+    let found: Vec<(usize, Range<usize>, Range<usize>)> = links
+      .iter()
+      .zip(matched)
+      .filter_map(|((range, ..), look)| {
+        let index = look?.child?;
+        let NodeKind::InlineLink { link } = children.get(index)?.node_kind() else {
+          return None;
+        };
+        let reach = if link.target != link.label && state.is_document() {
+          link.target.clone()
+        } else {
+          range.clone()
+        };
+        placed
+          .get(index)
+          .is_some_and(Option::is_none)
+          .then(|| (index, range.clone(), reach))
+      })
+      .collect();
+    // The rows of every link are read from the layout at once: a document may hold thousands.
+    let rows_of = |ranges: Vec<Range<usize>>| -> Vec<Vec<InlineRect>> {
+      let mut rows: Vec<Vec<InlineRect>> = vec![Vec::new(); ranges.len()];
+      for row in layout.span_rows(&ranges) {
+        // Cut by the input's box: what is scrolled out of it is not under the pointer.
+        let (left, top) = ((origin.0 + row.x).max(0.0), (origin.1 + row.top).max(0.0));
+        let right = (origin.0 + row.x + row.width).min(size.width);
+        let bottom = (origin.1 + row.top + row.height).min(size.height);
+        if right > left && bottom > top {
+          rows[row.span].push(InlineRect {
             x: left,
             y: top,
             width: right - left,
             height: bottom - top,
-          })
-        })
-        .collect();
+          });
+        }
+      }
+      rows
+    };
+    let labels = rows_of(found.iter().map(|(_, label, _)| label.clone()).collect());
+    let reaches = rows_of(found.iter().map(|(.., reach)| reach.clone()).collect());
+    for (((index, label, reach), rows), reached) in found.into_iter().zip(labels).zip(reaches) {
       if rows.is_empty() {
         continue;
       }
       let rows: Box<[InlineRect]> = rows.into();
+      let reached: Box<[InlineRect]> = if reach == label { rows.clone() } else { reached.into() };
       // The input places it: nothing lays it out by itself.
       children[index].layout_cache.mark_placed_by_parent();
-      placed[index] = Some(placed_link(rows.clone(), rows));
+      placed[index] = Some(placed_link(rows, reached));
     }
   }
 

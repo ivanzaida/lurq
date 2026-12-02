@@ -113,11 +113,13 @@ fn bounds_by_id(tree: &mut Tree, id: &str) -> ElementRect {
     .bounds()
 }
 
+/// Where the words `text` are: the element that says them and no more (a document of one paragraph), or else
+/// where a document draws them, one of its paragraphs.
 fn bounds_by_text(tree: &mut Tree, text: &str) -> ElementRect {
-  tree
-    .find_element(|element| element.text_content() == Some(text) && element.id().is_none())
-    .unwrap_or_else(|| panic!("markdown text {text:?} should be laid out"))
-    .bounds()
+  if let Some(element) = tree.find_element(|element| element.text_content() == Some(text) && element.id().is_none()) {
+    return element.bounds();
+  }
+  super::links::words_of(tree, text).unwrap_or_else(|| panic!("markdown text {text:?} should be laid out"))
 }
 
 fn assert_near(actual: f32, expected: f32, what: &str) {
@@ -173,9 +175,14 @@ fn markdown_fit_content_takes_the_widest_block() {
   assert!(probe.width < HOST_WIDTH * 0.75, "{probe:?}");
   assert_near(bubble.width, probe.width, "bubble width");
 
-  // Every block is stretched to the widest one, as CSS blocks are.
-  let short = bounds_by_text(&mut tree, "Short");
-  assert_near(short.width, bubble.width, "short paragraph width");
+  // The document, which holds every block, is as wide as the widest one: its blocks are laid out in that width.
+  let document = tree
+    .find_element(|element| {
+      element.id().is_none() && element.text_content().is_some_and(|text| text.contains("Short\n"))
+    })
+    .expect("the document is laid out")
+    .bounds();
+  assert_near(document.width, bubble.width, "the document's width");
   // The block's box is on the theme's background, which nothing else in the bubble draws.
   let code_background = App::new()
     .theme()

@@ -521,6 +521,65 @@ fn link_states_with_layouts<'a>(
     })
 }
 
+/// The colors a link of a text input is painted in while it is under the pointer or has the keyboard's focus:
+/// the bytes of its words and of what follows them, and the colors its state gives each.
+#[cfg(feature = "markdown")]
+pub(super) struct InputLinkInk {
+  pub(super) label: Range<usize>,
+  pub(super) trailing: Range<usize>,
+  pub(super) color: Option<Color>,
+  pub(super) underline_color: Option<Color>,
+  pub(super) trailing_color: Option<Color>,
+}
+
+#[cfg(feature = "markdown")]
+impl LayoutEngine {
+  /// The links of the text input `node` that are under the pointer or have the keyboard's focus, each with the
+  /// colors of its state. A link's words are where they are in the text as it is now, which an edit may have
+  /// moved since the input was built.
+  pub(super) fn input_link_ink(
+    &self,
+    node: &Node,
+    state: &crate::node::node_kind::TextInputState,
+  ) -> Vec<InputLinkInk> {
+    let children = node.children();
+    if !children
+      .iter()
+      .any(|child| matches!(child.node_kind(), NodeKind::InlineLink { .. }) && link_is_marked(child))
+    {
+      return Vec::new();
+    }
+    let palette = self.palette.borrow();
+    let resolved = |color: &Option<crate::node::TextColor>| color.as_ref().and_then(|color| color.resolve(&palette));
+    let (looks, links) = (state.link_looks(), state.current_links());
+    let matched = crate::components::styled_text::looks_of(&links, &looks);
+    links
+      .iter()
+      .zip(matched)
+      .filter_map(|((range, ..), look)| {
+        let child = children.get(look?.child?)?;
+        let NodeKind::InlineLink { link } = child.node_kind() else {
+          return None;
+        };
+        let marked = link_states_of(child, link)?;
+        Some(InputLinkInk {
+          label: range.clone(),
+          trailing: link.trailing.clone(),
+          color: resolved(&marked.color),
+          underline_color: resolved(&marked.underline_color),
+          trailing_color: resolved(&marked.trailing_color),
+        })
+      })
+      .collect()
+  }
+}
+
+/// Whether a link's node is under the pointer or shows the keyboard's focus.
+#[cfg(feature = "markdown")]
+fn link_is_marked(child: &Node) -> bool {
+  child.is_style_hovered() || child.is_style_focus_visible()
+}
+
 #[cfg(feature = "markdown")]
 /// The look of `child`'s state, focus over hover where both apply; `None` at
 /// rest.

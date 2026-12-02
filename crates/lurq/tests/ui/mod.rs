@@ -156,6 +156,8 @@ mod rich_text_editor_notes;
 mod rich_text_editor_reading;
 mod rich_text_editor_tables;
 mod rows_and_forms;
+#[cfg(feature = "markdown")]
+mod text_input_document;
 #[cfg(feature = "canvas")]
 mod scatter_chart;
 mod scroll_area;

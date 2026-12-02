@@ -1738,8 +1738,8 @@ fn the_tools_of_a_checklist_and_a_divider_are_the_apps_to_put_on_the_bar() {
 }
 
 #[test]
-fn a_recipe_of_inline_code_keeps_room_round_it_and_the_theme_is_kept_without_one() {
-  // Code in a sentence: where it starts a row the room before it hangs into the margin instead.
+fn code_in_a_sentence_has_the_room_of_inline_code_and_the_recipes_part_says_another() {
+  // Code in a sentence is the design system's inline code, 5 across; the editor's part gives it another room.
   let document = RichText::from_markdown("x `ab` cd");
   let after = |editor: &Editor| {
     let text = editor.document().text;
@@ -1747,11 +1747,11 @@ fn a_recipe_of_inline_code_keeps_room_round_it_and_the_theme_is_kept_without_one
   };
   let plain = Editor::new(document.clone());
   let padded = Editor::with(640.0, document, |editor| {
-    editor.style(RichTextEditorPart::InlineCode, |s| s.padding_x(5.0))
+    editor.style(RichTextEditorPart::InlineCode, |s| s.padding_x(9.0))
   });
   assert!(
-    close(after(&padded) - after(&plain), 10.0),
-    "5 before the code and 5 after it: {}",
+    close(after(&padded) - after(&plain), 8.0),
+    "4 more before the code and 4 more after it: {}",
     after(&padded) - after(&plain)
   );
 }
@@ -2331,21 +2331,18 @@ fn what_follows_a_mark_in_its_word_is_in_the_sentences_type_and_lays_out_as_mark
   let value = Signal::new(RichText::from_markdown(source));
   let editor = RichTextController::new();
   let app = App::new();
-  // The editor's code as the document's: its box 5 across, its type the document's.
+  // Code with a box 5 across, in the editor and in the document: both are drawn from the editor's recipe.
   app
     .theme()
     .patch_recipe::<RichTextEditor>(|rules| rules.base(RichTextEditorPart::InlineCode, |s| s.padding_x(5.0)));
   let (held, handle) = (value.clone(), editor.clone());
   let mut stage = Stage::first_frame_in(app, 900.0, 300.0, move |ctx| {
-    let mut theme = ctx.theme().markdown().clone();
-    theme.box_gap = 0.0;
-    theme.inline_code.text.font_size_scale = ctx.theme().text_marks().code.font_size_scale;
     let body = ctx.theme().typography_style(TypographyStyle::Body);
     Column::new()
       .size(900.0, 300.0)
       .child(Row::new().id("document").child(Markdown::mount(
         ctx,
-        MarkdownProps::styled(source, body).fit_content(true).theme(theme),
+        MarkdownProps::styled(source, body).fit_content(true),
       )))
       .child(RichTextEditor::new(held.clone()).id(ID).controller(&handle).mount(ctx))
       .into()
@@ -2453,20 +2450,17 @@ fn row_starts(stage: &mut Stage, within: (f32, f32, f32, f32)) -> Vec<f32> {
   rows.into_iter().map(|(_, x)| x).collect()
 }
 
-/// A stage with `source` in a document `width` wide, in the type and the room round code the editor has.
+/// A stage with `source` in a document `width` wide: it is drawn from the recipe the editor is drawn from.
 fn read_in(source: &'static str, width: f32) -> Stage {
   use lurq::{
     app::theme::TypographyStyle,
     components::{Markdown, MarkdownProps},
   };
   let mut stage = Stage::first_frame_in(coded_app(), 900.0, 300.0, move |ctx| {
-    let mut theme = ctx.theme().markdown().clone();
-    theme.box_gap = 0.0;
-    theme.inline_code.text.font_size_scale = ctx.theme().text_marks().code.font_size_scale;
     let body = ctx.theme().typography_style(TypographyStyle::Body);
     Column::new()
       .size(width, 300.0)
-      .child(Markdown::mount(ctx, MarkdownProps::styled(source, body).theme(theme)))
+      .child(Markdown::mount(ctx, MarkdownProps::styled(source, body)))
       .into()
   });
   stage.pass();

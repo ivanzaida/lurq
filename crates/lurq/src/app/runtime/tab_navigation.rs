@@ -434,7 +434,7 @@ fn visit_node<'a>(
   if walk.in_one_stop > 0 && node.focus_group_value().is_some_and(|group| group.is_none()) {
     walk.apart = Some(walk.in_one_stop);
   }
-  for child in node.children() {
+  for child in children_as_read(node) {
     collect_stops(child, dropped, focus_event_id, in_form, walk);
   }
   walk.apart = apart;
@@ -637,6 +637,36 @@ fn walk_group<'a>(group: &'a Node, dropped: &[NodeId], around: Option<NodeId>) -
   };
   collect(group, true, dropped, None, false, &mut walk);
   walk
+}
+
+/// The children of `node` in the order Tab walks them: as they are, and for a document in the order of its
+/// text. A document is one text laid out by a text input, whose child nodes are its blocks of code, the boxes
+/// of its tasks and its links, each kind built after the other: a link before a block of code is walked before
+/// it, as it is read.
+fn children_as_read(node: &Node) -> Vec<&Node> {
+  let children: Vec<&Node> = node.children().iter().collect();
+  #[cfg(feature = "markdown")]
+  if let crate::node::node_kind::NodeKind::TextInput { state, .. } = node.node_kind()
+    && state.is_document()
+    && children.len() > 1
+  {
+    let placed = state.document_children();
+    let at = |index: usize, child: &Node| match child.node_kind() {
+      crate::node::node_kind::NodeKind::InlineLink { link } => link.label.start,
+      _ => placed
+        .iter()
+        .find(|(held, _)| *held == index)
+        .map_or(usize::MAX, |(_, at)| *at),
+    };
+    let mut ordered: Vec<(usize, &Node)> = children
+      .iter()
+      .enumerate()
+      .map(|(index, child)| (at(index, child), *child))
+      .collect();
+    ordered.sort_by_key(|(at, _)| *at);
+    return ordered.into_iter().map(|(_, child)| child).collect();
+  }
+  children
 }
 
 fn stop_key(tab_index: i32, order: usize) -> StopKey {

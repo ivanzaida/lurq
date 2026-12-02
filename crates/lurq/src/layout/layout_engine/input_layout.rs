@@ -14,16 +14,13 @@ impl LayoutEngine {
     // The size of each object a styled input shows, in the order of its text: `None` for one that has no
     // child node to take its size from.
     objects: &[Option<Size>],
-    // Of each child node of the input, whether it is under the pointer and whether it shows the keyboard's focus:
-    // what a link that is a node is colored by.
-    link_states: &[(bool, bool)],
   ) -> LayoutResult {
     #[cfg(feature = "markdown")]
-    if let Some(styled) = self.styled_input_styles(state, style, objects, link_states) {
+    if let Some(styled) = self.styled_input_styles(state, style, objects) {
       return self.layout_decorated_input(glyph_engine, state, style, constraints, styled, padding);
     }
     #[cfg(not(feature = "markdown"))]
-    let _ = (objects, link_states);
+    let _ = objects;
     if let Some(tokens) = state.tokens().filter(|tokens| !tokens.tokens.is_empty()) {
       return self.layout_input_tokens(glyph_engine, state, style, constraints, tokens, padding);
     }
@@ -105,7 +102,8 @@ impl LayoutEngine {
     let NodeKind::TextInput { state, .. } = node.node_kind() else {
       return 0.0;
     };
-    if state.overflow() != TextInputOverflow::Multiline {
+    // A document is as high as its text: it scrolls nothing itself, and keeps no lane.
+    if state.overflow() != TextInputOverflow::Multiline || state.is_document() {
       return 0.0;
     }
     let theme_style = self.scrollbar.borrow().clone();

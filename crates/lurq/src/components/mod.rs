@@ -81,7 +81,10 @@ pub use image::Image;
 #[cfg(feature = "router")]
 pub use link::Link;
 #[cfg(feature = "markdown")]
-pub(crate) use markdown::{LinkTooltip, LinkTooltips, LinkTooltipsProps, TooltipHover};
+pub(crate) use markdown::{
+  LinkTooltip, LinkTooltips, LinkTooltipsProps, MarkdownLinkCallback, ReadState, ReadWith, Shown as ShownDocument,
+  TooltipHover,
+};
 #[cfg(feature = "markdown")]
 pub use markdown::{
   Markdown, MarkdownCode, MarkdownCodeBlocks, MarkdownLink, MarkdownLinkPresentation, MarkdownList, MarkdownProps,
