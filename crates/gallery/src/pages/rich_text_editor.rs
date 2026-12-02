@@ -1421,7 +1421,7 @@ impl Component for RichTextEditorPage {
           "Read as a document",
           "An editor that takes no change shows its document as a `Markdown` draws it, by the same code and from \
            the same recipe: press Edit, and the editor takes changes, with the caret where the document was \
-           pressed. Read, a link is followed by a plain press and is a stop of Tab that Enter follows; a middle \
+           pressed and its steps of undo as they were. Read, a link is followed by a plain press and is a stop of Tab that Enter follows; a middle \
            press, or Ctrl or Shift with a press, asks for it beside what is open. `link_presentation` gives a \
            link the look of its target: the one that goes nowhere is muted, says why in a tooltip, and is no stop \
            of Tab. A block of code is a `CodeBlock`, which `code_blocks` gives what it has, the same closure a \
@@ -1459,8 +1459,8 @@ impl Component for RichTextEditorPage {
         Section::new(
           "States",
           "Empty, the box shows its placeholder. Read only, it is on the muted fill and shows its document read: \
-           a selection goes through it as through any text of the page, and its tools take no input. A judgment \
-           is the color of its edge. Disabled, it is dimmed.",
+           its box is a stop of Tab, a selection goes through it as through any text of the page, and its tools \
+           take no input. A judgment is the color of its edge. Disabled, it is dimmed.",
           self.frame.demo(
             2,
             states,

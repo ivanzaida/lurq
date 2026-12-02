@@ -105,6 +105,8 @@ struct Binding {
   state: Option<WeakTextInputState>,
   /// A selection for the input the controller is bound to next: the anchor and the caret.
   pending: Option<(usize, usize)>,
+  /// The history the input the controller is bound to next starts with.
+  history: Option<crate::node::node_kind::InputHistory>,
 }
 
 /// Retain one controller per keyed input. Bind it with [`super::TextInput::controller`].
@@ -125,9 +127,32 @@ impl TextInputController {
     // Runtime reconciliation owns identity and editing-state preservation.
     // The controller observes that state and must not retain a removed field.
     binding.state = Some(state.downgrade());
+    if let Some(history) = binding.history.take() {
+      state.restore_history(history);
+    }
     if let Some((anchor, caret)) = binding.pending.take() {
       state.controller_select(anchor, caret);
     }
+  }
+
+  /// The steps of undo and of redo of the input the controller is bound to, where it is one that is typed in:
+  /// `None` for a document, and where it is bound to nothing.
+  #[cfg(feature = "markdown")]
+  pub(crate) fn typed_history(&self) -> Option<crate::node::node_kind::InputHistory> {
+    let state = self
+      .binding
+      .lock()
+      .state
+      .as_ref()
+      .and_then(WeakTextInputState::upgrade)?;
+    (!state.is_document()).then(|| state.history())
+  }
+
+  /// Has the input the controller is bound to next start with `history`, where its text is the text the history
+  /// is of: what an editor does as it takes changes again after its document was read.
+  #[cfg(feature = "markdown")]
+  pub(crate) fn restore_once_bound(&self, history: crate::node::node_kind::InputHistory) {
+    self.binding.lock().history = Some(history);
   }
 
   /// Has the input the controller is bound to next start with a selection: what an editor does as it starts to

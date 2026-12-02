@@ -13928,8 +13928,10 @@ fn dispatch_builtin_pointer(
       });
     }
     match node.node_kind() {
-      // Focused on press, before the click.
-      NodeKind::TextInput { .. } | NodeKind::Select { .. } => return None,
+      // Focused on press, before the click. A text input that is a document takes no focus: a press on it is a
+      // press on text that is read, and focuses what it is in, where that takes the focus.
+      NodeKind::TextInput { .. } if is_typed_input(node) => return None,
+      NodeKind::Select { .. } => return None,
       NodeKind::Checkbox { state } => {
         state.toggle();
         return Some(FocusTarget {

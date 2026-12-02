@@ -146,6 +146,15 @@ impl Reader {
       .expect("a glyph is drawn for the byte")
   }
 
+  /// The id of what has the focus.
+  fn focused_id(&self) -> Option<String> {
+    self
+      .stage
+      .tree
+      .focused_element()
+      .and_then(|element| element.id().map(str::to_owned))
+  }
+
   /// What has the focus: its tag and its text.
   fn focused(&self) -> Option<(String, String)> {
     self.stage.tree.focused_element().map(|element| {
@@ -309,7 +318,11 @@ fn a_plain_press_follows_a_link_of_an_editor_that_takes_no_change() {
   // A press beside the link is heard around the editor: a document that is read has no caret to put.
   reader.click((link.0 + 160.0, link.1));
   assert_eq!(reader.heard(), ["around"]);
-  assert!(reader.focused().is_none(), "and takes no focus");
+  assert_eq!(
+    reader.focused_id().as_deref(),
+    Some(CONTENT),
+    "the box of the document takes the focus"
+  );
   // A press on the link follows it, and what is around is not told.
   reader.click(link);
   assert_eq!(reader.heard(), ["around", "follow /roadmap"]);
@@ -763,7 +776,11 @@ fn a_press_where_a_document_is_read_is_where_the_caret_starts_as_the_editor_take
   // A press in the last paragraph, in the middle of a word.
   let (x, y, width, height) = drawn_at(&reader, "type");
   reader.click((x + width / 2.0, y + height / 2.0));
-  assert!(reader.focused().is_none(), "a document that is read takes no focus");
+  assert_eq!(
+    reader.focused_id().as_deref(),
+    Some(CONTENT),
+    "the box of the document takes the focus"
+  );
   reading.set(false);
   reader.stage.pass();
   reader.stage.pass();
@@ -832,4 +849,95 @@ fn a_highlight_in_a_role_of_the_palette_with_room_round_it_is_drawn_where_the_do
     fills[0].x,
     fills[0].width
   );
+}
+
+#[test]
+fn the_box_of_a_document_that_is_read_is_a_stop_of_tab_and_its_keys_are_heard_round_it() {
+  let keys = Arc::new(Mutex::new(Vec::new()));
+  let heard = keys.clone();
+  let value = Signal::new(RichText::from_markdown("Read [the roadmap](/roadmap) first."));
+  let mut stage = Stage::first_frame_in(lurq::app::App::new(), 640.0, 480.0, move |ctx| {
+    let heard = heard.clone();
+    Column::new()
+      .size(640.0, 480.0)
+      .on_key_down(move |event: lurq::app::events::KeyboardEvent| heard.lock().unwrap().push(event.key.to_string()))
+      .child(
+        RichTextEditor::new(value.clone())
+          .id("editor")
+          .read_only(true)
+          .toolbar(false)
+          .footer(false)
+          .mount(ctx),
+      )
+      .into()
+  });
+  stage.pass();
+  let focused = |stage: &Stage| {
+    stage
+      .tree
+      .focused_element()
+      .and_then(|element| element.id().map(str::to_owned))
+  };
+  stage.key("Tab");
+  assert_eq!(
+    focused(&stage).as_deref(),
+    Some(CONTENT),
+    "Tab comes to the box of the document"
+  );
+  // A key pressed there is heard by what the app listens with round the editor.
+  stage.key("Enter");
+  assert!(
+    keys.lock().unwrap().iter().any(|key| key == "Enter"),
+    "{:?}",
+    keys.lock().unwrap()
+  );
+  // Tab goes on to what the document holds: its link.
+  stage.key("Tab");
+  let link = stage
+    .tree
+    .focused_element()
+    .map(|element| element.text_content().unwrap_or_default().to_owned());
+  assert_eq!(
+    link.as_deref(),
+    Some("the roadmap"),
+    "and on to the link of the document"
+  );
+}
+
+#[test]
+fn the_steps_of_undo_outlive_a_time_the_editor_is_read() {
+  let reading = Signal::new(false);
+  let read = reading.clone();
+  let mut reader = Reader::new("First words.", move |editor| editor.read_only(read.get()));
+  // Typed at the end of the text.
+  reader.stage.tree.get_element_by_id_mut(CONTENT).unwrap().focus();
+  reader.stage.pass();
+  let end = reader.value.get().text.len();
+  assert!(reader.editor.select(end, end));
+  reader.stage.pass();
+  for key in [" ", "M", "o", "r", "e"] {
+    reader.stage.key(key);
+  }
+  assert_eq!(reader.value.get().text, "First words. More");
+  // Read, and edited again.
+  reading.set(true);
+  reader.stage.pass();
+  reader.stage.pass();
+  assert_eq!(
+    reader.editor.value().map(|value| value.text),
+    Some("First words. More".to_owned()),
+    "read, the editor gives its document"
+  );
+  assert!(!reader.editor.undo(), "a document that is read takes no change");
+  reading.set(false);
+  reader.stage.pass();
+  reader.stage.pass();
+  // What was typed before the document was read is undone.
+  assert!(reader.editor.undo(), "the steps of undo are there again");
+  reader.stage.pass();
+  assert_ne!(reader.value.get().text, "First words. More", "and take the text back");
+  assert!(reader.value.get().text.starts_with("First words."));
+  assert!(reader.editor.redo(), "and what was undone is done again");
+  reader.stage.pass();
+  assert_eq!(reader.value.get().text, "First words. More");
 }

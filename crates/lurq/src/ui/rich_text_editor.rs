@@ -1229,13 +1229,14 @@ impl RichTextEditor {
   /// Whether it can be read, selected and copied, and not changed: its tools take no input.
   ///
   /// An editor that takes no change shows its document as [`Markdown`](crate::components::Markdown) draws it,
-  /// by the same code: its value written as Markdown and read, in this editor's recipe and in its box. So it is
-  /// a document to what reads the tree, with no caret and no focus of its own; a drag selects through it with
-  /// the texts round it; a link is followed by a plain press; a block of code is a `CodeBlock` that scrolls a
-  /// long line sideways, folds and copies its code; a reference to a footnote is its number, and the footnotes
-  /// stand at the end. What the app gave the editor for its links, its blocks of code, its pictures, its wiki
-  /// links and its highlights is the document's. A press on it is where the caret starts once the editor takes
-  /// changes again. The history of what was typed before does not outlive a time it is read.
+  /// by the same code: its value written as Markdown and read, in this editor's recipe and in its box. So what
+  /// is in the box is a document to what reads the tree, with no caret; a drag selects through it with the texts
+  /// round it; a link is followed by a plain press; a block of code is a `CodeBlock` that scrolls a long line
+  /// sideways, folds and copies its code; a reference to a footnote is its number, and the footnotes stand at
+  /// the end. What the app gave the editor for its links, its blocks of code, its pictures, its wiki links and
+  /// its highlights is the document's. The box is a stop of Tab and takes the focus on a press, and a key
+  /// pressed there is heard by what the app listens with round the editor. A press on the document is where the
+  /// caret starts once the editor takes changes again, and what was typed before is undone then as it was.
   ///
   /// ```
   /// use lurq::{components::RichText, core::Signal, ui::RichTextEditor};
@@ -1414,12 +1415,16 @@ impl RichTextEditor {
       read: None,
       parsed: Arc::default(),
       pressed: Arc::default(),
+      history: Arc::default(),
+      read_box: ElementRef::new(),
     };
     self.view(theme, kept, None)
   }
 
   fn view(self, theme: &Theme, kept: Kept, ctx: Option<&mut Ctx>) -> Element {
-    let focused = kept.controller.input.element_ref().focus_signal().get();
+    // The focus is in the text that is typed in, or on the box of the document that is read.
+    let typed = kept.controller.input.element_ref().focus_signal().get();
+    let focused = typed || kept.read_box.focus_signal().get();
     let case = self
       .boxed
       .case(self.states.clone())
@@ -1510,8 +1515,15 @@ impl RichTextEditor {
     }
     // An editor that takes no change shows its document read, as `Markdown` draws it.
     if view.reads() {
+      // The text that was typed in goes from the screen: its steps of undo are kept for when it is back.
+      if let Some(history) = view.kept.controller.input.typed_history() {
+        *view.kept.history.lock() = Some(history);
+      }
       view.reading = Some(view.read(ctx));
     } else {
+      if let Some(history) = view.kept.history.lock().take() {
+        view.kept.controller.input.restore_once_bound(history);
+      }
       view.start_where_pressed();
       *view.kept.controller.read.lock() = None;
     }
@@ -1644,6 +1656,11 @@ struct Kept {
   parsed: Arc<Mutex<Option<Parsed>>>,
   /// Whether the document was pressed while it was read: the caret starts there as the editor takes changes.
   pressed: Arc<AtomicBool>,
+  /// The steps of undo and of redo the text had as the editor started to show its document read: the text that
+  /// is typed in is not on the screen then, and takes them again as it comes back.
+  history: Arc<Mutex<Option<crate::node::node_kind::InputHistory>>>,
+  /// The box of the document that is read: it takes the focus, as the text that is typed in does.
+  read_box: ElementRef,
 }
 
 /// A value read as the document an editor shows while it takes no change.
@@ -1719,6 +1736,8 @@ impl Component for RichTextEditorHost {
         read: Some(crate::components::ReadState::new(ctx)),
         parsed: Arc::default(),
         pressed: Arc::default(),
+        history: Arc::default(),
+        read_box: ElementRef::new(),
       },
       link_was_open: AtomicBool::new(false),
     }
@@ -2024,9 +2043,13 @@ impl RichTextEditorView {
       .into(),
       _ => document,
     };
+    // A stop of Tab, as the text that is typed in is: the keys go to what the app listens with round the editor.
     let mut held = Column::new()
       .align_items(Alignment::Stretch)
       .part(&part)
+      .ref_element(self.kept.read_box.clone())
+      .tab_index(0)
+      .describe("a11y_readonly", "true")
       .cursor(CursorIcon::Default)
       .min_height(self.min_rows as f32 * row + padded)
       .on_mouse_down({

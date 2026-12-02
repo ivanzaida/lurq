@@ -55,10 +55,13 @@ dropped). When a decision is replaced, the old entry stays and says what replace
     say nothing of code. This replaces "the marks of a sentence are the theme's" for code that the theme left as
     lurq gives it; a theme that sets its mark of code is still obeyed, and the recipe's `InlineCode` part is over
     both.
-  - *The history of what was typed outlives a time the editor is read.* The cost named above is not accepted:
-    the text that is typed in stays mounted, out of the layout, while the document is read.
-  - *An editor that is read only is a stop of Tab*: its box takes the focus and the keys, with what it shows in
-    it still a document.
+  - *The history of what was typed outlives a time the editor is read.* The cost named above is not accepted.
+    Built as: the steps of undo and of redo of the text, and its caret, are taken from its input as the document
+    starts to be read (`TextInputState::history`), and given to the input that is mounted when the editor takes
+    changes again, where the text is still the one they are steps from. No input stays mounted out of sight.
+  - *An editor that is read only is a stop of Tab*: its box takes the focus, by Tab and by a press, and the keys
+    pressed there are heard round the editor; what it shows in it is still a document. For it a press on a text
+    input that is a document focuses what the document is in, as a press on any text that is read does.
 - **For an app that moves to it.** What it set in `ThemeMarkdown` for blocks (headings, lists, tasks, quotes,
   tables, notes, the room between blocks) it sets on the parts of the `RichTextEditor` recipe, once, for both.
   A document it drew with `MarkdownProps::theme(..)` in a look of its own takes that look as a state of the
