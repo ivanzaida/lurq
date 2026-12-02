@@ -101,8 +101,12 @@ pub(crate) fn link_definition_ranges(source: &str, read: MarkdownOptions) -> Vec
 
 struct MarkdownParser {
   frames: Vec<Frame>,
+  /// What is read beside CommonMark: what a `<details>` block written with no blank lines is read with too.
+  options: MarkdownOptions,
   /// Where the block of the document being read starts in the source, while one is.
   top_start: Option<usize>,
+  /// Where the event being read starts in the source.
+  event_start: usize,
   /// Where the event being read ends in the source.
   event_end: usize,
   /// Where each block of the document is written.
@@ -171,8 +175,11 @@ enum Frame {
     kind: MarkdownCodeBlockKind,
     text: String,
   },
+  /// A block of HTML: its text, and where each piece of it is written, the byte of the text and the byte of the
+  /// source it is read from.
   HtmlBlock {
     text: String,
+    pieces: Vec<(usize, usize)>,
   },
   Emphasis {
     inlines: Vec<MarkdownInline>,
@@ -205,7 +212,9 @@ impl MarkdownParser {
   fn new() -> Self {
     Self {
       frames: vec![Frame::Document { blocks: Vec::new() }],
+      options: MarkdownOptions::new(),
       top_start: None,
+      event_start: 0,
       event_end: 0,
       ranges: Vec::new(),
     }
@@ -216,16 +225,22 @@ impl MarkdownParser {
   }
 
   fn read(&mut self, source: &str, read: MarkdownOptions) -> MarkdownDocument {
+    self.options = read;
     for (event, range) in Parser::new_ext(source, pulldown_options(read)).into_offset_iter() {
       // An event read at the document's level starts a block of it.
       if self.frames.len() == 1 && self.top_start.is_none() {
         self.top_start = Some(range.start);
       }
+      self.event_start = range.start;
       self.event_end = range.end;
       self.push_event(event);
       if self.frames.len() == 1 {
         self.top_start = None;
       }
+    }
+    // A `<details>` that nothing closes holds what follows it to the end: the document is never lost for it.
+    while self.frames.len() > 1 {
+      self.end_open_frame();
     }
 
     match self.frames.pop() {
@@ -271,7 +286,10 @@ impl MarkdownParser {
         kind: code_block_kind(kind),
         text: String::new(),
       }),
-      Tag::HtmlBlock => self.frames.push(Frame::HtmlBlock { text: String::new() }),
+      Tag::HtmlBlock => self.frames.push(Frame::HtmlBlock {
+        text: String::new(),
+        pieces: Vec::new(),
+      }),
       Tag::Table(alignments) => self.frames.push(Frame::Table {
         alignments: alignments.into_iter().map(table_alignment).collect(),
         rows: Vec::new(),
@@ -365,7 +383,15 @@ impl MarkdownParser {
     }
   }
 
+  /// A `<details>` left open in what is being closed ends with it.
+  fn end_open_details(&mut self) {
+    while matches!(self.frames.last(), Some(Frame::Details { .. })) {
+      self.end_open_frame();
+    }
+  }
+
   fn close_blockquote(&mut self) {
+    self.end_open_details();
     match self.frames.pop() {
       Some(Frame::BlockQuote { blocks }) => self.push_block(MarkdownBlock::BlockQuote(blocks)),
       Some(Frame::Admonition { kind, blocks }) => self.push_block(MarkdownBlock::Admonition { kind, blocks }),
@@ -375,6 +401,7 @@ impl MarkdownParser {
   }
 
   fn close_footnote_definition(&mut self) {
+    self.end_open_details();
     if let Some(Frame::FootnoteDefinition { label, blocks }) = self.frames.pop() {
       self.push_block(MarkdownBlock::FootnoteDefinition { label, blocks });
     }
@@ -386,60 +413,97 @@ impl MarkdownParser {
     }
   }
 
-  /// An HTML block: a `<details>` opens what the blocks after it go into, a
-  /// `</details>` closes it, and a `<summary>` names it; any other is a block
-  /// of its own.
+  /// An HTML block: a `<details>` opens what the blocks after it go into, a `</details>` closes the one it stands
+  /// in, and a `<summary>` names it; any other is a block of its own. What stands beside those tags in their
+  /// block of HTML (a block written with no blank line after its summary, as `<details>`, its summary, a line of
+  /// text and `</details>` on lines one after the other) is read as Markdown, as what stands between them after
+  /// a blank line is. A `<summary>` or a `</details>` of no block that is open is HTML as it is written.
   fn close_html_block(&mut self) {
-    let Some(Frame::HtmlBlock { text }) = self.frames.pop() else {
+    let Some(Frame::HtmlBlock { text, pieces }) = self.frames.pop() else {
       return;
     };
-    let mut rest = text.as_str();
+    let whole_end = self.event_end;
+    // Where a byte of the block's text is written in the source.
+    let written = |at: usize| {
+      let piece = pieces.partition_point(|(of_text, _)| *of_text <= at);
+      match piece.checked_sub(1).and_then(|piece| pieces.get(piece)) {
+        Some((of_text, of_source)) => of_source + (at - of_text),
+        None => whole_end,
+      }
+    };
+    let mut at = 0;
+    // Whether a tag of a `<details>` block was read in this block of HTML.
+    let mut tagged = false;
     loop {
-      let trimmed = rest.trim_start();
+      let trimmed = text[at..].trim_start();
+      if trimmed.is_empty() {
+        break;
+      }
+      let start = text.len() - trimmed.len();
+      let inside = matches!(self.frames.last(), Some(Frame::Details { .. }));
+      let unnamed = matches!(self.frames.last(), Some(Frame::Details { summary: None, .. }));
       if let Some(after) = strip_tag(trimmed, "details") {
         let (open, after) = details_open(after);
+        if self.frames.len() == 1 {
+          self.top_start = Some(written(start));
+        }
         self.frames.push(Frame::Details {
           summary: None,
           open,
           blocks: Vec::new(),
         });
-        rest = after;
-      } else if let Some(after) = strip_tag(trimmed, "summary") {
+        at = text.len() - after.len();
+        tagged = true;
+        continue;
+      }
+      if unnamed && let Some(after) = strip_tag(trimmed, "summary") {
         // Past the tag's own attributes and its `>`.
         let after = after.find('>').map_or("", |end| &after[end + 1..]);
-        let (summary, after) = match after.find("</summary>") {
+        let (summary, after) = match after.to_ascii_lowercase().find("</summary>") {
           Some(end) => (&after[..end], &after[end + "</summary>".len()..]),
           None => (after, ""),
         };
         if let Some(Frame::Details { summary: named, .. }) = self.frames.last_mut() {
           *named = Some(markdown_html_text(summary).trim().to_owned());
         }
-        rest = after;
-      } else if let Some(after) = trimmed.strip_prefix("</details>") {
-        if let Some(position) = self
-          .frames
-          .iter()
-          .rposition(|frame| matches!(frame, Frame::Details { .. }))
-        {
-          // A block left open inside it ends with it.
-          while self.frames.len() > position + 1 {
-            self.end_open_frame();
-          }
-          if let Some(Frame::Details { summary, open, blocks }) = self.frames.pop() {
-            self.push_block(MarkdownBlock::Details {
-              summary: summary.unwrap_or_else(|| "Details".to_owned()),
-              open,
-              blocks,
-            });
-          }
-        }
-        rest = after;
-      } else {
+        at = text.len() - after.len();
+        tagged = true;
+        continue;
+      }
+      if inside && let Some(after) = strip_closing_tag(trimmed, "details") {
+        at = text.len() - after.len();
+        self.event_end = written(at).min(whole_end);
+        self.end_open_frame();
+        self.event_end = whole_end;
+        tagged = true;
+        continue;
+      }
+      if !tagged {
+        self.push_block(MarkdownBlock::Html(text[at..].to_owned()));
         break;
       }
+      // Up to the next tag of a `<details>` block, past a tag that is none of an open block here.
+      let first = trimmed.chars().next().map_or(0, char::len_utf8);
+      let end = next_details_tag(&trimmed[first..]).map_or(trimmed.len(), |next| first + next);
+      self.read_beside(&trimmed[..end], |within| written(start + within).min(whole_end));
+      self.event_end = whole_end;
+      at = start + end;
     }
-    if !rest.trim().is_empty() {
-      self.push_block(MarkdownBlock::Html(rest.to_owned()));
+  }
+
+  /// Reads `text`, what stands beside the tags of a `<details>` block in their block of HTML, as Markdown, into
+  /// what is open. `written` is where a byte of it is written in the source.
+  fn read_beside(&mut self, text: &str, written: impl Fn(usize) -> usize) {
+    let mut inner = Self::new();
+    let document = inner.read(text, self.options);
+    for (index, block) in document.blocks.into_iter().enumerate() {
+      if self.frames.len() == 1
+        && let Some(range) = inner.ranges.get(index)
+      {
+        self.top_start = Some(written(range.start));
+        self.event_end = written(range.end);
+      }
+      self.push_block(block);
     }
   }
 
@@ -508,6 +572,7 @@ impl MarkdownParser {
   }
 
   fn close_item(&mut self) {
+    self.end_open_details();
     if let Some(Frame::Item { blocks }) = self.frames.pop()
       && let Some(Frame::List { items, .. }) = self.frames.last_mut()
     {
@@ -570,10 +635,13 @@ impl MarkdownParser {
 
   fn push_text(&mut self, text: &str) {
     match self.frames.last_mut() {
-      Some(Frame::CodeBlock { text: code, .. })
-      | Some(Frame::HtmlBlock { text: code })
-      | Some(Frame::Kbd { text: code })
-      | Some(Frame::Tag { text: code }) => code.push_str(text),
+      Some(Frame::HtmlBlock { text: code, pieces }) => {
+        pieces.push((code.len(), self.event_start));
+        code.push_str(text);
+      }
+      Some(Frame::CodeBlock { text: code, .. }) | Some(Frame::Kbd { text: code }) | Some(Frame::Tag { text: code }) => {
+        code.push_str(text)
+      }
       _ => self.push_inline(MarkdownInline::Text(text.to_owned())),
     }
   }
@@ -581,7 +649,8 @@ impl MarkdownParser {
   /// HTML in a block goes into it; in a sentence, `<kbd>` opens a key and
   /// `</kbd>` closes it, and any other tag is kept as it is.
   fn push_html(&mut self, html: &str) {
-    if let Some(Frame::HtmlBlock { text }) = self.frames.last_mut() {
+    if let Some(Frame::HtmlBlock { text, pieces }) = self.frames.last_mut() {
+      pieces.push((text.len(), self.event_start));
       text.push_str(html);
       return;
     }
@@ -700,6 +769,24 @@ fn strip_tag<'t>(text: &'t str, tag: &str) -> Option<&'t str> {
     .then_some(after)
 }
 
+/// What follows `</tag>` at the start of `text`, where the closing tag is that one.
+fn strip_closing_tag<'t>(text: &'t str, tag: &str) -> Option<&'t str> {
+  let rest = text.strip_prefix("</")?;
+  let name = rest.get(..tag.len())?;
+  if !name.eq_ignore_ascii_case(tag) {
+    return None;
+  }
+  rest[tag.len()..].trim_start().strip_prefix('>')
+}
+
+/// Where the next tag that opens or closes a `<details>` block starts in `text`.
+fn next_details_tag(text: &str) -> Option<usize> {
+  text.match_indices('<').map(|(at, _)| at).find(|at| {
+    let here = &text[*at..];
+    strip_tag(here, "details").is_some() || strip_closing_tag(here, "details").is_some()
+  })
+}
+
 /// Whether a `<details` tag says `open`, and what follows the tag.
 fn details_open(after_name: &str) -> (bool, &str) {
   match after_name.find('>') {
@@ -738,13 +825,15 @@ fn heading_level(level: HeadingLevel) -> MarkdownHeadingLevel {
 fn code_block_kind(kind: CodeBlockKind<'_>) -> MarkdownCodeBlockKind {
   match kind {
     CodeBlockKind::Indented => MarkdownCodeBlockKind::Indented,
-    CodeBlockKind::Fenced(language) => {
-      let language = language
-        .split(' ')
-        .next()
-        .filter(|language| !language.is_empty())
-        .map(str::to_owned);
-      MarkdownCodeBlockKind::Fenced { language }
+    CodeBlockKind::Fenced(said) => {
+      let said = said.trim();
+      let (language, info) = said.split_once(char::is_whitespace).unwrap_or((said, ""));
+      MarkdownCodeBlockKind::Fenced {
+        language: Some(language)
+          .filter(|language| !language.is_empty())
+          .map(str::to_owned),
+        info: Some(info.trim()).filter(|info| !info.is_empty()).map(str::to_owned),
+      }
     }
   }
 }

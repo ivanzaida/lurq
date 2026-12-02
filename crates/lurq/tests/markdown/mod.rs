@@ -1,6 +1,7 @@
 mod blocks;
 mod code_font;
 mod code_scroll;
+mod details;
 mod fit_content;
 mod foreground;
 mod highlights;

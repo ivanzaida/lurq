@@ -219,11 +219,13 @@ fn rich_text_keeps_the_language_of_a_fence_and_writes_it_back() {
     [ParagraphKind::code(Some("rust")), ParagraphKind::code(Some("py"))]
   );
   assert_eq!(two.to_markdown(), "```rust\nlet a = 1;\n```\n\n```py\nb = 2\n```");
-  // The first word of the info string is the language; a fence with none has none.
-  assert_eq!(
-    read("```rust ignore\nx\n```").paragraphs,
-    [ParagraphKind::code(Some("rust"))]
-  );
+  // The first word of the info string is the language, and the rest is kept beside it; a fence with none has
+  // none.
+  let ignored = read("```rust ignore\nx\n```");
+  assert_eq!(ignored.paragraphs, [ParagraphKind::code(Some("rust ignore"))]);
+  assert_eq!(ignored.paragraphs[0].language(), Some("rust"));
+  assert_eq!(ignored.paragraphs[0].fence_info(), Some("ignore"));
+  assert_eq!(ignored.to_markdown(), "```rust ignore\nx\n```");
   assert_eq!(read("```\nx\n```").paragraphs, [CODE]);
 }
 

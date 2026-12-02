@@ -225,7 +225,23 @@ pub enum MarkdownHeadingLevel {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MarkdownCodeBlockKind {
   Indented,
-  Fenced { language: Option<String> },
+  /// A block of code in a fence. `language` is the first word of what the fence says after its backticks (its
+  /// info string), and `info` what it says after that word (`title="x"` of ```` ```rust title="x" ````), where it
+  /// says more: no reader shows it, and it is written back.
+  Fenced {
+    language: Option<String>,
+    info: Option<String>,
+  },
+}
+
+impl MarkdownCodeBlockKind {
+  /// A block of code in a fence that names `language`, or names none, and says nothing after it.
+  pub fn fenced(language: Option<&str>) -> Self {
+    Self::Fenced {
+      language: language.map(str::to_owned),
+      info: None,
+    }
+  }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

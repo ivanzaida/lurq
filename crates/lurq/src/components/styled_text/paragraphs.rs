@@ -34,10 +34,12 @@ pub enum ParagraphKind {
   Ordered { depth: u8, start: u32 },
   /// A paragraph of a quote.
   Quote,
-  /// A line of a block of code, in the language a fence of Markdown names (```` ```rust ````), where it names one:
-  /// what the block's header says ([`ParagraphStyle::header`]). Two blocks of other languages that follow one
-  /// another are two runs. A language read from a document is kept once for the app's life
-  /// ([`ParagraphKind::code`]), so that the kind stays `Copy`.
+  /// A line of a block of code. `language` is what its fence of Markdown says after its backticks, where it says
+  /// anything: the name of a language (```` ```rust ````), which the block's header says
+  /// ([`ParagraphStyle::header`], [`ParagraphKind::language`]), and whatever the fence says after the name
+  /// (```` ```rust title="x" ````, [`ParagraphKind::fence_info`]), which nothing shows and Markdown writes back.
+  /// Two blocks whose fences say other things and that follow one another are two runs. What a fence says is
+  /// kept once for the app's life ([`ParagraphKind::code`]), so that the kind stays `Copy`.
   Code { language: Option<&'static str> },
   /// An item of a checklist, with a box before it the person checks: written `- [ ]` in Markdown, and `- [x]`
   /// checked; `depth` lists in, as a bullet's ([`ParagraphKind::checklist`]).
@@ -436,19 +438,41 @@ impl ParagraphKind {
     }
   }
 
-  /// A line of a block of code in `language`, the first word of a fence's info string (`rust` of `rust ignore`),
-  /// kept once for the app's life: the names of the languages of the documents an app reads. A name that is empty
-  /// or longer than 64 bytes is none.
+  /// A line of a block of code whose fence says `language`: the name of a language, and what a fence says after
+  /// it (`rust` and `ignore` of `rust ignore`), kept once for the app's life: what the fences of the documents an
+  /// app reads say. A name that is empty or longer than 64 bytes is none, and what follows a name is dropped
+  /// where the whole is longer than 256 bytes.
   pub fn code(language: Option<&str>) -> Self {
     Self::Code {
-      language: language.and_then(intern_language),
+      language: language.and_then(intern_fence),
     }
   }
 
-  /// The language of a line of a block of code, where its fence named one.
+  /// The language of a line of a block of code, where its fence named one: the first word of what the fence
+  /// says.
   pub fn language(self) -> Option<&'static str> {
     match self.leaf() {
-      Self::Code { language } => language,
+      Self::Code { language } => language.and_then(|said| said.split_whitespace().next()),
+      _ => None,
+    }
+  }
+
+  /// What the fence of a line of a block of code says after its language, where it says more.
+  ///
+  /// ```
+  /// use lurq::components::ParagraphKind;
+  ///
+  /// let line = ParagraphKind::code(Some("rust title=\"main.rs\""));
+  /// assert_eq!(line.language(), Some("rust"));
+  /// assert_eq!(line.fence_info(), Some("title=\"main.rs\""));
+  /// assert_eq!(ParagraphKind::code(Some("rust")).fence_info(), None);
+  /// ```
+  pub fn fence_info(self) -> Option<&'static str> {
+    match self.leaf() {
+      Self::Code { language } => language
+        .and_then(|said| said.split_once(char::is_whitespace))
+        .map(|(_, info)| info.trim_start())
+        .filter(|info| !info.is_empty()),
       _ => None,
     }
   }
@@ -621,17 +645,36 @@ impl Placed {
   }
 }
 
+/// The one copy of what a fence says, for the app's life: its language's name and, where the whole is not too
+/// long, what it says after it, on one line.
+fn intern_fence(said: &str) -> Option<&'static str> {
+  let said = said.trim();
+  let name = said.split_whitespace().next()?;
+  if name.len() > 64 {
+    return None;
+  }
+  if said.len() > 256 || said.contains(['\n', '\r']) {
+    return intern(name);
+  }
+  intern(said)
+}
+
 /// The one copy of a language's name, for the app's life.
 fn intern_language(name: &str) -> Option<&'static str> {
+  let name = name.split_whitespace().next()?;
+  if name.len() > 64 {
+    return None;
+  }
+  intern(name)
+}
+
+/// The one copy of `name`, for the app's life.
+fn intern(name: &str) -> Option<&'static str> {
   use std::{
     collections::HashSet,
     sync::{LazyLock, Mutex},
   };
   static NAMES: LazyLock<Mutex<HashSet<&'static str>>> = LazyLock::new(Mutex::default);
-  let name = name.split_whitespace().next()?;
-  if name.len() > 64 {
-    return None;
-  }
   let mut names = NAMES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
   if let Some(kept) = names.get(name) {
     return Some(kept);

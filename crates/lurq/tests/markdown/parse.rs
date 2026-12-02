@@ -76,8 +76,22 @@ fn parses_fenced_code_blocks() {
   assert_eq!(
     doc.blocks,
     vec![MarkdownBlock::CodeBlock {
+      kind: MarkdownCodeBlockKind::fenced(Some("rust")),
+      text: "fn main() {}\n".to_owned(),
+    }]
+  );
+}
+
+#[test]
+fn a_fence_keeps_what_it_says_after_its_language() {
+  let doc = parse_markdown("```rust title=\"main.rs\"  {1,3}\nfn main() {}\n```");
+
+  assert_eq!(
+    doc.blocks,
+    vec![MarkdownBlock::CodeBlock {
       kind: MarkdownCodeBlockKind::Fenced {
         language: Some("rust".to_owned()),
+        info: Some("title=\"main.rs\"  {1,3}".to_owned()),
       },
       text: "fn main() {}\n".to_owned(),
     }]
