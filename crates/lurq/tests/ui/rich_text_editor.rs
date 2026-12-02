@@ -1738,8 +1738,8 @@ fn the_tools_of_a_checklist_and_a_divider_are_the_apps_to_put_on_the_bar() {
 }
 
 #[test]
-fn a_recipe_of_inline_code_keeps_room_round_it_and_the_theme_is_kept_without_one() {
-  // Code in a sentence: where it starts a row the room before it hangs into the margin instead.
+fn code_in_a_sentence_has_the_room_of_inline_code_and_the_recipes_part_says_another() {
+  // Code in a sentence is the design system's inline code, 5 across; the editor's part gives it another room.
   let document = RichText::from_markdown("x `ab` cd");
   let after = |editor: &Editor| {
     let text = editor.document().text;
@@ -1747,20 +1747,11 @@ fn a_recipe_of_inline_code_keeps_room_round_it_and_the_theme_is_kept_without_one
   };
   let plain = Editor::new(document.clone());
   let padded = Editor::with(640.0, document, |editor| {
-    editor.style(RichTextEditorPart::InlineCode, |s| s.padding_x(5.0))
+    editor.style(RichTextEditorPart::InlineCode, |s| s.padding_x(9.0))
   });
-  // A box stands the theme's gap from a word a space parts it from, as in a document that is read: the space,
-  // and as much more as makes the gap, before the box and after it.
-  let space = {
-    let text = plain.document().text;
-    let point = |at: usize| plain.editor.input().caret_point(at).unwrap().x;
-    point(text.find("cd").unwrap()) - point(text.find(" cd").unwrap())
-  };
-  let gap = lurq::app::theme::ThemeMarkdown::default().box_gap;
-  let room = 2.0 * 5.0 + 2.0 * (gap - space).max(0.0);
   assert!(
-    close(after(&padded) - after(&plain), room),
-    "5 before the code and 5 after it, and the gap of a box: {} where {room}",
+    close(after(&padded) - after(&plain), 8.0),
+    "4 more before the code and 4 more after it: {}",
     after(&padded) - after(&plain)
   );
 }

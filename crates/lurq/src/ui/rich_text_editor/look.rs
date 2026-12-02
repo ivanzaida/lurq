@@ -431,15 +431,37 @@ impl DocumentLook<'_> {
   }
 
   /// The look of the marks of a sentence: the theme's ([`Theme::text_marks`]), with what the recipe's `InlineCode`
-  /// part says over its code. What the theme's marks leave unsaid is the design system's: a key and a tag as it
-  /// draws them (`ui::Kbd`, a secondary `ui::Badge`), the type of the part's label in the part's box, math in
-  /// the type of code, in no box, and a box the gap of the theme's Markdown from a word a space parts it from.
+  /// part says over its code. What the theme's marks leave unsaid is the design system's: code as
+  /// `ui::InlineCode` draws it, a key and a tag as `ui::Kbd` and a secondary `ui::Badge` do, the type of the
+  /// part's label in the part's box, math in the type of code, in no box, and a box the gap of the theme's
+  /// Markdown from a word a space parts it from.
   pub(crate) fn text_marks(&self) -> ThemeTextMarks {
     let theme = self.theme();
     let written = self.text().font_size.max(1.0);
     let part = self.part(RichTextEditorPart::InlineCode).rest();
     let across = part.padding_start.as_ref().or(part.padding_x.as_ref());
     let mut marks = ThemeTextMarks::clone(&theme.text_marks());
+    // Code the theme's marks leave as lurq gives it is the design system's inline code: its type at the size it
+    // has in a document of this type, on its fill, with its room, in a box a line and a quarter of its type high.
+    if marks.code == ThemeTextMarks::default().code {
+      let code = theme.resolve::<crate::ui::InlineCode>(&crate::ui::Case::new(), None);
+      let label = code.part(crate::ui::InlineCodePart::Label).rest();
+      let text = label.text.resolve(theme);
+      let mut mark = TextMarkStyle {
+        font_family: Some(text.font_family.clone()),
+        font_size_scale: Some(text.font_size / written),
+        color: label.foreground.clone(),
+        ..TextMarkStyle::default()
+      };
+      if let Some(fill) = crate::ui::fill_of(&code.part(crate::ui::InlineCodePart::Root), 0..0) {
+        mark.background = Some(fill.color.clone());
+        mark.background_radius = fill.radius;
+        mark.padding = fill.padding.0.max(0.0);
+        mark.border = fill.border.clone();
+        mark.height_of_type = Some((1.25, 2.0 * fill.padding.1));
+      }
+      marks.code = mark;
+    }
     match &part.background {
       Some(crate::node::BackgroundColor::Palette(role)) => {
         marks.code.background = Some(TextColor::Palette(role.clone()));

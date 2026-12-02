@@ -174,8 +174,7 @@ const BLOCKS: [(&str, &str, &str); 11] = [
   ),
   (
     "In a sentence",
-    "Code on the fill of the theme's mark of code, keys in `ui::Kbd`'s box, a link in the theme's mark of a \
-     link.",
+    "Code in `ui::InlineCode`'s box, keys in `ui::Kbd`'s, a link in the theme's mark of a link.",
     "Call `ctx.theme()` during render. Press <kbd>Ctrl</kbd> <kbd>K</kbd> to search. Text can be **bold**, \
      *italic*, ~~struck~~ or a [link](https://lurq.dev).\n",
   ),

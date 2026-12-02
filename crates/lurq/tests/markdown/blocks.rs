@@ -310,11 +310,9 @@ fn footnotes_stand_at_the_end_by_number_with_the_way_to_and_from_them() {
 #[test]
 fn code_and_keys_in_a_sentence_are_on_their_boxes() {
   let (app, tree) = mount(MarkdownProps::new("Call `ctx.theme()` and press <kbd>Ctrl</kbd>.").width(500.0));
-  // The key's box is `ui::Kbd`'s, and the code's the fill of the theme's mark of code.
-  let keys = fills(&tree, palette(&app, PaletteColor::Muted));
-  assert_eq!(keys.len(), 1, "the key's: {keys:?}");
-  let code = fills(&tree, palette(&app, PaletteColor::Card));
-  assert_eq!(code.len(), 1, "the code's: {code:?}");
+  // The code's box is `ui::InlineCode`'s and the key's `ui::Kbd`'s: both on the muted fill.
+  let boxes = fills(&tree, palette(&app, PaletteColor::Muted));
+  assert_eq!(boxes.len(), 2, "the code's and the key's: {boxes:?}");
   // The key's box has the key's edge.
   let edged = quads(&tree)
     .into_iter()
@@ -612,16 +610,9 @@ fn width_of(source: &str) -> f32 {
   line_of(source).2
 }
 
-/// The boxes of keys in `tree`, from the start of the line.
+/// The boxes of keys and code in `tree`, from the start of the line.
 fn boxes(tree: &Tree) -> Vec<(f32, f32, f32, f32)> {
   let mut boxes = fills(tree, App::new().theme().palette().get(PaletteColor::Muted));
-  boxes.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
-  boxes
-}
-
-/// The fills behind code in the sentences of `tree`, from the start of the line.
-fn code_fills(tree: &Tree) -> Vec<(f32, f32, f32, f32)> {
-  let mut boxes = fills(tree, App::new().theme().palette().get(PaletteColor::Card));
   boxes.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
   boxes
 }
@@ -687,17 +678,16 @@ fn two_keys_with_a_plus_between_them_or_nothing() {
 #[test]
 fn code_beside_a_comma_ends_where_the_comma_starts() {
   let (tree, x, width) = line_of("Call `ctx.theme()`, then render.");
-  let code = code_fills(&tree)[0];
+  let code = boxes(&tree)[0];
   near(
     x + width,
     code.0 + code.2 + width_of(", then render."),
-    "the comma right after the fill",
+    "the comma right after the box",
   );
-  // The fill of the theme's mark has no room of its own: it starts a space after the word.
   near(
     code.0,
-    x + width_of("Call a") - width_of("a"),
-    "the fill a space after the word",
+    x + width_of("Call") + 6.0,
+    "the design's gap before the box, where a space stands",
   );
 }
 
@@ -724,13 +714,9 @@ fn size_of(tree: &Tree, text: &str) -> Option<f32> {
 #[test]
 fn keys_and_code_keep_their_size_and_the_words_after_them_theirs() {
   let (_, tree) = mount(MarkdownProps::new("<kbd>Esc</kbd> closes it, `Tab` moves on.").width(500.0));
-  // A key in the type of `ui::Kbd`'s label, code at the scale of the theme's mark, in a document of 14.
+  // A key in the type of `ui::Kbd`'s label and code in `ui::InlineCode`'s, in a document of 14.
   near(size_of(&tree, "Esc").expect("the key"), 11.0, "a key at 11");
-  near(
-    size_of(&tree, "Tab").expect("the code"),
-    14.0 * 0.92,
-    "code at 0.92 of 14",
-  );
+  near(size_of(&tree, "Tab").expect("the code"), 13.0, "code at 13");
   assert_eq!(
     size_of(&tree, " closes it, "),
     Some(14.0),
