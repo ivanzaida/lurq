@@ -48,11 +48,21 @@ dropped). When a decision is replaced, the old entry stays and says what replace
     editing by a press on it (Orchester's brief) loses nothing of that.
   - *`MarkdownProps` takes the recipe's states and rules* (`state`, `part_style`, `rules`), as the editor does,
     so that an app that draws a document in a state of its own draws it so in both.
+- **Asked and decided (Ivan, 2026-12-02, after the work above was shown).**
+  - *The numbers of the recipe stay the editor's*: 14 on rows of 18, 10 between blocks, headings of 28, 22, 18
+    and, new, 16, 14 and 12. The document's former numbers (15 at 1.65, 16 between blocks) are not brought back.
+  - *Code in a sentence is `ui::InlineCode`'s, in both*: its fill, its room and its type, where the theme's marks
+    say nothing of code. This replaces "the marks of a sentence are the theme's" for code that the theme left as
+    lurq gives it; a theme that sets its mark of code is still obeyed, and the recipe's `InlineCode` part is over
+    both.
+  - *The history of what was typed outlives a time the editor is read.* The cost named above is not accepted:
+    the text that is typed in stays mounted, out of the layout, while the document is read.
+  - *An editor that is read only is a stop of Tab*: its box takes the focus and the keys, with what it shows in
+    it still a document.
 - **For an app that moves to it.** What it set in `ThemeMarkdown` for blocks (headings, lists, tasks, quotes,
   tables, notes, the room between blocks) it sets on the parts of the `RichTextEditor` recipe, once, for both.
   A document it drew with `MarkdownProps::theme(..)` in a look of its own takes that look as a state of the
-  recipe (`MarkdownProps::state`). An editor that is read only is no stop of Tab and takes no key: what opened
-  it for editing by a key takes the key on what holds it.
+  recipe (`MarkdownProps::state`).
 - **State.** Built on `feat/markdown-on-the-input`: `Markdown` is drawn from the recipe, an editor that takes no
   change shows its document by `Markdown`'s code, and a test holds the two to the same quads for a document of
   every kind of block (`tests/ui/markdown_editor_parity.rs`).
