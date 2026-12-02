@@ -358,10 +358,9 @@ pub(super) fn present(
       .iter()
       .map(|run| paragraph_breaks_as_spaces(&strip_bidi_controls(&run.text)).into_owned())
       .collect();
+    // A link the app gives no style of its own is in the theme's mark of a link, as an editor's is.
     if presentation.as_text {
       presentation.style = None;
-    } else if presentation.style.is_none() {
-      presentation.style = Some(look.link.clone());
     }
     let block = Block::new(direction(link.words.start), &text[link.words.clone()], &runs);
     let before = puts.len();

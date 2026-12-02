@@ -47,6 +47,10 @@ use crate::{
   node::{CursorIcon, Element, TextColor, border::Border},
 };
 
+mod look;
+
+pub(crate) use look::{DocumentLook, document_recipe};
+
 /// The parts of a rich text editor a recipe styles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RichTextEditorPart {
@@ -76,10 +80,17 @@ pub enum RichTextEditorPart {
   /// inside a quote's bar and a block of code's fill), and its gap the room between two paragraphs of the kind,
   /// in place of the content's: what a list's items are closer by. Neither is there unless told.
   Heading1,
-  /// A heading of the second level.
+  /// A heading of the second level. A heading's underline is a line under it, as wide as the document: the rule
+  /// a document's second level has in some looks. None unless told.
   Heading2,
-  /// A heading of the third level, and of every level under it.
+  /// A heading of the third level.
   Heading3,
+  /// A heading of the fourth level.
+  Heading4,
+  /// A heading of the fifth level.
+  Heading5,
+  /// A heading of the sixth level.
+  Heading6,
   /// An item of a bulleted list: the room before its text (its start padding).
   Bullet,
   /// The dot before an item: its width is the dot's, its gap the room to the text, its foreground the color.
@@ -185,6 +196,9 @@ names!(RichTextEditorPart {
   Heading1 => "heading1",
   Heading2 => "heading2",
   Heading3 => "heading3",
+  Heading4 => "heading4",
+  Heading5 => "heading5",
+  Heading6 => "heading6",
   Bullet => "bullet",
   BulletMark => "bullet_mark",
   Ordered => "ordered",
@@ -2099,391 +2113,23 @@ impl RichTextEditorView {
   }
 
   /// How each kind of paragraph is drawn, from the parts of the recipe: the content's type with what each
-  /// kind's part lays over it, the room before its text, its marker, and the room between two paragraphs.
+  /// kind's part lays over it, the room before its text, its marker, and the room between two paragraphs. What
+  /// `Markdown` draws the same document with ([`DocumentLook`]).
   pub fn paragraph_styles(&self) -> ParagraphStyles {
-    let theme = self.theme();
-    let content = self.part(RichTextEditorPart::Content).rest();
-    let px = |value: &Option<crate::node::spacing_value::SpacingValue>| {
-      value.as_ref().map_or(0.0, |value| value.resolve(&theme.spacing(), 0.0))
-    };
-    let length = |length: Option<Length>| match length.and_then(|length| length.resolve(theme)) {
-      Some(crate::node::dimension::Dimension::Px(px)) => px,
-      _ => 0.0,
-    };
-    let ink =
-      |part: &PartStyle, fallback: PaletteColor| part.foreground.clone().unwrap_or(TextColor::Palette(fallback));
-    let room = |value: Option<&crate::node::spacing_value::SpacingValue>| {
-      value.map_or(0.0, |value| value.resolve(&theme.spacing(), 0.0))
-    };
-    let kind = |part: RichTextEditorPart| {
-      let over = self.part(part).rest();
-      let text = content.clone().merged(&over).text.resolve(theme);
-      let mut style = ParagraphStyle::new()
-        .font_size(text.font_size)
-        .weight(text.weight)
-        .line_height(text.line_height)
-        .font_family(text.font_family.clone())
-        .indent(px(&over.padding_start))
-        .padding_y(
-          room(over.padding_top.as_ref().or(over.padding_y.as_ref())),
-          room(over.padding_bottom.as_ref().or(over.padding_y.as_ref())),
-        );
-      if let Some(gap) = &over.gap {
-        style = style.item_gap(room(Some(gap)));
-      }
-      if let Some(color) = &over.foreground {
-        style = style.color(color.clone());
-      }
-      (style, over)
-    };
-    let tint = |fill: &Option<crate::node::BackgroundColor>| match fill {
-      Some(crate::node::BackgroundColor::Palette(role)) => Some(TextColor::Palette(role.clone())),
-      Some(crate::node::BackgroundColor::Color(color)) => Some(TextColor::Color(*color)),
-      _ => None,
-    };
-    let corner = |part: &PartStyle| {
-      part
-        .radius
-        .as_ref()
-        .map_or(0.0, |radius| radius.resolve(&theme.radii()).top_left)
-    };
-    let edge_of = |part: &PartStyle| match &part.border {
-      Some(border) => (
-        border.width.resolve(&theme.border_sizes()),
-        match &border.color {
-          crate::node::BackgroundColor::Palette(role) => TextColor::Palette(role.clone()),
-          crate::node::BackgroundColor::Color(color) => TextColor::Color(*color),
-          _ => TextColor::Palette(PaletteColor::Border),
-        },
-      ),
-      None => (0.0, TextColor::Palette(PaletteColor::Border)),
-    };
-    let dot = self.part(RichTextEditorPart::BulletMark).rest();
-    let number = self.part(RichTextEditorPart::OrderedMark).rest();
-    // A number in a type of its own, where the mark's part says one.
-    let (mut ordered, ordered_part) = kind(RichTextEditorPart::Ordered);
-    let typed = &number.text;
-    if typed.role.is_some() || typed.family.is_some() || typed.size.is_some() || typed.weight.is_some() {
-      let text = content
-        .clone()
-        .merged(&ordered_part)
-        .merged(&number)
-        .text
-        .resolve(theme);
-      if typed.role.is_some() || typed.family.is_some() {
-        ordered = ordered.marker_font_family(text.font_family.clone());
-      }
-      if typed.role.is_some() || typed.size.is_some() {
-        ordered = ordered.marker_font_size(text.font_size);
-      }
-      if typed.role.is_some() || typed.weight.is_some() {
-        ordered = ordered.marker_weight(text.weight);
-      }
-    }
-    let check = self.part(RichTextEditorPart::ChecklistMark).rest();
-    let check_on = check
-      .clone()
-      .merged(&self.part(RichTextEditorPart::ChecklistMarkChecked).rest());
-    let tick = theme.icon(icons::CHECK);
-    let check_mark = |part: &PartStyle| {
-      let (edge_width, edge) = edge_of(part);
-      ParagraphMarker::Check {
-        size: match length(part.width) {
-          0.0 => 14.0,
-          size => size,
-        },
-        gap: px(&part.gap),
-        radius: corner(part),
-        edge_width,
-        edge,
-        fill: tint(&part.background).unwrap_or(TextColor::Palette(PaletteColor::Primary)),
-        tick: part
-          .foreground
-          .clone()
-          .unwrap_or(TextColor::Palette(PaletteColor::PrimaryForeground)),
-        icon: tick.clone(),
-      }
-    };
-    let (checklist, _) = kind(RichTextEditorPart::Checklist);
-    let mut checked = checklist.clone();
-    if let Some(color) = &self.part(RichTextEditorPart::ChecklistChecked).rest().foreground {
-      checked = checked.color(color.clone());
-    }
-    let (divider, divider_part) = kind(RichTextEditorPart::Divider);
-    let divider = divider.marker(ParagraphMarker::Rule {
-      thickness: match length(divider_part.height) {
-        0.0 => 1.0,
-        thickness => thickness,
-      },
-      color: tint(&divider_part.background).unwrap_or(TextColor::Palette(PaletteColor::Border)),
-    });
-    // A table's cells: the room round the text of each is its part's padding, and what the table's part says is
-    // told with the cells under the head.
-    let table_part = self.part(RichTextEditorPart::Table).rest();
-    let written = content.text.resolve(theme).font_size;
-    let cell_of = |part: RichTextEditorPart| {
-      let (style, over) = kind(part);
-      // A part that says no size is in the document's: the content's at the scale of the theme's Markdown.
-      let scale = match part {
-        RichTextEditorPart::TableHeader => theme.markdown().table_header.text.font_size_scale,
-        _ => theme.markdown().table_cell.text.font_size_scale,
-      }
-      .filter(|scale| over.text.size.is_none() && over.text.role.is_none() && scale.is_finite() && *scale > 0.0);
-      let style = match scale {
-        Some(scale) => style.font_size(written * scale),
-        None => style,
-      };
-      let style = style
-        .indent(room(over.padding_start.as_ref().or(over.padding_x.as_ref())))
-        .padding_y(room(over.padding_top.as_ref().or(over.padding_y.as_ref())), 0.0);
-      let mut style = match tint(&over.background) {
-        Some(fill) => style.background(fill, 0.0),
-        None => style,
-      };
-      style.background_radius = corner(&table_part);
-      style
-    };
-    let header_cell = cell_of(RichTextEditorPart::TableHeader);
-    let cell = match edge_of(&table_part) {
-      (width, color) if width > 0.0 => cell_of(RichTextEditorPart::TableCell).edge(width, color),
-      _ => cell_of(RichTextEditorPart::TableCell),
-    };
-    let stripe = tint(&self.part(RichTextEditorPart::TableStripe).rest().background);
-    let column_min_width = length(table_part.min_width);
-    let bar = self.part(RichTextEditorPart::QuoteMark).rest();
-    let (code, code_part) = kind(RichTextEditorPart::CodeBlock);
-    let code = match tint(&code_part.background) {
-      Some(fill) => code.background(fill, corner(&code_part)),
-      None => code,
-    }
-    .joined(true);
-    // The edge of a block of code, where its part gives it a border: a code card's.
-    let code = match edge_of(&code_part) {
-      (width, color) if width > 0.0 => code.edge(width, color),
-      _ => code,
-    };
-    // The bar that names a block's language, where the part gives it a height.
-    let bar_part = self.part(RichTextEditorPart::CodeBar).rest();
-    let code = match length(bar_part.height) {
-      0.0 => code,
-      height => {
-        let text = content.clone().merged(&code_part).merged(&bar_part).text.resolve(theme);
-        let mut header = ParagraphHeader::new(height, px(&bar_part.padding_start))
-          .font_family(text.font_family.clone())
-          .font_size(text.font_size)
-          .weight(text.weight);
-        if let Some(color) = &bar_part.foreground {
-          header = header.color(color.clone());
-        }
-        if let Some(label) = &self.code_bar_label {
-          header = header.label(label.clone());
-        }
-        if let Some(fill) = tint(&bar_part.background) {
-          header = header.background(fill);
-        }
-        if let Some(line) = &bar_part.underline {
-          let color = match &line.color {
-            crate::node::BackgroundColor::Palette(role) => TextColor::Palette(role.clone()),
-            crate::node::BackgroundColor::Color(color) => TextColor::Color(*color),
-            _ => TextColor::Palette(PaletteColor::Border),
-          };
-          header = header.line(line.width.resolve(&theme.border_sizes()), color);
-        }
-        code.header(header)
-      }
-    };
-    let mut styles = ParagraphStyles::new()
-      .gap(px(&content.gap))
-      .column_min_width(column_min_width)
-      .with(ParagraphKind::cell(0, false), cell)
-      .with(ParagraphKind::cell(0, true), header_cell);
-    styles.stripe = stripe;
-    // The type of a part that says no size: the content's at the scale the theme's Markdown gives what a note and
-    // a `<details>` block hold (14 in a document of 15).
-    let in_document = |style: ParagraphStyle, over: &PartStyle| {
-      if over.text.size.is_none() && over.text.role.is_none() {
-        style.font_size(written * 14.0 / 15.0)
-      } else {
-        style
-      }
-    };
-    let across = |over: &PartStyle| room(over.padding_start.as_ref().or(over.padding_x.as_ref()));
-    let across_end = |over: &PartStyle| room(over.padding_end.as_ref().or(over.padding_x.as_ref()));
-    let (above, under) = (
-      |over: &PartStyle| room(over.padding_top.as_ref().or(over.padding_y.as_ref())),
-      |over: &PartStyle| room(over.padding_bottom.as_ref().or(over.padding_y.as_ref())),
-    );
-    // A note of each sort: its fill and its bar in the color of the sort, its title in the locale's word.
-    let locale = super::current_locale();
-    let words = &locale.editing;
-    let note_title = self.part(RichTextEditorPart::NoteTitle).rest();
-    let note_mark = self.part(RichTextEditorPart::NoteMark).rest();
-    for sort in NoteKind::ALL {
-      let (variant, icon, title) = match sort {
-        NoteKind::Note => (AlertVariant::Info, icons::INFO, &words.note),
-        NoteKind::Tip => (AlertVariant::Success, icons::LIGHTBULB, &words.tip),
-        NoteKind::Important => (AlertVariant::Neutral, icons::MEGAPHONE, &words.important),
-        NoteKind::Warning => (AlertVariant::Warning, icons::WARNING, &words.warning),
-        NoteKind::Caution => (AlertVariant::Destructive, icons::ALERT_OCTAGON, &words.caution),
-      };
-      let (style, over) = kind(RichTextEditorPart::Note);
-      let titled = content.clone().merged(&note_title).text.resolve(theme);
-      let title_size = titled.font_size;
-      let side = match length(note_mark.height) {
-        0.0 => 16.0,
-        side => side,
-      };
-      // The band: the room over the note, its title's line and the room under the title.
-      let line = (title_size * titled.line_height).max(side);
-      let mut header = ParagraphHeader::new(above(&over) + line + px(&note_title.gap), across(&over))
-        .font_family(titled.font_family.clone())
-        .font_size(title_size)
-        .weight(titled.weight)
-        .color(TextColor::Palette(variant.accent()))
-        .title(title.clone())
-        .padding_y(above(&over), px(&note_title.gap));
-      if let Some(icon) = theme.icon(icon) {
-        header = header.icon(icon, side, px(&note_mark.gap));
-      }
-      let style = in_document(style, &over)
-        .indent(across(&over))
-        .indent_end(across_end(&over))
-        .padding_y(0.0, under(&over))
-        .background(TextColor::Palette(variant.tint()), corner(&over))
-        .marker(ParagraphMarker::Bar {
-          width: length(note_mark.width),
-          color: TextColor::Palette(variant.accent()),
-        })
-        .header(header);
-      styles = styles.with(ParagraphKind::Note(sort), style);
-    }
-    // A `<details>` block: its summary on its fill with the chevron before it, what it holds under it, one edge
-    // round both.
-    let details = self.part(RichTextEditorPart::Details).rest();
-    let details_mark = self.part(RichTextEditorPart::DetailsMark).rest();
-    let chevron = match length(details_mark.width) {
-      0.0 => 16.0,
-      side => side,
-    };
-    let boxed = |style: ParagraphStyle| match edge_of(&details) {
-      (width, color) if width > 0.0 => style.edge(width, color),
-      _ => style,
-    };
-    let (summary, summary_part) = kind(RichTextEditorPart::DetailsSummary);
-    let mut summary = in_document(summary, &summary_part)
-      .indent(across(&summary_part) + chevron + px(&details_mark.gap))
-      .padding_y(above(&summary_part), under(&summary_part));
-    summary = match tint(&summary_part.background) {
-      Some(fill) => summary.background(fill, corner(&details)),
-      None => summary,
-    };
-    // The corners of the block's edge, whatever fill its summary has.
-    summary.background_radius = corner(&details);
-    if let (Some(open), Some(closed)) = (theme.icon(icons::CHEVRON_DOWN), theme.icon(icons::CHEVRON_RIGHT)) {
-      summary = summary.marker(ParagraphMarker::Fold {
-        size: chevron,
-        gap: px(&details_mark.gap),
-        color: ink(&details_mark, PaletteColor::Foreground),
-        open,
-        closed,
-      });
-    }
-    let (detail, detail_part) = kind(RichTextEditorPart::DetailsContent);
-    let detail = in_document(detail, &detail_part)
-      .indent(across(&detail_part))
-      .indent_end(across_end(&detail_part))
-      .padding_y(above(&detail_part), under(&detail_part));
-    // A footnote: its label in the mark's type and color, before its text.
-    let footnote_mark = self.part(RichTextEditorPart::FootnoteMark).rest();
-    let (mut footnote, footnote_part) = kind(RichTextEditorPart::Footnote);
-    let labelled = &footnote_mark.text;
-    if labelled.role.is_some() || labelled.family.is_some() || labelled.size.is_some() || labelled.weight.is_some() {
-      let text = content
-        .clone()
-        .merged(&footnote_part)
-        .merged(&footnote_mark)
-        .text
-        .resolve(theme);
-      if labelled.role.is_some() || labelled.family.is_some() {
-        footnote = footnote.marker_font_family(text.font_family.clone());
-      }
-      if labelled.role.is_some() || labelled.size.is_some() {
-        footnote = footnote.marker_font_size(text.font_size);
-      }
-      if labelled.role.is_some() || labelled.weight.is_some() {
-        footnote = footnote.marker_weight(text.weight);
-      }
-    }
-    let footnote = footnote.marker(ParagraphMarker::Label {
-      gap: px(&footnote_mark.gap),
-      color: ink(&footnote_mark, PaletteColor::Info),
-    });
-    let styles = styles
-      .with(ParagraphKind::Summary { open: false }, boxed(summary))
-      .with(ParagraphKind::Detail, boxed(detail))
-      .with(ParagraphKind::Footnote { label: "" }, footnote);
-    styles
-      .with(ParagraphKind::Heading(1), kind(RichTextEditorPart::Heading1).0)
-      .with(ParagraphKind::Heading(2), kind(RichTextEditorPart::Heading2).0)
-      .with(ParagraphKind::Heading(3), kind(RichTextEditorPart::Heading3).0)
-      .with(ParagraphKind::Heading(4), kind(RichTextEditorPart::Heading3).0)
-      .with(ParagraphKind::Heading(5), kind(RichTextEditorPart::Heading3).0)
-      .with(ParagraphKind::Heading(6), kind(RichTextEditorPart::Heading3).0)
-      .with(
-        ParagraphKind::bullet(),
-        kind(RichTextEditorPart::Bullet).0.marker(ParagraphMarker::Dot {
-          size: length(dot.width),
-          gap: px(&dot.gap),
-          color: ink(&dot, PaletteColor::MutedForeground),
-        }),
-      )
-      .with(
-        ParagraphKind::ordered(),
-        ordered.marker(ParagraphMarker::Number {
-          gap: px(&number.gap),
-          color: ink(&number, PaletteColor::MutedForeground),
-        }),
-      )
-      .with(
-        ParagraphKind::Quote,
-        kind(RichTextEditorPart::Quote).0.marker(ParagraphMarker::Bar {
-          width: length(bar.width),
-          color: ink(&bar, PaletteColor::Border),
-        }),
-      )
-      .with(ParagraphKind::Code { language: None }, code)
-      .with(ParagraphKind::checklist(false), checklist.marker(check_mark(&check)))
-      .with(ParagraphKind::checklist(true), checked.marker(check_mark(&check_on)))
-      .with(ParagraphKind::Divider, divider)
+    self.look().paragraph_styles()
   }
 
-  /// The look of the marks in the box where the recipe says one of inline code (`InlineCode`): the theme's,
-  /// with what the part says over its code. `None` where it says nothing, and the box draws the theme's.
-  fn text_marks(&self) -> Option<crate::app::theme::ThemeTextMarks> {
-    let theme = self.theme();
-    let part = self.part(RichTextEditorPart::InlineCode).rest();
-    let across = part.padding_start.as_ref().or(part.padding_x.as_ref());
-    if part.background.is_none() && part.radius.is_none() && across.is_none() && part.foreground.is_none() {
-      return None;
+  /// The look of the marks of a sentence in the box ([`DocumentLook::text_marks`]).
+  fn text_marks(&self) -> crate::app::theme::ThemeTextMarks {
+    self.look().text_marks()
+  }
+
+  /// The looks of the document, from the recipe as this editor is to be drawn.
+  fn look(&self) -> DocumentLook<'_> {
+    DocumentLook {
+      recipe: &self.recipe,
+      code_bar_label: self.code_bar_label.as_ref(),
     }
-    let mut marks = crate::app::theme::ThemeTextMarks::clone(&theme.text_marks());
-    match &part.background {
-      Some(crate::node::BackgroundColor::Palette(role)) => {
-        marks.code.background = Some(TextColor::Palette(role.clone()));
-      }
-      Some(crate::node::BackgroundColor::Color(color)) => marks.code.background = Some(TextColor::Color(*color)),
-      _ => {}
-    }
-    if let Some(radius) = &part.radius {
-      marks.code.background_radius = radius.resolve(&theme.radii()).top_left;
-    }
-    if let Some(across) = across {
-      marks.code.padding = across.resolve(&theme.spacing(), 0.0);
-    }
-    if let Some(color) = &part.foreground {
-      marks.code.color = Some(color.clone());
-    }
-    Some(marks)
   }
 
   /// The runs of code of the document as blocks of their own, where the app gives each what a `CodeBlock` has
@@ -2610,10 +2256,7 @@ impl RichTextEditorView {
       .rows(self.min_rows, self.max_rows)
       .part(&part)
       .describe("a11y_multiline", "true");
-    let input = match self.text_marks() {
-      Some(marks) => input.text_marks(marks),
-      None => input,
-    };
+    let input = input.text_marks(self.text_marks());
     let mut input = text_box::text_box(input, &self.boxed, Vec::new());
     if let Some(placeholder) = &self.placeholder {
       input = input.placeholder(placeholder);
@@ -3762,6 +3405,20 @@ impl Themed for RichTextEditor {
       })
       .base(Heading3, |s| {
         s.font_size(18.0).weight(FontWeight::SemiBold).line_height(22.0 / 18.0)
+      })
+      // The levels a document that is read may have under the third: 16, the text's 14 and 12 in the muted
+      // foreground, all at 600.
+      .base(Heading4, |s| {
+        s.font_size(16.0).weight(FontWeight::SemiBold).line_height(20.0 / 16.0)
+      })
+      .base(Heading5, |s| {
+        s.font_size(14.0).weight(FontWeight::SemiBold).line_height(18.0 / 14.0)
+      })
+      .base(Heading6, |s| {
+        s.font_size(12.0)
+          .weight(FontWeight::SemiBold)
+          .line_height(16.0 / 12.0)
+          .foreground(MutedForeground)
       })
       .base(Bullet, |s| s.padding_start(21.0))
       .base(BulletMark, |s| s.width(5.0).gap(10.0).foreground(MutedForeground))

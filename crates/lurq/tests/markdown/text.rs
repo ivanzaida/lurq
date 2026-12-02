@@ -6,7 +6,7 @@ use lurq::{
     component::Component,
     ctx::Ctx,
     events::MouseButton,
-    theme::{MarkdownInlineStyle, ThemeMarkdown},
+    theme::{TextMarkStyle, ThemeTextMarks},
   },
   components::{Column, Markdown, MarkdownProps, Row, ScrollVertical, Text},
   layout::{
@@ -81,12 +81,13 @@ fn markdown_inline_code_font_features_shape_their_span() {
       [include_bytes!("../assets/ligature_probe/LurqLigatureProbe-Regular.ttf").to_vec()],
       std::iter::empty::<(&str, &str)>(),
     );
-    let mut markdown = ThemeMarkdown {
-      inline_code: MarkdownInlineStyle::default(),
-      ..ThemeMarkdown::default()
+    // Code in a sentence is in the theme's mark of code.
+    let mut marks = ThemeTextMarks::default();
+    marks.code = TextMarkStyle {
+      font_features: inline_code_features,
+      ..TextMarkStyle::default()
     };
-    markdown.inline_code.text.font_features = inline_code_features;
-    app.theme().set_markdown(markdown);
+    app.theme().set_text_marks(marks);
     let mut tree = Tree::new();
     tree.resize(400, 100);
     tree.mount_root::<MarkdownRoot>(
@@ -391,15 +392,12 @@ fn markdown_component_renders_code_block_box() {
 }
 
 #[test]
-fn markdown_component_uses_theme_markdown_overrides() {
-  let mut markdown = ThemeMarkdown {
-    strong: MarkdownInlineStyle::new(),
-    ..ThemeMarkdown::default()
-  };
-  markdown.strong.text.color = Some(Color::from_hex("#dc2626").into());
+fn markdown_component_uses_the_themes_text_marks() {
+  let mut marks = ThemeTextMarks::default();
+  marks.bold.color = Some(Color::from_hex("#dc2626").into());
 
   let mut app = App::new();
-  app.theme().set_markdown(markdown);
+  app.theme().set_text_marks(marks);
 
   let mut tree = Tree::new();
   tree.mount_root::<MarkdownRoot>(&mut app, MarkdownProps::new("Hello **danger**").width(320.0));

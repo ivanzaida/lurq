@@ -579,10 +579,10 @@ impl TextInput {
     self
   }
 
-  /// Puts an element in the room of the marker of each of the paragraphs given, by its place among the text's,
-  /// in place of the box the paragraph would draw there: the box of a task that is a checkbox. The elements are
-  /// children of the input that the pointer and the focus reach, and a press on one is not the input's. Called
-  /// after [`Self::objects`], which builds the input's children anew.
+  /// Puts an element over the box each of the paragraphs given draws before its text (a task's), by the
+  /// paragraph's place among the text's: the box is what is seen, and the element what the pointer, the focus and
+  /// what reads the tree reach. The elements are children of the input, and a press on one is not the input's.
+  /// Called after [`Self::objects`], which builds the input's children anew.
   #[cfg(feature = "markdown")]
   pub(crate) fn marker_elements(mut self, markers: Vec<(usize, crate::node::Element)>) -> Self {
     self.update_node(|node| {

@@ -85,7 +85,8 @@ fn a_list_is_numbered_at_the_end_of_its_column_or_bulleted_and_copies_its_marker
   let (_app, mut tree) = mount(MarkdownProps::new(source).selectable(true).width(400.0));
   let one = bounds_of(&mut tree, "1.");
   let words = bounds_of(&mut tree, "one");
-  near(words.x, 18.0 + 8.0, "the item after a column of 18 and 8");
+  // The recipe's list: the item 24 in, its number ending 6 before it.
+  near(words.x, 24.0, "the item 24 in");
   near(one.x + one.width, 18.0, "the number at the end of its column");
   // A bullet is a dot, and no glyph: a selection over the item copies its `-`.
   let dot = bounds_of(&mut tree, "dot");
@@ -127,109 +128,106 @@ fn a_task_is_a_checkbox_read_only_unless_the_app_takes_its_change() {
       .width(400.0)
       .on_task_change(move |index, checked| heard.lock().unwrap().push((index, checked))),
   );
-  // The box is 10 before the task's words, 16 square.
+  // The box is 10 before the task's words, 14 square.
   let open = bounds_of(&mut tree2, "open");
   pointer_click(&mut tree2, open.x - 18.0, open.y + open.height / 2.0, MouseButton::Left);
   pass(&mut app2, &mut tree2);
   assert_eq!(told.lock().unwrap().as_slice(), [(1, true)]);
 }
 
+/// The squares of 14 drawn: a task's box and what is drawn in it, each with whether it is filled with `fill`.
+fn task_boxes(tree: &Tree, fill: lurq::node::color::Color) -> Vec<(f32, f32, bool)> {
+  quads(tree)
+    .into_iter()
+    .filter(|quad| quad.width == 14.0 && quad.height == 14.0)
+    .map(|quad| {
+      let filled = matches!(&quad.content, QuadContent::Rect { color, .. } if *color == fill);
+      (quad.x, quad.y, filled)
+    })
+    .collect()
+}
+
 #[test]
-fn a_read_only_tasks_box_is_in_the_disabled_look_and_one_the_app_takes_is_not() {
+fn a_tasks_box_is_the_recipes_whether_the_app_takes_its_change_or_not() {
+  use lurq::ui::RichTextEditorPart;
   let source = "- [x] done\n- [ ] open\n";
-  // Read only: the open box is on the muted fill of a disabled box, as a disabled checkbox's is.
+  // The box an editor draws: 14 square, the done one on the primary fill.
   let (app, tree) = mount(MarkdownProps::new(source).width(400.0));
+  let read = task_boxes(&tree, palette(&app, PaletteColor::Primary));
   assert_eq!(
-    fills(&tree, palette(&app, PaletteColor::Primary)).len(),
+    read.iter().filter(|square| square.2).count(),
     1,
-    "the done box stays filled"
+    "the done box is filled: {read:?}"
   );
-  let muted = fills(&tree, palette(&app, PaletteColor::Muted));
-  assert!(
-    muted
-      .iter()
-      .any(|&(_, _, width, height)| width == 16.0 && height == 16.0),
-    "the open box is muted: {muted:?}"
-  );
-
-  // Editable: today's look, on the background.
+  // A document that takes a task's change draws the same boxes: what takes the press is over them, and draws
+  // nothing.
   let (app, tree) = mount(MarkdownProps::new(source).width(400.0).on_task_change(|_, _| {}));
-  let muted = fills(&tree, palette(&app, PaletteColor::Muted));
-  assert!(
-    !muted
-      .iter()
-      .any(|&(_, _, width, height)| width == 16.0 && height == 16.0),
-    "no box is muted: {muted:?}"
+  assert_eq!(task_boxes(&tree, palette(&app, PaletteColor::Primary)), read);
+  // A document styles the part, as an editor does.
+  let marked = lurq::node::color::Color::from_hex("#123456");
+  let (_app, tree) = mount(
+    MarkdownProps::new(source)
+      .width(400.0)
+      .part_style(RichTextEditorPart::ChecklistMarkChecked, move |s| s.background(marked)),
+  );
+  assert_eq!(
+    task_boxes(&tree, marked).iter().filter(|square| square.2).count(),
+    1,
+    "the done box in the part's fill"
   );
 }
 
 #[test]
-fn a_theme_draws_a_read_only_tasks_box_by_its_state() {
-  use lurq::ui::{Checkbox, CheckboxPart, Selector};
-  let source = "- [ ] open\n";
-  let themed = |props: MarkdownProps| {
-    let mut app = App::new();
-    app.theme().patch_recipe::<Checkbox>(|rules| {
-      rules.when(Selector::new().state("read_only"), CheckboxPart::Box, |s| {
-        s.background(PaletteColor::Destructive)
-      })
-    });
-    let mut tree = Tree::new();
-    tree.mount_root::<super::links::MarkdownRoot>(&mut app, props);
-    tree.pass(&mut app, &TestSurface);
-    (app, tree)
-  };
-  let themed_box = |app: &App, tree: &Tree| {
-    fills(tree, palette(app, PaletteColor::Destructive))
-      .iter()
-      .any(|&(_, _, width, height)| width == 16.0 && height == 16.0)
-  };
-  let (app, tree) = themed(MarkdownProps::new(source).width(400.0));
+fn a_theme_draws_a_tasks_box_by_the_editors_recipe() {
+  use lurq::ui::{RichTextEditor, RichTextEditorPart};
+  let mut app = App::new();
+  app.theme().patch_recipe::<RichTextEditor>(|rules| {
+    rules.base(RichTextEditorPart::ChecklistMarkChecked, |s| {
+      s.background(PaletteColor::Destructive)
+    })
+  });
+  let mut tree = Tree::new();
+  tree.mount_root::<super::links::MarkdownRoot>(&mut app, MarkdownProps::new("- [x] done\n").width(400.0));
+  tree.pass(&mut app, &TestSurface);
+  let boxes = task_boxes(&tree, palette(&app, PaletteColor::Destructive));
   assert!(
-    themed_box(&app, &tree),
-    "the read-only box is in the theme's look for it"
+    boxes.iter().any(|square| square.2),
+    "the box is in the theme's look for it: {boxes:?}"
   );
-  let (app, tree) = themed(MarkdownProps::new(source).width(400.0).on_task_change(|_, _| {}));
-  assert!(!themed_box(&app, &tree), "a box the app takes is not read only");
 }
 
 #[test]
-fn a_task_lists_lines_are_as_high_as_the_theme_says_and_its_boxes_on_their_first() {
-  use lurq::app::theme::{MarkdownInlineStyle, ThemeMarkdown};
+fn a_task_lists_lines_are_as_high_as_its_part_says_and_its_boxes_on_their_first() {
+  use lurq::ui::RichTextEditorPart;
   let source = "- [ ] one\n- [x] two\n\nAfter.\n";
   let tops = |props: MarkdownProps| {
-    let (_app, mut tree) = mount(props.width(400.0));
+    let (app, mut tree) = mount(props.width(400.0));
     let one = bounds_of(&mut tree, "one");
     let two = bounds_of(&mut tree, "two");
     let size = style_of(&tree, "After.").expect("the paragraph's style").font_size;
-    // The boxes, 16 square, each centered on its task's first line.
-    let boxes: Vec<f32> = quads(&tree)
+    // The boxes, 14 square, each centered on its task's first line.
+    let mut boxes: Vec<f32> = task_boxes(&tree, palette(&app, PaletteColor::Primary))
       .into_iter()
-      .filter(|quad| quad.width == 16.0 && quad.height == 16.0)
-      .map(|quad| quad.y)
+      .map(|square| square.1)
       .collect();
+    boxes.dedup();
     (one, two, size, boxes)
   };
 
-  // By default a task's line is the document's.
-  let (one, two, size, _) = tops(MarkdownProps::new(source).theme(ThemeMarkdown::default()));
-  let base = ThemeMarkdown::default();
-  near(two.y - one.y, one.height + base.task_item_spacing, "the default step");
+  // By default a task's line is the document's, and two tasks are the document's gap apart.
+  let (one, two, size, _) = tops(MarkdownProps::new(source));
+  near(one.height, 18.0, "a row of the document");
+  near(two.y - one.y, 18.0 + 10.0, "the default step");
 
-  // Items 18 high and 12 apart, in type of `size`, without a change to any other block.
-  let mut task = MarkdownInlineStyle::default();
-  task.text.line_height = Some(18.0 / size);
-  let tight = ThemeMarkdown {
-    task,
-    task_item_spacing: 12.0,
-    ..ThemeMarkdown::default()
-  };
-  let (one, two, _, boxes) = tops(MarkdownProps::new(source).theme(tight));
-  near(one.height, 18.0, "a task's line");
-  near(two.y - one.y, 30.0, "18 high and 12 apart");
+  // Items 20 high and 4 apart, in type of `size`, without a change to any other block.
+  let (one, two, _, boxes) = tops(
+    MarkdownProps::new(source).part_style(RichTextEditorPart::Checklist, move |s| s.line_height(20.0 / size).gap(4.0)),
+  );
+  near(one.height, 20.0, "a task's line");
+  near(two.y - one.y, 24.0, "20 high and 4 apart");
   assert!(boxes.len() >= 2, "both boxes: {boxes:?}");
-  near(boxes[0], one.y + 1.0, "the first box on its line");
-  near(boxes[1], two.y + 1.0, "the second box on its line");
+  near(boxes[0], one.y + 3.0, "the first box on its line");
+  near(boxes[1], two.y + 3.0, "the second box on its line");
 }
 
 #[test]
@@ -293,9 +291,10 @@ fn footnotes_stand_at_the_end_by_number_with_the_way_to_and_from_them() {
   let last = bounds_of(&mut tree, "A last paragraph.");
   assert!(one.y > last.y && two.y > one.y, "at the end, in their order");
   assert!(has_element_with_text(&mut tree, "The b note."));
+  // A footnote's text is the document's, as an editor's is.
   assert_eq!(
     color_of(&tree, "The b note."),
-    Some(palette(&app, PaletteColor::MutedForeground))
+    Some(palette(&app, PaletteColor::Foreground))
   );
   // A short rule over them: 120 wide, between the text and the first footnote.
   let rules: Vec<_> = quads(&tree)
@@ -309,9 +308,11 @@ fn footnotes_stand_at_the_end_by_number_with_the_way_to_and_from_them() {
 #[test]
 fn code_and_keys_in_a_sentence_are_on_their_boxes() {
   let (app, tree) = mount(MarkdownProps::new("Call `ctx.theme()` and press <kbd>Ctrl</kbd>.").width(500.0));
-  let muted = palette(&app, PaletteColor::Muted);
-  let boxes = fills(&tree, muted);
-  assert_eq!(boxes.len(), 2, "the code's and the key's: {boxes:?}");
+  // The key's box is `ui::Kbd`'s, and the code's the fill of the theme's mark of code.
+  let keys = fills(&tree, palette(&app, PaletteColor::Muted));
+  assert_eq!(keys.len(), 1, "the key's: {keys:?}");
+  let code = fills(&tree, palette(&app, PaletteColor::Card));
+  assert_eq!(code.len(), 1, "the code's: {code:?}");
   // The key's box has the key's edge.
   let edged = quads(&tree)
     .into_iter()
@@ -333,12 +334,13 @@ fn the_document_follows_the_theme_light_and_dark() {
   tree
     .mount_root::<super::links::MarkdownRoot>(&mut app, MarkdownProps::new("A [link](https://lurq.dev).").width(400.0));
   tree.pass(&mut app, &TestSurface);
-  let dark = palette(&app, PaletteColor::Info);
-  assert_eq!(color_of(&tree, "link"), Some(dark), "the dark palette's info");
+  // A link is in the theme's mark of a link: the primary color.
+  let dark = palette(&app, PaletteColor::Primary);
+  assert_eq!(color_of(&tree, "link"), Some(dark), "the dark palette's primary");
   app.theme().set_preferred_appearance(Some(Appearance::Light));
   pass(&mut app, &mut tree);
   pass(&mut app, &mut tree);
-  let light = palette(&app, PaletteColor::Info);
+  let light = palette(&app, PaletteColor::Primary);
   assert_ne!(light, dark);
   assert_eq!(color_of(&tree, "link"), Some(light), "and the light one's");
   let _ = AtomicBool::new(false).load(Ordering::SeqCst);
@@ -434,13 +436,63 @@ fn style_of(tree: &Tree, text: &str) -> Option<lurq::layout::text_style::TextSty
 }
 
 #[test]
+fn a_heading_of_each_level_is_its_part_of_the_recipe_and_a_part_draws_a_line_under_it() {
+  use lurq::{
+    app::theme::BorderSize,
+    node::border::Border,
+    ui::RichTextEditorPart,
+  };
+  let source = "# One\n\n## Two\n\n### Three\n\n#### Four\n\n##### Five\n\n###### Six\n";
+  let (app, tree) = mount(MarkdownProps::new(source).width(400.0));
+  for (words, size) in [
+    ("One", 28.0),
+    ("Two", 22.0),
+    ("Three", 18.0),
+    ("Four", 16.0),
+    ("Five", 14.0),
+    ("Six", 12.0),
+  ] {
+    assert_eq!(size_of(&tree, words), Some(size), "{words}");
+  }
+  assert_eq!(color_of(&tree, "Five"), Some(palette(&app, PaletteColor::Foreground)));
+  assert_eq!(
+    color_of(&tree, "Six"),
+    Some(palette(&app, PaletteColor::MutedForeground))
+  );
+  // No line under a heading unless its part has an underline.
+  let lines = |tree: &Tree, app: &App| {
+    fills(tree, palette(app, PaletteColor::Destructive))
+      .into_iter()
+      .filter(|line| line.3 == 1.0)
+      .collect::<Vec<_>>()
+  };
+  assert!(lines(&tree, &app).is_empty());
+  let (app, mut tree) = mount(
+    MarkdownProps::new("## Two\n\nWords.\n")
+      .width(400.0)
+      .part_style(RichTextEditorPart::Heading2, |s| {
+        s.underline(Border::inside(BorderSize::Sm, PaletteColor::Destructive))
+      }),
+  );
+  let under = lines(&tree, &app);
+  assert_eq!(under.len(), 1, "the line under the heading: {under:?}");
+  let (two, words) = (bounds_of(&mut tree, "Two"), bounds_of(&mut tree, "Words."));
+  assert_eq!(under[0].2, 400.0, "as wide as the document");
+  assert!(
+    under[0].1 >= two.y + two.height - 1.0 && under[0].1 < words.y,
+    "under the heading, over the text: {under:?}"
+  );
+}
+
+#[test]
 fn a_quote_and_a_code_block_are_the_systems() {
   let (app, mut tree) = mount(MarkdownProps::new("> Said once.\n\n```rust\nfn main() {}\n```\n").width(400.0));
-  // A quote is `ui::Blockquote`: its words 14 in italics in the muted foreground, after a line of 2.
+  // A quote is the recipe's: its words in the document's type in the muted foreground, after a bar of 3.
   let said = style_of(&tree, "Said once.").expect("the quote's words are drawn");
   assert_eq!(said.font_size, 14.0);
-  assert_eq!(said.style, lurq::layout::text_style::FontStyle::Italic);
+  assert_eq!(said.style, lurq::layout::text_style::FontStyle::Normal);
   assert_eq!(said.color, palette(&app, PaletteColor::MutedForeground));
+  near(bounds_of(&mut tree, "Said once.").x, 14.0, "the words 14 in");
   // A code block is `ui::CodeBlock`: its bar on the bar's fill, named by its language, a keyword in the info color.
   assert!(has_element_with_text(&mut tree, "rust"), "the language names the block");
   let bar = fills(&tree, palette(&app, PaletteColor::Bar));
@@ -562,9 +614,16 @@ fn width_of(source: &str) -> f32 {
   line_of(source).2
 }
 
-/// The boxes of keys and code in `tree`, from the start of the line.
+/// The boxes of keys in `tree`, from the start of the line.
 fn boxes(tree: &Tree) -> Vec<(f32, f32, f32, f32)> {
   let mut boxes = fills(tree, App::new().theme().palette().get(PaletteColor::Muted));
+  boxes.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
+  boxes
+}
+
+/// The fills behind code in the sentences of `tree`, from the start of the line.
+fn code_fills(tree: &Tree) -> Vec<(f32, f32, f32, f32)> {
+  let mut boxes = fills(tree, App::new().theme().palette().get(PaletteColor::Card));
   boxes.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
   boxes
 }
@@ -630,16 +689,17 @@ fn two_keys_with_a_plus_between_them_or_nothing() {
 #[test]
 fn code_beside_a_comma_ends_where_the_comma_starts() {
   let (tree, x, width) = line_of("Call `ctx.theme()`, then render.");
-  let code = boxes(&tree)[0];
+  let code = code_fills(&tree)[0];
   near(
     x + width,
     code.0 + code.2 + width_of(", then render."),
-    "the comma right after the box",
+    "the comma right after the fill",
   );
+  // The fill of the theme's mark has no room of its own: it starts a space after the word.
   near(
     code.0,
-    x + width_of("Call") + 6.0,
-    "the design's gap before the box, where a space stands",
+    x + width_of("Call a") - width_of("a"),
+    "the fill a space after the word",
   );
 }
 
@@ -666,12 +726,13 @@ fn size_of(tree: &Tree, text: &str) -> Option<f32> {
 #[test]
 fn keys_and_code_keep_their_size_and_the_words_after_them_theirs() {
   let (_, tree) = mount(MarkdownProps::new("<kbd>Esc</kbd> closes it, `Tab` moves on.").width(500.0));
-  assert_eq!(size_of(&tree, "Esc"), Some(11.0), "a key at 11");
-  assert_eq!(size_of(&tree, "Tab"), Some(13.0), "code at 13");
+  // A key in the type of `ui::Kbd`'s label, code at the scale of the theme's mark, in a document of 14.
+  near(size_of(&tree, "Esc").expect("the key"), 11.0, "a key at 11");
+  near(size_of(&tree, "Tab").expect("the code"), 14.0 * 0.92, "code at 0.92 of 14");
   assert_eq!(
     size_of(&tree, " closes it, "),
-    Some(15.0),
-    "the words at the document's 15"
+    Some(14.0),
+    "the words at the document's 14"
   );
   // Drawn at their sizes too: the words after a key that starts the paragraph are as wide as they are alone.
   let alone = width_of("closes it");
@@ -688,10 +749,11 @@ fn keys_and_code_keep_their_size_and_the_words_after_them_theirs() {
 fn a_footnotes_number_is_raised_above_the_line() {
   let (_, tree) = mount(MarkdownProps::new("Frame time stayed under 7 ms[^1].\n\n[^1]: Measured.").width(500.0));
   let reference = style_of(&tree, "1").expect("the reference is drawn");
-  assert_eq!(reference.font_size, 11.0);
-  // Its top at the line's top, as the design draws it: 0.45 of the text's 15 above the baseline.
+  // 11 in a document of 15: of the document's 14 here.
+  near(reference.font_size, 14.0 * 11.0 / 15.0, "the number's size");
+  // Its top at the line's top, as the design draws it: 0.45 of the text's 14 above the baseline.
   assert!(
-    (reference.baseline_shift - 6.75).abs() < 0.01,
+    (reference.baseline_shift - 6.3).abs() < 0.01,
     "{}",
     reference.baseline_shift
   );

@@ -1408,9 +1408,8 @@ impl TextInputState {
     summary(kinds.get(index)?).then(|| (index, kinds[..index].iter().filter(|kind| summary(kind)).count()))
   }
 
-  /// Says which paragraphs have a child node of the input for their marker (the box of a task that is a
-  /// checkbox): the paragraph's place among the text's, and the node's among the input's children. The node
-  /// stands in the room of the marker, and the marker is not drawn.
+  /// Says which paragraphs have a child node of the input over the box they draw before their text (a task's):
+  /// the paragraph's place among the text's, and the node's among the input's children.
   pub(crate) fn set_marker_children(&self, children: Vec<(usize, usize)>) {
     let mut inner = self.inner.lock();
     if inner.styled.marker_children.as_ref() == children.as_slice() {

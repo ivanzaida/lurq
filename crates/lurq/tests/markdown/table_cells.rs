@@ -2,10 +2,11 @@
 //! whatever the column's alignment.
 
 use lurq::{
-  app::theme::{MarkdownBlockStyle, MarkdownFocusRing, ThemeMarkdown},
+  app::theme::{MarkdownFocusRing, ThemeMarkdown},
   components::MarkdownProps,
   layout::{quad::QuadContent, text_style::TextAlign},
-  node::{color::Color, padding::Padding},
+  node::color::Color,
+  ui::RichTextEditorPart,
 };
 
 use super::links::{mount, pass, quads, rects_of};
@@ -42,17 +43,17 @@ fn body_cells_of(props: MarkdownProps) -> Vec<Cell> {
 /// by the engine that lays the document out, which knows the box of each cell and where its words are drawn; the
 /// fill of `CELL` is behind every one of them.
 fn cells_of(props: MarkdownProps, part: Part) -> Vec<Cell> {
-  let marked = MarkdownBlockStyle {
-    background: Some(Color::from_hex(CELL).into()),
-    padding: Some(Padding::symmetric(8.0, 4.0)),
-    ..MarkdownBlockStyle::new()
+  let marked = match part {
+    Part::Header => RichTextEditorPart::TableHeader,
+    Part::Body => RichTextEditorPart::TableCell,
   };
-  let mut theme = ThemeMarkdown::default();
-  match part {
-    Part::Header => theme.table_header_box = marked,
-    Part::Body => theme.table_cell_box = marked,
-  }
-  let (_app, tree) = mount(props.theme(theme).width(600.0));
+  let props = props
+    .part_style(marked, |s| {
+      s.background(Color::from_hex(CELL)).padding_x(8.0).padding_y(4.0)
+    })
+    // No stripe over the fill of a cell.
+    .part_style(RichTextEditorPart::TableStripe, |s| s.background(Color::from_hex(CELL)));
+  let (_app, tree) = mount(props.width(600.0));
   let raw = tree.resolve_quads(tree.last_layout().expect("a layout"));
   let (origin, layout) = raw
     .iter()
@@ -208,15 +209,12 @@ const RING: &str = "#ff00ff";
 fn markdown_table_cell_does_not_clip_a_link_focus_ring() {
   let theme = ThemeMarkdown {
     link_focus_ring: Some(MarkdownFocusRing::new(2.0, Color::from_hex(RING)).offset(1.0)),
-    table_cell_box: MarkdownBlockStyle {
-      padding: None,
-      ..MarkdownBlockStyle::new()
-    },
     ..ThemeMarkdown::default()
   };
   let (mut app, mut tree) = mount(
     MarkdownProps::new("| a | b |\n|---|---|\n| x | [Docs](/docs) |")
       .theme(theme)
+      .part_style(RichTextEditorPart::TableCell, |s| s.padding_x(0.0).padding_y(0.0))
       .width(400.0),
   );
   tree.key_down("Tab".into(), "Tab".into(), false, false, false);

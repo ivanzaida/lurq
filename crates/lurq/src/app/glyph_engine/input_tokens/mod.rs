@@ -234,6 +234,9 @@ pub(crate) struct ParagraphFormat {
   /// A line over the paragraph, from the start of the text, under the room before the paragraph: its thickness,
   /// its color, how wide it is and the room under it.
   pub(crate) rule_over: Option<(f32, Color, f32, f32)>,
+  /// A child node of the input that stands over the box the paragraph draws before its text (a task's): the
+  /// node is what the pointer, the focus and what reads the tree reach, and the box is what is seen.
+  pub(crate) marker_child: Option<usize>,
 }
 
 /// A box a run of paragraphs stands in, drawn round all of it: what a quote, a note and a `<details>` block are
@@ -347,13 +350,6 @@ pub(crate) enum ParagraphMark {
   Rule {
     thickness: f32,
     color: Color,
-  },
-  /// The room of a child node of the input, `size` square, centred on the first row and ending `gap` before the
-  /// text: where a box that is an element stands in place of one that is drawn.
-  Slot {
-    size: f32,
-    gap: f32,
-    child: usize,
   },
 }
 

@@ -8,7 +8,7 @@ use lurq::{
     App, Tree,
     component::Component,
     ctx::Ctx,
-    theme::{MarkdownInlineStyle, MarkdownLinkState, ThemeMarkdown},
+    theme::{MarkdownInlineStyle, MarkdownLinkState},
   },
   components::{Markdown, MarkdownLink, MarkdownLinkPresentation, MarkdownProps, MarkdownRun},
   core::ElementRect,
@@ -281,25 +281,29 @@ fn markdown_link_presentation_styles_each_link_by_its_destination() {
 }
 
 #[test]
-fn markdown_without_presentation_draws_links_in_the_theme_link_style() {
-  let theme = ThemeMarkdown {
-    link: underlined("#123456", "#654321"),
-    ..ThemeMarkdown::default()
-  };
-  let (_app, tree) = mount(
-    MarkdownProps::new("Read [the docs](/docs) now.")
-      .theme(theme)
-      .width(400.0),
-  );
+fn markdown_without_presentation_draws_links_in_the_themes_mark_of_a_link() {
+  use lurq::app::theme::{TextMarkStyle, ThemeTextMarks};
+  let mut app = App::new();
+  app.theme().set_text_marks(ThemeTextMarks {
+    link: TextMarkStyle {
+      color: Some(Color::from_hex("#123456").into()),
+      underline: true,
+      ..TextMarkStyle::default()
+    },
+    ..ThemeTextMarks::default()
+  });
+  let mut tree = Tree::new();
+  tree.mount_root::<MarkdownRoot>(&mut app, MarkdownProps::new("Read [the docs](/docs) now.").width(400.0));
+  tree.pass(&mut app, &TestSurface);
 
   let quads = quads(&tree);
   let spans = rich_text_quads(&quads)[0];
   assert_eq!(texts(spans), vec!["Read ", "the docs", " now."]);
   assert_eq!(span(spans, "the docs").style.color, Color::from_hex("#123456"));
   assert_eq!(
-    rects_of(&quads, Color::from_hex("#654321")).len(),
+    rects_of(&quads, Color::from_hex("#123456")).len(),
     1,
-    "the theme's underline is drawn"
+    "the mark's underline is drawn, in the link's color"
   );
 }
 

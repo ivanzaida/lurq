@@ -215,6 +215,7 @@ impl LayoutEngine {
         fill_flat: (false, false),
         rule_under: None,
         rule_over: None,
+        marker_child: None,
       })
       .collect();
     InputConfig {

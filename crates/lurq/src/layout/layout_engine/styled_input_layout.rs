@@ -160,16 +160,10 @@ impl LayoutEngine {
     let blocks = state.blocks();
     let blocks: Vec<&InputBlock> = blocks.iter().filter(|block| block.holds(&kinds)).collect();
     let mut formats = self.paragraph_formats(&kinds, &looks, base, ranges.len(), &blocks, state.folds_details());
-    // A box that is an element stands in the room of the box the paragraph would draw.
+    // A node stands over the box a paragraph draws before its text, where the input was given one.
     for (paragraph, child) in state.marker_children().iter() {
-      if let Some(format) = formats.get_mut(*paragraph)
-        && let ParagraphMark::Check { size, gap, .. } = format.marker
-      {
-        format.marker = ParagraphMark::Slot {
-          size,
-          gap,
-          child: *child,
-        };
+      if let Some(format) = formats.get_mut(*paragraph) {
+        format.marker_child = Some(*child);
       }
     }
     // A mark is drawn over the type of the paragraph it is in: a span that runs over several is cut at each.
@@ -546,6 +540,7 @@ impl LayoutEngine {
           fill_flat: (false, false),
           rule_under: None,
           rule_over: None,
+          marker_child: None,
           cell: Some(CellFormat {
             column: usize::from(column),
             columns,
@@ -764,6 +759,7 @@ impl LayoutEngine {
           .get(index + 1)
           .is_some_and(|next| next.is_line() || next.placed().goes_on(Some(&placed), path.len() - 1));
       formats.push(ParagraphFormat {
+        marker_child: None,
         header: slotted.or(header),
         header_slot: slot.map(|(_, child)| child),
         footer: block.and_then(|block| block.footer.filter(|_| index == block.last_shown())),

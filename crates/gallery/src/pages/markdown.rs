@@ -110,13 +110,13 @@ const TASKS: usize = 4;
 const BLOCKS: [(&str, &str, &str); 11] = [
   (
     "Headings",
-    "The theme's type scale: 30 bold, 24 with a line under it, 20, 16, 14, and 12 in capitals in the muted \
-     foreground.",
+    "The headings of the `RichTextEditor` recipe, which an editor types in: 28 bold, 22, 18, 16, 14, and 12 in \
+     the muted foreground.",
     "# Heading 1\n\n## Heading 2\n\n### Heading 3\n\n#### Heading 4\n\n##### Heading 5\n\n###### Heading 6\n",
   ),
   (
     "Quotes",
-    "`ui::Blockquote`: a line at its start, its words in italics in the muted foreground.",
+    "A bar of 3 at its start, its words in the muted foreground: the recipe's `Quote` and `QuoteMark`.",
     "> Blur is a tool for hierarchy, not decoration. Use it where depth helps the reader.\n",
   ),
   (
@@ -128,20 +128,20 @@ const BLOCKS: [(&str, &str, &str); 11] = [
   ),
   (
     "Lists",
-    "Numbers at the end of a column of 18 in the muted foreground; bullets of 5, a dot at the first level and a \
-     ring under it.",
+    "Numbers at the end of a column of 18 in the muted foreground, the items 24 in; bullets of 5, a dot at the \
+     first level and a ring under it.",
     "1. Add the blur feature flag\n2. Set a radius on the node\n3. Run the demo\n\n- Backdrop blur\n  - Follows \
      rounded clips\n  - Follows transforms\n- Subtree blur\n",
   ),
   (
     "Tasks",
-    "The checkbox's look: read only, unless the app takes the change of a task (`on_task_change`) and writes it \
-     into its source, as this playground does. A task that is done is in the muted foreground.",
+    "The box an editor's checklist has: read only, unless the app takes the change of a task (`on_task_change`) \
+     and writes it into its source, as this playground does. A task that is done is in the muted foreground.",
     "- [x] Blur a node and its subtree\n- [x] Blur what is painted behind\n- [ ] Animate the radius\n",
   ),
   (
     "Tables",
-    "A box of the middle radius, its header on the muted fill, every other row striped, a line between the \
+    "A box with corners of 6, its header on the bar's fill, every other row striped, a line between the \
      columns, each column aligned as its delimiter row says.",
     "| Property | Type | Default |\n| --- | :---: | ---: |\n| radius | f32 | 0.0 |\n| backdrop | bool | false |\n| \
      tint | Color | none |\n",
@@ -167,21 +167,21 @@ const BLOCKS: [(&str, &str, &str); 11] = [
   ),
   (
     "Footnotes",
-    "A reference is its number, in the info color, and goes to its footnote; the footnotes stand at the end under \
-     a short rule, each with the way back.",
+    "A reference is its number, in the color of a link, and goes to its footnote; the footnotes stand at the end \
+     under a short rule, each with the way back.",
     "Frame time stayed under 7 ms[^1], with a radius of 24[^2].\n\n[^1]: Measured on a 4K display at 144 \
      Hz.\n[^2]: Radius is in logical pixels.\n",
   ),
   (
     "In a sentence",
-    "Code on the inline code's box, keys in the key's, struck words in the muted foreground, a link in the info \
-     color.",
+    "Code on the fill of the theme's mark of code, keys in `ui::Kbd`'s box, a link in the theme's mark of a \
+     link.",
     "Call `ctx.theme()` during render. Press <kbd>Ctrl</kbd> <kbd>K</kbd> to search. Text can be **bold**, \
      *italic*, ~~struck~~ or a [link](https://lurq.dev).\n",
   ),
 ];
 
-/// The design's text of a document: 15 at a line height of 1.65.
+/// The text of a page of prose: 15 at a line height of 1.65, over the recipe's 14 on rows of 18.
 fn prose() -> TextStyle {
   TextStyle {
     font_size: 15.0,
@@ -286,13 +286,13 @@ impl MarkdownPage {
     }
     code.push(")".to_owned());
     let tree = vec![
-      "document     column · gap 16 · text 15 / 1.65".to_owned(),
-      "├─ heading   30/700 · 24/600 with a line · 20 · 16 · 14 · 12 muted".to_owned(),
-      "├─ list      gap 6 · number 18 · bullet 5 · task: checkbox".to_owned(),
-      "├─ table     radius md · header muted · stripes · column lines".to_owned(),
+      "document     the RichTextEditor recipe · gap 10 · text 15 / 1.65".to_owned(),
+      "├─ heading   28/700 · 22/600 · 18 · 16 · 14 · 12 muted".to_owned(),
+      "├─ list      item 24 in · number 18 · bullet 5 · task: box 14".to_owned(),
+      "├─ table     radius 6 · header on the bar · stripes · column lines".to_owned(),
       "├─ note      callout with a bar, in its tone".to_owned(),
-      "├─ details   summary on muted · chevron · content padded 12".to_owned(),
-      "└─ footnotes rule 120 · 13 muted · the way back".to_owned(),
+      "├─ details   summary on the bar · chevron · content padded 12".to_owned(),
+      "└─ footnotes rule 120 · label in the link's color · the way back".to_owned(),
     ];
     let (to_selectable, to_fit, to_tasks, to_source) = (
       self.selectable.clone(),
@@ -403,7 +403,7 @@ impl Component for MarkdownPage {
         "impl Fn(usize, bool)",
         "",
         "A task's box was pressed: its index among the tasks, and whether it is checked. Without it the boxes are \
-         read only, in the checkbox's disabled look and its state `read_only`.",
+         read only: they take neither the pointer nor the focus.",
       ),
       (
         "on_link_select / on_link_activate",
@@ -436,10 +436,25 @@ impl Component for MarkdownPage {
         "Reads `[[target]]` and `[[target|words]]` as links to the target, titled by what this gives it.",
       ),
       (
+        "state",
+        "(impl Into<Name>, bool)",
+        "",
+        "Puts the document in a state of the theme's `RichTextEditor` recipe: an editor in the same states looks \
+         the same.",
+      ),
+      (
+        "part_style / rules",
+        "(part, impl FnOnce(PartStyle) -> PartStyle) / Arc<Recipe>",
+        "",
+        "Styles a part of that recipe for this document (`RichTextEditorPart`): a heading, a list, a quote, a \
+         table.",
+      ),
+      (
         "theme",
         "ThemeMarkdown",
         "the theme's",
-        "The document's look: its sizes, and its colors as the palette's roles.",
+        "Deprecated. What the recipe has no part for: a link's looks under the pointer and with the focus, its \
+         tooltip, a footnote's number, a picture's place.",
       ),
     ];
     let playground = self.play(ctx);
@@ -487,16 +502,16 @@ impl Component for MarkdownPage {
         ),
       ));
     }
-    // The same tasks where the app takes no change: the boxes are disabled.
+    // The same tasks where the app takes no change: the boxes are read only.
     let read_only = Column::new().width(FILL).max_width(560.0).child(Markdown::mount(
       ctx,
       MarkdownProps::styled(BLOCKS[TASKS].2, prose()).selectable(true),
     ));
     sections.push(Section::new(
       "Tasks read only",
-      "Without `on_task_change` a task's box takes neither the pointer nor the focus, and is in the checkbox's \
-       disabled look, so that it is not taken for a control. It is also in the checkbox's state `read_only`, which \
-       a theme's rules for `Checkbox` can draw apart from a disabled checkbox's.",
+      "Without `on_task_change` a task's box takes neither the pointer nor the focus. It is the box an editor's \
+       checklist has, read only or not: the recipe's `ChecklistMark`, and `ChecklistMarkChecked` over it for a \
+       task that is done.",
       self.frame.demo(
         BLOCKS.len() as u32 + 3,
         read_only,
@@ -504,37 +519,43 @@ impl Component for MarkdownPage {
         &[
           "Markdown::mount(ctx, MarkdownProps::new(\"- [x] Blur a node and its subtree\\n- [ ] Animate the radius\\n\"))",
           "",
-          "// A look of its own for the read-only boxes:",
-          "theme.patch_recipe::<Checkbox>(|rules| {",
-          "    rules.when(Selector::new().state(\"read_only\"), CheckboxPart::Root, |s| s.opacity(1.0))",
+          "// A look of its own for the boxes, in every document and every editor:",
+          "theme.patch_recipe::<RichTextEditor>(|rules| {",
+          "    rules.base(RichTextEditorPart::ChecklistMark, |s| s.radius(7.0))",
           "});",
         ],
       ),
     ));
-    // A checklist set tighter than the document's text: lines of 18, 12 apart, the other blocks as they are.
-    let mut markdown = ctx.theme().markdown().clone();
-    markdown.task.text.line_height = Some(18.0 / prose().font_size);
-    markdown.task_item_spacing = 12.0;
+    // A checklist set tighter than the document's text: lines of 18, 4 apart, the other blocks as they are.
+    let size = prose().font_size;
     let tight = Column::new().width(FILL).max_width(560.0).child(Markdown::mount(
       ctx,
       MarkdownProps::styled(BLOCKS[TASKS].2, prose())
-        .theme(markdown)
+        .part_style(lurq::ui::RichTextEditorPart::Checklist, move |s| {
+          s.line_height(18.0 / size).gap(4.0)
+        })
         .selectable(true),
     ));
     sections.push(Section::new(
-      "A checklist set tighter",
-      "A task's words are in the theme's `ThemeMarkdown::task` before `task_done`: its `line_height` sets a task's \
-       lines, the box centered on the first, and `task_item_spacing` the room between two tasks. The document's \
-       other blocks keep their lines.",
+      "A part styled for one document",
+      "A document is drawn from the parts of the `RichTextEditor` recipe, and `part_style` styles one of them for \
+       this document: here the `Checklist` part, whose `line_height` sets a task's lines, the box centered on the \
+       first, and whose `gap` is the room between two tasks. The document's other blocks keep their lines. A \
+       state of the recipe (`state`) puts the whole document in a look the theme names.",
       self.frame.demo(
         BLOCKS.len() as u32 + 4,
         tight,
-        "task.text.line_height = Some(18.0 / 15.0)",
+        ".part_style(RichTextEditorPart::Checklist, ..)",
         &[
-          "let mut markdown = ctx.theme().markdown().clone();",
-          "markdown.task.text.line_height = Some(18.0 / 15.0); // lines of 18 in type of 15",
-          "markdown.task_item_spacing = 12.0;",
-          "Markdown::mount(ctx, MarkdownProps::new(tasks).theme(markdown))",
+          "Markdown::mount(",
+          "    ctx,",
+          "    MarkdownProps::new(tasks)",
+          "        // Lines of 18 in type of 15, 4 apart.",
+          "        .part_style(RichTextEditorPart::Checklist, |s| s.line_height(18.0 / 15.0).gap(4.0)),",
+          ")",
+          "",
+          "// The look the theme gives a brief, in a document and in an editor alike:",
+          "MarkdownProps::new(brief).state(\"brief\", true)",
         ],
       ),
     ));
@@ -584,7 +605,7 @@ Reviews close in 40 days <tag>changed later</tag> from the day                  
     sections.push(Section::new(
       "A whole document",
       "The README of lurq's repository, read in when the gallery is built: a document of every day, with its \
-       headings, lists, code and links, in the theme's `ThemeMarkdown`.",
+       headings, lists, code and links, in the looks of the `RichTextEditor` recipe.",
       self.frame.demo(
         BLOCKS.len() as u32 + 1,
         readme,

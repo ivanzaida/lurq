@@ -1,6 +1,7 @@
-//! A document drawn by the engine of a text input: its source read into a [`RichText`], its looks made from the
-//! theme's Markdown, and the whole a [`TextInput`] that is a document ([`TextInput::document`]). The same engine a
-//! rich text editor types in, so that a document is laid out read as it is edited.
+//! A document drawn by the engine of a text input: its source read into a [`RichText`], its looks those of the
+//! `RichTextEditor` recipe ([`DocumentLook`]), and the whole a [`TextInput`] that is a document
+//! ([`TextInput::document`]). The same engine and the same looks a rich text editor types in, so that a document
+//! is laid out and drawn read as it is edited.
 
 use std::{
   cell::{Cell, RefCell},
@@ -10,22 +11,22 @@ use std::{
 
 use parking_lot::Mutex;
 
-use super::{LinkTooltip, MarkdownLink, MarkdownProps, TaskCallback, TooltipHover, heading_style};
+use super::{LinkTooltip, MarkdownLink, MarkdownProps, TaskCallback, TooltipHover};
 use crate::{
-  app::theme::{IconGlyph, MarkdownInlineStyle, PaletteColor, TextMarkStyle, Theme, ThemeMarkdown, ThemeTextMarks},
+  app::theme::{MarkdownInlineStyle, PaletteColor, TextMarkStyle, Theme, ThemeMarkdown, ThemeTextMarks},
   components::{
-    Column, InlineObject, InlineObjectKind, OBJECT_CHARACTER, ParagraphHeader, ParagraphKind, ParagraphMarker,
-    ParagraphStyle, ParagraphStyles, RichText, StyledSpan, Text, TextInput,
-    styled_text::{Counts, FOOTNOTE_LINK, InputLinks, ListRead, NoteKind, Shown, ShownWith, paragraph_ranges},
+    Button, Column, InlineObject, InlineObjectKind, OBJECT_CHARACTER, ParagraphKind, ParagraphMarker,
+    ParagraphStyles, RichText, StyledSpan, Text, TextInput,
+    styled_text::{Counts, FOOTNOTE_LINK, InputLinks, ListRead, Shown, ShownWith, paragraph_ranges},
   },
   core::Signal,
-  layout::{
-    Alignment,
-    text_style::{FontWeight, TextStyle},
-  },
+  layout::{Alignment, text_style::TextStyle},
   markdown::{MarkdownBlock, MarkdownDocument},
-  node::{Element, NodeUpdate, TextColor, dimension::Dimension, text_highlight::TextHighlight},
-  ui::{AlertVariant, Blockquote, BlockquotePart, BlockquoteState, Case, Checkbox, icons},
+  node::{Element, NodeUpdate, Outline, dimension::Dimension, text_highlight::TextHighlight},
+  ui::{
+    Name, Recipe, ResolvedRecipe, icons,
+    rich_text_editor::{DocumentLook, document_recipe},
+  },
 };
 
 /// What a document keeps over its renders, where it is mounted: the signals its input reads.
@@ -88,6 +89,8 @@ pub(super) struct Drawn {
   pub(super) text: String,
   /// The byte of the element's text a jump it was asked to land lands on, where the document has it.
   pub(super) landed: Option<usize>,
+  /// The type of its text.
+  pub(super) style: TextStyle,
 }
 
 /// What the parts of one document are drawn with: the document itself, and what an app's list view draws of
@@ -95,8 +98,16 @@ pub(super) struct Drawn {
 pub(super) struct Scene<'a> {
   pub(super) props: &'a MarkdownProps,
   pub(super) ui: &'a Theme,
-  /// The Markdown theme, its colors resolved.
+  /// The theme's Markdown, its colors resolved: what the recipe has no part for (a link's states and its
+  /// tooltip, a key, a tag, a picture's place and caption, the rule over the footnotes).
   pub(super) look: &'a ThemeMarkdown,
+  /// The `RichTextEditor` recipe as the document is drawn: read only, in the states and under the rules the app
+  /// gave the document. Its looks are this recipe's, as an editor's are.
+  recipe: ResolvedRecipe,
+  /// The type of the document's text: the recipe's.
+  pub(super) text: TextStyle,
+  states: &'a [Name],
+  rules: Option<&'a Recipe>,
   pub(super) follow: &'a Follow,
   /// The number of each footnote the text refers to, by its label.
   numbers: &'a HashMap<String, usize>,
@@ -127,18 +138,37 @@ pub(super) fn draw(
   turned: &[usize],
 ) -> Drawn {
   let numbers = super::footnote_numbers(document);
+  // The document's text is the recipe's, or the type the app gave the document over it.
+  let styled = (props.style != TextStyle::default()).then_some(&props.style);
+  let rules = props.rules.as_deref();
+  let recipe = document_recipe(ui, &props.states, rules, styled);
+  let mut text = DocumentLook {
+    recipe: &recipe,
+    code_bar_label: None,
+  }
+  .text();
+  // What a part of a recipe does not say of a type (its features, how it is aligned) is the app's.
+  if let Some(style) = styled {
+    text = TextStyle {
+      color: text.color,
+      ..style.clone()
+    };
+  }
   let scene = Scene {
     props,
     ui,
     look,
+    recipe,
+    text: text.clone(),
+    states: &props.states,
+    rules,
     follow: &follow,
     numbers: &numbers,
     mount,
     turned,
     counts: Cell::default(),
   };
-  let base = super::document_style(&props.style, ui);
-  build(&scene, &document.blocks, &base, held, 0, Some(anchor))
+  build(&scene, &document.blocks, &text, held, 0, Some(anchor))
 }
 
 /// Draws `blocks` of the document of `scene` in the type `base`: the document itself, or a part of it an app's
@@ -245,14 +275,14 @@ pub(super) fn build(
       })
     })
     .collect();
-  // The way back from a footnote: the arrow, 12 in the footnote's type.
+  // The way back from a footnote: the arrow, 12 in the document's type, which a footnote is in.
   let back = ui
     .icon(icons::ENTER)
     .filter(|_| whole.is_some() && follow.jumps)
     .map(|icon| {
       let mut style = MarkdownInlineStyle::default();
       style.text.font_family = Some(icon.family.clone());
-      style.text.font_size_scale = Some(12.0 / look.footnote.apply(base).font_size.max(1.0));
+      style.text.font_size_scale = Some(12.0 / base.font_size.max(1.0));
       super::presented::Back {
         numbers,
         glyph: icon.glyph,
@@ -262,7 +292,19 @@ pub(super) fn build(
   let presented = super::presented::present(read, &links, props.link_presentation.as_ref(), look, back.as_ref());
   let rich = &presented.rich;
   held.set(rich);
-  let styles = paragraph_styles(look, ui, base);
+  // The looks are the recipe's: the document's own, or one in the type these blocks were given.
+  let own;
+  let recipe = if *base == scene.text {
+    &scene.recipe
+  } else {
+    own = document_recipe(ui, scene.states, scene.rules, Some(base));
+    &own
+  };
+  let drawn = DocumentLook {
+    recipe,
+    code_bar_label: None,
+  };
+  let styles = shown_styles(drawn.paragraph_styles(), look);
   let ranges = paragraph_ranges(&rich.text);
   let anchor = whole.flatten();
   // Where a jump lands: where the footnote starts, or where the text first refers to it.
@@ -337,12 +379,12 @@ pub(super) fn build(
         .map(|(paragraph, index, checked, words)| {
           (
             paragraph,
-            task_box(index, checked, &words, props.on_task_change.clone(), ui),
+            task_box(index, checked, &words, props.on_task_change.clone()),
           )
         })
         .collect(),
     )
-    .text_marks(text_marks(look, ui))
+    .text_marks(shown_marks(drawn.text_marks()))
     .generated(presented.generated.clone())
     .links(InputLinks {
       presenter: None,
@@ -375,6 +417,7 @@ pub(super) fn build(
     element: input.into(),
     text: shown,
     landed,
+    style: base.clone(),
   }
 }
 
@@ -502,25 +545,30 @@ fn code_block(
   element
 }
 
-/// The checkbox state a read-only task's box is in, beside `disabled`.
-const TASK_READ_ONLY: &str = "read_only";
-
-/// The box of the `index`-th task of a document, the checkbox's: read only, unless the app takes its change. A
-/// read-only box is in the disabled look and in the checkbox's state `read_only`, which a theme's rules can draw
-/// apart from a disabled checkbox's; it takes neither the pointer nor the focus, and says whether it is checked.
-/// The app is told of a change, and the source is the app's to write it into.
-fn task_box(index: usize, checked: bool, words: &str, told: Option<TaskCallback>, ui: &Theme) -> Element {
-  let mut checkbox = Checkbox::new(words).label_hidden(true).checked(checked);
-  let read_only = told.is_none();
+/// What stands over the box of the `index`-th task of a document, which the paragraph draws as an editor draws
+/// it: a checkbox to the keyboard and to what reads the tree, called by the task's words. Where the app takes a
+/// task's change it is a stop of Tab that a press and Space turn, and the app is told, which writes the change
+/// into its source; else it takes neither the pointer nor the focus, and says whether the task is done.
+fn task_box(index: usize, checked: bool, words: &str, told: Option<TaskCallback>) -> Element {
+  let mut over = Button::empty()
+    .describe("a11y_role", "checkbox")
+    .describe("a11y_checked", if checked { "true" } else { "false" })
+    .describe("a11y_name", Arc::<str>::from(words));
   match told {
-    Some(told) => checkbox = checkbox.on_change(move |checked| told(index, checked)),
-    None => checkbox = checkbox.disabled(true).state(TASK_READ_ONLY, true),
+    Some(told) => {
+      over = over
+        .tab_index(0)
+        .cursor(crate::node::CursorIcon::Pointer)
+        .focus_visible(|style| style.outline(Outline::new(2.0, PaletteColor::Ring).offset(1.0)))
+        .on_click(move |_| told(index, !checked));
+      over.into()
+    }
+    None => {
+      let mut element: Element = over.describe("a11y_readonly", "true").into();
+      NodeUpdate::inert(&mut *element.node, true);
+      element
+    }
   }
-  let mut element = checkbox.build(ui);
-  if read_only {
-    NodeUpdate::inert(&mut *element.node, true);
-  }
-  element
 }
 
 /// A picture of a document: the image where the app draws images, or else the box of its place.
@@ -554,309 +602,27 @@ fn picture(object: &InlineObject, look: &ThemeMarkdown, base: &TextStyle, ui: &T
   }
 }
 
-/// The look of the marks of a sentence, from the theme's Markdown: code, a key and a tag in the boxes the design
-/// system draws them in (`ui::InlineCode`, `ui::Kbd`, a secondary `ui::Badge`).
-fn text_marks(look: &ThemeMarkdown, ui: &Theme) -> ThemeTextMarks {
-  let mark = |style: &MarkdownInlineStyle, fill: Option<&TextHighlight>| {
-    let text = &style.text;
-    let mut mark = TextMarkStyle {
-      font_family: text.font_family.clone(),
-      font_size_scale: text.font_size_scale,
-      weight: text.weight,
-      style: text.style,
-      font_features: text.font_features.clone(),
-      color: text.color.clone(),
-      underline: text.underline.is_some(),
-      strikethrough: text.strikethrough.is_some(),
-      ..TextMarkStyle::default()
-    };
-    if let Some(fill) = fill {
-      mark.background = Some(fill.color.clone());
-      mark.background_radius = fill.radius;
-      mark.padding = fill.padding.0.max(0.0);
-      mark.border = fill.border.clone();
-    }
-    mark
-  };
-  let (code_fill, kbd_fill) = super::mark_fills(ui);
-  let tag_fill = super::tag_fill(ui);
-  let mut kbd = mark(&look.kbd, kbd_fill.as_ref());
-  kbd.height = kbd_fill.as_ref().map(|fill| fill.padding.1);
-  let mut tag = mark(&look.tag, tag_fill.as_ref());
-  tag.height = tag_fill.as_ref().map(|fill| fill.padding.1);
-  let mut code = mark(&look.inline_code, code_fill.as_ref());
-  // The box of code in a sentence: a line and a quarter of its type, and its fill's own reach.
-  code.height_of_type = Some((1.25, 2.0 * code_fill.as_ref().map_or(0.0, |fill| fill.padding.1)));
-  ThemeTextMarks {
-    bold: mark(&look.strong, None),
-    italic: mark(&look.emphasis, None),
-    strikethrough: mark(&look.strikethrough, None),
-    underline: TextMarkStyle {
-      underline: true,
-      ..TextMarkStyle::default()
-    },
-    link: mark(&look.link, None),
-    kbd: Some(kbd),
-    // Math in a sentence is in the type of code, in no box.
-    math: Some(mark(&look.inline_code, None)),
-    // A tag of HTML among words is the words around it.
-    source: Some(TextMarkStyle::default()),
-    tag: Some(tag),
-    box_gap: Some(look.box_gap),
-    code,
-  }
+/// The marks of a document that is read, from those an editor types in: a tag of HTML among words, which an
+/// editor shows as it is written, is the words around it.
+fn shown_marks(mut marks: ThemeTextMarks) -> ThemeTextMarks {
+  marks.source = Some(TextMarkStyle::default());
+  marks
 }
 
-/// How each kind of paragraph of a document is drawn, from the theme's Markdown and the recipes it draws on: a
-/// quote's (`ui::Blockquote`), and for a note the callout's numbers.
-pub(super) fn paragraph_styles(look: &ThemeMarkdown, ui: &Theme, base: &TextStyle) -> ParagraphStyles {
-  let typed = |style: &TextStyle| {
-    let mut typed = ParagraphStyle::new()
-      .font_size(style.font_size)
-      .weight(style.weight)
-      .line_height(style.line_height)
-      .font_family(style.font_family.clone())
-      .color(style.color);
-    typed.font_style = Some(style.style);
-    typed
-  };
-  let ink = |style: &MarkdownInlineStyle, fallback: PaletteColor| {
-    style.text.color.clone().unwrap_or(TextColor::Palette(fallback))
-  };
-  let marker = ink(&look.list_marker, PaletteColor::MutedForeground);
-  let mut styles = ParagraphStyles::new().gap(look.document_spacing);
-  // Headings: the theme's type of each level, with what the Markdown theme says over it.
-  for level in 1..=6u8 {
-    use crate::markdown::MarkdownHeadingLevel as Level;
-    let of = [Level::H1, Level::H2, Level::H3, Level::H4, Level::H5, Level::H6][usize::from(level) - 1];
-    let mut heading = typed(&heading_style(look, of, base, ui));
-    // A heading of the second level has a line under it.
-    if let (2, Some(line)) = (level, look.heading_2_rule.clone()) {
-      heading = heading.padding_y(8.0, 6.0);
-      heading.rule_under = Some((1.0, line));
-    }
-    styles = styles.with(ParagraphKind::Heading(level), heading);
+/// The looks of a document that is read, from those an editor types in: a footnote stands after its number or
+/// its label as it is told, and a short line stands over the footnotes at the end, in the color of a divider's
+/// and as wide as the theme's Markdown says.
+fn shown_styles(mut styles: ParagraphStyles, look: &ThemeMarkdown) -> ParagraphStyles {
+  if let ParagraphMarker::Label { gap, color } = styles.footnote.marker.clone() {
+    styles.footnote.marker = ParagraphMarker::Mark { gap, color };
   }
-  // Lists: a bullet at the end of its room, a number set at the end of its own, a task's box.
-  let bullet = ParagraphStyle::new()
-    .indent(look.unordered_list_marker_width + look.bullet_gap)
-    .item_gap(look.list_item_spacing)
-    .marker(ParagraphMarker::Dot {
-      size: look.bullet_size,
-      gap: look.bullet_gap,
-      color: marker.clone(),
-    });
-  let ordered = ParagraphStyle::new()
-    .indent(look.ordered_list_marker_width + look.list_marker_gap)
-    .item_gap(look.list_item_spacing)
-    .marker(ParagraphMarker::Number {
-      gap: look.list_marker_gap,
-      color: marker.clone(),
-    });
-  let task = look.task.apply(base);
-  let check = |style: ParagraphStyle| {
-    style
-      .indent(TASK_BOX + look.bullet_gap)
-      .item_gap(look.task_item_spacing)
-      .marker(ParagraphMarker::Check {
-        size: TASK_BOX,
-        gap: look.bullet_gap,
-        radius: 4.0,
-        edge_width: 1.0,
-        edge: TextColor::Palette(PaletteColor::Input),
-        fill: TextColor::Palette(PaletteColor::Primary),
-        tick: TextColor::Palette(PaletteColor::PrimaryForeground),
-        icon: ui.icon(icons::CHECK),
-      })
+  let line = match &styles.divider.marker {
+    ParagraphMarker::Rule { color, .. } => color.clone(),
+    _ => PaletteColor::Border.into(),
   };
-  let mut unchecked = ParagraphStyle::new();
-  if task != *base {
-    unchecked = typed(&task);
-  }
-  let checked = typed(&look.task_done.apply(&task));
-  // A quote: the recipe's label for its type, its bar and its room.
-  let quote = ui.resolve::<Blockquote>(&Case::new().state(BlockquoteState::Body, true), None);
-  let (root, label) = (quote.part(BlockquotePart::Root), quote.part(BlockquotePart::Label));
-  let mut said = label.rest().text.resolve(ui);
-  said.color = match label.rest().foreground {
-    Some(TextColor::Color(color)) => color,
-    Some(TextColor::Palette(role)) => ui.palette_color(role),
-    None => base.color,
-  };
-  let room = |value: &Option<crate::node::spacing_value::SpacingValue>| {
-    value.as_ref().map_or(0.0, |value| value.resolve(&ui.spacing(), 0.0))
-  };
-  let rest = root.rest();
-  let (bar_width, bar_color) = match &rest.start_line {
-    Some(line) => (
-      line.width.resolve(&ui.border_sizes()),
-      match &line.color {
-        crate::node::BackgroundColor::Palette(role) => TextColor::Palette(role.clone()),
-        crate::node::BackgroundColor::Color(color) => TextColor::Color(*color),
-        _ => TextColor::Palette(PaletteColor::Border),
-      },
-    ),
-    None => (0.0, TextColor::Palette(PaletteColor::Border)),
-  };
-  let quote_y = room(&rest.padding_y);
-  let quoted = typed(&said)
-    .indent(room(&rest.padding_start))
-    .padding_y(quote_y, quote_y)
-    .item_gap(room(&rest.gap))
-    .marker(ParagraphMarker::Bar {
-      width: bar_width,
-      color: bar_color,
-    });
-  // A note: a callout with a bar, its icon and its title in the tone of its sort.
-  let locale = crate::ui::current_locale();
-  let words = &locale.editing;
-  let held = |base: &TextStyle| {
-    let mut held = base.clone();
-    held.font_size *= 14.0 / 15.0;
-    held.line_height = 1.5;
-    held
-  };
-  for sort in NoteKind::ALL {
-    let (variant, icon, title) = match sort {
-      NoteKind::Note => (AlertVariant::Info, icons::INFO, &words.note),
-      NoteKind::Tip => (AlertVariant::Success, icons::LIGHTBULB, &words.tip),
-      NoteKind::Important => (AlertVariant::Neutral, icons::MEGAPHONE, &words.important),
-      NoteKind::Warning => (AlertVariant::Warning, icons::WARNING, &words.warning),
-      NoteKind::Caution => (AlertVariant::Destructive, icons::ALERT_OCTAGON, &words.caution),
-    };
-    let text = held(base);
-    // The title is in the theme's body type at 14, as a rich text editor's note says it.
-    let titled = ui.typography_style(crate::app::theme::TypographyStyle::Body);
-    let line = (14.0 * titled.line_height).max(NOTE_ICON);
-    let mut header = ParagraphHeader::new(NOTE_PADDING.1 + line + 4.0, NOTE_PADDING.0)
-      .font_family(titled.font_family.clone())
-      .font_size(14.0)
-      .weight(FontWeight::SemiBold)
-      .color(TextColor::Palette(variant.accent()))
-      .title(title.clone())
-      .padding_y(NOTE_PADDING.1, 4.0);
-    if let Some(icon) = ui.icon(icon) {
-      header = header.icon(icon, NOTE_ICON, 8.0);
-    }
-    let note = typed(&text)
-      .indent(NOTE_PADDING.0)
-      .indent_end(NOTE_PADDING.0)
-      .padding_y(0.0, NOTE_PADDING.1)
-      .item_gap(8.0)
-      .background(TextColor::Palette(variant.tint()), 8.0)
-      .marker(ParagraphMarker::Bar {
-        width: 3.0,
-        color: TextColor::Palette(variant.accent()),
-      })
-      .header(header);
-    styles = styles.with(ParagraphKind::Note(sort), note);
-  }
-  // A `<details>` block: its summary with its chevron, and what it holds in its room, one edge round both.
-  let summary_box = &look.details_summary_box;
-  let px = |value: crate::node::spacing_value::SpacingValue| value.resolve(&ui.spacing(), 0.0);
-  let (pad_x, pad_y) = summary_box
-    .padding
-    .map_or((12.0, 10.0), |padding| (px(padding.left), px(padding.top)));
-  let summary_text = look.details_summary.apply(base);
-  let mut summary = typed(&summary_text)
-    .indent(pad_x + CHEVRON + 8.0)
-    .padding_y(pad_y, pad_y);
-  if let Some(fill) = summary_box.background.clone() {
-    summary = summary.background(fill, look.details_box.radius.unwrap_or(0.0));
-  }
-  summary.background_radius = look.details_box.radius.unwrap_or(0.0);
-  if let (Some(width), Some(color)) = (look.details_box.border_width, look.details_box.border_color.clone()) {
-    summary = summary.edge(width, color);
-  }
-  if let (Some(open), Some(closed)) = (ui.icon(icons::CHEVRON_DOWN), ui.icon(icons::CHEVRON_RIGHT)) {
-    summary = summary.marker(fold(open, closed, TextColor::Color(summary_text.color)));
-  }
-  let padding = look.details_padding;
-  let detail = typed(&held(base))
-    .indent(px(padding.left))
-    .indent_end(px(padding.right))
-    .padding_y(px(padding.top), px(padding.bottom))
-    .item_gap(look.nested_block_spacing);
-  // A footnote: its number, or its label, before its text.
-  let footnote = typed(&look.footnote.apply(base))
-    .indent(FOOTNOTE_ROOM)
-    .marker(ParagraphMarker::Mark {
-      gap: 6.0,
-      color: ink(&look.footnote, PaletteColor::MutedForeground),
-    });
-  // A table: its head on its fill, its cells in the mono face, a line between two and round it.
-  let cell = |text: &MarkdownInlineStyle, cell: &crate::app::theme::MarkdownBlockStyle| {
-    let (across, above) = cell
-      .padding
-      .map_or((12.0, 8.0), |padding| (px(padding.left), px(padding.top)));
-    let mut style = typed(&text.apply(base)).indent(across).padding_y(above, 0.0);
-    style.line_height = Some(base.line_height);
-    if let Some(fill) = cell.background.clone() {
-      style = style.background(fill, 0.0);
-    }
-    style.background_radius = look.table_box.radius.unwrap_or(0.0);
-    style
-  };
-  let mut body_cell = cell(&look.table_cell, &look.table_cell_box);
-  if let Some(line) = super::table_line_color(look) {
-    body_cell = body_cell.edge(look.table_box.border_width.unwrap_or(1.0), line);
-  }
-  // A theme that gives the cells of a table's body a fill has it on every row; else every other row is striped.
-  styles.stripe = look
-    .table_stripe
-    .clone()
-    .filter(|_| look.table_cell_box.background.is_none());
-  let rule = look
-    .rule
-    .background
-    .clone()
-    .unwrap_or(TextColor::Palette(PaletteColor::Border));
-  // A short line over the footnotes at the end of the document.
-  styles.footnotes_rule = Some((1.0, rule.clone(), look.footnotes_rule_width, 8.0));
+  styles.footnotes_rule = Some((1.0, line, look.footnotes_rule_width, 8.0));
   styles
-    .column_min_width(look.table_cell_min_width.min(40.0))
-    .with(ParagraphKind::cell(0, false), body_cell)
-    .with(
-      ParagraphKind::cell(0, true),
-      cell(&look.table_header, &look.table_header_box),
-    )
-    .with(ParagraphKind::bullet(), bullet)
-    .with(ParagraphKind::ordered(), ordered)
-    .with(ParagraphKind::checklist(false), check(unchecked))
-    .with(ParagraphKind::checklist(true), check(checked))
-    .with(ParagraphKind::Quote, quoted)
-    .with(ParagraphKind::Summary { open: false }, summary)
-    .with(ParagraphKind::Detail, detail)
-    .with(ParagraphKind::footnote("1"), footnote)
-    .with(
-      ParagraphKind::Divider,
-      ParagraphStyle::new().marker(ParagraphMarker::Rule {
-        thickness: 1.0,
-        color: rule,
-      }),
-    )
-}
-
-fn fold(open: IconGlyph, closed: IconGlyph, color: TextColor) -> ParagraphMarker {
-  ParagraphMarker::Fold {
-    size: CHEVRON,
-    gap: 8.0,
-    color,
-    open,
-    closed,
-  }
 }
 
 /// Back from a footnote to where the text first refers to it: what a jump is told with the footnote's label.
 pub(super) const REFERENCE_LINK: &str = "#fnref:";
-
-/// The side of a task's box, the checkbox's.
-const TASK_BOX: f32 = 16.0;
-/// The side of the chevron of a summary.
-const CHEVRON: f32 = 16.0;
-/// The side of a note's icon.
-const NOTE_ICON: f32 = 16.0;
-/// The room round what a note holds: across, and above and under.
-const NOTE_PADDING: (f32, f32) = (14.0, 12.0);
-/// The room before a footnote's text, for its number.
-const FOOTNOTE_ROOM: f32 = 24.0;

@@ -554,16 +554,6 @@ impl GlyphEngine {
     };
     match &format.marker {
       ParagraphMark::None | ParagraphMark::Bar { .. } => {}
-      ParagraphMark::Slot { size, gap, child } => {
-        output.slots.push(InputSlot {
-          child: *child,
-          x: -(gap + size),
-          y: row_y + (row_height - size) * 0.5,
-          width: *size,
-          height: *size,
-          row: first_row,
-        });
-      }
       ParagraphMark::Dot { size, gap, color } => {
         // A dot is read as the `-` its item is copied with.
         output.labels.push(super::InputLabel {
@@ -643,6 +633,17 @@ impl GlyphEngine {
         checked,
       } => {
         let (x, y) = (-(gap + size), row_y + (row_height - size) * 0.5);
+        // The node over the box, where the paragraph has one.
+        if let Some(child) = format.marker_child {
+          output.slots.push(InputSlot {
+            child,
+            x,
+            y,
+            width: *size,
+            height: *size,
+            row: first_row,
+          });
+        }
         let fill = checked
           .as_ref()
           .map_or(crate::node::color::Color::new(0, 0, 0, 0), |(fill, _)| *fill);

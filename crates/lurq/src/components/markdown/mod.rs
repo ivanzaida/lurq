@@ -13,9 +13,9 @@ use crate::{
   components::Column,
   core::{Memo, Signal},
   layout::text_style::TextStyle,
-  markdown::{MarkdownBlock, MarkdownDocument, MarkdownHeadingLevel, MarkdownInline},
+  markdown::{MarkdownBlock, MarkdownDocument, MarkdownInline},
   node::{Element, Node, dimension::Dimension, node_kind::NodeKind, text_highlight::TextHighlight},
-  ui::{Case, CodeBlock, InlineCode, InlineCodePart, Kbd, KbdPart, Length},
+  ui::CodeBlock,
 };
 
 mod document;
@@ -72,6 +72,10 @@ pub struct MarkdownProps {
   on_task_change: Option<TaskCallback>,
   code_block: Option<MarkdownCodeBlocks>,
   wiki_title: Option<WikiTitle>,
+  /// The states of the `RichTextEditor` recipe the document is drawn in.
+  states: Vec<crate::ui::Name>,
+  /// The rules laid over that recipe for this document.
+  rules: Option<Arc<crate::ui::Recipe>>,
 }
 
 /// What gives a wiki link's target its title, where the document reads wiki links.
@@ -93,6 +97,8 @@ impl PartialEq for MarkdownProps {
       && same_callback(&self.on_task_change, &other.on_task_change)
       && same_callback(&self.code_block, &other.code_block)
       && same_callback(&self.wiki_title, &other.wiki_title)
+      && self.states == other.states
+      && same_callback(&self.rules, &other.rules)
       && self.highlights == other.highlights
   }
 }
@@ -115,7 +121,56 @@ impl MarkdownProps {
       on_task_change: None,
       code_block: None,
       wiki_title: None,
+      states: Vec::new(),
+      rules: None,
     }
+  }
+
+  /// Puts the document in a state the theme's `RichTextEditor` recipe names, or takes it out. A document is
+  /// drawn from the parts of that recipe, as an editor that is read only is: one in the same states looks the
+  /// same.
+  ///
+  /// ```
+  /// use lurq::components::MarkdownProps;
+  ///
+  /// // The app's theme gives a brief its own headings and gaps: `recipe.state("brief", Heading1, ..)`.
+  /// let brief = MarkdownProps::new("# Brief\n\nWhat is to be built.").state("brief", true);
+  /// ```
+  pub fn state(mut self, state: impl Into<crate::ui::Name>, on: bool) -> Self {
+    let state = state.into();
+    self.states.retain(|held| *held != state);
+    if on {
+      self.states.push(state);
+    }
+    self
+  }
+
+  /// Styles one part of the `RichTextEditor` recipe for this document, over what the theme gives it
+  /// ([`RichTextEditorPart`](crate::ui::RichTextEditorPart)): a heading, a list, a quote, a table.
+  ///
+  /// ```
+  /// use lurq::{components::MarkdownProps, ui::RichTextEditorPart};
+  ///
+  /// let notes = MarkdownProps::new("- one\n- two").part_style(RichTextEditorPart::Bullet, |s| s.gap(6.0));
+  /// ```
+  ///
+  /// Props built with it compare unequal to those built before, and render the document again: keep the rules
+  /// ([`Self::rules`]) where the document is rendered often.
+  pub fn part_style(
+    mut self,
+    part: impl Into<crate::ui::Name>,
+    style: impl FnOnce(crate::ui::PartStyle) -> crate::ui::PartStyle,
+  ) -> Self {
+    let rules = self.rules.take().map(|rules| (*rules).clone()).unwrap_or_default();
+    self.rules = Some(Arc::new(rules.base(part, style)));
+    self
+  }
+
+  /// Lays rules over the theme's `RichTextEditor` recipe for this document. Kept by the app and given again, they
+  /// render nothing again.
+  pub fn rules(mut self, rules: Arc<crate::ui::Recipe>) -> Self {
+    self.rules = Some(rules);
+    self
   }
 
   /// Reads `[[target]]` and `[[target|words]]` as wiki links: links to `target`, which show their words, or where
@@ -199,6 +254,12 @@ impl MarkdownProps {
     self
   }
 
+  /// A Markdown theme of this document's own, for what the `RichTextEditor` recipe has no part for: a link's
+  /// looks under the pointer and with the focus, its ring and its tooltip, a key, a tag, a footnote's number, a
+  /// picture's place and its caption. Everything else of a document's look is that recipe's
+  /// ([`Self::state`], [`Self::part_style`]), which an editor is drawn from too: what this theme says of headings,
+  /// lists, quotes, tables, notes and the room between blocks is not read.
+  #[deprecated(note = "a document is drawn from the `RichTextEditor` recipe: use `state`, `part_style` or `rules`")]
   pub fn theme(mut self, theme: ThemeMarkdown) -> Self {
     self.theme = Some(theme);
     self
@@ -608,7 +669,6 @@ impl Component for Markdown {
     if let Some(byte) = drawn.landed {
       ctx.scroll_range_into_view(&self.landing, byte..byte + 1);
     }
-    let base_style = document_style(&props.style, &ui);
     let mut root = Column::new().overflow_visible().child(drawn.element);
     if props.fit_content {
       root = root.width(Dimension::Auto).max_width(FILL_WIDTH);
@@ -620,7 +680,7 @@ impl Component for Markdown {
       root = root.child(ctx.mount::<LinkTooltips>(LinkTooltipsProps {
         tooltips: tooltips.into(),
         shown: self.hover.shown(),
-        style: base_style,
+        style: drawn.style.clone(),
         text: theme.link_tooltip.clone(),
         panel: theme.link_tooltip_box.clone(),
       }));
@@ -694,55 +754,12 @@ fn footnote_numbers(document: &MarkdownDocument) -> HashMap<String, usize> {
     .collect()
 }
 
-/// The fills behind code and keys in a sentence: `ui::InlineCode`'s box and
-/// `ui::Kbd`'s, as the theme draws them. A fill's vertical padding is the
-/// part's; the paragraph sets it to the height of the part's box.
-fn mark_fills(ui: &Theme) -> (Option<TextHighlight>, Option<TextHighlight>) {
-  let code = ui.resolve::<InlineCode>(&Case::new(), None).part(InlineCodePart::Root);
-  let key = ui.resolve::<Kbd>(&Case::new(), None).part(KbdPart::Key);
-  let code_fill = crate::ui::fill_of(&code, 0..0);
-  // A key's box is as high as the part says: its padding is that height.
-  let key_height = match key.rest().height.and_then(|height| height.resolve(ui)) {
-    Some(Dimension::Px(px)) => px,
-    _ => 20.0,
-  };
-  let kbd_fill = crate::ui::fill_of(&key, 0..0).map(|fill| {
-    let across = fill.padding.0;
-    fill.padding(across, key_height)
-  });
-  let _ = Length::Fill;
-  (code_fill, kbd_fill)
-}
-
-/// The fill behind a tag in a sentence: a secondary `ui::Badge`'s box, as high as its part says.
-fn tag_fill(ui: &Theme) -> Option<TextHighlight> {
-  let badge = ui
-    .resolve::<crate::ui::Badge>(&Case::new().variant(crate::ui::BadgeVariant::Secondary), None)
-    .part(crate::ui::BadgePart::Root);
-  let height = match badge.rest().height.and_then(|height| height.resolve(ui)) {
-    Some(Dimension::Px(px)) => px,
-    _ => 22.0,
-  };
-  crate::ui::fill_of(&badge, 0..0).map(|fill| {
-    let across = fill.padding.0;
-    fill.padding(across, height)
-  })
-}
-
 /// The text of `code` in a code block's nodes.
 fn code_text<'n>(node: &'n mut Node, code: &str) -> Option<&'n mut Node> {
   if matches!(node.node_kind, NodeKind::RichText { .. }) && node.text_content() == Some(code) {
     return Some(node);
   }
   node.children.iter_mut().find_map(|child| code_text(child, code))
-}
-
-fn table_line_color(theme: &ThemeMarkdown) -> Option<crate::node::TextColor> {
-  theme
-    .table_box
-    .border_color
-    .clone()
-    .or_else(|| theme.table_box.background.clone())
 }
 
 /// Gives `column` the box `style`. A Markdown box is always a container
@@ -763,43 +780,4 @@ fn apply_column_box(mut column: Column, style: &MarkdownBlockStyle, include_bord
     column = column.rounded(radius);
   }
   column
-}
-
-/// A heading's style: the theme's type of its level (`TypographyStyle::Heading1`
-/// to `Heading6`, the sixth in capitals) in the document's color, with what
-/// the Markdown theme says of headings and of its level over it.
-fn heading_style(theme: &ThemeMarkdown, level: MarkdownHeadingLevel, base_style: &TextStyle, ui: &Theme) -> TextStyle {
-  use crate::app::theme::TypographyStyle;
-  let role = match level {
-    MarkdownHeadingLevel::H1 => TypographyStyle::Heading1,
-    MarkdownHeadingLevel::H2 => TypographyStyle::Heading2,
-    MarkdownHeadingLevel::H3 => TypographyStyle::Heading3,
-    MarkdownHeadingLevel::H4 => TypographyStyle::Heading4,
-    MarkdownHeadingLevel::H5 => TypographyStyle::Heading5,
-    MarkdownHeadingLevel::H6 => TypographyStyle::Heading6,
-  };
-  let mut scale = ui.typography_style(role);
-  scale.color = base_style.color;
-  let shared = theme.heading.apply(&scale);
-  match level {
-    MarkdownHeadingLevel::H1 => theme.heading_1.apply(&shared),
-    MarkdownHeadingLevel::H2 => theme.heading_2.apply(&shared),
-    MarkdownHeadingLevel::H3 => theme.heading_3.apply(&shared),
-    MarkdownHeadingLevel::H4 => theme.heading_4.apply(&shared),
-    MarkdownHeadingLevel::H5 => theme.heading_5.apply(&shared),
-    MarkdownHeadingLevel::H6 => theme.heading_6.apply(&shared),
-  }
-}
-
-/// The document's text: the style the app gives, or the theme's `Article`
-/// (15 on lines of 1.65) where it gives none, in the theme's foreground where
-/// it names no color.
-fn document_style(style: &TextStyle, ui: &Theme) -> TextStyle {
-  let mut style = if *style == TextStyle::default() {
-    ui.typography_style(crate::app::theme::TypographyStyle::Article)
-  } else {
-    style.clone()
-  };
-  style.color = ui.palette().text_color(&style);
-  style
 }
