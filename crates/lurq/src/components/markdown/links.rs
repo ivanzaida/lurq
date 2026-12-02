@@ -10,10 +10,10 @@ use crate::{
 };
 
 /// A jump to an anchor of the document: a footnote, or the way back from it.
-pub(super) type MarkdownJump = Arc<dyn Fn(&str) + Send + Sync>;
-pub(super) type MarkdownLinkCallback = Arc<dyn Fn(&MarkdownLink) + Send + Sync>;
-pub(super) type MarkdownLinkActivator = Arc<dyn Fn(&MarkdownLink, &crate::app::events::MouseEvent) + Send + Sync>;
-pub(super) type MarkdownLinkPresenter = Arc<dyn Fn(&MarkdownLink) -> MarkdownLinkPresentation + Send + Sync>;
+pub(crate) type MarkdownJump = Arc<dyn Fn(&str) + Send + Sync>;
+pub(crate) type MarkdownLinkCallback = Arc<dyn Fn(&MarkdownLink) + Send + Sync>;
+pub(crate) type MarkdownLinkActivator = Arc<dyn Fn(&MarkdownLink, &crate::app::events::MouseEvent) + Send + Sync>;
+pub(crate) type MarkdownLinkPresenter = Arc<dyn Fn(&MarkdownLink) -> MarkdownLinkPresentation + Send + Sync>;
 
 /// Whether a link leads to a place of the app: a path, an anchor or a query, which a router is navigated to.
 #[cfg(feature = "router")]

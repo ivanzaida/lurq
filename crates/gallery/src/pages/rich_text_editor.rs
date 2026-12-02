@@ -1094,7 +1094,8 @@ impl Component for RichTextEditorPage {
         "read_only",
         "bool",
         "false",
-        "It can be focused, selected and copied, and not changed: its tools take no input.",
+        "It can be read, selected and copied, and not changed: it shows its document as a `Markdown` draws it, \
+         by the same code, and its tools take no input.",
       ),
       ("disabled", "bool", "false", "Half the opacity; it takes no input."),
       (
@@ -1418,13 +1419,14 @@ impl Component for RichTextEditorPage {
         ),
         Section::new(
           "Read as a document",
-          "An editor that takes no change stands where a `Markdown` would, so that a page does not move when the \
-           caret comes in: press Edit, and the same editor takes changes. Read, a link is followed by a plain \
-           press and is a stop of Tab that Enter follows; a middle press, or Ctrl or Shift with a press, asks for \
-           it beside what is open. `link_presentation` gives a link the look of its target: the one that goes \
-           nowhere is muted, says why in a tooltip, and is no stop of Tab. `code_blocks` draws a block of code as \
-           the `CodeBlock` it answers with, the same closure a document takes: its bar, its count, its copy \
-           button, its colors, and, while it is read, its fold. `highlights` marks ranges of the text.",
+          "An editor that takes no change shows its document as a `Markdown` draws it, by the same code and from \
+           the same recipe: press Edit, and the editor takes changes, with the caret where the document was \
+           pressed. Read, a link is followed by a plain press and is a stop of Tab that Enter follows; a middle \
+           press, or Ctrl or Shift with a press, asks for it beside what is open. `link_presentation` gives a \
+           link the look of its target: the one that goes nowhere is muted, says why in a tooltip, and is no stop \
+           of Tab. A block of code is a `CodeBlock`, which `code_blocks` gives what it has, the same closure a \
+           document takes: it scrolls a long line sideways, folds and copies its code. `highlights` marks ranges \
+           of the value's text, wherever the document shows them.",
           self.frame.demo(
             9,
             reading,
@@ -1456,8 +1458,9 @@ impl Component for RichTextEditorPage {
         ),
         Section::new(
           "States",
-          "Empty, the box shows its placeholder. Read only, it is on the muted fill, takes the focus and a \
-           selection, and its tools take no input. A judgment is the color of its edge. Disabled, it is dimmed.",
+          "Empty, the box shows its placeholder. Read only, it is on the muted fill and shows its document read: \
+           a selection goes through it as through any text of the page, and its tools take no input. A judgment \
+           is the color of its edge. Disabled, it is dimmed.",
           self.frame.demo(
             2,
             states,

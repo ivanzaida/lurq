@@ -269,10 +269,10 @@ impl MarkdownFocusRing {
 /// Of this a document reads what an editor has no like of: a link's looks under the pointer and with the focus
 /// (`link_hovered`, `link_focused`, `link_focus_ring`, `link_radius`) and its tooltip (`link_tooltip`,
 /// `link_tooltip_box`, `link_tooltip_delay`), the number of a footnote's reference (`footnote_reference`) and the
-/// rule over the footnotes (`footnotes_rule_width`), a picture's place and its caption (`image_box`,
-/// `image_height`, `image_caption`), the room from a box to a word beside it (`box_gap`), and the scale of a
-/// table's type (`table_header`, `table_cell`). The rest is read by no document: a theme that set it styles the
-/// recipe's parts in its place.
+/// rule over the footnotes (`footnotes_rule_width`), the caption of a picture that stands alone
+/// (`image_caption`), the room from a box to a word beside it (`box_gap`), and the scale of a table's type
+/// (`table_header`, `table_cell`). The rest is read by no document: a theme that set it styles the recipe's
+/// parts in its place, and a picture is drawn by `ui::Picture`, as an editor draws it.
 #[derive(Clone, PartialEq)]
 pub struct ThemeMarkdown {
   pub document_spacing: f32,

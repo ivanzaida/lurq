@@ -26,15 +26,36 @@ dropped). When a decision is replaced, the old entry stays and says what replace
     `ui::CodeBlock`: it scrolls sideways, folds and has its button to copy. Edited, it is lines of the text.
 - **Decided by Claude in the work, to be confirmed.**
   - *One builder.* What builds the looks of a document's paragraphs and marks from the recipe is one thing both
-    call. What the recipe has no part for yet (a link's hovered and focused looks and its tooltip, a picture's
-    box and caption, a key, a tag) both take from the theme's `ThemeMarkdown`, until the recipe has parts for
-    them: the same in both.
-  - *An editor that is read only draws its document as `Markdown` does*, by the same code: its value written as
-    Markdown and read to be shown. Its highlights, told in the bytes of its value, are drawn where those bytes
-    are shown.
-  - *`MarkdownProps` takes the recipe's states* (`state`), as the editor does, so that an app that draws a
-    document in a state of its own draws it so in both.
-- **State.** Decided; in work on `feat/markdown-on-the-input` after part 3b.
+    call (`ui::rich_text_editor::DocumentLook`). The marks of a sentence are the theme's (`Theme::text_marks`),
+    with the recipe's `InlineCode` part over its code; what those leave unsaid is the design system's: a key as
+    `ui::Kbd` draws it, a tag as a secondary `ui::Badge`, a picture as `ui::Picture`. What neither has (a link's
+    hovered and focused looks and its tooltip, the number of a footnote's reference, the rule over the
+    footnotes, a caption, the gap beside a box, the scale of a table's type) both take from the theme's
+    `ThemeMarkdown`: the same in both.
+  - *The recipe has a part for each level of a heading* (`Heading4` to `Heading6`, 16, 14 and 12 in the muted
+    foreground), and a heading's `underline` is a line under it. Before, an editor drew every level under the
+    third as the third; a document has six.
+  - *An editor that is read only draws its document as `Markdown` does*, by the same code
+    (`components::markdown::ReadState`, which the `Markdown` component is made of too): its value written as
+    Markdown and read to be shown, in the editor's own recipe as it resolved it. So it is a document while it
+    is read: no caret and no focus of its own, a selection that goes through it with the texts round it, a
+    footnote at the end under its number. Its highlights, told in the bytes of its value, are drawn where the
+    document shows those bytes (`Shown`: a line of the value for a line of what is shown). The controller gives
+    the document (`value`) and says where a byte of what is shown stands; it takes no change.
+  - *What this costs, and what keeps it small.* The text that is typed in is not on the screen while the
+    document is read, so the history of what was typed does not outlive a time it is read. A press on the
+    document is where the caret starts once the editor takes changes again, so an app that opens a document for
+    editing by a press on it (Orchester's brief) loses nothing of that.
+  - *`MarkdownProps` takes the recipe's states and rules* (`state`, `part_style`, `rules`), as the editor does,
+    so that an app that draws a document in a state of its own draws it so in both.
+- **For an app that moves to it.** What it set in `ThemeMarkdown` for blocks (headings, lists, tasks, quotes,
+  tables, notes, the room between blocks) it sets on the parts of the `RichTextEditor` recipe, once, for both.
+  A document it drew with `MarkdownProps::theme(..)` in a look of its own takes that look as a state of the
+  recipe (`MarkdownProps::state`). An editor that is read only is no stop of Tab and takes no key: what opened
+  it for editing by a key takes the key on what holds it.
+- **State.** Built on `feat/markdown-on-the-input`: `Markdown` is drawn from the recipe, an editor that takes no
+  change shows its document by `Markdown`'s code, and a test holds the two to the same quads for a document of
+  every kind of block (`tests/ui/markdown_editor_parity.rs`).
 
 ## 2026-12-01
 

@@ -1,7 +1,6 @@
 use std::{
-  cell::RefCell,
   collections::{HashMap, HashSet},
-  sync::{Arc, Mutex},
+  sync::Arc,
 };
 
 use crate::{
@@ -23,10 +22,11 @@ mod links;
 mod list_view;
 mod mounted_code;
 mod presented;
+mod reading;
 mod sizing;
 mod tooltip;
 
-use links::{MarkdownJump, MarkdownLinkActivator, MarkdownLinkCallback, MarkdownLinkPresenter};
+pub(crate) use links::{MarkdownJump, MarkdownLinkActivator, MarkdownLinkCallback, MarkdownLinkPresenter};
 pub use links::{MarkdownLink, MarkdownLinkPresentation, MarkdownRun};
 pub use list_view::MarkdownList;
 
@@ -52,6 +52,7 @@ use list_view::MarkdownListView;
 
 /// What a task's change tells the app: the task's index among the document's tasks, and whether it is checked now.
 pub(super) type TaskCallback = Arc<dyn Fn(usize, bool) + Send + Sync>;
+pub(crate) use reading::{PictureDrawer, ReadState, ReadWith, Shown};
 use sizing::FILL_WIDTH;
 pub(crate) use tooltip::{LinkTooltip, LinkTooltips, LinkTooltipsProps, TooltipHover, TooltipKey};
 
@@ -76,10 +77,15 @@ pub struct MarkdownProps {
   states: Vec<crate::ui::Name>,
   /// The rules laid over that recipe for this document.
   rules: Option<Arc<crate::ui::Recipe>>,
+  /// What draws a picture in place of lurq's own: a rich text editor's, for the document it shows.
+  picture: Option<PictureDrawer>,
+  /// The controller of the text of the editor that shows the document: it is bound to the document's input, so
+  /// that it says where a byte of the text stands, and its element is the document's.
+  reader: Option<crate::components::TextInputController>,
 }
 
 /// What gives a wiki link's target its title, where the document reads wiki links.
-type WikiTitle = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+pub(crate) type WikiTitle = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 impl PartialEq for MarkdownProps {
   fn eq(&self, other: &Self) -> bool {
@@ -99,6 +105,7 @@ impl PartialEq for MarkdownProps {
       && same_callback(&self.wiki_title, &other.wiki_title)
       && self.states == other.states
       && same_callback(&self.rules, &other.rules)
+      && same_callback(&self.picture, &other.picture)
       && self.highlights == other.highlights
   }
 }
@@ -123,6 +130,8 @@ impl MarkdownProps {
       wiki_title: None,
       states: Vec::new(),
       rules: None,
+      picture: None,
+      reader: None,
     }
   }
 
@@ -199,7 +208,7 @@ impl MarkdownProps {
   }
 
   /// Turns the wiki links of `document` into links, titled by the app's resolver.
-  fn titled(&self, document: &mut MarkdownDocument) {
+  pub(crate) fn titled(&self, document: &mut MarkdownDocument) {
     if let Some(title) = &self.wiki_title
       && document.has_wiki_links()
     {
@@ -301,6 +310,18 @@ impl MarkdownProps {
   /// The document built in `theme` with nothing kept, and its rendered text.
   fn still(&self, ui: &Theme) -> (Element, String) {
     let document = self.read(&self.source);
+    let (element, text) = self.still_of(&document, ui, None);
+    (self.framed(element), text)
+  }
+
+  /// `document` built in `theme` with nothing kept, in no root of its own, and its rendered text. `recipe` is
+  /// the `RichTextEditor` recipe as an editor that shows the document resolved it.
+  fn still_of(
+    &self,
+    document: &MarkdownDocument,
+    ui: &Theme,
+    recipe: Option<crate::ui::ResolvedRecipe>,
+  ) -> (Element, String) {
     let theme = self
       .theme
       .clone()
@@ -320,7 +341,7 @@ impl MarkdownProps {
     };
     let drawn = document::draw(
       self,
-      &document,
+      document,
       ui,
       &theme,
       &document::Held::new(),
@@ -328,9 +349,10 @@ impl MarkdownProps {
       None,
       None,
       &[],
+      recipe,
     );
     let _ = drawn.landed;
-    (self.framed(drawn.element), drawn.text)
+    (drawn.element, drawn.text)
   }
 
   /// The document's root: a column the input stands in, as wide as the props say.
@@ -548,18 +570,8 @@ pub struct Markdown {
   /// Whether the document reads wiki links.
   wiki: Signal<bool>,
   document: Memo<MarkdownDocument>,
-  hover: TooltipHover,
-  /// The `<details>` a person turned from how they began, by ordinal.
-  details: Signal<Vec<usize>>,
-  /// A jump asked for (a footnote, the way back from one): the anchor, and the render that takes it.
-  pending_jump: Arc<Mutex<Option<String>>>,
-  jumps: Signal<u64>,
-  /// What the document's input reads, kept over its renders.
-  held: document::Held,
-  /// Where a jump lands: an element placed at a byte of the document's text.
-  landing: crate::core::ElementRef,
-  /// The tooltips of the document's links, as its input found them.
-  tooltips: Arc<parking_lot::Mutex<Vec<LinkTooltip>>>,
+  /// What the document keeps while it is on the screen.
+  state: ReadState,
 }
 
 impl Markdown {
@@ -579,19 +591,11 @@ impl Component for Markdown {
       let options = crate::markdown::MarkdownOptions::new().wiki_links(memo_wiki.get());
       crate::markdown::parse_markdown_with(&memo_source.get(), options)
     });
-    let hover = TooltipHover::new(|fire| ctx.create_timeout(std::time::Duration::ZERO, fire));
     Self {
       source,
       wiki,
       document,
-      hover,
-      details: ctx.signal(Vec::new()),
-      pending_jump: Arc::new(Mutex::new(None)),
-      jumps: ctx.signal(0),
-      // Signals of its own, and no state of the component: a render writes them, and is not asked for again.
-      held: document::Held::new(),
-      landing: crate::core::ElementRef::new(),
-      tooltips: Arc::default(),
+      state: ReadState::new(ctx),
     }
   }
 
@@ -603,87 +607,16 @@ impl Component for Markdown {
     if self.wiki.get_untracked() != props.wiki_title.is_some() {
       self.wiki.set(props.wiki_title.is_some());
     }
-    let ui = ctx.theme().clone();
-    // The document's colors are the palette's roles: drawn in the theme it is in.
-    let theme = props
-      .theme
-      .clone()
-      .unwrap_or_else(|| ui.markdown().clone())
-      .resolve(&ui.palette());
-    self.hover.set_delay(theme.link_tooltip_delay);
     let mut document = self.document.get();
     // The titles are the app's as it renders: a page renamed is shown by its new title.
     props.titled(&mut document);
-    // A jump to a footnote or back: the render it asks for scrolls to the anchor.
-    let _ = self.jumps.get();
-    let jump: MarkdownJump = {
-      let (pending, jumps) = (self.pending_jump.clone(), self.jumps.clone());
-      Arc::new(move |target: &str| {
-        *pending.lock().unwrap() = Some(target.to_owned());
-        jumps.update(|count| *count += 1);
-      })
-    };
-    self.tooltips.lock().clear();
-    // A jump to a footnote lands where its text starts.
-    let target = self.pending_jump.lock().unwrap().take();
-    let follow = document::Follow {
-      activate: props.on_link_activate.clone(),
-      aside: props.on_link_open_aside.clone(),
-      select: Some(props.follows(
-        #[cfg(feature = "router")]
-        ctx.use_context::<crate::router::Navigator>(),
-        Some(jump),
-      )),
-      tooltips: Some((self.hover.clone(), self.tooltips.clone())),
-      jumps: true,
-      // A person's press turns a `<details>` block from how it began: the document keeps which, and is rendered
-      // again as it was turned.
-      turn: Some({
-        let details = self.details.clone();
-        Arc::new(move |ordinal: usize| {
-          details.update(|turned| match turned.iter().position(|at| *at == ordinal) {
-            Some(index) => {
-              turned.remove(index);
-            }
-            None => turned.push(ordinal),
-          })
-        })
-      }),
-    };
-    let turned = self.details.get();
-    let drawn = {
-      let mount = RefCell::new(&mut *ctx);
-      let landing = target.as_deref().map(|target| (self.landing.clone(), target));
-      document::draw(
-        &props,
-        &document,
-        &ui,
-        &theme,
-        &self.held,
-        follow,
-        landing,
-        Some(&mount),
-        &turned,
-      )
-    };
-    if let Some(byte) = drawn.landed {
-      ctx.scroll_range_into_view(&self.landing, byte..byte + 1);
-    }
-    let mut root = Column::new().overflow_visible().child(drawn.element);
+    let read = self.state.draw(ctx, &props, &document, None);
+    let mut root = Column::new().overflow_visible().child(read.element);
     if props.fit_content {
       root = root.width(Dimension::Auto).max_width(FILL_WIDTH);
     }
-    let tooltips = std::mem::take(&mut *self.tooltips.lock());
-    // The anchors of links that are gone are forgotten.
-    self.hover.keep_anchors(&tooltips);
-    if !tooltips.is_empty() {
-      root = root.child(ctx.mount::<LinkTooltips>(LinkTooltipsProps {
-        tooltips: tooltips.into(),
-        shown: self.hover.shown(),
-        style: drawn.style.clone(),
-        text: theme.link_tooltip.clone(),
-        panel: theme.link_tooltip_box.clone(),
-      }));
+    if let Some(tooltips) = read.tooltips {
+      root = root.child(tooltips);
     }
     let mut element: Element = root.into();
     if let Some(width) = props.width {

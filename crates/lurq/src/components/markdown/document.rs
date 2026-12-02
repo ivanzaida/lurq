@@ -15,8 +15,8 @@ use super::{LinkTooltip, MarkdownLink, MarkdownProps, TaskCallback, TooltipHover
 use crate::{
   app::theme::{MarkdownInlineStyle, PaletteColor, TextMarkStyle, Theme, ThemeMarkdown, ThemeTextMarks},
   components::{
-    Button, Column, InlineObject, InlineObjectKind, OBJECT_CHARACTER, ParagraphKind, ParagraphMarker,
-    ParagraphStyles, RichText, StyledSpan, Text, TextInput,
+    Button, Column, InlineObject, InlineObjectKind, OBJECT_CHARACTER, ParagraphKind, ParagraphMarker, ParagraphStyles,
+    RichText, StyledSpan, Text, TextInput,
     styled_text::{Counts, FOOTNOTE_LINK, InputLinks, ListRead, Shown, ShownWith, paragraph_ranges},
   },
   core::Signal,
@@ -124,7 +124,9 @@ pub(super) struct Scene<'a> {
 /// the ref the document's element takes, for what scrolls to a byte of its text, and where a jump goes: to a
 /// footnote ([`FOOTNOTE_LINK`] and its label) or back to where the text first refers to one
 /// ([`REFERENCE_LINK`] and its label). `turned` are the `<details>` blocks a person turned from how the source
-/// says they are, by their place among the document's.
+/// says they are, by their place among the document's. `drawn_in` is the `RichTextEditor` recipe as an editor
+/// that shows the document resolved it: the document's own otherwise, read only, in the states and under the
+/// rules of its props.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw(
   props: &MarkdownProps,
@@ -136,12 +138,13 @@ pub(super) fn draw(
   anchor: Option<(crate::core::ElementRef, &str)>,
   mount: Option<&dyn super::mounted_code::MountCode>,
   turned: &[usize],
+  drawn_in: Option<ResolvedRecipe>,
 ) -> Drawn {
   let numbers = super::footnote_numbers(document);
   // The document's text is the recipe's, or the type the app gave the document over it.
-  let styled = (props.style != TextStyle::default()).then_some(&props.style);
+  let styled = (props.style != TextStyle::default() && drawn_in.is_none()).then_some(&props.style);
   let rules = props.rules.as_deref();
-  let recipe = document_recipe(ui, &props.states, rules, styled);
+  let recipe = drawn_in.unwrap_or_else(|| document_recipe(ui, &props.states, rules, styled));
   let mut text = DocumentLook {
     recipe: &recipe,
     code_bar_label: None,
@@ -169,6 +172,22 @@ pub(super) fn draw(
     counts: Cell::default(),
   };
   build(&scene, &document.blocks, &text, held, 0, Some(anchor))
+}
+
+/// The text `document` shows, which its highlights index: what [`draw`] gives of it, with nothing drawn. A list
+/// an app draws itself is in it as the document's own.
+pub(super) fn shown_words(document: &MarkdownDocument) -> String {
+  let numbers = super::footnote_numbers(document);
+  let Shown { rich, .. } = RichText::shown(
+    &document.blocks,
+    ShownWith {
+      numbers: &numbers,
+      turned: &[],
+      counts: Counts::default(),
+      on_list: None,
+    },
+  );
+  shown_text(&rich).0
 }
 
 /// Draws `blocks` of the document of `scene` in the type `base`: the document itself, or a part of it an app's
@@ -306,6 +325,7 @@ pub(super) fn build(
   };
   let styles = shown_styles(drawn.paragraph_styles(), look);
   let ranges = paragraph_ranges(&rich.text);
+  let is_whole = whole.is_some();
   let anchor = whole.flatten();
   // Where a jump lands: where the footnote starts, or where the text first refers to it.
   let landed = anchor.as_ref().and_then(|(_, target)| {
@@ -331,7 +351,7 @@ pub(super) fn build(
     })
     .map(|object| object.at)
     .collect();
-  let (caption, picture_theme) = (look.image_caption.apply(base), (look.clone(), base.clone(), ui.clone()));
+  let caption = look.image_caption.apply(base);
   let (mut highlights, mut in_held) = split_highlights(&highlights, &held_texts);
   for highlight in &mut highlights {
     highlight.range = presented.range(highlight.range.clone());
@@ -357,8 +377,11 @@ pub(super) fn build(
         }
         _ => {}
       }
-      let (look, base, ui) = &picture_theme;
-      let picture = picture(object, look, base, ui);
+      // A picture is drawn as an editor draws it, unless what shows the document draws it another way.
+      let picture = match &props.picture {
+        Some(draw) => draw(object),
+        None => crate::ui::rich_text_editor::picture_of(object),
+      };
       if !alone.contains(&object.at) {
         return picture;
       }
@@ -405,8 +428,18 @@ pub(super) fn build(
   if let Some(turn) = follow.turn.clone() {
     input = input.on_details_turn(move |ordinal| turn(ordinal));
   }
-  if let Some((anchor, _)) = anchor {
-    input = input.ref_element(anchor);
+  match props.reader.clone().filter(|_| is_whole) {
+    // The controller of an editor that shows the document: bound to its input, which takes no change of it.
+    Some(reader) => {
+      input = input
+        .controller(reader)
+        .on_input(|event: crate::app::events::TextInputEvent| event.prevent_default());
+    }
+    None => {
+      if let Some((anchor, _)) = anchor {
+        input = input.ref_element(anchor);
+      }
+    }
   }
   let input = if props.fit_content {
     input.width(Dimension::Auto).max_width(super::sizing::FILL_WIDTH)
@@ -568,37 +601,6 @@ fn task_box(index: usize, checked: bool, words: &str, told: Option<TaskCallback>
       NodeUpdate::inert(&mut *element.node, true);
       element
     }
-  }
-}
-
-/// A picture of a document: the image where the app draws images, or else the box of its place.
-#[allow(deprecated)]
-fn picture(object: &InlineObject, look: &ThemeMarkdown, base: &TextStyle, ui: &Theme) -> Element {
-  #[cfg(all(feature = "image", feature = "http"))]
-  {
-    let _ = (look, base, ui);
-    let mut image = crate::components::Image::from_resource(&object.source).max_width(super::sizing::FILL_WIDTH);
-    if let Some(width) = object.width {
-      image = image.width(width as f32);
-    }
-    image.into()
-  }
-  #[cfg(not(all(feature = "image", feature = "http")))]
-  {
-    let _ = object;
-    let glyph = look.image_caption.apply(base).color;
-    let place = Column::new()
-      .width(super::sizing::FILL_WIDTH)
-      .height(look.image_height)
-      .align_items(Alignment::Center)
-      .justify(crate::layout::layout_kind::Justify::Center)
-      .child(
-        crate::ui::Icon::new(icons::IMAGE)
-          .size(28.0)
-          .build(ui)
-          .map_node(|node| node.foreground(glyph)),
-      );
-    super::apply_column_box(place, &look.image_box, true).into()
   }
 }
 

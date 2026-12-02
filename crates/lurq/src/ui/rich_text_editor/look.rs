@@ -523,7 +523,10 @@ fn key_fill(theme: &Theme) -> Option<TextHighlight> {
 /// The fill behind a tag in a sentence: a secondary `ui::Badge`'s box, as high as its part says.
 fn tag_fill(theme: &Theme) -> Option<TextHighlight> {
   let badge = theme
-    .resolve::<crate::ui::Badge>(&crate::ui::Case::new().variant(crate::ui::BadgeVariant::Secondary), None)
+    .resolve::<crate::ui::Badge>(
+      &crate::ui::Case::new().variant(crate::ui::BadgeVariant::Secondary),
+      None,
+    )
     .part(crate::ui::BadgePart::Root);
   let height = match badge.rest().height.and_then(|height| height.resolve(theme)) {
     Some(crate::node::dimension::Dimension::Px(px)) => px,

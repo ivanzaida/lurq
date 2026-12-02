@@ -448,6 +448,8 @@ pub struct RichTextController {
   input: TextInputController,
   /// Changed to have the editor drawn again where its text did not change: the caret moved, a tool was run.
   tick: Signal<u64>,
+  /// The document of an editor that takes no change, which shows it read and has no text that is typed in.
+  read: Arc<Mutex<Option<RichText>>>,
 }
 
 impl Default for RichTextController {
@@ -461,6 +463,7 @@ impl RichTextController {
     Self {
       input: TextInputController::new(),
       tick: Signal::new(0),
+      read: Arc::default(),
     }
   }
 
@@ -631,8 +634,12 @@ impl RichTextController {
     done
   }
 
-  /// The document the editor holds now; `None` while it is not on the screen.
+  /// The document the editor holds now; `None` while it is not on the screen. An editor that takes no change
+  /// gives the document it shows read.
   pub fn value(&self) -> Option<RichText> {
+    if let Some(read) = self.read.lock().clone() {
+      return Some(read);
+    }
     self.input.rich_text().ok().flatten()
   }
 }
@@ -722,10 +729,11 @@ pub struct RichTextEditor {
   key: Option<Arc<str>>,
 }
 
-/// What an editor draws for a picture unless it is told ([`RichTextEditor::picture`]): a [`Picture`] of its
-/// source, which is an address where it starts as one (`http://`, `https://`) and the path of a file otherwise,
-/// called by its label, as wide as the document says it is and never wider than its line.
-fn picture_of(object: &InlineObject) -> Element {
+/// What an editor draws for a picture unless it is told ([`RichTextEditor::picture`]), and what a document that
+/// is read draws for one: a [`Picture`] of its source, which is an address where it starts as one (`http://`,
+/// `https://`) and the path of a file otherwise, called by its label, as wide as the document says it is and
+/// never wider than its line.
+pub(crate) fn picture_of(object: &InlineObject) -> Element {
   let source = object.source.as_ref();
   let mut picture = if source.starts_with("http://") || source.starts_with("https://") {
     Picture::from_url(source)
@@ -1219,6 +1227,24 @@ impl RichTextEditor {
   }
 
   /// Whether it can be read, selected and copied, and not changed: its tools take no input.
+  ///
+  /// An editor that takes no change shows its document as [`Markdown`](crate::components::Markdown) draws it,
+  /// by the same code: its value written as Markdown and read, in this editor's recipe and in its box. So it is
+  /// a document to what reads the tree, with no caret and no focus of its own; a drag selects through it with
+  /// the texts round it; a link is followed by a plain press; a block of code is a `CodeBlock` that scrolls a
+  /// long line sideways, folds and copies its code; a reference to a footnote is its number, and the footnotes
+  /// stand at the end. What the app gave the editor for its links, its blocks of code, its pictures, its wiki
+  /// links and its highlights is the document's. A press on it is where the caret starts once the editor takes
+  /// changes again. The history of what was typed before does not outlive a time it is read.
+  ///
+  /// ```
+  /// use lurq::{components::RichText, core::Signal, ui::RichTextEditor};
+  ///
+  /// # fn brief(notes: Signal<RichText>, editing: bool) -> RichTextEditor {
+  /// // Read until the app opens it for editing: the same document, drawn from the same recipe, either way.
+  /// RichTextEditor::new(notes).read_only(!editing).toolbar(false)
+  /// # }
+  /// ```
   pub fn read_only(mut self, read_only: bool) -> Self {
     self.boxed.read_only = read_only;
     self
@@ -1385,6 +1411,9 @@ impl RichTextEditor {
       link_tooltips: Arc::default(),
       code_folds: Arc::default(),
       code_lines: Arc::default(),
+      read: None,
+      parsed: Arc::default(),
+      pressed: Arc::default(),
     };
     self.view(theme, kept, None)
   }
@@ -1444,6 +1473,7 @@ impl RichTextEditor {
       word_count: words,
       recipe,
       toolbar: None,
+      reading: None,
       held: self.value,
       on_change: self.on_change,
       on_link_click: self.on_link_click,
@@ -1470,12 +1500,20 @@ impl RichTextEditor {
       id: self.id,
       key: self.key,
     };
+    let mut ctx = ctx;
     if view.has_toolbar {
       let bar = view.bar();
-      view.toolbar = Some(match ctx {
+      view.toolbar = Some(match ctx.as_deref_mut() {
         Some(ctx) => bar.overflow(true).mount(ctx),
         None => bar.build(theme),
       });
+    }
+    // An editor that takes no change shows its document read, as `Markdown` draws it.
+    if view.reads() {
+      view.reading = Some(view.read(ctx));
+    } else {
+      view.start_where_pressed();
+      *view.kept.controller.read.lock() = None;
     }
     match theme.renderer::<RichTextEditor>() {
       Some(renderer) => renderer(view),
@@ -1600,6 +1638,28 @@ struct Kept {
   code_folds: Arc<Mutex<Vec<Option<Signal<bool>>>>>,
   /// What was tokenized of the lines of each block of code, by its place among the document's blocks.
   code_lines: Arc<Mutex<Vec<Arc<std::sync::Mutex<crate::code::LineCache>>>>>,
+  /// What the document keeps while it is read, where the editor is mounted: the still form keeps nothing.
+  read: Option<crate::components::ReadState>,
+  /// The document as it was last read from the value, while the value is the same.
+  parsed: Arc<Mutex<Option<Parsed>>>,
+  /// Whether the document was pressed while it was read: the caret starts there as the editor takes changes.
+  pressed: Arc<AtomicBool>,
+}
+
+/// A value read as the document an editor shows while it takes no change.
+struct Parsed {
+  value: RichText,
+  /// Whether it was read with wiki links.
+  wiki: bool,
+  source: Arc<str>,
+  document: crate::markdown::MarkdownDocument,
+}
+
+/// The document an editor shows while it takes no change, drawn.
+struct Reading {
+  document: Element,
+  /// The layer of the tooltips of its links.
+  tooltips: Option<Element>,
 }
 
 /// What the list of a link trigger keeps from one render to the next.
@@ -1656,6 +1716,9 @@ impl Component for RichTextEditorHost {
         link_tooltips: Arc::default(),
         code_folds: Arc::default(),
         code_lines: Arc::default(),
+        read: Some(crate::components::ReadState::new(ctx)),
+        parsed: Arc::default(),
+        pressed: Arc::default(),
       },
       link_was_open: AtomicBool::new(false),
     }
@@ -1773,6 +1836,8 @@ pub struct RichTextEditorView {
   pub recipe: ResolvedRecipe,
   /// The bar of tools, built: `None` where the editor has none.
   pub toolbar: Option<Element>,
+  /// The document as it is read, where the editor takes no change.
+  reading: Option<Reading>,
   held: Held,
   on_change: Vec<ChangeHandler>,
   on_link_click: Vec<LinkHandler>,
@@ -1814,6 +1879,172 @@ impl RichTextEditorView {
 
   pub fn theme(&self) -> &Theme {
     self.recipe.theme()
+  }
+
+  /// Whether the editor shows its document read: it takes no change, and is not disabled.
+  pub fn reads(&self) -> bool {
+    self.read_only && !self.disabled
+  }
+
+  /// The document of an editor that takes no change, drawn as [`Markdown`](crate::components::Markdown) draws
+  /// it, by the same code: the value written as Markdown and read to be shown, in this editor's recipe, with the
+  /// looks of its links, its blocks of code and its pictures as the app gave them to the editor.
+  fn read(&self, ctx: Option<&mut Ctx>) -> Reading {
+    use crate::components::{MarkdownProps, ReadWith, ShownDocument};
+    let kept = &self.kept;
+    let value = RichText::new(
+      kept.text.get_untracked(),
+      kept.spans.get_untracked(),
+      kept.kinds.get_untracked(),
+    )
+    .with_objects(kept.objects.get_untracked());
+    *kept.controller.read.lock() = Some(value.clone());
+    let wiki = self.wiki_links.is_some();
+    // The source is written once for a value, and read once.
+    let source = {
+      let parsed = kept.parsed.lock();
+      parsed
+        .as_ref()
+        .filter(|parsed| parsed.wiki == wiki && parsed.value == value)
+        .map(|parsed| parsed.source.clone())
+    };
+    let fresh = source.is_none();
+    let source = source.unwrap_or_else(|| Arc::from(value.to_markdown()));
+    let clicked = self.on_link_click.clone();
+    let select = (!clicked.is_empty()).then(|| {
+      let select: crate::components::MarkdownLinkCallback = Arc::new(move |link: &MarkdownLink| {
+        for handler in &clicked {
+          handler(link.destination());
+        }
+      });
+      select
+    });
+    let mut props = MarkdownProps::read_with(ReadWith {
+      source: source.clone(),
+      highlights: Arc::from([]),
+      presenter: self.link_presentation.clone(),
+      select,
+      aside: self.on_link_open_aside.clone(),
+      code_blocks: self.code_blocks.clone(),
+      wiki: self.wiki_links.clone(),
+      picture: self.picture.clone(),
+      controller: Some(kept.controller.input.clone()),
+    });
+    let mut document = if fresh {
+      let document = props.parsed();
+      *kept.parsed.lock() = Some(Parsed {
+        value: value.clone(),
+        wiki,
+        source,
+        document: document.clone(),
+      });
+      document
+    } else {
+      kept
+        .parsed
+        .lock()
+        .as_ref()
+        .map(|parsed| parsed.document.clone())
+        .unwrap_or_default()
+    };
+    // The titles are the app's as it renders: a page renamed is shown by its new title.
+    props.titled(&mut document);
+    // The highlights are told in the bytes of the value: they are drawn where the document shows those bytes.
+    if !self.highlights.is_empty() {
+      let shown = ShownDocument::of(&value, &MarkdownProps::shown_text(&document));
+      props = props.marked(shown.highlights(&self.highlights));
+    }
+    let recipe = self.recipe.clone();
+    match (ctx, &kept.read) {
+      (Some(ctx), Some(state)) => {
+        let read = state.draw(ctx, &props, &document, Some(recipe));
+        Reading {
+          document: read.element,
+          tooltips: read.tooltips,
+        }
+      }
+      _ => Reading {
+        document: props.still_in(&document, self.theme(), recipe),
+        tooltips: None,
+      },
+    }
+  }
+
+  /// Has the caret of an editor that starts to take changes stand where its document was pressed while it was
+  /// read: the press that has an app open it for editing is where the person goes on typing.
+  fn start_where_pressed(&self) {
+    use crate::components::{MarkdownProps, ShownDocument};
+    let kept = &self.kept;
+    if !kept.pressed.swap(false, Ordering::Relaxed) || !self.editable() {
+      return;
+    }
+    let Some(pressed) = kept.controller.input.document_press() else {
+      return;
+    };
+    let Some(value) = kept.controller.read.lock().clone() else {
+      return;
+    };
+    let parsed = kept.parsed.lock();
+    let Some(parsed) = parsed.as_ref().filter(|parsed| parsed.value == value) else {
+      return;
+    };
+    let mut document = parsed.document.clone();
+    if let Some(title) = &self.wiki_links
+      && document.has_wiki_links()
+    {
+      document.resolve_wiki_links(&|target| title(target));
+    }
+    let shown = ShownDocument::of(&value, &MarkdownProps::shown_text(&document));
+    if let Some(at) = shown.back(pressed).filter(|at| value.text.is_char_boundary(*at)) {
+      kept.controller.input.select_once_bound(at, at);
+    }
+  }
+
+  /// The box of a document that is read: the content's box, as high as the editor's rows say, which scrolls what
+  /// is higher. What it shows while it holds nothing is the placeholder.
+  fn read_box(&self, document: Element) -> Element {
+    let theme = self.theme();
+    let part = self.part(RichTextEditorPart::Content).forced(self.forced);
+    let style = part.rest();
+    let text = text_box::ink(theme, &style);
+    let row = (text.font_size * text.line_height).max(1.0);
+    let spacing = theme.spacing();
+    let [top, _, bottom, _] = style.paddings();
+    let room = |side: Option<crate::node::SpacingValue>| side.map_or(0.0, |side| side.resolve(&spacing, 0.0));
+    let padded = room(top) + room(bottom);
+    let empty = self.kept.text.with_untracked(String::is_empty);
+    let shown: Element = match (&self.placeholder, empty) {
+      (Some(placeholder), true) => crate::components::Text::styled(
+        placeholder,
+        text_box::ink(
+          theme,
+          &style.clone().merged(&self.part(RichTextEditorPart::Placeholder).rest()),
+        ),
+      )
+      .into(),
+      _ => document,
+    };
+    let mut held = Column::new()
+      .align_items(Alignment::Stretch)
+      .part(&part)
+      .cursor(CursorIcon::Default)
+      .min_height(self.min_rows as f32 * row + padded)
+      .on_mouse_down({
+        let pressed = self.kept.pressed.clone();
+        move |_: MouseEvent| pressed.store(true, Ordering::Relaxed)
+      })
+      .child(shown);
+    if let Some(id) = self.sub_id("content") {
+      held = held.id(id);
+    }
+    // Rows past the most the editor grows to are scrolled to.
+    if self.max_rows >= usize::MAX / 2 {
+      return held.into();
+    }
+    crate::components::ScrollVertical::new(held)
+      .width(crate::node::dimension::Dimension::Pct(100.0))
+      .max_height(self.max_rows as f32 * row + padded)
+      .into()
   }
 
   fn sub_id(&self, suffix: &str) -> Option<String> {
@@ -2201,9 +2432,10 @@ impl RichTextEditorView {
   }
 
   /// The box that is typed in: the engine's styled text input with kinds of paragraphs and objects, bound to
-  /// what the editor keeps, with the editor's keys. Each change it makes is written to the app's signal and told
-  /// to its handlers. It is a `textbox` of several lines to what reads the tree, and each picture in it a child
-  /// of it.
+  /// what the editor keeps, with the editor's keys. An editor that takes no change shows its document read in
+  /// its place ([`reads`](Self::reads)), which [`render`](Self::render) builds. Each change it makes is written to the
+  /// app's signal and told to its handlers. It is a `textbox` of several lines to what reads the tree, and each
+  /// picture in it a child of it.
   pub fn content(&self) -> TextInput {
     let part = self.part(RichTextEditorPart::Content).forced(self.forced);
     let text = text_box::ink(self.theme(), &part.rest());
@@ -2729,6 +2961,17 @@ impl RichTextEditorView {
     let mut root = self.root();
     if let Some(toolbar) = self.toolbar.take() {
       root = root.child(toolbar);
+    }
+    // Read, the document is in the box in place of the text that is typed in.
+    if let Some(reading) = self.reading.take() {
+      root = root.child(self.read_box(reading.document));
+      if self.has_footer {
+        root = root.child(self.footer());
+      }
+      return match reading.tooltips {
+        Some(tooltips) => root.child(tooltips).into(),
+        None => root.into(),
+      };
     }
     root = root.child(self.content());
     if self.has_footer {

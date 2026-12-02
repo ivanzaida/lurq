@@ -221,7 +221,9 @@ fn a_task_lists_lines_are_as_high_as_its_part_says_and_its_boxes_on_their_first(
 
   // Items 20 high and 4 apart, in type of `size`, without a change to any other block.
   let (one, two, _, boxes) = tops(
-    MarkdownProps::new(source).part_style(RichTextEditorPart::Checklist, move |s| s.line_height(20.0 / size).gap(4.0)),
+    MarkdownProps::new(source).part_style(RichTextEditorPart::Checklist, move |s| {
+      s.line_height(20.0 / size).gap(4.0)
+    }),
   );
   near(one.height, 20.0, "a task's line");
   near(two.y - one.y, 24.0, "20 high and 4 apart");
@@ -437,11 +439,7 @@ fn style_of(tree: &Tree, text: &str) -> Option<lurq::layout::text_style::TextSty
 
 #[test]
 fn a_heading_of_each_level_is_its_part_of_the_recipe_and_a_part_draws_a_line_under_it() {
-  use lurq::{
-    app::theme::BorderSize,
-    node::border::Border,
-    ui::RichTextEditorPart,
-  };
+  use lurq::{app::theme::BorderSize, node::border::Border, ui::RichTextEditorPart};
   let source = "# One\n\n## Two\n\n### Three\n\n#### Four\n\n##### Five\n\n###### Six\n";
   let (app, tree) = mount(MarkdownProps::new(source).width(400.0));
   for (words, size) in [
@@ -728,7 +726,11 @@ fn keys_and_code_keep_their_size_and_the_words_after_them_theirs() {
   let (_, tree) = mount(MarkdownProps::new("<kbd>Esc</kbd> closes it, `Tab` moves on.").width(500.0));
   // A key in the type of `ui::Kbd`'s label, code at the scale of the theme's mark, in a document of 14.
   near(size_of(&tree, "Esc").expect("the key"), 11.0, "a key at 11");
-  near(size_of(&tree, "Tab").expect("the code"), 14.0 * 0.92, "code at 0.92 of 14");
+  near(
+    size_of(&tree, "Tab").expect("the code"),
+    14.0 * 0.92,
+    "code at 0.92 of 14",
+  );
   assert_eq!(
     size_of(&tree, " closes it, "),
     Some(14.0),

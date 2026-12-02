@@ -1,12 +1,10 @@
-//! A paragraph reads in a `Markdown` document as it does in a rich text editor: given the same type and the same
-//! room round its code, each of its letters stands on the same row in both, at every width. The two lay their
-//! text out with one engine, so no width breaks a line in one and not in the other.
+//! A document reads in a `Markdown` as it does in a rich text editor. A paragraph, given the same room round its
+//! code, has each of its letters on the same row in both, at every width: the two lay their text out with one
+//! engine and draw it from one recipe, so no width breaks a line in one and not in the other. And an editor that
+//! takes no change shows a whole document as `Markdown` draws it, quad for quad.
 
 use lurq::{
-  app::{
-    App,
-    theme::{ThemeMarkdown, ThemeTextMarks, TypographyStyle},
-  },
+  app::{App, theme::ThemeTextMarks},
   components::{Column, Markdown, MarkdownProps, RichText, TextHighlight},
   core::Signal,
   layout::quad::QuadContent,
@@ -24,8 +22,8 @@ fn widths() -> impl Iterator<Item = usize> {
 /// The room round code in a sentence, in both.
 const ROOM: f32 = 5.0;
 
-/// An app whose document and whose editor are given the same values: the editor's type for the document, the
-/// document's code for the editor, and the same room round code in a sentence.
+/// An app whose code in a sentence is in a type of its own, with room round it in the design system's inline
+/// code: the document and the editor are both drawn from the theme's marks and from the editor's recipe.
 fn app() -> App {
   let app = App::new();
   let theme = app.theme();
@@ -84,11 +82,6 @@ fn breaks(source: &'static str, editor: bool) -> Vec<Vec<usize>> {
   let value = Signal::new(document);
   let (held, wide, marked) = (value.clone(), width.clone(), text.clone());
   let mut stage = Stage::first_frame_in(app(), 800.0, 2000.0, move |ctx| {
-    let style = {
-      let mut style = ctx.theme().typography_style(TypographyStyle::Body);
-      style.line_height = 18.0 / 14.0;
-      style
-    };
     let shown = if editor {
       RichTextEditor::new(held.clone())
         .read_only(true)
@@ -100,14 +93,10 @@ fn breaks(source: &'static str, editor: bool) -> Vec<Vec<usize>> {
         .highlights(letters(&marked))
         .mount(ctx)
     } else {
-      let theme = ThemeMarkdown {
-        box_gap: 0.0,
-        ..ThemeMarkdown::clone(&ctx.theme().markdown())
-      };
       Markdown::mount(
         ctx,
-        MarkdownProps::styled(source, style)
-          .theme(theme)
+        MarkdownProps::new(source)
+          .part_style(RichTextEditorPart::InlineCode, |s| s.padding_x(ROOM))
           .highlights(letters(&marked)),
       )
     };
@@ -168,5 +157,147 @@ fn a_paragraph_with_marks_breaks_in_a_document_as_in_an_editor() {
   assert_breaks_alike(
     "A **production team server** is the person's own, and *the beta server* is prepared with `orc-beta.lurq.dev`, \
      **not deployed**, ~~nor planned~~, and `code` starts a sentence: `first` word, then the **last `code`**.",
+  );
+}
+
+/// What is drawn of a document in `stage`: the text its input lays out, and every quad on the input's box, each
+/// where it stands from the start of that box.
+fn drawn(stage: &Stage) -> (String, f32, Vec<String>) {
+  let quads = stage.quads();
+  let document = quads
+    .iter()
+    .find(|quad| matches!(&quad.content, QuadContent::DecoratedInput { .. }))
+    .expect("the document is drawn");
+  let QuadContent::DecoratedInput { layout, .. } = &document.content else {
+    unreachable!()
+  };
+  let (left, top, right, bottom) = (
+    document.x,
+    document.y,
+    document.x + document.width,
+    document.y + document.height,
+  );
+  let on_it = quads
+    .iter()
+    .filter(|quad| {
+      quad.x >= left - 0.01
+        && quad.y >= top - 0.01
+        && quad.x + quad.width <= right + 0.01
+        && quad.y + quad.height <= bottom + 0.01
+    })
+    .map(|quad| {
+      let what = match &quad.content {
+        QuadContent::Rect { color, .. } => format!("rect {color:?}"),
+        QuadContent::Text { text, style, .. } => format!("text {text:?} {} {:?}", style.font_size, style.color),
+        QuadContent::DecoratedInput { layout, .. } => format!("document {:?}", layout.text()),
+        _ => "other".to_owned(),
+      };
+      format!(
+        "{:.1} {:.1} {:.1} {:.1} {what}",
+        quad.x - left,
+        quad.y - top,
+        quad.width,
+        quad.height
+      )
+    })
+    .collect();
+  (layout.text().to_owned(), document.width, on_it)
+}
+
+/// `source` as an editor that takes no change shows it, in a box 640 wide, or as `Markdown` draws it `width`
+/// wide.
+fn shown(source: &'static str, width: Option<f32>) -> (String, f32, Vec<String>) {
+  let value = Signal::new(RichText::from_markdown(source));
+  let mut stage = Stage::first_frame_in(App::new(), 800.0, 4000.0, move |ctx| match width {
+    None => Column::new()
+      .width(640.0)
+      .child(
+        RichTextEditor::new(value.clone())
+          .read_only(true)
+          .toolbar(false)
+          .footer(false)
+          .full_width(true)
+          .rows(1, 400)
+          .mount(ctx),
+      )
+      .into(),
+    Some(width) => Column::new()
+      .width(width)
+      .child(Markdown::mount(ctx, MarkdownProps::new(source).selectable(true)))
+      .into(),
+  });
+  stage.pass();
+  drawn(&stage)
+}
+
+/// A document of every kind of block and mark the two draw.
+const EVERYTHING: &str = "# Title
+
+A paragraph with **bold**, *soft*, `code`, <kbd>Ctrl</kbd> and a [link](https://lurq.dev), long enough to go over \
+                          to a second row of the box it is read in, and to a third where the box is narrow.
+
+## Second
+
+### Third
+
+#### Fourth
+
+- one
+- two
+  - nested
+
+1. first
+2. second
+
+- [x] done
+- [ ] open
+
+> A quote.
+
+```rust
+fn main() {}
+```
+
+| a | b |
+| --- | ---: |
+| 1 | 2 |
+| 3 | 4 |
+
+> [!NOTE]
+> Noted.
+
+<details open>
+<summary>More</summary>
+
+Inside.
+
+</details>
+
+---
+
+Text with a note[^1].
+
+[^1]: The note.
+";
+
+#[test]
+fn an_editor_that_takes_no_change_shows_a_document_as_markdown_draws_it() {
+  let (text, width, editor) = shown(EVERYTHING, None);
+  let (words, wide, document) = shown(EVERYTHING, Some(width));
+  assert_eq!(text, words, "the same text is laid out");
+  assert_eq!(width, wide);
+  let apart: Vec<(usize, &String, &String)> = editor
+    .iter()
+    .zip(&document)
+    .enumerate()
+    .filter(|(_, (left, right))| left != right)
+    .map(|(at, (left, right))| (at, left, right))
+    .take(8)
+    .collect();
+  assert!(
+    apart.is_empty() && editor.len() == document.len(),
+    "{} quads in the editor and {} in the document, the first apart: {apart:#?}",
+    editor.len(),
+    document.len()
   );
 }

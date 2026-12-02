@@ -623,6 +623,12 @@ impl TextState {
     self.inner.lock().unwrap().caret = caret;
   }
 
+  /// The byte the selection ends at: where the text was last pressed, or dragged to.
+  #[cfg_attr(not(feature = "markdown"), allow(dead_code))]
+  pub(crate) fn caret(&self) -> usize {
+    self.inner.lock().unwrap().caret
+  }
+
   pub(crate) fn clear_selection_at_point(&self, value: &str, x: f32, y: f32) {
     let caret = self.caret_index_at_point(value, x, y);
     let mut inner = self.inner.lock().unwrap();
