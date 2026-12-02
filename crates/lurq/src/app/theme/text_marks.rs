@@ -30,6 +30,13 @@ pub struct TextMarkStyle {
   pub underline: bool,
   /// A line through the text, in its color.
   pub strikethrough: bool,
+  /// How high the fill is, in place of its line's height, in logical pixels: a key's box.
+  pub height: Option<f32>,
+  /// How high the fill is by the size of the mark's type: that many times the size, and so many logical pixels
+  /// more. The box of code in a sentence of a document, a line and a quarter of its type and its padding.
+  pub height_of_type: Option<(f32, f32)>,
+  /// A line inside the fill: its width in logical pixels, and its color.
+  pub border: Option<(f32, TextColor)>,
 }
 
 impl TextMarkStyle {
@@ -50,6 +57,19 @@ pub struct ThemeTextMarks {
   pub strikethrough: TextMarkStyle,
   pub underline: TextMarkStyle,
   pub link: TextMarkStyle,
+  /// A key (`<kbd>Ctrl</kbd>`), in place of `code`: `None` draws it as code.
+  pub kbd: Option<TextMarkStyle>,
+  /// Math in a sentence (`$x$`), in place of `code`: `None` draws it as code.
+  pub math: Option<TextMarkStyle>,
+  /// Markdown kept as it is written among words (a tag of HTML), in place of `code`: `None` draws it as code.
+  pub source: Option<TextMarkStyle>,
+  /// A small tag in a sentence, which a document that is read shows, in place of `code`: `None` draws it as
+  /// code.
+  pub tag: Option<TextMarkStyle>,
+  /// The room from the box of a mark (code, a key, a tag) to a word beside it, where a space of the sentence
+  /// stands between them: the space and as much more as makes this, in logical pixels. `None` leaves the space
+  /// as it is. What a document spaces its keys by.
+  pub box_gap: Option<f32>,
 }
 
 impl ThemeTextMarks {
@@ -65,9 +85,20 @@ impl ThemeTextMarks {
       padding: 0.0,
       underline: false,
       strikethrough: false,
+      height: None,
+      border: None,
     };
+    // Code in the look of its form, where the theme has one for it.
+    let code = match style.code_form {
+      crate::components::CodeForm::Backticks => None,
+      crate::components::CodeForm::Kbd => self.kbd.as_ref(),
+      crate::components::CodeForm::Math => self.math.as_ref(),
+      crate::components::CodeForm::Source => self.source.as_ref(),
+      crate::components::CodeForm::Tag => self.tag.as_ref(),
+    }
+    .unwrap_or(&self.code);
     let marks = [
-      (style.code, &self.code),
+      (style.code, code),
       (style.bold, &self.bold),
       (style.italic, &self.italic),
       (style.underline, &self.underline),
@@ -112,6 +143,11 @@ impl Default for ThemeTextMarks {
         underline: true,
         ..TextMarkStyle::default()
       },
+      kbd: None,
+      math: None,
+      source: None,
+      tag: None,
+      box_gap: None,
     }
   }
 }
@@ -125,6 +161,9 @@ pub(crate) struct ResolvedMarks {
   pub(crate) padding: f32,
   pub(crate) underline: bool,
   pub(crate) strikethrough: bool,
+  /// The height of the fill, in place of its line's, and a line inside it.
+  pub(crate) height: Option<f32>,
+  pub(crate) border: Option<(f32, Color)>,
 }
 
 impl ResolvedMarks {
@@ -161,5 +200,16 @@ impl ResolvedMarks {
     }
     self.underline |= mark.underline;
     self.strikethrough |= mark.strikethrough;
+    if let Some(height) = mark.height.filter(|height| height.is_finite() && *height > 0.0) {
+      self.height = Some(height);
+    }
+    if let Some((times, more)) = mark.height_of_type {
+      self.height = Some((self.text.font_size * times + more).max(0.0)).filter(|height| height.is_finite());
+    }
+    if let Some((width, color)) = &mark.border
+      && let Some(color) = color.resolve(palette)
+    {
+      self.border = Some((width.max(0.0), color));
+    }
   }
 }

@@ -174,6 +174,7 @@ impl DecoratedInputLayout {
         row: self.rows.len(),
         color: text.color,
         shadow: text.shadow,
+        label: false,
       });
     }
     self.rows.push(InputRow {
@@ -295,10 +296,15 @@ impl DecoratedInputLayout {
 
   pub(super) fn append_ending(&mut self, ending: Range<usize>) {
     let row = self.rows.len() - 1;
+    // The row's carets are the last ones: found from the end, so that a long text is not read through for each
+    // of its paragraphs.
     let edge = self
       .carets
       .iter()
-      .find(|caret| caret.row == row && caret.byte == ending.start)
+      .rev()
+      .take_while(|caret| caret.row >= row)
+      .filter(|caret| caret.row == row && caret.byte == ending.start)
+      .last()
       .copied()
       .expect("every completed row has its raw content-end caret");
     // Ending interiors have no independent ink. They retain their raw byte
@@ -341,7 +347,14 @@ impl DecoratedInputLayout {
     // positions in ems, kept at least a pixel thick.
     let thickness = (font_size / 14.0).max(1.0);
     if lines.underline {
-      self.push_rect(left, baseline + font_size * 0.08, width, thickness, color, 0.0);
+      let own = lines.under.unwrap_or_default();
+      let usable = |value: Option<f32>| value.filter(|value| value.is_finite());
+      let thick = usable(own.thickness).filter(|thick| *thick >= 0.0).unwrap_or(thickness);
+      let under = usable(own.offset).unwrap_or(font_size * 0.08);
+      self.push_rect(left, baseline + under, width, thick, own.color.unwrap_or(color), 0.0);
+      if let Some(part) = self.fragments.last_mut() {
+        part.line = Some((token, own.color.is_some()));
+      }
     }
     if lines.strikethrough {
       self.push_rect(
@@ -366,6 +379,7 @@ impl DecoratedInputLayout {
       token: None,
       edge: None,
       check: false,
+      line: None,
       flat: (false, false),
       row: self.rows.len(),
     });
@@ -645,7 +659,8 @@ impl DecoratedInputLayout {
       .glyphs
       .iter()
       .find(|glyph| {
-        glyph.glyph.start <= byte
+        !glyph.label
+          && glyph.glyph.start <= byte
           && byte < glyph.glyph.end
           && self
             .rows
@@ -662,27 +677,111 @@ impl DecoratedInputLayout {
   }
 
   /// The text that was laid out as runs of one style each, in its order: what a test reads the type and the
-  /// color of a paragraph's words by, as it reads a rich text's spans.
+  /// color of a paragraph's words by, as it reads a rich text's spans. A run is of one paragraph, in the type of
+  /// its paragraph where no mark gives it another; the line breaks between paragraphs are in no run.
   #[doc(hidden)]
   pub fn spans(&self) -> Vec<crate::layout::quad::RichTextSpan> {
+    self.runs().into_iter().map(|(_, span)| span).collect()
+  }
+
+  /// The runs of [`Self::spans`], each with the bytes of the text it is.
+  #[doc(hidden)]
+  pub fn runs(&self) -> Vec<(Range<usize>, crate::layout::quad::RichTextSpan)> {
     let source = &self.config.source;
-    let mut spans = Vec::new();
-    let mut at = 0;
-    let mut push = |range: Range<usize>, style: &crate::layout::text_style::TextStyle| {
-      if let Some(text) = source.get(range).filter(|text| !text.is_empty()) {
-        spans.push(crate::layout::quad::RichTextSpan {
-          text: text.to_owned(),
-          style: style.clone(),
-        });
-      }
-    };
-    for style in &self.config.styles {
-      push(at..style.range.start, &self.config.base);
-      push(style.range.clone(), &style.text);
-      at = at.max(style.range.end);
+    let mut runs = Vec::new();
+    // The paragraphs of the text, each with the type it is laid out in.
+    let mut paragraphs = Vec::new();
+    let mut from = 0;
+    for (index, line) in source.split('\n').enumerate() {
+      let base = self
+        .config
+        .paragraphs
+        .get(index)
+        .map_or(&self.config.base, |format| &format.base);
+      paragraphs.push((from..from + line.len(), base));
+      from += line.len() + 1;
     }
-    push(at..source.len(), &self.config.base);
-    spans
+    let mut styles = self.config.styles.iter().peekable();
+    for (paragraph, base) in paragraphs {
+      let mut push = |range: Range<usize>, style: &crate::layout::text_style::TextStyle| {
+        if let Some(text) = source.get(range.clone()).filter(|text| !text.is_empty()) {
+          runs.push((
+            range,
+            crate::layout::quad::RichTextSpan {
+              text: text.to_owned(),
+              style: style.clone(),
+            },
+          ));
+        }
+      };
+      let mut at = paragraph.start;
+      while let Some(style) = styles.next_if(|style| style.range.start < paragraph.end) {
+        let (start, end) = (style.range.start.max(at), style.range.end.min(paragraph.end));
+        push(at..start, base);
+        push(start..end, &style.text);
+        at = at.max(end);
+      }
+      push(at..paragraph.end, base);
+    }
+    runs
+  }
+
+  /// The words the layout draws that its text does not hold (the number of an item of a list, the mark of a
+  /// footnote, the name of a band, and `-` for the dot of a bulleted item), each with its type and where it is
+  /// drawn: its left, its top, its width and its height. What a test reads a marker by.
+  #[doc(hidden)]
+  pub fn labels(&self) -> Vec<(String, crate::layout::text_style::TextStyle, [f32; 4])> {
+    self
+      .labels
+      .iter()
+      .map(|label| {
+        // A dot is where its fill is.
+        if let Some(dot) = label.dot.and_then(|dot| self.fragments.get(dot)) {
+          return (
+            label.text.to_string(),
+            label.style.clone(),
+            [dot.x, dot.y, dot.width, dot.height],
+          );
+        }
+        let glyphs = self.glyphs.get(label.glyphs.clone()).unwrap_or_default();
+        let left = glyphs
+          .iter()
+          .map(|glyph| glyph.glyph.x.min(glyph.glyph.x + glyph.glyph.w))
+          .fold(f32::INFINITY, f32::min);
+        let right = glyphs
+          .iter()
+          .map(|glyph| glyph.glyph.x.max(glyph.glyph.x + glyph.glyph.w))
+          .fold(f32::NEG_INFINITY, f32::max);
+        let line = label.style.font_size * label.style.line_height;
+        let (top, height) = match glyphs.first() {
+          Some(glyph) => (glyph.baseline - label.style.font_size, line),
+          None => self.rows.get(label.row).map_or((0.0, line), |row| (row.y, row.height)),
+        };
+        let (left, width) = if right >= left {
+          (left, right - left)
+        } else {
+          (0.0, 0.0)
+        };
+        (label.text.to_string(), label.style.clone(), [left, top, width, height])
+      })
+      .collect()
+  }
+
+  /// Where the bytes `range` of the text are drawn: the box round their ink on every row they are on, its left,
+  /// its top, its width and its height. None where they draw nothing: a paragraph that is folded away.
+  #[doc(hidden)]
+  pub fn range_box(&self, range: Range<usize>) -> Option<[f32; 4]> {
+    let rows = self.span_rows(&[range]);
+    let first = rows.first()?;
+    let (mut left, mut top, mut right, mut bottom) =
+      (first.x, first.top, first.x + first.width, first.top + first.height);
+    for row in &rows[1..] {
+      left = left.min(row.x);
+      top = top.min(row.top);
+      right = right.max(row.x + row.width);
+      bottom = bottom.max(row.top + row.height);
+    }
+    Some([left, top, right - left, bottom - top])
   }
 
   /// Where each of `spans` (ranges of bytes of the text, in its order) lies on each row it is on: the span's
@@ -699,10 +798,12 @@ impl DecoratedInputLayout {
     };
     let ink = self.row_ink();
     let mut found: Vec<SpanRow> = Vec::new();
-    let mut extend = |span: usize, row: usize, left: f32, right: f32, glyph: Option<usize>| match found
-      .iter_mut()
-      .rev()
-      .find(|held| held.span == span && held.row == row)
+    // Where the box of a span on a row is among those found: a text of thousands of spans is not read through
+    // for each of its glyphs.
+    let mut places: std::collections::HashMap<(usize, usize), usize> = std::collections::HashMap::new();
+    let mut extend = |span: usize, row: usize, left: f32, right: f32, glyph: Option<usize>| match places
+      .get(&(span, row))
+      .and_then(|at| found.get_mut(*at))
     {
       Some(held) => {
         let end = (held.x + held.width).max(right);
@@ -713,6 +814,7 @@ impl DecoratedInputLayout {
       None => {
         let (top, height) = (self.rows[row].y, self.rows[row].height);
         let baseline = ink[row].map_or(top + height, |(.., baseline)| baseline);
+        places.insert((span, row), found.len());
         found.push(SpanRow {
           span,
           row,
@@ -725,7 +827,7 @@ impl DecoratedInputLayout {
         });
       }
     };
-    for (index, input) in self.glyphs.iter().enumerate() {
+    for (index, input) in self.glyphs.iter().enumerate().filter(|(_, input)| !input.label) {
       if let Some(span) = span_of(input.glyph.start).filter(|_| input.row < self.rows.len()) {
         let (left, right) = (
           input.glyph.x.min(input.glyph.x + input.glyph.w),
@@ -767,6 +869,31 @@ impl DecoratedInputLayout {
       }));
     }
     ink
+  }
+
+  /// The glyphs whose baseline is between `top` and `bottom`, in the coordinates of the layout, and some beside
+  /// them: what a long text draws of itself in the band of it that is seen. Its glyphs are laid out a paragraph
+  /// after another, so those of a band are a run of them, found without reading the rest.
+  pub(crate) fn glyphs_between(&self, top: f32, bottom: f32) -> &[InputGlyph] {
+    let (lowest, highest) = self.bands.get_or_init(|| {
+      let mut lowest = Vec::with_capacity(self.glyphs.len());
+      let mut reached = f32::NEG_INFINITY;
+      for glyph in &self.glyphs {
+        reached = reached.max(glyph.baseline);
+        lowest.push(reached);
+      }
+      let mut highest = vec![0.0; self.glyphs.len()];
+      let mut least = f32::INFINITY;
+      for (index, glyph) in self.glyphs.iter().enumerate().rev() {
+        least = least.min(glyph.baseline);
+        highest[index] = least;
+      }
+      (lowest, highest)
+    });
+    // Every glyph before `first` is above the band, and every one from `last` on under it.
+    let first = lowest.partition_point(|reached| *reached < top);
+    let last = highest.partition_point(|least| *least <= bottom);
+    self.glyphs.get(first..last.max(first)).unwrap_or_default()
   }
 
   /// The glyph at `index` of the layout's, as it was shaped.

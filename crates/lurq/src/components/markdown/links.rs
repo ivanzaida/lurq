@@ -1,6 +1,6 @@
 //! Links in a Markdown document: what the app is told about each link and
-//! how it asks for a link to be shown ([`MarkdownLinkPresentation`]). The
-//! paragraph that draws them is `paragraph`.
+//! how it asks for a link to be shown ([`MarkdownLinkPresentation`]). What
+//! puts them into the document's text is `presented`.
 
 use std::sync::Arc;
 
@@ -8,6 +8,18 @@ use crate::{
   app::theme::{MarkdownFocusRing, MarkdownInlineStyle, MarkdownLinkState, ThemeMarkdown},
   node::{CursorIcon, border::BorderRadius, inline_link::InlineLinkLook},
 };
+
+/// A jump to an anchor of the document: a footnote, or the way back from it.
+pub(super) type MarkdownJump = Arc<dyn Fn(&str) + Send + Sync>;
+pub(super) type MarkdownLinkCallback = Arc<dyn Fn(&MarkdownLink) + Send + Sync>;
+pub(super) type MarkdownLinkActivator = Arc<dyn Fn(&MarkdownLink, &crate::app::events::MouseEvent) + Send + Sync>;
+pub(super) type MarkdownLinkPresenter = Arc<dyn Fn(&MarkdownLink) -> MarkdownLinkPresentation + Send + Sync>;
+
+/// Whether a link leads to a place of the app: a path, an anchor or a query, which a router is navigated to.
+#[cfg(feature = "router")]
+pub(super) fn is_router_link(destination: &str) -> bool {
+  destination.starts_with('/') || destination.starts_with('#') || destination.starts_with('?')
+}
 
 /// A link of a Markdown document, as the document's presentation hook
 /// ([`MarkdownProps::link_presentation`](super::MarkdownProps::link_presentation))

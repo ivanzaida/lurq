@@ -143,7 +143,7 @@ mod recipe;
 #[cfg(feature = "markdown")]
 mod link_trigger;
 #[cfg(feature = "markdown")]
-mod rich_text_editor;
+pub(crate) mod rich_text_editor;
 #[cfg(feature = "canvas")]
 mod scatter_chart;
 mod scroll_area;

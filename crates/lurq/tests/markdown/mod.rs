@@ -25,11 +25,14 @@ mod text;
 mod theme_scope;
 mod wiki_and_tags;
 
-/// `quads` with the words a document's paragraphs paint as runs of rich text. A paragraph is set by the engine a
-/// text input sets its text with, and painted from that layout: here its quad says what it paints as a rich
-/// text's does, each run in its style, so that a test reads the words and their type in one way.
+/// `quads` with the words a document paints as runs of rich text. A document is one text set by the engine a text
+/// input sets its text with, and painted from that layout: here its quad says what it paints as a rich text's
+/// does, each run in its style, so that a test reads the words and their type in one way. The marks the document
+/// puts round a link to keep its words in their order, and the joiners in it, draw nothing and are in no run: a
+/// test of the marks themselves reads the layout's text.
 pub(crate) fn as_rich(quads: Vec<lurq::layout::quad::Quad>) -> Vec<lurq::layout::quad::Quad> {
   use lurq::layout::quad::QuadContent;
+  let is_mark = |ch: char| matches!(ch, '\u{200E}' | '\u{200F}' | '\u{2060}' | '\u{2066}'..='\u{2069}');
   quads
     .into_iter()
     .map(|mut quad| {
@@ -38,6 +41,15 @@ pub(crate) fn as_rich(quads: Vec<lurq::layout::quad::Quad>) -> Vec<lurq::layout:
         .rich_spans()
         .filter(|_| matches!(quad.content, QuadContent::DecoratedInput { .. }))
       {
+        let spans = spans
+          .into_iter()
+          .filter_map(|mut span| {
+            if span.text.chars().any(is_mark) {
+              span.text = span.text.chars().filter(|ch| !is_mark(*ch)).collect();
+            }
+            (!span.text.is_empty()).then_some(span)
+          })
+          .collect();
         quad.content = QuadContent::RichText {
           spans,
           wrap: true,

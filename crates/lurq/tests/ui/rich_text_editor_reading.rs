@@ -122,14 +122,22 @@ impl Reader {
     (selection.caret, selection.anchor)
   }
 
-  /// The color the glyph of the byte `at` of the text is drawn in.
+  /// The color the glyph of the byte `at` of the text is drawn in: the one it is laid out in, or the one the
+  /// state of its link paints over that (a link under the pointer or with the focus is painted, not laid out).
   fn ink(&self, at: usize) -> Color {
     self
       .stage
       .quads()
       .into_iter()
       .find_map(|quad| match &quad.content {
-        QuadContent::DecoratedInput { layout, .. } => layout.ink_at(at),
+        QuadContent::DecoratedInput { layout, ink } => {
+          let painted = ink
+            .iter()
+            .flat_map(|ink| ink.iter())
+            .find(|(range, _)| range.contains(&at))
+            .map(|(_, color)| *color);
+          painted.or(layout.ink_at(at))
+        }
         _ => None,
       })
       .expect("a glyph is drawn for the byte")

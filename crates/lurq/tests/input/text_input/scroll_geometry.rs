@@ -117,6 +117,8 @@ fn input_tokens_context_empty_intermediate_span_keeps_public_shaped_order() {
     rows: Vec::new(),
     intervals: Vec::new(),
     cells: Vec::new(),
+    labels: Vec::new(),
+    bands: std::sync::OnceLock::new(),
     size: Size::default(),
     line_height: 1.0,
     viewport_width: 0.0,

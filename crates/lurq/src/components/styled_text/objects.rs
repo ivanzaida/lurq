@@ -106,6 +106,16 @@ pub enum InlineObjectKind {
   /// table, a block of HTML. Its `source` is its Markdown, which the document's Markdown writes back as it is,
   /// and an editor draws it as [`Markdown`](crate::components::Markdown) does. It has no width of its own.
   Markdown,
+  /// A block of code of a document that is read, in a paragraph of its own: its `source` is its code and its
+  /// `label` the language its fence names. Drawn as a `CodeBlock` draws it, which scrolls a long line and folds
+  /// a long block; what its element holds takes the pointer and the focus. An editor has none: its code is
+  /// lines of its text.
+  Code,
+  /// What an app draws in place of a list of a document that is read
+  /// ([`MarkdownProps::list_view`](crate::components::MarkdownProps::list_view)), in a paragraph of its own: its
+  /// `source` is the text the app's element says, which a copy of the document over it takes. It is as wide as
+  /// the room, and what its element holds takes the pointer and the focus. An editor has none.
+  View,
 }
 
 impl DevtoolsInspectable for InlineObject {

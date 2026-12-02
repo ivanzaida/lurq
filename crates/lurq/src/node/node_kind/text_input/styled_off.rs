@@ -143,6 +143,11 @@ impl TextInputState {
     self.selected_text()
   }
 
+  /// No input shows what it does not say without the `markdown` feature.
+  pub(crate) fn said_text(&self) -> Option<String> {
+    self.rendered_text()
+  }
+
   /// No input has links without the `markdown` feature.
   pub(crate) fn click_link_at_point(&self, _x: f32, _y: f32) -> bool {
     false

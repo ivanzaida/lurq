@@ -2494,110 +2494,18 @@ impl RichTextEditorView {
     let Some(blocks) = &self.code_blocks else {
       return Vec::new();
     };
-    let theme = self.theme();
     let kept = &self.kept;
     let (text, kinds) = (kept.text.get_untracked(), kept.kinds.get_untracked());
-    let ranges = crate::components::styled_text::paragraph_ranges(&text);
-    let kind_at = |index: usize| kinds.get(index).copied().unwrap_or_default();
-    let mut runs = Vec::new();
-    let mut first = 0;
-    while first < ranges.len() {
-      let kind = kind_at(first);
-      if !kind.is_code() && !kind.is_math() {
-        first += 1;
-        continue;
-      }
-      // The run: the lines of code that follow one another in one language, in the same blocks.
-      let mut end = first + 1;
-      while end < ranges.len() && kind_at(end) == kind {
-        end += 1;
-      }
-      let ordinal = runs.len();
-      let code = &text[ranges[first].start..ranges[end - 1].end];
-      // A block of math is a block of code named `math`, as a document draws it.
-      let language = if kind.is_math() { Some("math") } else { kind.language() };
-      let mut block = CodeBlock::new(code);
-      if let Some(language) = language {
-        block = block.language(language);
-      }
-      block = blocks(block, &MarkdownCode { code, language });
-      // What was tokenized of the run's lines is kept: a keystroke tokenizes again from the line it changed.
-      let lines = {
-        let mut kept = kept.code_lines.lock();
-        if kept.len() <= ordinal {
-          kept.resize_with(ordinal + 1, Arc::default);
-        }
-        kept[ordinal].clone()
-      };
-      block = block.kept_lines(lines);
-      // Folded as the app holds it, or as the person left it here.
-      if !block.holds_fold() {
-        let folded = {
-          let mut folds = kept.code_folds.lock();
-          if folds.len() <= ordinal {
-            folds.resize(ordinal + 1, None);
-          }
-          folds[ordinal]
-            .get_or_insert_with(|| Signal::new(!block.starts_unfolded()))
-            .clone()
-        };
-        block = block.folded(folded);
-      }
-      let look = block.look(theme);
-      // A fold hides lines that are read, never lines that are edited.
-      let fold = look.fold.filter(|_| self.read_only && !self.disabled);
-      let (radius, (edge_width, edge)) = (corner_of(theme, &look.root), edge_of(theme, &look.root));
-      let mut style = ParagraphStyle::new()
-        .font_family(look.text.font_family.clone())
-        .font_size(look.text.font_size)
-        .weight(look.text.weight)
-        .line_height(look.text.line_height)
-        .color(look.text.color)
-        .indent(look.padding.0)
-        .padding_y(look.padding.2, look.padding.3)
-        .joined(true);
-      if let Some(fill) = fill_of(&look.root.background) {
-        style = style.background(fill, radius);
-      }
-      if edge_width > 0.0 {
-        style = style.edge(edge_width, edge);
-      }
-      // A piece of the block over the run or under it, cut by the corners of the block's frame at that end.
-      let piece = |piece: CodePiece, name: &str, corners: [f32; 4]| {
-        let mut held = Column::new().align_items(Alignment::Stretch).clip();
-        held.update_node(|node| {
-          node
-            .border_radius
-            .set(Some(crate::node::border::ThemedBorderRadius::new(
-              corners[0], corners[1], corners[2], corners[3],
-            )));
-        });
-        let key = match &self.id {
-          Some(id) => format!("{id}-code-{name}-{ordinal}"),
-          None => format!("code-{name}-{ordinal}"),
-        };
-        Element::from(held.child(block.clone().piece(piece, key)))
-      };
-      let header = look
-        .header
-        .map(|height| (height, piece(CodePiece::Bar, "bar", [radius, radius, 0.0, 0.0])));
-      let footer = fold.map(|(_, _, height)| (height, piece(CodePiece::Fold, "fold", [0.0, 0.0, radius, radius])));
-      runs.push((
-        InputBlock {
-          paragraphs: first..end,
-          style,
-          header: header.as_ref().map(|(height, _)| (*height, 0)),
-          footer: footer.as_ref().map(|(height, _)| (*height, 0)),
-          shown: fold.filter(|(_, folded, _)| *folded).map(|(lines, ..)| lines),
-          tokens: look.tokens.into(),
-          len: code.len(),
-        },
-        header.map(|(_, element)| element),
-        footer.map(|(_, element)| element),
-      ));
-      first = end;
-    }
-    runs
+    code_block_runs(&CodeRuns {
+      theme: self.theme(),
+      text: &text,
+      kinds: &kinds,
+      blocks: Some(blocks),
+      lines: &kept.code_lines,
+      folds: &kept.code_folds,
+      id: self.id.as_deref(),
+      folds_shown: self.read_only && !self.disabled,
+    })
   }
 
   /// How the box shows and follows its links: each in the look the app gives its target, and, where the editor
@@ -2612,8 +2520,11 @@ impl RichTextEditorView {
     }
     InputLinks {
       presenter: self.link_presentation.clone(),
+      shown: None,
       follow: self.read_only && !self.disabled,
       on_open_aside: self.on_link_open_aside.clone(),
+      on_activate: None,
+      on_follow: None,
       theme: Arc::new(markdown),
       tooltips: self
         .kept
@@ -3287,6 +3198,133 @@ fn command_key(editor: &RichTextController, event: &KeyboardEvent, open_link: &R
     _ => return false,
   }
   true
+}
+
+/// What the blocks of code of a text are drawn from, as `CodeBlock` draws them: see [`code_block_runs`].
+pub(crate) struct CodeRuns<'a> {
+  pub(crate) theme: &'a Theme,
+  pub(crate) text: &'a str,
+  pub(crate) kinds: &'a [ParagraphKind],
+  /// What gives each block what a `CodeBlock` has.
+  pub(crate) blocks: Option<&'a crate::components::MarkdownCodeBlocks>,
+  /// What was tokenized of each block's lines, kept over the renders.
+  pub(crate) lines: &'a Mutex<Vec<Arc<std::sync::Mutex<crate::code::LineCache>>>>,
+  /// Whether each block is folded, as the person left it.
+  pub(crate) folds: &'a Mutex<Vec<Option<Signal<bool>>>>,
+  /// What the keys of the blocks' pieces start with.
+  pub(crate) id: Option<&'a str>,
+  /// Whether a fold hides lines: where the text is read, never where it is edited.
+  pub(crate) folds_shown: bool,
+}
+
+/// The blocks of code of a text, and of math, each as a `CodeBlock` draws it: the look of the run from the block,
+/// the block's bar over it and the button of its fold under it, each a piece of the block mounted by itself, the
+/// lines past a fold hidden, and the colors of the code's tokens.
+pub(crate) fn code_block_runs(of: &CodeRuns<'_>) -> Vec<BuiltBlock> {
+  let (theme, text, kinds, blocks) = (of.theme, of.text, of.kinds, of.blocks);
+  let ranges = crate::components::styled_text::paragraph_ranges(&text);
+  let kind_at = |index: usize| kinds.get(index).copied().unwrap_or_default();
+  let mut runs = Vec::new();
+  let mut first = 0;
+  while first < ranges.len() {
+    let kind = kind_at(first);
+    if !kind.is_code() && !kind.is_math() {
+      first += 1;
+      continue;
+    }
+    // The run: the lines of code that follow one another in one language, in the same blocks.
+    let mut end = first + 1;
+    while end < ranges.len() && kind_at(end) == kind {
+      end += 1;
+    }
+    let ordinal = runs.len();
+    let code = &text[ranges[first].start..ranges[end - 1].end];
+    // A block of math is a block of code named `math`, as a document draws it.
+    let language = if kind.is_math() { Some("math") } else { kind.language() };
+    let mut block = CodeBlock::new(code);
+    if let Some(language) = language {
+      block = block.language(language);
+    }
+    if let Some(blocks) = blocks {
+      block = blocks(block, &MarkdownCode { code, language });
+    }
+    // What was tokenized of the run's lines is kept: a keystroke tokenizes again from the line it changed.
+    let lines = {
+      let mut kept = of.lines.lock();
+      if kept.len() <= ordinal {
+        kept.resize_with(ordinal + 1, Arc::default);
+      }
+      kept[ordinal].clone()
+    };
+    block = block.kept_lines(lines);
+    // Folded as the app holds it, or as the person left it here.
+    if !block.holds_fold() {
+      let folded = {
+        let mut folds = of.folds.lock();
+        if folds.len() <= ordinal {
+          folds.resize(ordinal + 1, None);
+        }
+        folds[ordinal]
+          .get_or_insert_with(|| Signal::new(!block.starts_unfolded()))
+          .clone()
+      };
+      block = block.folded(folded);
+    }
+    let look = block.look(theme);
+    // A fold hides lines that are read, never lines that are edited.
+    let fold = look.fold.filter(|_| of.folds_shown);
+    let (radius, (edge_width, edge)) = (corner_of(theme, &look.root), edge_of(theme, &look.root));
+    let mut style = ParagraphStyle::new()
+      .font_family(look.text.font_family.clone())
+      .font_size(look.text.font_size)
+      .weight(look.text.weight)
+      .line_height(look.text.line_height)
+      .color(look.text.color)
+      .indent(look.padding.0)
+      .padding_y(look.padding.2, look.padding.3)
+      .joined(true);
+    if let Some(fill) = fill_of(&look.root.background) {
+      style = style.background(fill, radius);
+    }
+    if edge_width > 0.0 {
+      style = style.edge(edge_width, edge);
+    }
+    // A piece of the block over the run or under it, cut by the corners of the block's frame at that end.
+    let piece = |piece: CodePiece, name: &str, corners: [f32; 4]| {
+      let mut held = Column::new().align_items(Alignment::Stretch).clip();
+      held.update_node(|node| {
+        node
+          .border_radius
+          .set(Some(crate::node::border::ThemedBorderRadius::new(
+            corners[0], corners[1], corners[2], corners[3],
+          )));
+      });
+      let key = match of.id {
+        Some(id) => format!("{id}-code-{name}-{ordinal}"),
+        None => format!("code-{name}-{ordinal}"),
+      };
+      Element::from(held.child(block.clone().piece(piece, key)))
+    };
+    let header = look
+      .header
+      .map(|height| (height, piece(CodePiece::Bar, "bar", [radius, radius, 0.0, 0.0])));
+    let footer = fold.map(|(_, _, height)| (height, piece(CodePiece::Fold, "fold", [0.0, 0.0, radius, radius])));
+    runs.push((
+      InputBlock {
+        paragraphs: first..end,
+        style,
+        header: header.as_ref().map(|(height, _)| (*height, 0)),
+        footer: footer.as_ref().map(|(height, _)| (*height, 0)),
+        shown: fold.filter(|(_, folded, _)| *folded).map(|(lines, ..)| lines),
+        tokens: look.tokens.into(),
+        len: code.len(),
+      },
+      header.map(|(_, element)| element),
+      footer.map(|(_, element)| element),
+    ));
+    first = end;
+  }
+  runs
 }
 
 /// The paragraph the caret is in where nothing is selected: its kind, where its text is, and the caret.

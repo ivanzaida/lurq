@@ -17,8 +17,6 @@ use crate::{
 pub(super) struct MountedCodeProps {
   pub(super) code: Arc<str>,
   pub(super) language: Option<Arc<str>>,
-  /// The document fits its content: the block is as wide as its longest line.
-  pub(super) fit: bool,
   /// The document's words are selectable.
   pub(super) selectable: bool,
   /// The document's highlights over the code, in bytes of the code.
@@ -31,7 +29,6 @@ impl PartialEq for MountedCodeProps {
   fn eq(&self, other: &Self) -> bool {
     self.code == other.code
       && self.language == other.language
-      && self.fit == other.fit
       && self.selectable == other.selectable
       && self.highlights == other.highlights
       && super::same_callback(&self.blocks, &other.blocks)
@@ -94,9 +91,6 @@ impl Component for MountedCode {
       && let Some(node) = super::code_text(&mut element.node, &props.code)
     {
       node.set_text_highlights(props.highlights.clone());
-    }
-    if props.fit {
-      super::fit(&mut element.node, 3);
     }
     if props.selectable {
       element.node.selectable_recursive(true);

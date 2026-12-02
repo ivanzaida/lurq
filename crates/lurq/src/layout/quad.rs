@@ -465,23 +465,23 @@ impl QuadContent {
   pub fn rich_spans(&self) -> Option<Vec<RichTextSpan>> {
     match self {
       Self::RichText { spans, .. } => Some(spans.clone()),
-      Self::DecoratedInput { layout, ink } => {
-        let mut spans = layout.spans();
-        // A run a state of its link colors is read in that color.
-        let mut at = 0;
-        for span in &mut spans {
-          let range = at..at + span.text.len();
-          at = range.end;
-          if let Some((_, color)) = ink
-            .iter()
-            .flat_map(|ink| ink.iter())
-            .find(|(inked, _)| inked.start <= range.start && range.end <= inked.end)
-          {
-            span.style.color = *color;
-          }
-        }
-        Some(spans)
-      }
+      Self::DecoratedInput { layout, ink } => Some(
+        layout
+          .runs()
+          .into_iter()
+          .map(|(range, mut span)| {
+            // A run a state of its link colors is read in that color.
+            if let Some((_, color)) = ink
+              .iter()
+              .flat_map(|ink| ink.iter())
+              .find(|(inked, _)| inked.start <= range.start && range.end <= inked.end)
+            {
+              span.style.color = *color;
+            }
+            span
+          })
+          .collect(),
+      ),
       _ => None,
     }
   }

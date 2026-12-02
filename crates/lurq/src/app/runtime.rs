@@ -6206,6 +6206,12 @@ impl Tree {
               if !preserve_existing {
                 clear_selectable_text_selections_except(root, Some(node.node_id()));
               }
+              // With the key held, what is selected of this text stays selected beside what is selected next.
+              if preserve_existing {
+                state.keep_selection(&value);
+              } else {
+                state.forget_kept();
+              }
               state.set_selection_indices(&value, caret, caret);
               self.selectable_text_anchor = Some(SelectableTextAnchor {
                 node_id: node.node_id(),
@@ -14253,9 +14259,25 @@ fn document_check_at(node: &Node, rect: &HitRect) -> bool {
 /// The selected text of a selectable text node, without what a rich text
 /// draws as presentation (a link's isolate marks and trailing runs).
 fn selected_content(node: &Node, state: &TextState, value: &str) -> Option<String> {
+  // A document's paragraphs are lines of the copy, its items after their markers.
+  #[cfg(feature = "markdown")]
+  if let NodeKind::TextInput { state: input, .. } = node.node_kind() {
+    let copied: Vec<String> = state
+      .selected_ranges(value)
+      .into_iter()
+      .map(|range| input.document_copy(range))
+      .filter(|text| !text.is_empty())
+      .collect();
+    return (!copied.is_empty()).then(|| copied.join("\n"));
+  }
   if let NodeKind::RichText { .. } = node.node_kind() {
-    let range = state.selected_range(value)?;
-    return Some(node.rich_text_content(value, range)).filter(|text| !text.is_empty());
+    let copied: Vec<String> = state
+      .selected_ranges(value)
+      .into_iter()
+      .map(|range| node.rich_text_content(value, range))
+      .filter(|text| !text.is_empty())
+      .collect();
+    return (!copied.is_empty()).then(|| copied.join("\n"));
   }
   state.selected_text(value)
 }

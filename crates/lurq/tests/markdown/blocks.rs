@@ -33,16 +33,9 @@ fn fills(tree: &Tree, color: lurq::node::color::Color) -> Vec<(f32, f32, f32, f3
     .collect()
 }
 
-/// The color the words `text` are drawn in, among the document's runs.
+/// The color the words `text` are drawn in, among the document's runs and what it draws beside them.
 fn color_of(tree: &Tree, text: &str) -> Option<lurq::node::color::Color> {
-  quads(tree).into_iter().find_map(|quad| match quad.content {
-    QuadContent::Text { text: words, style, .. } if words == text => Some(style.color),
-    content => content
-      .rich_spans()?
-      .iter()
-      .find(|span| span.text == text)
-      .map(|span| span.style.color),
-  })
+  super::links::type_of(tree, text).map(|style| style.color)
 }
 
 fn click(app: &mut App, tree: &mut Tree, text: &str) {
@@ -88,13 +81,21 @@ fn the_parser_reads_admonitions_details_and_keys() {
 
 #[test]
 fn a_list_is_numbered_at_the_end_of_its_column_or_bulleted_and_copies_its_marker() {
-  let (_app, mut tree) = mount(MarkdownProps::new("1. one\n2. two\n\n- dot\n  - ring\n").width(400.0));
+  let source = "1. one\n2. two\n\n- dot\n  - ring\n";
+  let (_app, mut tree) = mount(MarkdownProps::new(source).selectable(true).width(400.0));
   let one = bounds_of(&mut tree, "1.");
   let words = bounds_of(&mut tree, "one");
-  assert_eq!(one.width, 18.0, "a number in a column of 18");
-  assert_eq!(words.x - (one.x + one.width), 8.0, "8 before the item");
-  // A bullet is a dot, and draws its `-` in no color: a selection copies it.
-  assert!(has_element_with_text(&mut tree, "-"));
+  near(words.x, 18.0 + 8.0, "the item after a column of 18 and 8");
+  near(one.x + one.width, 18.0, "the number at the end of its column");
+  // A bullet is a dot, and no glyph: a selection over the item copies its `-`.
+  let dot = bounds_of(&mut tree, "dot");
+  let ring = bounds_of(&mut tree, "ring");
+  let mut page = crate::support::selection::Page::without_inks(_app, tree, 1.0);
+  page.drag(
+    (dot.x + 1.0, dot.y + dot.height / 2.0),
+    (ring.x + ring.width - 1.0, ring.y + ring.height / 2.0),
+  );
+  assert_eq!(page.selected().as_deref(), Some("- dot\n- ring"));
 }
 
 #[test]
@@ -244,20 +245,16 @@ fn a_tables_header_is_on_the_bars_fill_and_every_other_row_is_striped() {
     )
     .width(400.0),
   );
-  // The header's two cells, on the bar's fill (the light palette's white, a line under them)...
+  // The header's row, on the bar's fill (the light palette's white, a line under it)...
   let header: Vec<_> = fills(&tree, palette(&app, PaletteColor::Bar))
     .into_iter()
     .filter(|fill| fill.1 == 0.0)
     .collect();
-  assert_eq!(header.len(), 2, "the header's cells: {header:?}");
+  assert_eq!(header.len(), 1, "the header's row: {header:?}");
   // ...and the second body row on the muted fill, as wide as the table.
   let striped = fills(&tree, palette(&app, PaletteColor::Muted));
   assert_eq!(striped.len(), 1, "{striped:?}");
-  assert_eq!(
-    header[0].2 + header[1].2,
-    striped[0].2,
-    "a striped row as wide as the header"
-  );
+  assert_eq!(header[0].2, striped[0].2, "a striped row as wide as the header");
   assert!(striped[0].1 > header[0].1);
 }
 
@@ -300,6 +297,13 @@ fn footnotes_stand_at_the_end_by_number_with_the_way_to_and_from_them() {
     color_of(&tree, "The b note."),
     Some(palette(&app, PaletteColor::MutedForeground))
   );
+  // A short rule over them: 120 wide, between the text and the first footnote.
+  let rules: Vec<_> = quads(&tree)
+    .into_iter()
+    .filter(|quad| matches!(quad.content, QuadContent::Rect { .. }) && quad.width == 120.0 && quad.height == 1.0)
+    .collect();
+  assert_eq!(rules.len(), 1, "the rule over the footnotes");
+  assert!(rules[0].y > last.y + last.height && rules[0].y < one.y);
 }
 
 #[test]
@@ -393,16 +397,40 @@ fn a_reference_goes_to_its_footnote_and_the_way_back_returns() {
   assert!(state.scroll_y() < 50.0, "back at the reference: {}", state.scroll_y());
 }
 
+#[test]
+fn tab_walks_the_stops_of_a_document_in_the_order_it_is_read() {
+  // A document is one text, and what takes the focus in it are nodes of that text built a kind after another:
+  // the bars of its blocks of code, the boxes of its tasks, its links. Tab goes through them as they are read.
+  let source = "[first](/a)\n\n- [ ] a task\n\n```rust\nfn main() {}\n```\n\n[last](/b)\n";
+  let (mut app, mut tree) = mount(MarkdownProps::new(source).on_task_change(|_, _| {}).width(400.0));
+  let mut walked: Vec<String> = Vec::new();
+  for _ in 0..8 {
+    tree.key_down("Tab".into(), "Tab".into(), false, false, false);
+    tree.key_up("Tab".into(), "Tab".into(), false, false, false);
+    pass(&mut app, &mut tree);
+    let Some(focused) = tree.focused_element() else {
+      break;
+    };
+    let stop = format!("{} {}", focused.tag_name(), focused.text_content().unwrap_or_default());
+    if walked.first() == Some(&stop) {
+      break;
+    }
+    walked.push(stop);
+  }
+  assert!(
+    walked.len() >= 4,
+    "the links, the task's box and the block's bar: {walked:?}"
+  );
+  assert!(walked[0].ends_with(" first"), "the first link first: {walked:?}");
+  assert!(
+    walked[walked.len() - 1].ends_with(" last"),
+    "the last link last: {walked:?}"
+  );
+}
+
 /// The style the words `text` are drawn in.
 fn style_of(tree: &Tree, text: &str) -> Option<lurq::layout::text_style::TextStyle> {
-  quads(tree).into_iter().find_map(|quad| match quad.content {
-    QuadContent::RichText { spans, .. } => spans
-      .iter()
-      .find(|span| span.text == text)
-      .map(|span| span.style.clone()),
-    QuadContent::Text { text: words, style, .. } if words == text => Some(style),
-    _ => None,
-  })
+  super::links::type_of(tree, text)
 }
 
 #[test]

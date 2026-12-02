@@ -132,6 +132,11 @@ fn text_input_display_style<'a>(
 fn text_input_vertical_offset(state: &TextInputState, height: f32) -> f32 {
   if state.overflow() == TextInputOverflow::Scroll {
     ((height - state.caret_height()).max(0.0)) * 0.5
+  } else if state.is_document() {
+    // A document in a box higher than its text stands in the middle of it, as a text that is read does.
+    state
+      .token_layout()
+      .map_or(0.0, |layout| ((height - layout.size.height).max(0.0)) * 0.5)
   } else {
     0.0
   }
@@ -1608,7 +1613,7 @@ impl LayoutEngine {
         state,
         style,
         placeholder_style,
-      } => self.input_content(state, style, placeholder_style.as_deref()),
+      } => self.input_content(node, state, style, placeholder_style.as_deref()),
       NodeKind::Checkbox { .. } => QuadContent::None,
       #[cfg(feature = "canvas")]
       NodeKind::Canvas { canvas, .. } => canvas.image_data().map_or_else(
@@ -3459,23 +3464,6 @@ impl LayoutEngine {
         };
         #[cfg(not(feature = "markdown"))]
         let objects: Vec<Option<Size>> = Vec::new();
-        // A link that is a node of the input is colored by its state.
-        #[cfg(feature = "markdown")]
-        let link_states: Vec<(bool, bool)> = if node
-          .children()
-          .iter()
-          .any(|child| matches!(child.node_kind(), NodeKind::InlineLink { .. }))
-        {
-          node
-            .children()
-            .iter()
-            .map(|child| (child.is_style_hovered(), child.is_style_focus_visible()))
-            .collect()
-        } else {
-          Vec::new()
-        };
-        #[cfg(not(feature = "markdown"))]
-        let link_states: Vec<(bool, bool)> = Vec::new();
         return self.layout_text_input(
           glyph_engine,
           state,
@@ -3485,7 +3473,6 @@ impl LayoutEngine {
           constraints,
           padding,
           &objects,
-          &link_states,
         );
       }
       NodeKind::Checkbox { .. } => {

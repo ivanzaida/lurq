@@ -51,6 +51,18 @@ impl LayoutEngine {
     result: &LayoutResult,
     range: std::ops::Range<usize>,
   ) -> Option<(f32, f32, f32, f32)> {
+    // Of a text input (a document): where the caret before the range's first byte would stand, a line high.
+    if let NodeKind::TextInput { state, .. } = node.node_kind() {
+      let padding = self.resolved_padding_for_size(node, result.size);
+      let content_height = (result.size.height - padding.top - padding.bottom).max(0.0);
+      let (x, y, height) = state.controller_point(range.start);
+      return Some((
+        padding.left + x,
+        padding.top + super::text_input_vertical_offset(state, content_height) + y,
+        1.0,
+        height.max(1.0),
+      ));
+    }
     let (state, value, line_height) = self.highlighted_text(node)?;
     let lines = state.range_lines(&value, range);
     let height = line_height.min(result.size.height).max(1.0);
@@ -135,7 +147,7 @@ impl LayoutEngine {
     let palette = self.palette.borrow();
     for highlight in highlights.iter() {
       let pieces = state
-        .range_rects(highlight.range.start, highlight.range.end)
+        .marked_rects(highlight.range.start, highlight.range.end)
         .into_iter()
         .map(|rect| (rect.x, rect.y, rect.width, state.row_height_at(rect.y).max(1.0)));
       push_highlight(highlight, pieces, origin, transform, clip, opacity, &palette, quads);

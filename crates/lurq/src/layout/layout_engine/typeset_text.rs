@@ -213,6 +213,8 @@ impl LayoutEngine {
         cell: None,
         frames: Vec::new(),
         fill_flat: (false, false),
+        rule_under: None,
+        rule_over: None,
       })
       .collect();
     InputConfig {

@@ -52,6 +52,19 @@ pub(super) fn quads(tree: &Tree) -> Vec<Quad> {
   crate::markdown::as_rich(tree.resolve_quads(tree.last_layout().expect("a layout")))
 }
 
+/// The text a document lays out, with what it puts into it: the marks round a link, the joiners in it and the
+/// runs after it. What a test of those reads.
+pub(super) fn laid_out_text(tree: &Tree) -> String {
+  tree
+    .resolve_quads(tree.last_layout().expect("a layout"))
+    .iter()
+    .filter_map(|quad| match &quad.content {
+      QuadContent::DecoratedInput { layout, .. } => Some(layout.text().to_owned()),
+      _ => None,
+    })
+    .collect()
+}
+
 pub(super) fn rich_text_quads(quads: &[Quad]) -> Vec<&Vec<RichTextSpan>> {
   quads
     .iter()
@@ -74,30 +87,20 @@ pub(super) fn texts(spans: &[RichTextSpan]) -> Vec<String> {
   shown(spans).into_iter().map(|span| span.text).collect()
 }
 
-/// The spans without the invisible marks lurq puts around a link, its words
-/// and its trailing runs, and with the pieces of a span that a word joiner
-/// split joined again.
+/// The spans without the invisible marks lurq puts around a link, its words and its trailing runs, and without
+/// the word joiners inside them. A document is one text, so a mark stands in the run of the words beside it.
 fn shown(spans: &[RichTextSpan]) -> Vec<RichTextSpan> {
-  let is_mark = |span: &RichTextSpan| {
-    span
-      .text
-      .chars()
-      .all(|ch| matches!(ch, '\u{200E}' | '\u{200F}' | '\u{2060}' | '\u{2066}'..='\u{2069}'))
-  };
-  let mut shown: Vec<RichTextSpan> = Vec::new();
-  let mut joined = false;
-  for span in spans {
-    if is_mark(span) {
-      joined = span.text == "\u{2060}";
-      continue;
-    }
-    match shown.last_mut() {
-      Some(last) if joined && last.style == span.style => last.text.push_str(&span.text),
-      _ => shown.push(span.clone()),
-    }
-    joined = false;
-  }
-  shown
+  let is_mark = |ch: char| matches!(ch, '\u{200E}' | '\u{200F}' | '\u{2060}' | '\u{2066}'..='\u{2069}');
+  spans
+    .iter()
+    .filter_map(|span| {
+      let text: String = span.text.chars().filter(|ch| !is_mark(*ch)).collect();
+      (!text.is_empty()).then(|| RichTextSpan {
+        text,
+        style: span.style.clone(),
+      })
+    })
+    .collect()
 }
 
 pub(super) fn rects_of(quads: &[Quad], color: Color) -> Vec<&Quad> {
@@ -107,18 +110,95 @@ pub(super) fn rects_of(quads: &[Quad], color: Color) -> Vec<&Quad> {
     .collect()
 }
 
-/// The bounds of the element whose own text is `text`: a link node.
+/// The bounds of the element whose own text is `text` (a link node, a document of one paragraph), or else where a
+/// document draws those words ([`words_of`]).
 pub(super) fn bounds_of(tree: &mut Tree, text: &str) -> ElementRect {
-  tree
-    .find_element(|element| element.text_content() == Some(text))
-    .unwrap_or_else(|| panic!("no element with text {text:?}"))
-    .bounds()
+  if let Some(element) = tree.find_element(|element| element.text_content() == Some(text)) {
+    return element.bounds();
+  }
+  words_of(tree, text).unwrap_or_else(|| panic!("no element with text {text:?}"))
 }
 
 pub(super) fn has_element_with_text(tree: &mut Tree, text: &str) -> bool {
   tree
     .find_element(|element| element.text_content() == Some(text))
     .is_some()
+    || words_of(tree, text).is_some()
+}
+
+/// Where a document draws the words `text`: a paragraph of it that says them and no more (a line of a paragraph,
+/// an item of a list, a cell of a table), or else what it draws beside its text in those words (the number of an
+/// item, the name of a note). A document is one text laid out by the engine of a text input, so its paragraphs
+/// are no nodes of their own. None for a paragraph that is folded away.
+pub(super) fn words_of(tree: &Tree, text: &str) -> Option<ElementRect> {
+  // What a document puts into its text and does not say: the marks round a link, the joiners in it, and the
+  // arrow after a footnote, a glyph of the icons' face after a space.
+  let is_shown =
+    |ch: char| matches!(ch, '\u{200E}' | '\u{200F}' | '\u{2060}' | '\u{2066}'..='\u{2069}' | '\u{e000}'..='\u{f8ff}');
+  let quads = tree.resolve_quads(tree.last_layout()?);
+  quads.iter().find_map(|quad| {
+    let QuadContent::DecoratedInput { layout, .. } = &quad.content else {
+      return None;
+    };
+    let mut from = 0;
+    let said = layout.text().split('\n').find_map(|line| {
+      let range = from..from + line.len();
+      from = range.end + 1;
+      let said: String = line.chars().filter(|ch| !is_shown(*ch)).collect();
+      if said.trim_end() != text {
+        return None;
+      }
+      // The words alone where the line holds them whole: not what the document shows after them.
+      let words = match line.find(text) {
+        Some(at) => range.start + at..range.start + at + text.len(),
+        None => range,
+      };
+      layout.range_box(words)
+    });
+    let [x, y, width, height] = said.or_else(|| {
+      layout
+        .labels()
+        .into_iter()
+        .find(|(label, ..)| label == text)
+        .map(|(.., drawn)| drawn)
+    })?;
+    Some(ElementRect {
+      x: quad.x + x,
+      y: quad.y + y,
+      relative_x: x,
+      relative_y: y,
+      width,
+      height,
+    })
+  })
+}
+
+/// The type the words `text` are drawn in by a document: those of a run of it, or of what it draws beside its
+/// text (the number of an item, the name of a note).
+pub(super) fn type_of(tree: &Tree, text: &str) -> Option<lurq::layout::text_style::TextStyle> {
+  let quads = tree.resolve_quads(tree.last_layout()?);
+  quads.iter().find_map(|quad| match &quad.content {
+    QuadContent::Text { text: words, style, .. } if words == text => Some(style.clone()),
+    // A run may end with the space the document puts before what it shows after it.
+    QuadContent::DecoratedInput { layout, .. } => quad
+      .content
+      .rich_spans()?
+      .into_iter()
+      .find(|span| span.text == text || span.text.strip_suffix(' ') == Some(text))
+      .map(|span| span.style)
+      .or_else(|| {
+        layout
+          .labels()
+          .into_iter()
+          .find(|(label, ..)| label == text)
+          .map(|(_, style, _)| style)
+      }),
+    content => content
+      .rich_spans()?
+      .into_iter()
+      .find(|span| span.text == text)
+      .map(|span| span.style),
+  })
 }
 
 pub(super) fn colored(color: &str) -> MarkdownInlineStyle {
@@ -178,11 +258,9 @@ fn markdown_link_presentation_styles_each_link_by_its_destination() {
   );
   assert_eq!(span(spans, "task").style.color, Color::from_hex("#aa0000"));
   assert_eq!(
-    span(spans, "task")
-      .style
-      .underline
-      .and_then(|underline| underline.color),
-    Some(Color::from_hex("#aa0001"))
+    rects_of(&quads, Color::from_hex("#aa0001")).len(),
+    1,
+    "the line under the link is in the color its style gives it"
   );
   assert_eq!(span(spans, "PR 42").style.color, Color::from_hex("#00aa00"));
   assert_eq!(span(spans, "PR 42").style.underline, None);

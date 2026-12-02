@@ -93,6 +93,9 @@ impl GlyphEngine {
     let (mut run_fill, mut run_bar, mut run_edge) = (None::<usize>, None::<usize>, None::<usize>);
     let mut fills: Vec<(usize, f32, f32)> = Vec::new();
     let mut slots: Vec<(usize, f32, f32)> = Vec::new();
+    // The boxes that are made as wide as the room of their paragraph once the input's width is known, each
+    // with what its paragraph keeps before it and after it.
+    let mut stretched: Vec<(usize, f32, f32)> = Vec::new();
     // The boxes open round the paragraph being laid out, outermost first.
     let mut open: Vec<OpenFrame> = Vec::new();
     // The paragraphs up to this one are laid out already: the cells of a row are laid out with its first.
@@ -129,6 +132,28 @@ impl GlyphEngine {
         .filter(|_| index > 0 && cell.is_none_or(|cell| cell.first_row && cell.column == 0))
         .map_or(0.0, |format| format.gap_before.max(0.0));
       output.size.height += gap;
+      // The line over the paragraph stands where it is put, whatever the alignment of the rows under it.
+      if let Some((thickness, color, width, room)) = format
+        .as_ref()
+        .and_then(|format| format.rule_over)
+        .filter(|(thickness, ..)| *thickness > 0.0)
+      {
+        output.fragments.push(super::InputFragment {
+          x: 0.0,
+          y: output.size.height,
+          width: width.max(0.0),
+          height: thickness,
+          color,
+          radius: 0.0,
+          token: None,
+          edge: None,
+          check: false,
+          line: None,
+          flat: (false, false),
+          row: super::NO_ROW,
+        });
+        output.size.height += thickness + room.max(0.0);
+      }
       let indent = format
         .as_ref()
         .filter(|format| format.cell.is_none())
@@ -153,6 +178,7 @@ impl GlyphEngine {
           token: None,
           edge,
           check: false,
+          line: None,
           flat: (false, false),
           row: NO_ROW,
         };
@@ -213,8 +239,14 @@ impl GlyphEngine {
         paragraphs: Vec::new(),
         exact_rows: format.is_some(),
       };
+      let stretches = config.styles.iter().any(|style| style.chip.stretches);
       let piece = self.paragraph_piece(config);
       let (top, first_row) = (output.size.height, output.rows_len());
+      if stretches {
+        stretched.extend(
+          (output.objects.len()..output.objects.len() + piece.objects.len()).map(|at| (at, before + indent, after)),
+        );
+      }
       // The room a run keeps above its first paragraph and under its last, inside its fill and its bar.
       let (padding_top, padding_bottom) = format.as_ref().map_or((0.0, 0.0), |format| {
         // The run ends where the next paragraph that is shown does not go on from it.
@@ -249,6 +281,7 @@ impl GlyphEngine {
           token: None,
           edge: None,
           check: false,
+          line: None,
           flat: format.fill_flat,
           row: first_row,
         };
@@ -313,6 +346,7 @@ impl GlyphEngine {
               token: None,
               edge: Some(edge),
               check: false,
+              line: None,
               flat: (false, false),
               row: first_row,
             });
@@ -325,6 +359,28 @@ impl GlyphEngine {
       output.append_piece(&piece, range.start, before + indent);
       output.size.width = output.size.width.max(piece.size.width + before + indent + after);
       output.size.height += padding_bottom;
+      // The line under the paragraph, across its room.
+      if let Some((thickness, color)) = format
+        .as_ref()
+        .and_then(|format| format.rule_under)
+        .filter(|(thickness, _)| *thickness > 0.0)
+      {
+        fills.push((output.fragments.len(), before, after));
+        output.fragments.push(super::InputFragment {
+          x: -indent,
+          y: output.size.height - thickness,
+          width: 0.0,
+          height: thickness,
+          color,
+          radius: 0.0,
+          token: None,
+          edge: None,
+          check: false,
+          line: None,
+          flat: (false, false),
+          row: first_row,
+        });
+      }
       // The room under the run for an element, inside its fill: the input places its child node there.
       if let Some((height, child)) = format.as_ref().and_then(|format| format.footer) {
         let height = height.max(0.0);
@@ -364,6 +420,11 @@ impl GlyphEngine {
       for (slot, before, after) in slots {
         output.slots[slot].width = (width - before - after).max(0.0);
       }
+      for (object, before, after) in stretched {
+        if let Some(object) = output.objects.get_mut(object) {
+          object.width = object.width.max(width - before - after);
+        }
+      }
     }
   }
 
@@ -389,6 +450,7 @@ impl GlyphEngine {
       token: None,
       edge: None,
       check: false,
+      line: None,
       flat: (false, false),
       row: first_row,
     };
@@ -434,12 +496,14 @@ impl GlyphEngine {
           row: first_row,
           color: glyph.color,
           shadow: glyph.shadow,
+          label: true,
         }
       }));
       left += style.font_size + gap.max(0.0);
     }
     let piece = self.paragraph_piece(one_row(band.text.clone(), &band.style));
     let offset = inner_top + (inner - band.style.font_size * band.style.line_height) * 0.5;
+    let named = output.glyphs.len();
     output.glyphs.extend(piece.glyphs.iter().map(|glyph| {
       let mut layout = glyph.glyph.clone();
       layout.x += left;
@@ -449,8 +513,16 @@ impl GlyphEngine {
         row: first_row,
         color: glyph.color,
         shadow: glyph.shadow,
+        label: true,
       }
     }));
+    output.labels.push(super::InputLabel {
+      text: band.text.clone(),
+      style: band.style.clone(),
+      glyphs: named..output.glyphs.len(),
+      row: first_row,
+      dot: None,
+    });
     output.size.height += height;
     (!fills.is_empty()).then_some(fills)
   }
@@ -476,12 +548,31 @@ impl GlyphEngine {
       token: None,
       edge: None,
       check: false,
+      line: None,
       flat: (false, false),
       row: first_row,
     };
     match &format.marker {
       ParagraphMark::None | ParagraphMark::Bar { .. } => {}
+      ParagraphMark::Slot { size, gap, child } => {
+        output.slots.push(InputSlot {
+          child: *child,
+          x: -(gap + size),
+          y: row_y + (row_height - size) * 0.5,
+          width: *size,
+          height: *size,
+          row: first_row,
+        });
+      }
       ParagraphMark::Dot { size, gap, color } => {
+        // A dot is read as the `-` its item is copied with.
+        output.labels.push(super::InputLabel {
+          text: "-".into(),
+          style: format.base.clone(),
+          glyphs: 0..0,
+          row: first_row,
+          dot: Some(output.fragments.len()),
+        });
         output.fragments.push(rect(
           -(gap + size),
           row_y + (row_height - size) * 0.5,
@@ -523,6 +614,7 @@ impl GlyphEngine {
           }
           None => 0.0,
         };
+        let marked = output.glyphs.len();
         output.glyphs.extend(piece.glyphs.iter().map(|glyph| {
           let mut layout = glyph.glyph.clone();
           layout.x += start;
@@ -532,8 +624,16 @@ impl GlyphEngine {
             row: first_row,
             color: glyph.color,
             shadow: glyph.shadow,
+            label: true,
           }
         }));
+        output.labels.push(super::InputLabel {
+          text: text.clone(),
+          style: piece.config.base.clone(),
+          glyphs: marked..output.glyphs.len(),
+          row: first_row,
+          dot: None,
+        });
       }
       ParagraphMark::Check {
         size,
@@ -549,6 +649,7 @@ impl GlyphEngine {
         output.fragments.push(super::InputFragment {
           edge: (edge.0 > 0.0).then_some(*edge),
           check: true,
+          line: None,
           flat: (false, false),
           ..rect(x, y, *size, *size, fill, *radius)
         });
@@ -576,6 +677,7 @@ impl GlyphEngine {
               row: first_row,
               color: glyph.color,
               shadow: glyph.shadow,
+              label: true,
             }
           }));
         }
@@ -694,6 +796,7 @@ impl GlyphEngine {
       token: None,
       edge: None,
       check: false,
+      line: None,
       flat: (false, false),
       row: NO_ROW,
     };
@@ -840,6 +943,7 @@ impl DecoratedInputLayout {
         row: glyph.row + first_row,
         color: glyph.color,
         shadow: glyph.shadow,
+        label: glyph.label,
       }
     }));
     self

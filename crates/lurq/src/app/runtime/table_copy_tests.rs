@@ -6,6 +6,8 @@ use super::{Tree, selected_selectable_text};
 use crate::{
   app::{App, component::Component, ctx::Ctx, events::MouseButton},
   components::{Markdown, MarkdownProps},
+  core::ElementRect,
+  layout::quad::QuadContent,
   node::Element,
 };
 
@@ -35,11 +37,32 @@ fn copy(source: &str, width: f32, first: &str, last: &str) -> Option<String> {
   let mut tree = Tree::new();
   tree.mount_root::<Root>(&mut app, MarkdownProps::new(source).selectable(true).width(width));
   tree.pass_headless(&mut app);
+  // A document is one text laid out by the engine of a text input: where it draws the paragraph or the cell
+  // that says `text`.
   let bounds = |tree: &mut Tree, text: &str| {
     tree
-      .find_element(|element| element.text_content() == Some(text))
+      .resolve_quads(tree.last_layout().expect("a layout"))
+      .into_iter()
+      .find_map(|quad| {
+        let QuadContent::DecoratedInput { layout, .. } = &quad.content else {
+          return None;
+        };
+        let mut from = 0;
+        let [x, y, width, height] = layout.text().split('\n').find_map(|line| {
+          let range = from..from + line.len();
+          from = range.end + 1;
+          (line == text).then(|| layout.range_box(range)).flatten()
+        })?;
+        Some(ElementRect {
+          x: quad.x + x,
+          y: quad.y + y,
+          relative_x: x,
+          relative_y: y,
+          width,
+          height,
+        })
+      })
       .unwrap_or_else(|| panic!("no text {text:?}"))
-      .bounds()
   };
   let (first, last) = (bounds(&mut tree, first), bounds(&mut tree, last));
   let (end_x, end_y) = (last.x + last.width - 1.0, last.y + last.height - 2.0);

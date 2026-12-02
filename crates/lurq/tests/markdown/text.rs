@@ -286,10 +286,9 @@ fn markdown_plain_text_keeps_intrinsic_height_in_chat_like_layout() {
   let text = quads
     .iter()
     .find(|quad| {
-      matches!(
-        &quad.content,
-        QuadContent::Text { text, .. } if text == "Queued: Нурминский - Щемит в душе тоска"
-      )
+      quad.content.rich_spans().is_some_and(|spans| {
+        spans.iter().map(|span| span.text.as_str()).collect::<String>() == "Queued: Нурминский - Щемит в душе тоска"
+      })
     })
     .expect("markdown text should be rendered");
 
@@ -458,13 +457,14 @@ fn markdown_image_falls_back_to_alt_text_without_resource_images() {
   tree.mount_root::<MarkdownRoot>(&mut app, MarkdownProps::new("![Alt **image**](demo.png)").width(320.0));
   tree.pass(&mut app, &TestSurface);
 
+  // The place of the image, and under it its words as its caption: what an image says in place of itself is
+  // plain text, whatever marks its source has.
   let quads = crate::markdown::as_rich(tree.resolve_quads(tree.last_layout().expect("layout should be available")));
-  assert!(quads.iter().any(|quad| {
-    matches!(
-      &quad.content,
-      QuadContent::RichText { spans, .. } if spans.iter().map(|span| span.text.as_str()).collect::<Vec<_>>() == vec!["Alt ", "image"]
-    )
-  }));
+  assert!(
+    quads
+      .iter()
+      .any(|quad| matches!(&quad.content, QuadContent::Text { text, .. } if text == "Alt image"))
+  );
 }
 
 #[test]
