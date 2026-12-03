@@ -1142,12 +1142,14 @@ pub(crate) use segment_methods;
 #[derive(Clone)]
 pub struct DateField<V: FieldValue<Date> = Date> {
   pub(crate) core: Segments<Date, V>,
+  focusable: bool,
 }
 
 impl DateField<Date> {
   /// A field bound to `value`: it shows the signal's date, and a date typed whole is set on it.
   pub fn new(value: Signal<Date>) -> Self {
     Self {
+      focusable: true,
       core: Segments::new(value, false),
     }
   }
@@ -1156,6 +1158,7 @@ impl DateField<Date> {
   /// with the date it renders it with next.
   pub fn controlled(value: Date, on_change: impl Fn(Date) + Send + Sync + 'static) -> Self {
     Self {
+      focusable: true,
       core: Segments::new(Signal::new(value), true),
     }
     .on_change(on_change)
@@ -1166,6 +1169,7 @@ impl DateField<Option<Date>> {
   /// A field bound to `value`, which may hold no date: it is none while a segment is empty.
   pub fn optional(value: Signal<Option<Date>>) -> Self {
     Self {
+      focusable: true,
       core: Segments::new(value, false),
     }
   }
@@ -1173,6 +1177,7 @@ impl DateField<Option<Date>> {
   /// A field that shows `value`, which may be none, and tells `on_change` of what is typed, which it does not set.
   pub fn controlled_optional(value: Option<Date>, on_change: impl Fn(Option<Date>) + Send + Sync + 'static) -> Self {
     Self {
+      focusable: true,
       core: Segments::new(Signal::new(value), true),
     }
     .on_change(on_change)
@@ -1188,9 +1193,23 @@ impl<V: FieldValue<Date>> DateField<V> {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the field in `theme`, with what it keeps where it has a memory. Converting a field into an element does
   /// this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let view = self.core.view::<DateField>(theme, icons::CALENDAR);
     match theme.renderer::<DateField>() {
       Some(renderer) => renderer(view),

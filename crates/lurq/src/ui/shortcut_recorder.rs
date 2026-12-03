@@ -187,11 +187,13 @@ pub struct ShortcutRecorder<V = Accelerator> {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl<V: ShortcutValue> ShortcutRecorder<V> {
   fn of(value: V, set: Option<Arc<dyn Fn(&V) + Send + Sync>>) -> Self {
     Self {
+      focusable: true,
       value,
       set,
       on_change: Vec::new(),
@@ -405,9 +407,23 @@ impl<V: ShortcutValue> ShortcutRecorder<V> {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds it in `theme`, not recording: it shows its shortcut, and its cross empties it. Converting it into an
   /// element does this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     self.core().build(theme, None)
   }
 
@@ -450,6 +466,7 @@ impl<V: ShortcutValue> ShortcutRecorder<V> {
       forced: self.forced,
       id: self.id,
       key: self.key,
+      focusable: self.focusable,
     }
   }
 }
@@ -498,6 +515,7 @@ struct Core {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 /// What a mounted recorder keeps: whether it records, the modifiers held while it does, and the combination it last
@@ -511,6 +529,7 @@ struct Live {
 
 impl Core {
   fn build(self, theme: &Theme, live: Option<Live>) -> Element {
+    let _focus = crate::node::focus_scope::enter(self.focusable);
     let interactive = !self.boxed.read_only && !self.boxed.disabled;
     let live = live.filter(|_| interactive);
     let recording = live.as_ref().is_some_and(|live| live.recording.get());

@@ -8,16 +8,12 @@ use std::sync::{
 };
 
 use lurq::{
-  app::{ctx::Ctx, events::MouseButton},
+  app::{Accelerator, ctx::Ctx, events::MouseButton},
   components::{Column, Row},
-  core::Signal,
+  core::{Date, Signal, Time},
   layout::layout_kind::ScrollState,
   node::Element,
-  ui::{
-    AngleSlider, BackToTop, Button, Checkbox, CheckboxCard, CheckboxCardGroup, CheckboxGroup, Chip, ChipGroup,
-    ColorSwatch, Fab, InfoLabel, Link, PlayButton, Radio, RadioCard, RadioCardGroup, RadioGroup, RangeSlider, Rating,
-    SegmentedControl, Slider, Switch, Tag, Toggle, ToggleGroup, icons,
-  },
+  ui::*,
 };
 
 use super::stage::Stage;
@@ -221,4 +217,83 @@ fn the_sliders_and_the_rating() {
   both_ways(|_, focusable| AngleSlider::new(Signal::new(90.0)).focusable(focusable).into());
   both_ways(|_, focusable| Rating::new(Signal::new(3.0)).focusable(focusable).into());
   both_ways(|ctx, focusable| Rating::new(Signal::new(3.0)).focusable(focusable).mount(ctx));
+}
+
+fn text(value: &str) -> Signal<String> {
+  Signal::new(value.to_owned())
+}
+
+fn themes() -> Vec<(String, &'static str)> {
+  vec![("system".to_owned(), "System"), ("light".to_owned(), "Light")]
+}
+
+#[test]
+fn the_text_fields() {
+  both_ways(|_, focusable| Input::new(text("a")).focusable(focusable).into());
+  both_ways(|_, focusable| Textarea::new(text("a")).focusable(focusable).into());
+  both_ways(|_, focusable| NumberInput::new(Signal::new(4.0)).focusable(focusable).into());
+  both_ways(|_, focusable| PasswordInput::new(text("a")).focusable(focusable).into());
+  both_ways(|ctx, focusable| PasswordInput::new(text("a")).focusable(focusable).mount(ctx));
+  both_ways(|_, focusable| SearchField::new(text("a")).focusable(focusable).into());
+  both_ways(|_, focusable| PathField::new(text("a")).focusable(focusable).into());
+  both_ways(|ctx, focusable| PathField::new(text("a")).focusable(focusable).mount(ctx));
+  both_ways(|_, focusable| {
+    ColorField::new(Signal::new(lurq::node::color::Color::from_hex("#2563eb")))
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|_, focusable| InputOtp::new(text("12")).focusable(focusable).into());
+  both_ways(|_, focusable| TokenInput::new(text("a")).focusable(focusable).into());
+  both_ways(|_, focusable| {
+    Mentions::new(text("a"), &MentionsController::new())
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|_, focusable| Editable::new(text("a")).focusable(focusable).into());
+  both_ways(|ctx, focusable| Editable::new(text("a")).focusable(focusable).mount(ctx));
+  both_ways(|_, focusable| {
+    RichTextEditor::new(Signal::new(lurq::components::RichText::plain("a")))
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|ctx, focusable| {
+    RichTextEditor::new(Signal::new(lurq::components::RichText::plain("a")))
+      .focusable(focusable)
+      .mount(ctx)
+  });
+}
+
+#[test]
+fn the_fields_of_parts_and_the_selects() {
+  let day = Date::new(2026, 12, 3).unwrap();
+  both_ways(move |_, focusable| DateField::new(Signal::new(day)).focusable(focusable).into());
+  both_ways(move |ctx, focusable| DateField::new(Signal::new(day)).focusable(focusable).mount(ctx));
+  let hour = Time::new(14, 2, 0).unwrap();
+  both_ways(move |_, focusable| TimeField::new(Signal::new(hour)).focusable(focusable).into());
+  both_ways(move |ctx, focusable| TimeField::new(Signal::new(hour)).focusable(focusable).mount(ctx));
+  both_ways(|_, focusable| {
+    ShortcutRecorder::new(Signal::new(Accelerator::parse("Ctrl+K").unwrap()))
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|ctx, focusable| {
+    ShortcutRecorder::new(Signal::new(Accelerator::parse("Ctrl+K").unwrap()))
+      .focusable(focusable)
+      .mount(ctx)
+  });
+  both_ways(|_, focusable| {
+    Select::new(Signal::new("system".to_owned()), themes())
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|_, focusable| {
+    Combobox::new(Signal::new("system".to_owned()), themes())
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|_, focusable| {
+    MultiSelect::new(Signal::new(vec!["system".to_owned()]), themes())
+      .focusable(focusable)
+      .into()
+  });
 }

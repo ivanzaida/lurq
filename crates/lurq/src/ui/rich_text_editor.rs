@@ -745,6 +745,7 @@ pub struct RichTextEditor {
   name: Option<Arc<str>>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 /// What an editor draws for a picture unless it is told ([`RichTextEditor::picture`]), and what a document that
@@ -787,6 +788,7 @@ macro_rules! words {
 impl RichTextEditor {
   fn of(value: Held) -> Self {
     Self {
+      focusable: true,
       value,
       on_change: Vec::new(),
       on_link_click: Vec::new(),
@@ -1413,9 +1415,23 @@ impl RichTextEditor {
     }
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the editor in `theme` once, with nothing kept: the document as it is drawn. Converting an editor
   /// into an element does this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let document = match &self.value {
       Held::Bound(signal) => signal.get(),
       Held::Controlled(value) => value.clone(),
@@ -1771,6 +1787,7 @@ impl Component for RichTextEditorHost {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let RichTextEditorProps { editor } = ctx.props::<RichTextEditorProps>().clone();
+    let _focus = crate::node::focus_scope::enter(editor.focusable);
     let mut kept = self.kept.clone();
     if let Some(controller) = &editor.controller {
       kept.controller = controller.clone();

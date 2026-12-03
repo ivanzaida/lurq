@@ -43,6 +43,15 @@ pub(crate) fn focusable_scope<T>(focusable: bool, build: impl FnOnce() -> T) -> 
   build()
 }
 
+/// Enters the scope [`focusable_scope`] runs its build in, until what it gives is dropped: for a render that is
+/// a function's whole body, as a mounted component's is.
+#[must_use = "the scope ends where this is dropped"]
+pub(crate) fn enter(focusable: bool) -> impl Drop {
+  let before = UNFOCUSABLE.get();
+  UNFOCUSABLE.set(before || !focusable);
+  Restore(before)
+}
+
 /// Runs `build`, what the app builds, outside every scope: its nodes are as the app makes them.
 pub(crate) fn app_scope<T>(build: impl FnOnce() -> T) -> T {
   let _restore = Restore(UNFOCUSABLE.get());
@@ -70,5 +79,10 @@ mod tests {
     });
     assert_eq!(default_focusable(), None);
     focusable_scope(true, || assert_eq!(default_focusable(), None));
+    {
+      let _scope = enter(false);
+      assert_eq!(default_focusable(), Some(false));
+    }
+    assert_eq!(default_focusable(), None);
   }
 }
