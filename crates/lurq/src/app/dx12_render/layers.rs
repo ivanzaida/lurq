@@ -94,6 +94,10 @@ pub(super) struct LayerCompositor {
   retired: [Vec<LayerSlot>; FRAME_COUNT],
   frame: u64,
   next_srv: usize,
+  /// This frame read more layer textures than its range holds, and the frame before it did: the first read
+  /// over the range, in the first such frame, is what the log is told at ERROR.
+  srvs_over: bool,
+  srvs_were_over: bool,
   /// The backdrop blurs whose finished texture is kept, by the textures'
   /// ids.
   backdrops: BackdropCache,
@@ -214,6 +218,8 @@ impl LayerCompositor {
       retired: std::array::from_fn(|_| Vec::new()),
       frame: 0,
       next_srv: 0,
+      srvs_over: false,
+      srvs_were_over: false,
       backdrops: BackdropCache::default(),
       last_texture: 0,
       backdrop_uses: Vec::new(),
@@ -647,6 +653,7 @@ impl Dx12State {
     };
     compositor.frame += 1;
     compositor.next_srv = 0;
+    compositor.srvs_were_over = std::mem::take(&mut compositor.srvs_over);
     for slot in &mut compositor.slots {
       // A kept blur is not the frame's to paint over, and is in use for as
       // long as it is kept.
@@ -1058,7 +1065,12 @@ impl Dx12State {
     let frame_index = self.frame_index;
     let compositor = self.layer_compositor.as_mut()?;
     if compositor.next_srv >= LAYER_SRVS_PER_FRAME {
-      tracing::error!(
+      // A page with so many layers has them in every frame, and each one over the range comes here.
+      let first = !compositor.srvs_over && !compositor.srvs_were_over;
+      compositor.srvs_over = true;
+      crate::core::fault_log::say_fault!(
+        first,
+        error,
         "dx12: more than {LAYER_SRVS_PER_FRAME} layer textures read in one frame; the rest are not drawn"
       );
       return None;

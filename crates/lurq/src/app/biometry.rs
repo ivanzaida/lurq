@@ -319,7 +319,7 @@ mod platform {
       });
     if let Err(error) = asked {
       // The reply went with the thread that was not made: nothing more can be said to it.
-      eprintln!("lurq: no thread to read a secret on: {error}");
+      tracing::error!("no thread to read a secret on: {error}");
     }
   }
 

@@ -38,6 +38,9 @@ impl ElementRect {
 struct ElementRefInner {
   #[cfg(feature = "canvas")]
   canvas: Option<crate::canvas::CanvasWeak>,
+  /// A second live canvas was refused, and said so: it is given again in every layout.
+  #[cfg(feature = "canvas")]
+  canvas_refused: bool,
   x: f32,
   y: f32,
   relative_x: f32,
@@ -165,9 +168,11 @@ impl ElementRef {
       && old.is_attached()
       && old.surface_id() != canvas.surface_id()
     {
-      tracing::warn!("an element ref cannot bind to two live canvases");
+      let first = !std::mem::replace(&mut inner.canvas_refused, true);
+      crate::core::fault_log::say_fault!(first, warn, "an element ref cannot bind to two live canvases");
       return;
     }
+    inner.canvas_refused = false;
     inner.canvas = Some(canvas.downgrade());
   }
 
