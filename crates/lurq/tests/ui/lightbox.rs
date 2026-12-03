@@ -588,13 +588,16 @@ fn focused_id(stage: &Stage) -> Option<String> {
 }
 
 #[test]
-fn opened_by_a_press_the_stage_takes_the_focus_with_no_ring_and_the_keys_work_at_once() {
+fn opened_by_a_press_the_stage_takes_the_focus_with_its_ring_and_the_keys_work_at_once() {
   let (mut stage, open) = opened_by_a_button();
   stage.click("open");
   stage.pass();
   assert!(open.get());
   assert_eq!(focused_id(&stage).as_deref(), Some("viewer-stage"));
-  assert!(!stage.tree.focus_visible(), "a pointer opened it: no ring");
+  assert!(
+    stage.tree.focus_visible(),
+    "a layer that takes the focus shows it, after the mouse too"
+  );
 
   stage.key("ArrowRight");
   stage.pass();

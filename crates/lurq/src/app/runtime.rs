@@ -900,6 +900,9 @@ pub struct Tree {
   focused_event_path: Option<Vec<usize>>,
   /// The modality of the last focus-moving input; see [`focus_visible`].
   input_modality: focus_visible::InputModality,
+  /// The focus is one that is shown whatever the last input was: an app asked for it so, or a layer that takes the
+  /// focus put it there as it opened. Until the focus goes elsewhere or a pointer is pressed.
+  focus_shown: bool,
   text_input_caret_blink_started_at: Instant,
   text_input_caret_visible: bool,
   cursor: CursorIcon,
@@ -1424,6 +1427,7 @@ impl Tree {
       focused_path: None,
       focused_event_path: None,
       input_modality: focus_visible::InputModality::default(),
+      focus_shown: false,
       text_input_caret_blink_started_at: Instant::now(),
       text_input_caret_visible: true,
       cursor: CursorIcon::Default,
@@ -4512,7 +4516,7 @@ impl Tree {
   fn dispatch_mouse_down(&mut self, x: f32, y: f32, button: MouseButton, modifiers: MouseModifiers) {
     self.track_pointer(x, y);
     self.lay_out_rebuilt_for_input();
-    self.set_input_modality(focus_visible::InputModality::Pointer);
+    self.set_input_modality(self.pointer_modality());
     // A press between Alt and its release makes the release no Alt alone.
     self.alt_alone = false;
     if self.swallowed_press == Some(button) {
@@ -6922,7 +6926,7 @@ impl Tree {
     if self.root_ctx.as_ref().is_some_and(Ctx::take_focus_onward_request) {
       self.focus_onward();
     }
-    let Some(reference) = self.root_ctx.as_ref().and_then(Ctx::focus_request) else {
+    let Some((reference, shown)) = self.root_ctx.as_ref().and_then(Ctx::focus_request) else {
       return;
     };
     let target = self
@@ -6935,7 +6939,7 @@ impl Tree {
     if let Some(target) = target {
       // The app's focus is where the keys go on from: a row a group of rows waited for is no longer awaited.
       self.pending_row_focus = None;
-      self.focus_node(target);
+      self.focus_node_as(target, shown);
       if self.focused_node == Some(target.input_id) {
         self.request_focused_into_view(target.input_id);
       }
@@ -6943,6 +6947,12 @@ impl Tree {
   }
 
   fn focus_node(&mut self, target: FocusTarget) {
+    self.focus_node_as(target, false);
+  }
+
+  /// Moves the focus to `target`; with `shown`, as one that is shown whatever the last input was
+  /// ([`focus_visible`]). What has the focus already and is asked to be shown is shown.
+  fn focus_node_as(&mut self, target: FocusTarget, shown: bool) {
     let Some(root) = self.root.as_ref() else {
       return;
     };
@@ -6966,6 +6976,11 @@ impl Tree {
     }
     let event_path = find_path_by_id(root, target.event_id).unwrap_or_else(|| input_path.clone());
     if self.focused_node == Some(target.input_id) && self.focused_event_node == Some(target.event_id) {
+      if shown && !self.focus_shown {
+        self.focus_shown = true;
+        self.refresh_focus_ids();
+        self.needs_redraw = true;
+      }
       return;
     }
     let memory = FocusMemory::capture(root, target.input_id, target.event_id);
@@ -6979,6 +6994,7 @@ impl Tree {
     self.focused_path = Some(input_path);
     self.focused_event_path = Some(event_path);
     self.focus_memory = memory;
+    self.focus_shown = shown;
     self.refresh_focus_ids();
     for handler in focus {
       handler.call();
@@ -8440,7 +8456,7 @@ impl Tree {
         self.return_focus_to_anchor(&anchor);
       }
       if let Some(entry) = self.overlay_focus_entry.take() {
-        self.focus_node(FocusTarget {
+        self.focus_layer_entry(FocusTarget {
           input_id: entry,
           event_id: entry,
         });
@@ -9182,6 +9198,7 @@ impl Tree {
     self.focused_path = None;
     self.focused_event_path = None;
     self.focus_group_place = None;
+    self.focus_shown = false;
     if had_focus {
       self.cached_render_list = None;
     }
@@ -9249,7 +9266,8 @@ impl Tree {
       }
     }
     let input = find_node_by_path(root, &input_path);
-    let visible = input.is_some_and(|node| focus_visible::shows_focus_ring(self.input_modality, node));
+    let visible =
+      input.is_some_and(|node| focus_visible::shows_focus_ring(self.input_modality, self.focus_shown, node));
     memory.within = element_refs_along_path(root, &event_path);
     for old in &self.focus_memory.within {
       if !memory.within.iter().any(|current| old.same_handle(current)) {
@@ -11164,7 +11182,7 @@ impl<'t> ElementHandle<'t> {
     let focusable = node.is_focusable() && !node.events.press_keeps_focus;
     let button_kind = node.button_kind_value();
     let handlers = node.events.on_click.clone();
-    self.tree.set_input_modality(focus_visible::InputModality::Pointer);
+    self.tree.set_input_modality(focus_visible::InputModality::Mouse);
     if focusable {
       self.tree.focus_node(FocusTarget {
         input_id: self.node_id,
@@ -11205,10 +11223,24 @@ impl<'t> ElementHandle<'t> {
   /// ([`RevealOnFocus`](crate::node::node_kind::RevealOnFocus)): by default
   /// only while the on-screen keyboard is up.
   pub fn focus(&mut self) {
-    self.tree.focus_node(FocusTarget {
-      input_id: self.node_id,
-      event_id: self.node_id,
-    });
+    self.focus_as(false);
+  }
+
+  /// [`focus`](Self::focus), with the focus shown whatever the last input was: its ring is drawn after a press
+  /// of the mouse too, as the web's `element.focus({ focusVisible: true })`, until the focus goes elsewhere or a
+  /// pointer is pressed. What [`Ctx::focus_visible`] asks.
+  pub fn focus_visible(&mut self) {
+    self.focus_as(true);
+  }
+
+  fn focus_as(&mut self, shown: bool) {
+    self.tree.focus_node_as(
+      FocusTarget {
+        input_id: self.node_id,
+        event_id: self.node_id,
+      },
+      shown,
+    );
     if self.tree.focused_node == Some(self.node_id) {
       self.tree.request_focused_into_view(self.node_id);
     }

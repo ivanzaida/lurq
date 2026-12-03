@@ -679,7 +679,7 @@ impl Tree {
       self.touch_pointer.pen = pen;
       // The ring of the focus is the keyboard's: a finger that lands takes it away, whether it taps or pans, as
       // a press of the mouse does.
-      self.set_input_modality(super::focus_visible::InputModality::Pointer);
+      self.set_input_modality(super::focus_visible::InputModality::Touch);
     }
     // A finger on a selection's handle drags it, and is nothing else's.
     let scale = self.scale_factor();

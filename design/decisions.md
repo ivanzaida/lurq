@@ -37,6 +37,11 @@ dropped). When a decision is replaced, the old entry stays and says what replace
     elsewhere or a pointer is pressed, as the ring of the keyboard is. What takes the focus after it by
     `Ctx::focus` follows the last input as before, and so does the focus a layer gives back as it closes.
   - `FocusHandle` has the request too, as it has `focus`.
+  - The engine tells a finger's and a pen's press from the mouse's now, where it knew a pointer's. Before any
+    input the last one counts as the mouse's, and as a finger's on iOS and Android: a dialog open as the app
+    starts shows its ring on a desktop and none on a phone.
+  - The guide said of a menu that, opened by the pointer, its first item has the focus unlit. The first
+    decision here replaces that: it is lit.
 - **State.** In work on `fix/issue-315`.
 
 ### A text input that takes the focus moves no scroll, unless it is set to (issue #313)

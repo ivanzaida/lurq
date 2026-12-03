@@ -1173,7 +1173,8 @@ impl LightboxView {
     let full = Dimension::Pct(100.0);
     let layer = || Stack::new().size(full, full).hit_test(HitTestBehavior::ContentOnly);
     // The stage is what the keys act on, and what takes the focus as the lightbox opens: the arrows, `+`, `-`, `0`
-    // and Escape work at once, and Tab goes on to the buttons. Its ring shows where the keyboard put the focus.
+    // and Escape work at once, and Tab goes on to the buttons. Its ring shows as the lightbox opens from the
+    // keyboard or by a press of the mouse, as that of any layer that takes the focus, and not after a finger.
     let name = self
       .lightbox
       .pictures

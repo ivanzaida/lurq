@@ -18,8 +18,8 @@
 //! [`set_hover`]), and for every change while DevTools shows the tree.
 
 use super::{
-  FocusTarget, Tree, find_node_by_id, find_path_by_id, focus_visible, hovered_cursor, scrollbar_hit_at,
-  set_node_hovered, take_disabled_hit, trim_hits_to_scrollbar,
+  FocusTarget, Tree, find_node_by_id, find_path_by_id, hovered_cursor, scrollbar_hit_at, set_node_hovered,
+  take_disabled_hit, trim_hits_to_scrollbar,
 };
 use crate::{
   app::{
@@ -154,7 +154,7 @@ impl Tree {
     if let Some(target) = target
       && self.focused_node != Some(target)
     {
-      self.set_input_modality(focus_visible::InputModality::Pointer);
+      self.set_input_modality(self.pointer_modality());
       self.focus_node(FocusTarget {
         input_id: target,
         event_id: target,

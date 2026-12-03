@@ -220,9 +220,11 @@ fn tab_reaches_the_menu_once_and_the_arrows_move_between_its_items() {
       .filter(|id| stage.fill_color(id) == Some(light(PaletteColor::Highlight)))
       .collect::<Vec<_>>()
   };
-  assert!(highlighted(&mut stage).is_empty(), "at rest an item has no fill");
-  // The menu put the focus on its first item as it opened; a key shows it there, in the board's accent. Tab would
-  // close the menu.
+  // The menu put the focus on its first item as it opened, and shows it there, in the board's accent: no other
+  // item is filled. Tab would close the menu.
+  assert_eq!(highlighted(&mut stage), ["cut"]);
+  stage.key("End");
+  assert_eq!(highlighted(&mut stage), ["all"]);
   stage.key("Home");
   assert_eq!(highlighted(&mut stage), ["cut"]);
   // Down passes the disabled item and the separator by; Up goes back; End and Home go to the ends.
@@ -343,6 +345,8 @@ fn an_item_under_the_pointer_is_highlighted() {
     page(
       anchor.clone(),
       Menu::controlled(true, anchor.clone(), |_| {})
+        // The first item has the focus the menu took, and is lit by that.
+        .item(MenuItem::new("Account"))
         .item(MenuItem::new("Profile").id("profile"))
         .item(MenuItem::new("Settings").force(Some(Interaction::Hovered)).id("forced")),
     )
@@ -495,12 +499,30 @@ fn opened_from_the_keyboard_the_menu_has_its_first_item_focused_and_gives_the_fo
 }
 
 #[test]
-fn opened_by_the_pointer_the_menu_shows_no_focus_until_a_key() {
+fn opened_by_a_press_of_the_mouse_the_menu_has_its_first_item_lit() {
   let (_, tell) = log();
   let open = Signal::new(false);
   let mut stage = with_button(open.clone(), tell);
   stage.click("button");
   assert!(open.get());
+  // The item Enter chooses is the one that is lit (issue #315).
+  assert_eq!(stage.fill_color("cut"), Some(light(PaletteColor::Highlight)));
+  for id in ["copy", "paste"] {
+    assert_eq!(stage.fill_color(id), None, "{id}");
+  }
+  stage.key("ArrowDown");
+  assert_eq!(stage.fill_color("cut"), None);
+  assert_eq!(stage.fill_color("copy"), Some(light(PaletteColor::Highlight)));
+}
+
+#[test]
+fn opened_by_a_finger_the_menu_shows_no_focus_until_a_key() {
+  let (_, tell) = log();
+  let open = Signal::new(false);
+  let mut stage = with_button(open.clone(), tell);
+  stage.tap("button");
+  assert!(open.get());
+  stage.pass();
   for id in ["cut", "copy", "paste"] {
     assert_eq!(stage.fill_color(id), None, "{id}");
   }
@@ -1241,6 +1263,8 @@ fn a_selected_radio_item_is_in_the_state_selected_and_a_checked_one_in_checked()
     page(
       anchor.clone(),
       Menu::controlled(true, anchor.clone(), |_| {})
+        // The first item has the focus the menu took, and is lit over what its state says.
+        .item(MenuItem::new("Fit"))
         .item(
           MenuItem::new("100%")
             .radio(true)
