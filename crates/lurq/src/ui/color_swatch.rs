@@ -113,12 +113,14 @@ pub struct ColorSwatch {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl ColorSwatch {
   /// A swatch of `color`.
   pub fn new(color: impl Into<Color>) -> Self {
     Self {
+      focusable: true,
       color: color.into(),
       label: None,
       size: ColorSwatchSize::default().into(),
@@ -211,9 +213,23 @@ impl ColorSwatch {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the swatch in `theme`. Converting a swatch into an element does this in the theme of what is being
   /// rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let pressable = !self.on_click.is_empty();
     let case = Case {
       variant: None,

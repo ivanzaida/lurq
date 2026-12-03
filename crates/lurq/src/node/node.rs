@@ -3028,7 +3028,7 @@ impl Node {
       scrollbar_style: Guard::new(None),
       element_ref: None,
       interaction: None,
-      focusable: None,
+      focusable: crate::node::focus_scope::default_focusable(),
       tab_index: None,
       focus_group: None,
       focus_entry: false,
