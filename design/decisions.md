@@ -11,6 +11,37 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-03
 
+### Every control of the design system can be told to take no focus: `focusable(false)`
+
+- **Question.** The engine's elements have `.focusable(false)`: the element never takes the focus, by a press,
+  by Tab or by a request, and a press of it leaves the focus where it was while its handlers still run. The
+  components of `lurq::ui` did not pass it on (`ui::Button` has `tab_stop`, which a request still focuses).
+  Ivan, after #315: "this flag has to be added to all the elements that have a focus". Claude asked what it
+  means on a component of several parts, whether a layer has it, whether a text field has it, and where the
+  work goes.
+- **Decision (Ivan, 2026-12-03).**
+  - *On a component of several parts, both*: each of its items has the flag (`MenuItem::focusable`,
+    `Tab::focusable`, an accordion's item, a row), and the component has it as the short way to say it of all
+    its own stops (`Menu::focusable`, `Tabs::focusable`). What the app put in it (a tab's panel, a cell's
+    button, an accordion's body) is not touched: it has its own flag. Not the others asked: the item alone, or
+    the whole alone. (Asked first whether a menu could say it of each item by itself: it could not, an item
+    had `disabled` alone.)
+  - *Controls only; a layer has no such flag.* `Dialog`, `Sheet`, `Popover`, `Popconfirm`, `Lightbox`,
+    `ActionSheet`, `CommandPalette` and what holds the app's content (`Card`) keep the settings they have
+    (`initial_focus`, `keeps_focus`, `takes_focus`). Not the other asked: a layer that takes no focus as it
+    opens and whose own controls take none.
+  - *Text fields have it too*, all of them: one told `focusable(false)` shows its text and takes no caret.
+    Not the other asked: no flag on a field, as `read_only` and `disabled` are there.
+  - *On a branch of its own over #315's* (`feat/focusable`), a pull request of its own.
+- **How the rest is built** (no choice of what a person meets was in it).
+  - What a component told `focusable(false)` builds is built as unfocusable: every node of it, so that a press
+    anywhere on it leaves the focus where it was, the panel it opens too (a select's list, a date picker's
+    calendar): the focus stays in the editor a toolbar's control stands over. What the app built and handed
+    in was built before, and is as the app made it.
+  - A component that holds nothing but what the app gave it (`Toolbar`, `ButtonGroup`, `Field`, `Fieldset`)
+    has no stops of its own and no flag.
+- **State.** In work on `feat/focusable`.
+
 ### A layer that takes the focus as it opens shows it, after a mouse too (issue #315)
 
 - **Question.** A dialog opened by a press of the mouse puts the focus on one of its controls, and no ring is
