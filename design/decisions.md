@@ -11,6 +11,34 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-03
 
+### A layer that takes the focus as it opens shows it, after a mouse too (issue #315)
+
+- **Question.** A dialog opened by a press of the mouse puts the focus on one of its controls, and no ring is
+  drawn on it: the ring follows the kind of the last input, and that was a pointer. A confirmation then shows two
+  buttons with nothing that says which one Enter presses; opened from the keyboard it shows the ring. The issue
+  asked for a way for a dialog, or any code that moves the focus for a person, to have the focus it sets shown,
+  as the web's `element.focus({ focusVisible: true })`. Claude asked which layers do it, whether the close button
+  is one of the controls it is shown on, whether an app has the request too, and what a finger does.
+- **Decision (Ivan, 2026-12-03).** Of the four that were choices:
+  - *Every layer that takes the focus as it opens shows it*: a modal and an overlay with `takes_focus`, so a
+    dialog, a sheet, a popover, a menu, an action sheet and the rest, not confirmations alone. Its cost was said:
+    a menu opened by a press has its first item lit, as its look of a focus that is shown is its highlight. Not
+    the others asked: a setting of the layer that `Dialog` and `Popconfirm` alone turn on, or `Dialog` alone.
+  - *On whichever control the focus goes to*, the close button too, where a dialog has one and no control marked
+    `autofocus`: the ring is where Enter and Space go. Its tooltip shows then, as it does when the dialog is
+    opened from the keyboard. Not the other asked: no ring on the close button.
+  - *An app has the request*: `Ctx::focus_visible(&element)` and `ElementHandle::focus_visible()`, beside
+    `focus`. Not the other asked: the layers alone.
+  - *Not after a finger or a pen*: a layer opened by one shows no ring until a key is pressed, as a phone has no
+    Enter and draws no rings with no keyboard. `Ctx::focus_visible` shows the ring whatever the last input was:
+    the app asked for it. Not the other asked: one rule for every pointer.
+- **How the rest is built** (no choice of what a person meets was in it).
+  - The focus that is shown is that one focus, not the kind of the last input: it is shown until the focus goes
+    elsewhere or a pointer is pressed, as the ring of the keyboard is. What takes the focus after it by
+    `Ctx::focus` follows the last input as before, and so does the focus a layer gives back as it closes.
+  - `FocusHandle` has the request too, as it has `focus`.
+- **State.** In work on `fix/issue-315`.
+
 ### A text input that takes the focus moves no scroll, unless it is set to (issue #313)
 
 - **Question.** A text input taller than the viewport of the scroll round it, with a title above it, is focused
