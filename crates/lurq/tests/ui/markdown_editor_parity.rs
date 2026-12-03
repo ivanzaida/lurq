@@ -72,9 +72,17 @@ fn rows(stage: &Stage, count: usize) -> Vec<usize> {
     .collect()
 }
 
+/// What shows a source: a `Markdown`, an editor that takes no change, or an editor that is typed in.
+#[derive(Clone, Copy, PartialEq)]
+enum By {
+  Document,
+  Read,
+  Typed,
+}
+
 /// How `source` breaks with each of the widths of text: the rows of its letters at each. The editor's box
 /// is wider than its text by its padding and its edge, which the first letter's place tells.
-fn breaks(source: &'static str, editor: bool) -> Vec<Vec<usize>> {
+fn breaks(source: &'static str, by: By) -> Vec<Vec<usize>> {
   let width = Signal::new(600.0_f32);
   let document = RichText::from_markdown(source);
   let text = document.text.clone();
@@ -82,9 +90,9 @@ fn breaks(source: &'static str, editor: bool) -> Vec<Vec<usize>> {
   let value = Signal::new(document);
   let (held, wide, marked) = (value.clone(), width.clone(), text.clone());
   let mut stage = Stage::first_frame_in(app(), 800.0, 2000.0, move |ctx| {
-    let shown = if editor {
+    let shown = if by != By::Document {
       RichTextEditor::new(held.clone())
-        .read_only(true)
+        .read_only(by == By::Read)
         .toolbar(false)
         .footer(false)
         .full_width(true)
@@ -115,7 +123,13 @@ fn breaks(source: &'static str, editor: bool) -> Vec<Vec<usize>> {
 }
 
 fn assert_breaks_alike(source: &'static str) {
-  let (document, editor) = (breaks(source, false), breaks(source, true));
+  assert_breaks_as(source, By::Read);
+}
+
+/// `source` has each of its letters on the same row in a `Markdown` as in an editor that shows it `by`, at every
+/// width.
+fn assert_breaks_as(source: &'static str, by: By) {
+  let (document, editor) = (breaks(source, By::Document), breaks(source, by));
   let ways = |breaks: &[Vec<usize>]| {
     let mut ways = breaks.to_vec();
     ways.dedup();
@@ -157,6 +171,65 @@ fn a_paragraph_with_marks_breaks_in_a_document_as_in_an_editor() {
   assert_breaks_alike(
     "A **production team server** is the person's own, and *the beta server* is prepared with `orc-beta.lurq.dev`, \
      **not deployed**, ~~nor planned~~, and `code` starts a sentence: `first` word, then the **last `code`**.",
+  );
+}
+
+const LINKED: &str = "Merged the fix in [the pull request of last week](/pr/412) today, with [more words of a link \
+                      that is long](/more) after it, and [one](/one) more, as [the notes of the release](/notes) say.";
+
+#[test]
+fn a_link_that_reaches_the_end_of_a_row_goes_to_the_next_whole_in_a_document_and_in_an_editor() {
+  // Issue #307: a document keeps a link on one row where it fits, and so does an editor, read and typed in: the
+  // text does not move as the caret comes in.
+  for by in [By::Read, By::Typed] {
+    assert_breaks_as(LINKED, by);
+    // With code in the sentence, whose room the rows are broken with.
+    assert_breaks_as(
+      "Run `cargo test` and read [the notes of the last release](/notes) before [you open a request](/pr/new), \
+       then `git push` and tell [the team that reviews it](/team) of what `cargo` said.",
+      by,
+    );
+  }
+}
+
+#[test]
+fn an_editor_that_is_typed_in_keeps_a_link_on_one_row_where_it_fits() {
+  let text = RichText::from_markdown(LINKED).text;
+  // The letters of each link, by their place among the letters of the text.
+  let places = |words: &str| {
+    let at = text.find(words).unwrap();
+    let before = letters(&text[..at]).len();
+    before..before + letters(words).len()
+  };
+  let links = [
+    places("the pull request of last week"),
+    places("more words of a link that is long"),
+    places("the notes of the release"),
+  ];
+  let rows = breaks(LINKED, By::Typed);
+  let mut split = Vec::new();
+  for (at, rows) in rows.iter().enumerate() {
+    // Every link is narrower than the narrowest text here but the longest, which the first widths cannot hold.
+    for (link, letters) in links.iter().enumerate() {
+      let on = &rows[letters.clone()];
+      if on.iter().any(|row| *row != on[0]) && (link != 1 || 180 + 2 * at >= 280) {
+        split.push((180 + 2 * at, link));
+      }
+    }
+  }
+  assert!(split.is_empty(), "a link is on two rows at (width, link): {split:?}");
+  // And the rows do end beside the links: the text breaks many ways over the widths.
+  let mut ways = rows.clone();
+  ways.dedup();
+  assert!(ways.len() > 8, "{} ways", ways.len());
+}
+
+#[test]
+fn a_paragraph_breaks_in_a_document_as_in_an_editor_that_is_typed_in() {
+  assert_breaks_as(
+    "A **production team server** is the person's own, and *the beta server* is prepared with `orc-beta.lurq.dev`, \
+     **not deployed**, ~~nor planned~~, and `code` starts a sentence: `first` word, then the **last `code`**.",
+    By::Typed,
   );
 }
 

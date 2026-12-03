@@ -6294,6 +6294,7 @@ impl Tree {
             node.node_id(),
             text_click_distance,
             text_click_interval,
+            |id| find_node_by_id(root, id).is_none(),
           );
           let padding = self
             .layout_engine
@@ -6339,6 +6340,7 @@ impl Tree {
           node.node_id(),
           text_click_distance,
           text_click_interval,
+          |id| find_node_by_id(root, id).is_none(),
         );
         if !evt.shift && !evt.ctrl {
           clear_selectable_text_selections_except(root, Some(node.node_id()));
@@ -10722,6 +10724,10 @@ struct TextClickTracker {
 }
 
 impl TextClickTracker {
+  /// How many presses the one on `target_id` is in a run: a press on the same text, at the same point, soon
+  /// enough after the one before it goes on with its run. So does a press on another text where the one pressed
+  /// before is `gone` from the tree: what took its place under the pointer (the text an editor is typed in, in
+  /// place of the document it showed while it was read).
   fn record(
     &mut self,
     now: Instant,
@@ -10730,14 +10736,15 @@ impl TextClickTracker {
     target_id: NodeId,
     distance: f32,
     interval: Duration,
+    gone: impl Fn(NodeId) -> bool,
   ) -> u8 {
     let count = self
       .previous
       .filter(|previous| {
         previous.button == button
-          && previous.target_id == target_id
           && now.duration_since(previous.time) <= interval
           && distance_squared(previous.position, position) <= distance * distance
+          && (previous.target_id == target_id || gone(previous.target_id))
       })
       .map(|previous| (previous.count + 1).min(3))
       .unwrap_or(1);

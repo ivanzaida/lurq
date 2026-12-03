@@ -23,8 +23,9 @@
 //!
 //! Either way the runs follow the words, left to right, and no line puts another link's host or other text right
 //! after a link's words. Word joiners at the line break opportunities inside the link keep it on one line where
-//! the text's layout allows; the marks keep a break that still happens safe. The isolates nest at most three
-//! deep: a sentence with a link has no directional control of its own
+//! the text's layout allows; the marks keep a break that still happens safe. An editor that is typed in keeps a
+//! link on one line too, by its layout (`TokenChip::whole`): its text has no byte it does not say. The isolates
+//! nest at most three deep: a sentence with a link has no directional control of its own
 //! ([`RichText::shown`](crate::components::RichText)), since Unicode bidi nests at most 125 levels deep and past
 //! that ignores an isolate, so 63 overrides before a link would reverse the host after it again.
 //!

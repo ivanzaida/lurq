@@ -90,6 +90,10 @@ pub(crate) struct TokenChip {
   /// paragraph has in the input once the input's width is known: a block of code of a document that is as wide
   /// as its widest block.
   pub(crate) stretches: bool,
+  /// The range is a part of a run that a row does not end in where the run fits on a row: the ranges of one
+  /// number that follow one another are one word to what breaks the rows, as the words of a link are. A run
+  /// wider than a row is broken where it must be.
+  pub(crate) whole: Option<u32>,
 }
 
 /// An icon at the end of a token, drawn in the room its padding keeps for it.

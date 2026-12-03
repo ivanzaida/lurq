@@ -162,8 +162,22 @@ pub enum RichTextEditorPart {
   /// The label before a footnote (`[^1]`): its gap the room to the text, its foreground the color, and its type.
   FootnoteMark,
   /// Code in a sentence: its fill, the fill's radius, its horizontal padding (which the text beside it is moved
-  /// by) and its color, over the theme's mark of code (`ThemeTextMarks::code`). Nothing unless told: the theme's.
+  /// by), its color and its type (family, size, weight, slant), over the theme's mark of code
+  /// (`ThemeTextMarks::code`). Nothing unless told: the theme's.
   InlineCode,
+  /// Bold words in a sentence: their color and their type (family, size, weight, slant), over the theme's mark
+  /// (`ThemeTextMarks::bold`). Nothing unless told: the theme's. As every part is, the part of a mark is styled
+  /// by the editor's states and by the states an app gives a document
+  /// ([`MarkdownProps::state`](crate::components::MarkdownProps::state)): the look of a mark in one kind of
+  /// document.
+  Bold,
+  /// Words in italics in a sentence, over the theme's mark (`ThemeTextMarks::italic`): as `Bold`.
+  Italic,
+  /// Underlined words in a sentence, over the theme's mark (`ThemeTextMarks::underline`): as `Bold`.
+  Underline,
+  /// Struck words in a sentence, over the theme's mark (`ThemeTextMarks::strikethrough`): as `Bold`. Their color
+  /// is the line's through them too.
+  Strikethrough,
   /// The row under the box: what it says of the editor.
   Footer,
   /// A text of the footer.
@@ -226,6 +240,10 @@ names!(RichTextEditorPart {
   Footnote => "footnote",
   FootnoteMark => "footnote_mark",
   InlineCode => "inline_code",
+  Bold => "bold",
+  Italic => "italic",
+  Underline => "underline",
+  Strikethrough => "strikethrough",
   Footer => "footer",
   FooterText => "footer_text",
   LinkPanel => "link_panel",

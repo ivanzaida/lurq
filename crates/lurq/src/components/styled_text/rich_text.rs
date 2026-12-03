@@ -1086,10 +1086,11 @@ impl Reader<'_> {
       }
       MarkdownBlock::List { ordered, start, items } => self.list(*ordered, *start, items, inside, 0),
       MarkdownBlock::CodeBlock { text, kind: code } => {
-        // The fence's language is the lines', for the block's header and for the fence it is written with.
-        let language = match code {
-          crate::markdown::MarkdownCodeBlockKind::Fenced { language } => language.as_deref(),
-          crate::markdown::MarkdownCodeBlockKind::Indented => None,
+        // The fence's language is the lines', for the block's header, and what the fence says for the fence it is
+        // written with.
+        let (language, info) = match code {
+          crate::markdown::MarkdownCodeBlockKind::Fenced { language, info } => (language.as_deref(), info.as_deref()),
+          crate::markdown::MarkdownCodeBlockKind::Indented => (None, None),
         };
         // Shown, a block of code is one thing in a paragraph of its own, which a `CodeBlock` draws.
         if self.shown {
@@ -1097,8 +1098,12 @@ impl Reader<'_> {
           self.open = false;
           return;
         }
+        let said = match (language, info) {
+          (Some(language), Some(info)) => Some(format!("{language} {info}")),
+          (language, _) => language.map(str::to_owned),
+        };
         for line in text.strip_suffix('\n').unwrap_or(text).split('\n') {
-          self.start(here(ParagraphKind::code(language)));
+          self.start(here(ParagraphKind::code(said.as_deref())));
           self.text.push_str(line.trim_end_matches('\r'));
         }
       }
@@ -1928,6 +1933,28 @@ impl Check {
       .map(|range| source[range].trim_end().to_owned())
       .collect::<Vec<_>>()
       .join("\n");
+    // What the source says outside its blocks and its definitions, and reads as nothing by itself: the second
+    // definition of a label, which Markdown reads past. Kept as it is written, as a definition no link uses is.
+    let mut unused = unused;
+    let mut covered: Vec<std::ops::Range<usize>> = ranges
+      .iter()
+      .cloned()
+      .chain(link_definition_ranges(source, options))
+      .collect();
+    covered.sort_by_key(|range| range.start);
+    let mut at = 0;
+    for range in covered.iter().chain(std::iter::once(&(source.len()..source.len()))) {
+      if range.start > at
+        && let Some(between) = source.get(at..range.start)
+        && !between.trim().is_empty()
+        && parse_markdown_with(between, options).blocks.is_empty()
+      {
+        let start = at + (between.len() - between.trim_start().len());
+        unused.push(start..start + between.trim().len());
+      }
+      at = at.max(range.end);
+    }
+    unused.sort_by_key(|range| range.start);
     let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
     // Those in a block go with it.
     for range in unused
@@ -2036,7 +2063,7 @@ fn canonical_block(block: &MarkdownBlock) -> MarkdownBlock {
     // A block of code at the end of a source with no line end after it has none after its text: it is the same.
     MarkdownBlock::CodeBlock { kind, text } => MarkdownBlock::CodeBlock {
       kind: match kind {
-        MarkdownCodeBlockKind::Indented => MarkdownCodeBlockKind::Fenced { language: None },
+        MarkdownCodeBlockKind::Indented => MarkdownCodeBlockKind::fenced(None),
         kind => kind.clone(),
       },
       text: if text.is_empty() || text.ends_with('\n') {

@@ -446,7 +446,7 @@ impl Component for MarkdownPage {
         "(part, impl FnOnce(PartStyle) -> PartStyle) / Arc<Recipe>",
         "",
         "Styles a part of that recipe for this document (`RichTextEditorPart`): a heading, a list, a quote, a \
-         table.",
+         table, a mark of a sentence (`Strikethrough`, `InlineCode`).",
       ),
       (
         "theme",
@@ -555,6 +555,47 @@ impl Component for MarkdownPage {
           "",
           "// The look the theme gives a brief, in a document and in an editor alike:",
           "MarkdownProps::new(brief).state(\"brief\", true)",
+        ],
+      ),
+    ));
+    // A proposal: what goes is struck and muted, and its code is smaller.
+    const PROPOSAL: &str = "Reviews close in ~~30 days~~ 40 days from the day they open, and `review.close_after` \
+                            is **the one setting** that says so.\n\n<details>\n<summary>Why 40</summary>\nThe \
+                            last three cycles took 34, 37 and 39 days.\n</details>";
+    let proposal = Column::new().width(FILL).max_width(560.0).child(Markdown::mount(
+      ctx,
+      MarkdownProps::styled(PROPOSAL, prose())
+        .part_style(lurq::ui::RichTextEditorPart::Strikethrough, |s| {
+          s.foreground(PaletteColor::MutedForeground)
+        })
+        .part_style(lurq::ui::RichTextEditorPart::InlineCode, |s| s.font_size(12.0))
+        .selectable(true),
+    ));
+    sections.push(Section::new(
+      "A mark styled for one document",
+      "Each mark of a sentence has a part of the recipe too: `Bold`, `Italic`, `Underline`, `Strikethrough` and \
+       `InlineCode` give its words a color and a type over the theme's mark. Here the struck words are muted and \
+       the code is at 12, in this document alone; a rule of the theme for a state \
+       (`recipe.state(\"proposal\", RichTextEditorPart::Strikethrough, ..)`) does it for every document and \
+       editor in that state. The `<details>` block under it is written with no blank line after its summary, \
+       as agents write it, and is read as one.",
+      self.frame.demo(
+        BLOCKS.len() as u32 + 5,
+        proposal,
+        ".part_style(RichTextEditorPart::Strikethrough, ..)",
+        &[
+          "Markdown::mount(",
+          "    ctx,",
+          "    MarkdownProps::new(proposal)",
+          "        .part_style(RichTextEditorPart::Strikethrough, |s| s.foreground(PaletteColor::MutedForeground))",
+          "        .part_style(RichTextEditorPart::InlineCode, |s| s.font_size(12.0)),",
+          ")",
+          "",
+          "// For every proposal, read or edited: a rule of the theme, and the state on each.",
+          "theme.patch_recipe::<RichTextEditor>(|rules| {",
+          "    rules.state(\"proposal\", RichTextEditorPart::Strikethrough, |s| s.foreground(PaletteColor::MutedForeground))",
+          "});",
+          "MarkdownProps::new(proposal).state(\"proposal\", true)",
         ],
       ),
     ));

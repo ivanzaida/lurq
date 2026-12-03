@@ -475,8 +475,42 @@ impl DocumentLook<'_> {
     if let Some(across) = across {
       marks.code.padding = across.resolve(&theme.spacing(), 0.0);
     }
-    if let Some(color) = &part.foreground {
-      marks.code.color = Some(color.clone());
+    // What a part says of a mark's words, over the mark: their color and their type.
+    let worded = |mark: &mut TextMarkStyle, part: &PartStyle| {
+      if let Some(color) = &part.foreground {
+        mark.color = Some(color.clone());
+      }
+      let told = &part.text;
+      if told.role.is_none()
+        && told.family.is_none()
+        && told.size.is_none()
+        && told.weight.is_none()
+        && told.style.is_none()
+      {
+        return;
+      }
+      let text = told.resolve(theme);
+      if told.role.is_some() || told.family.is_some() {
+        mark.font_family = Some(text.font_family.clone());
+      }
+      if told.role.is_some() || told.size.is_some() {
+        mark.font_size_scale = Some(text.font_size / written);
+      }
+      if told.role.is_some() || told.weight.is_some() {
+        mark.weight = Some(text.weight);
+      }
+      if told.style.is_some() {
+        mark.style = told.style;
+      }
+    };
+    worded(&mut marks.code, &part);
+    for (mark, part) in [
+      (&mut marks.bold, RichTextEditorPart::Bold),
+      (&mut marks.italic, RichTextEditorPart::Italic),
+      (&mut marks.underline, RichTextEditorPart::Underline),
+      (&mut marks.strikethrough, RichTextEditorPart::Strikethrough),
+    ] {
+      worded(mark, &self.part(part).rest());
     }
     // A key and a tag: the type of the part's label, told against the document's, in the part's box.
     let boxed = |label: &PartStyle, fill: Option<TextHighlight>| {

@@ -143,6 +143,7 @@ impl LayoutEngine {
       block: false,
       fills: false,
       stretches: false,
+      whole: None,
     };
     TokenStyle {
       range,

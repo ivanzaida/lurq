@@ -307,3 +307,37 @@ fn a_block_kept_as_written_keeps_the_spaces_before_it() {
   let (_, ranges) = crate::markdown::parse_markdown_ranged("a\n\n    code", Default::default());
   assert_eq!(ranges[1].start, 3, "{ranges:?}");
 }
+
+#[test]
+fn a_fence_keeps_what_it_says_after_its_language() {
+  // Issue #309: no reader shows the words after the language, and an editor writes them back.
+  let source = "```rust title=\"x\"\nfn main() {}\n```";
+  let document = read(source);
+  assert!(document.objects.is_empty(), "the block is lines an editor edits");
+  assert_eq!(document.paragraphs, [ParagraphKind::code(Some("rust title=\"x\""))]);
+  assert_eq!(document.paragraphs[0].language(), Some("rust"));
+  assert_eq!(document.paragraphs[0].fence_info(), Some("title=\"x\""));
+  assert_eq!(document.to_markdown(), source);
+
+  // Two fences that say other things after one language are two blocks.
+  let source = "```rust a\none\n```\n\n```rust b\ntwo\n```";
+  assert_eq!(read(source).to_markdown(), source);
+
+  // In a quote and in an item too.
+  for source in ["> ```sh {1}\n> ls\n> ```", "- item\n\n  ```py linenos\n  x = 1\n  ```"] {
+    assert_eq!(read(source).to_markdown(), source);
+  }
+}
+
+#[test]
+fn a_definition_written_twice_keeps_its_second_copy() {
+  // Markdown reads the first definition of a label and passes the second: an editor keeps it as it is written.
+  let source = "[a]: http://one\n[a]: http://two";
+  assert_eq!(read(source).to_markdown(), source);
+
+  let source = "See [a].\n\n[a]: http://one\n[a]: http://two\n\nAfter.";
+  let written = read(source).to_markdown();
+  assert!(written.contains("[a]: http://two"), "{written:?}");
+  assert!(written.contains("http://one"), "{written:?}");
+  assert_eq!(RichText::from_markdown(&written).to_markdown(), written);
+}

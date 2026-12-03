@@ -9,6 +9,61 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-03
+
+### What the first app found of the two alike: issues #304 to #309
+
+- **Question.** Orchester moved its brief to the document and the editor that are alike (the entry under this
+  one) and filed six issues the same hour: a `<details>` block written with no blank line after its summary read
+  as an empty document (#304), a double press on a document opened by its press selected nothing (#305), a press
+  on a block of HTML put the caret at the document's end (#306), a link at a row's end broke otherwise read than
+  edited (#307), a mark of a sentence had no look of its own in one kind of document (#308), and a fence lost
+  the words after its language as it was written back (#309). Ivan sent the list with no word more: they are to
+  be fixed.
+- **Decision (Ivan, 2026-12-03).** Claude built a way for each and wrote it here as its own; Ivan: "what
+  decisions without me". Asked then, of the four that were choices:
+  - *What stands beside the tags of a `<details>` block in their block of HTML is read as Markdown* (#304), as
+    what stands between them after a blank line is: `<details>`, its summary, a list and `</details>` on lines
+    one after the other are a details block that holds a list. CommonMark and GitHub read that text as HTML,
+    with no mark in it; here it is the block a person meant, and an editor holds it and writes it back with the
+    blank lines every reader takes. Not the other way asked: the text as HTML, the block one thing an editor
+    does not take apart.
+  - *A document and an editor both keep a link on one row* (#307). The document stays as it was (the word
+    joiners in a link's words); the editor that is typed in learns it. Claude had built the other way, a link
+    with no runs breaking as any words in both, because the text typed in has no byte it does not say and so no
+    joiner: that is not taken. The layout is told instead (`TokenChip::whole`): the words of a link are one
+    word to what breaks the rows, and a span of their own, so a link wider than a row is broken at the same
+    glyphs typed in as read.
+  - *Each mark of a sentence has a part of the recipe* (#308), all four and not the struck one alone: `Bold`,
+    `Italic`, `Underline` and `Strikethrough` give its words a color and a type over the theme's mark, and
+    `InlineCode` its type too (it had a fill, a radius, a room and a color). Parts are styled by state, so a
+    mark's look in one kind of document is a rule of the recipe for that state, in the document and in the
+    editor alike. A link has none: its looks are the link's presentation.
+  - *A fence keeps what it says after its language, in the types* (#309): `MarkdownCodeBlockKind::Fenced` has
+    it beside the language (`info`), and a line of code keeps the whole of what its fence says
+    (`ParagraphKind::Code`'s `language`, whose first word `ParagraphKind::language` gives, and the rest
+    `ParagraphKind::fence_info`), so that the block stays lines an editor edits and is written back as it was
+    read. It breaks code that names the variant's fields. Not the other way asked: the types as they were, and
+    such a block one thing an editor does not take apart.
+- **How the rest is built** (no choice of what a person meets was in it).
+  - #304: a `<details>` nothing closes holds what follows it to the end of what it stands in, and a `<summary>`
+    or a `</details>` of no open block is HTML as it is written: no source reads as an empty document. A
+    reference to a footnote or to a link's definition in text beside the tags is not found, as that text is
+    read by itself.
+  - #305: a run of presses goes on over the text that took the place of the one pressed: a press on another
+    text at the same point, in time, counts on where the text pressed before is gone from the tree. Two texts
+    that both stand keep their own runs, as before.
+  - #306: a line of HTML shows the words it says, and a press is among them where they stand in the line; a
+    block kept as it was written, or a line whose words are not in it as they are shown (an entity), takes the
+    caret at its start.
+  - #309: the second definition of a label, which Markdown reads past, is kept as it is written, as a
+    definition no link uses is (#288).
+- **For an app that moves to it.** `MarkdownCodeBlockKind::Fenced` has a field more (`info`;
+  `MarkdownCodeBlockKind::fenced(language)` makes one with none), and `RichTextEditorPart` four variants more.
+  `ParagraphKind::Code { language }` matched by hand holds the whole of what the fence says: the language is
+  `ParagraphKind::language()`.
+- **State.** Built on `fix/issues-304-309`.
+
 ## 2026-12-02
 
 ### `Markdown` and `RichTextEditor` look the same and behave the same
