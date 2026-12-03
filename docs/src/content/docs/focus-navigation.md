@@ -5,7 +5,7 @@ description: Which elements take focus, how Tab moves between them, modal focus 
 
 # Focus And Keyboard Navigation
 
-One element has focus at a time. It receives keyboard events, shows its focused style, and is where Tab and Shift+Tab start. It is focused whatever moved focus there: a click, Tab, `ctx.focus(&element_ref)`, or `ElementHandle::focus()`. Whether it also shows a focus ring for keyboard users is a second state, [focus-visible](#focus-visible), like CSS `:focus-visible`.
+One element has focus at a time. It receives keyboard events, shows its focused style, and is where Tab and Shift+Tab start. It is focused whatever moved focus there: a click, Tab, `ctx.focus(&element_ref)`, `ctx.focus_visible(&element_ref)`, or `ElementHandle::focus()`. Whether it also shows a focus ring for keyboard users is a second state, [focus-visible](#focus-visible), like CSS `:focus-visible`.
 
 ## Focusable Elements
 
@@ -461,8 +461,12 @@ Focus-visible is the keyboard-only part of focus, like CSS `:focus-visible`: a b
 
 - **Keyboard**: Tab and Shift+Tab, and any key press other than a bare modifier (Shift, Control, Alt, Super/Command) made without Control, Alt or Super/Command held. Arrow keys, Space, Enter, Escape and letters count, so pressing a key on a clicked button shows its ring, as in a browser; a shortcut such as Ctrl+C or Cmd+C does not.
 - **Pointer**: any mouse button press in the window, including one that only closes a popup, a finger or a pen that lands, whether it taps, pans a list or pulls it to refresh, and `ElementHandle::click()`. It hides the ring of the element that keeps focus.
-- **Focus requests** (`ctx.focus(&element_ref)`, `ElementHandle::focus()`) inherit the last input's modality: a request made from a key handler shows the ring, one made from a click handler does not. Before any input the modality is pointer, so an app that focuses an element at startup shows no ring until the user touches the keyboard.
+- **Focus requests** (`ctx.focus(&element_ref)`, `ElementHandle::focus()`) inherit the last input's modality: a request made from a key handler shows the ring, one made from a click handler does not. Before any input the modality is pointer (the mouse's; a finger's on iOS and Android), so an app that focuses an element at startup shows no ring until the user touches the keyboard.
 - **Text inputs** are focus-visible whenever they have focus, clicked or not, as browsers treat text fields: the caret alone does not show which field takes the keys.
+- **A focus asked to be shown** (`ctx.focus_visible(&element_ref)`, `FocusHandle::focus_visible(&element_ref)`, `ElementHandle::focus_visible()`) is focus-visible whatever the last input was, a press of the mouse or a tap too, as the web's `element.focus({ focusVisible: true })`. It is for code that moves the focus for a person, who then has to see where the keys go: the next action of a step, the target of a shortcut a button stands for. Otherwise it is `focus`: the same request, the same scroll into view.
+- **A layer that takes the focus as it opens** (`Modal::takes_focus(true)`, `takes_focus(true)` on a `Popup` or an `Overlay`: a dialog, a popover, a menu, a sheet) shows the control it puts the focus on, opened from the keyboard or by a press of the mouse: a confirmation opened by a click shows which of its buttons Enter presses. One opened by a finger or a pen shows no ring until a key is pressed, as a phone has no Enter. The focus it gives back as it closes follows the last input again.
+
+A focus that is shown so is that one focus: it is shown until the focus goes elsewhere or a pointer is pressed, as the ring of the keyboard is, and what takes the focus after it by `ctx.focus` follows the last input.
 
 Synthetic input (`lurq::app::synthetic_input`, the MCP `lurq_interact` tool) goes through the same mouse and key entry points and follows the same rules. The rules are the same on Windows and macOS.
 

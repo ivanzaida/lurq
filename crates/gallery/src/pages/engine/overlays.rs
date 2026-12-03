@@ -812,7 +812,8 @@ impl Component for OverlaysPage {
         "takes_focus",
         "bool",
         "false",
-        "The focus goes into it as it opens and back as it closes.",
+        "The focus goes into it as it opens, shown with its ring unless a finger opened it, and back as it \
+         closes.",
       ),
       (
         "traps_tab",
@@ -848,7 +849,8 @@ impl Component for OverlaysPage {
         "Modal::takes_focus",
         "bool",
         "false",
-        "The focus goes to its first stop of Tab as it opens, and back as it closes. Tab stays in it.",
+        "The focus goes to its first stop of Tab as it opens, shown with its ring unless a finger opened it, and \
+         back as it closes. Tab stays in it.",
       ),
       (
         "Modal::on_dismiss",
