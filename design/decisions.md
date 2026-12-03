@@ -11,6 +11,34 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-03
 
+### A text input that takes the focus moves no scroll, unless it is set to (issue #313)
+
+- **Question.** A text input taller than the viewport of the scroll round it, with a title above it, is focused
+  by the app (`Ctx::focus`, `TextInputController::focus`) while the scroll is at the top: the page jumps by the
+  height of the title, the input's top to the viewport's top, though the caret and the place pressed were in
+  view. It is the rule of #272's neighbour ("one larger than the viewport that is partly out of it is brought
+  in by its edge that is in view"). The issue asked for the caret to be revealed and not the box. Claude asked
+  what an input that fits its viewport should then show.
+- **Decision (Ivan, 2026-12-03).** "No need to move the scroll at all: that is for phones. It should be in the
+  input's settings." Asked then of the two that were choices:
+  - *The setting has three values, and by default the on-screen keyboard is what moves the scroll.*
+    `RevealOnFocus::WithKeyboard` (the default): a focus moves nothing, and an input the on-screen keyboard
+    comes up over, or takes the focus under, is scrolled into view over it, as it was. `Always`: every focus
+    the app asks for scrolls the input into view, as every one did before. `Never`: neither does. Not the
+    other way asked: one flag, off everywhere, which a phone's app would set on each of its inputs.
+  - *Tab and Shift+Tab still show the input they come to*, whatever it is set to: a walk by the keys that
+    left the focus out of view would have a person type blind. Only a focus the app asks for is what no
+    longer scrolls. Not the other way asked: no focus of a text input scrolling, Tab's too.
+- **How the rest is built** (no choice of what a person meets was in it).
+  - It is a setting of the engine's `TextInput` (`reveal_on_focus`), and of `Input`, `Textarea` and
+    `RichTextEditor` over it. What is no text input is scrolled into view by a focus as before.
+  - Where the scroll does move, it shows the input's box by the rule it had (CSSOM View's "nearest", #272):
+    the caret is not what is revealed.
+- **For an app that moves to it.** One that relied on `Ctx::focus` or a controller's `focus` to bring a text
+  input into view on a desktop sets `reveal_on_focus(RevealOnFocus::Always)`, or asks for the scroll itself
+  (`Ctx::scroll_into_view`).
+- **State.** Built on `fix/issues-311-312`, with the two under it.
+
 ### What a round trip still lost after #310: issues #311 and #312
 
 - **Question.** Two more of the same day, of `RichText::from_markdown(..).to_markdown()`: a definition of a link
