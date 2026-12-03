@@ -2838,3 +2838,31 @@ fn typing_beside_two_kept_blocks_leaves_no_empty_paragraph_between_them() {
   // What is written reads back as the same words and blocks, and writes the same again.
   assert_eq!(RichText::from_markdown(&written).to_markdown(), written);
 }
+
+#[test]
+fn a_definition_kept_in_a_block_stays_in_it_as_the_block_is_edited() {
+  // Issue #311: a definition no link uses is an object of its own in the quote or the item it is written in.
+  for (source, typed) in [
+    (
+      "> text\n>\n> [r]: https://one.example",
+      "> text!\n>\n> [r]: https://one.example",
+    ),
+    (
+      "- item\n\n  [r]: https://one.example\n- two",
+      "- item!\n\n  [r]: https://one.example\n\n- two",
+    ),
+  ] {
+    let mut editor = Editor::new(RichText::from_markdown(source));
+    assert_eq!(editor.document().objects.len(), 1, "{source:?}");
+    editor.focus();
+    editor.select(4, 4);
+    editor.type_text("!");
+    let written = editor.document().to_markdown();
+    assert_eq!(written, typed);
+    assert_eq!(RichText::from_markdown(&written).to_markdown(), written);
+    // It is laid out with its block, edited and read.
+    let (mut edited, ..) = edited_in(source, 400.0);
+    let content = edited.bounds(CONTENT);
+    assert!(!row_bottoms(&mut edited, content).is_empty(), "{source:?}");
+  }
+}

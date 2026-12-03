@@ -188,3 +188,35 @@ fn every_way_a_details_block_is_written_is_kept_by_an_editor() {
     );
   }
 }
+
+#[test]
+fn a_details_block_with_no_summary_is_still_a_details_block_and_is_written_back_as_it_was() {
+  // Issue #312. A document shows it as a block that folds, under the word a summary would be; an editor keeps
+  // it as it is written, and writes no summary nobody wrote.
+  for (source, held) in [
+    ("<details>\n\ntext\n\n</details>", vec![paragraph("text")]),
+    ("<details>\n</details>", vec![]),
+  ] {
+    assert_eq!(parse_markdown(source).blocks, vec![details("Details", false, held)]);
+    assert_eq!(RichText::from_markdown(source).to_markdown(), source);
+  }
+  // One nothing closes holds what follows it, and is written back with no closing tag added.
+  let source = "<details>\n<summary>S</summary>\n\ntext";
+  assert_eq!(
+    parse_markdown(source).blocks,
+    vec![details("S", false, vec![paragraph("text")])]
+  );
+  assert_eq!(RichText::from_markdown(source).to_markdown(), source);
+}
+
+#[test]
+fn the_attributes_of_the_tags_are_written_back() {
+  // Issue #312: `open` alone was kept of them.
+  let source = "<details class=\"a\" open data-x=\"1\">\n<summary class=\"s\">S</summary>\n\ntext\n\n</details>";
+  assert_eq!(
+    parse_markdown(source).blocks,
+    vec![details("S", true, vec![paragraph("text")])]
+  );
+  assert_eq!(RichText::from_markdown(source).to_markdown(), source);
+  assert!(RichText::keeps(source));
+}

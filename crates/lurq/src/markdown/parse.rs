@@ -52,18 +52,77 @@ fn pulldown_options(read: MarkdownOptions) -> Options {
   options
 }
 
-/// `source` read as [`parse_markdown_with`] reads it with `read`, and where each of the document's blocks is
-/// written: the bytes of the source each of its [`MarkdownDocument::blocks`] was read from, one range for a block,
-/// in their order. A `<details>` element is the bytes from its opening tag to its closing one.
-pub(crate) fn parse_markdown_ranged(
-  source: &str,
-  read: MarkdownOptions,
-) -> (MarkdownDocument, Vec<std::ops::Range<usize>>) {
+/// A source read with where its blocks and its definitions of links are written: what writes a document back
+/// as it was read ([`RichText`](crate::components::RichText)) asks.
+pub(crate) struct Ranged {
+  pub(crate) document: MarkdownDocument,
+  /// The bytes of the source each of the document's [`MarkdownDocument::blocks`] was read from, one range for a
+  /// block, in their order, each from the start of its line. A `<details>` element is the bytes from its opening
+  /// tag to its closing one.
+  pub(crate) ranges: Vec<std::ops::Range<usize>>,
+  /// Where each of the document's blocks is written, and the blocks it holds.
+  pub(crate) places: Vec<Place>,
+  /// Every definition of a link (`[label]: destination`) in the source, in its order.
+  pub(crate) definitions: Vec<Definition>,
+}
+
+/// Where a block of a document is written.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Place {
+  /// The bytes of the source the block was read from.
+  pub(crate) range: std::ops::Range<usize>,
+  /// Whether the block holds blocks: a quote, a note, a `<details>` block, a footnote, a list and an item of one.
+  pub(crate) holds: bool,
+  /// Where each block it holds is written. A list holds its items, and an item its blocks.
+  pub(crate) held: Vec<Place>,
+  /// Whether the block is a `<details>` block written with more than is read of it: its tag says more than
+  /// `open`, its summary's tag says anything, it has no summary, or nothing closes it. Written from what is read
+  /// of it, it would not be the block it was.
+  pub(crate) more: bool,
+}
+
+impl Place {
+  /// The place of a block that holds the blocks at `held`.
+  fn holding(held: Vec<Place>) -> Self {
+    Self {
+      holds: true,
+      held,
+      ..Self::default()
+    }
+  }
+
+  /// Whether the block, or a block in it, is written with more than is read of it.
+  pub(crate) fn says_more(&self) -> bool {
+    self.more || self.held.iter().any(Self::says_more)
+  }
+
+  /// The place with each byte of it where `written` says the byte is written.
+  fn written(self, written: &impl Fn(usize) -> usize) -> Self {
+    Self {
+      range: written(self.range.start)..written(self.range.end),
+      held: self.held.into_iter().map(|held| held.written(written)).collect(),
+      ..self
+    }
+  }
+}
+
+/// A definition of a link in a source.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Definition {
+  /// The bytes of the source it is written in.
+  pub(crate) range: std::ops::Range<usize>,
+  /// Whether its label was defined before it: Markdown reads past it, and no link uses it.
+  pub(crate) again: bool,
+}
+
+/// `source` read as [`parse_markdown_with`] reads it with `read`, with where it is written ([`Ranged`]).
+pub(crate) fn parse_markdown_ranged(source: &str, read: MarkdownOptions) -> Ranged {
   let mut parser = MarkdownParser::new();
+  parser.finds_definitions = true;
   let document = parser.read(source, read);
   // A block starts at its line's start: the spaces before it are its own, as an indented block of code's are,
   // which the parser starts at its text.
-  let mut ranges = parser.ranges;
+  let mut ranges: Vec<_> = parser.places.iter().map(|place| place.range.clone()).collect();
   let mut before = 0;
   for range in &mut ranges {
     let line = source[..range.start].trim_end_matches([' ', '\t']).len();
@@ -72,7 +131,14 @@ pub(crate) fn parse_markdown_ranged(
     }
     before = range.end;
   }
-  (document, ranges)
+  let mut definitions = parser.definitions;
+  definitions.sort_by_key(|definition| definition.range.start);
+  Ranged {
+    document,
+    ranges,
+    places: parser.places,
+    definitions,
+  }
 }
 
 /// Where each line break (a hard break) of `source` is written, as [`parse_markdown_with`] reads it with `read`,
@@ -85,18 +151,55 @@ pub(crate) fn hard_breaks(source: &str, read: MarkdownOptions) -> Vec<(usize, bo
     .collect()
 }
 
-/// Where each definition of a link (`[label]: destination`) of `source` is written, as [`parse_markdown_with`]
-/// reads it with `read`.
-pub(crate) fn link_definition_ranges(source: &str, read: MarkdownOptions) -> Vec<std::ops::Range<usize>> {
-  let mut parser = Parser::new_ext(source, pulldown_options(read));
-  parser.by_ref().for_each(drop);
-  let mut ranges: Vec<_> = parser
-    .reference_definitions()
-    .iter()
-    .map(|(_, definition)| definition.span.clone())
-    .collect();
-  ranges.sort_by_key(|range| range.start);
-  ranges
+/// How many times a source is read again for the definitions of a label that is defined more than once: each
+/// reading finds the next of each label.
+const DEFINITION_PASSES: usize = 32;
+
+/// Every definition of a link in `source`. `first` are those pulldown-cmark gives, the first of each label; one
+/// that defines a label again it reads past and does not give, so the source is read again with those found so
+/// far blanked, until a reading finds none.
+fn definitions_of(source: &str, options: Options, first: Vec<std::ops::Range<usize>>) -> Vec<Definition> {
+  let mut found: Vec<Definition> = Vec::new();
+  let mut blanked = source.to_owned();
+  let mut new = first;
+  for pass in 0..DEFINITION_PASSES {
+    if new.is_empty() {
+      break;
+    }
+    for range in &new {
+      blank(&mut blanked, range);
+    }
+    found.extend(new.drain(..).map(|range| Definition { range, again: pass > 0 }));
+    let mut parser = Parser::new_ext(&blanked, options);
+    parser.by_ref().for_each(drop);
+    new = parser
+      .reference_definitions()
+      .iter()
+      .map(|(_, definition)| definition.span.clone())
+      .filter(|span| source.is_char_boundary(span.start) && source.is_char_boundary(span.end))
+      .collect();
+  }
+  found
+}
+
+/// Puts spaces in place of `range` of `text`, byte for byte, so that what is written there is read as nothing and
+/// every other byte stays where it is. A line end is kept, and after it what the blocks the range stands in
+/// start their lines with (a quote's `>`, the room of an item), so that the lines after it stay in their blocks.
+fn blank(text: &mut String, range: &std::ops::Range<usize>) {
+  let mut blanked = String::with_capacity(range.len());
+  let mut line_start = false;
+  for character in text[range.clone()].chars() {
+    if character == '\n' {
+      blanked.push('\n');
+      line_start = true;
+    } else if line_start && matches!(character, ' ' | '\t' | '>') {
+      blanked.push(character);
+    } else {
+      line_start = false;
+      blanked.extend(std::iter::repeat_n(' ', character.len_utf8()));
+    }
+  }
+  text.replace_range(range.clone(), &blanked);
 }
 
 struct MarkdownParser {
@@ -109,13 +212,20 @@ struct MarkdownParser {
   event_start: usize,
   /// Where the event being read ends in the source.
   event_end: usize,
-  /// Where each block of the document is written.
-  ranges: Vec<std::ops::Range<usize>>,
+  /// Where each block of the document is written, once it is read.
+  places: Vec<Place>,
+  /// Whether the definitions of links are found too: what writes the document back asks.
+  finds_definitions: bool,
+  /// The definitions of links of the source, where they are found.
+  definitions: Vec<Definition>,
 }
 
+/// What is being read. A frame that holds blocks has where each of them is written beside them (`places`), one
+/// for a block; a list has where each of its items is.
 enum Frame {
   Document {
     blocks: Vec<MarkdownBlock>,
+    places: Vec<Place>,
   },
   Paragraph {
     inlines: Vec<MarkdownInline>,
@@ -126,16 +236,23 @@ enum Frame {
   },
   BlockQuote {
     blocks: Vec<MarkdownBlock>,
+    places: Vec<Place>,
   },
   Admonition {
     kind: MarkdownAdmonitionKind,
     blocks: Vec<MarkdownBlock>,
+    places: Vec<Place>,
   },
   /// A `<details>` element, open from its HTML block to the one that closes it.
   Details {
     summary: Option<String>,
     open: bool,
     blocks: Vec<MarkdownBlock>,
+    places: Vec<Place>,
+    /// Where its opening tag is written.
+    start: usize,
+    /// Whether its tags say more than is read of them: see [`Place::more`].
+    more: bool,
   },
   /// A `<kbd>` element, from its opening tag to its closing one: its words.
   Kbd {
@@ -148,11 +265,13 @@ enum Frame {
   FootnoteDefinition {
     label: String,
     blocks: Vec<MarkdownBlock>,
+    places: Vec<Place>,
   },
   List {
     ordered: bool,
     start: Option<u64>,
     items: Vec<MarkdownListItem>,
+    places: Vec<Place>,
   },
   Table {
     alignments: Vec<MarkdownTableAlignment>,
@@ -170,6 +289,7 @@ enum Frame {
   },
   Item {
     blocks: Vec<MarkdownBlock>,
+    places: Vec<Place>,
   },
   CodeBlock {
     kind: MarkdownCodeBlockKind,
@@ -211,12 +331,17 @@ enum Frame {
 impl MarkdownParser {
   fn new() -> Self {
     Self {
-      frames: vec![Frame::Document { blocks: Vec::new() }],
+      frames: vec![Frame::Document {
+        blocks: Vec::new(),
+        places: Vec::new(),
+      }],
       options: MarkdownOptions::new(),
       top_start: None,
       event_start: 0,
       event_end: 0,
-      ranges: Vec::new(),
+      places: Vec::new(),
+      finds_definitions: false,
+      definitions: Vec::new(),
     }
   }
 
@@ -226,7 +351,8 @@ impl MarkdownParser {
 
   fn read(&mut self, source: &str, read: MarkdownOptions) -> MarkdownDocument {
     self.options = read;
-    for (event, range) in Parser::new_ext(source, pulldown_options(read)).into_offset_iter() {
+    let mut events = Parser::new_ext(source, pulldown_options(read)).into_offset_iter();
+    for (event, range) in events.by_ref() {
       // An event read at the document's level starts a block of it.
       if self.frames.len() == 1 && self.top_start.is_none() {
         self.top_start = Some(range.start);
@@ -242,9 +368,22 @@ impl MarkdownParser {
     while self.frames.len() > 1 {
       self.end_open_frame();
     }
+    if self.finds_definitions {
+      let first = events
+        .reference_definitions()
+        .iter()
+        .map(|(_, definition)| definition.span.clone())
+        .collect();
+      self
+        .definitions
+        .extend(definitions_of(source, pulldown_options(read), first));
+    }
 
     match self.frames.pop() {
-      Some(Frame::Document { blocks }) => MarkdownDocument::new(blocks),
+      Some(Frame::Document { blocks, places }) => {
+        self.places = places;
+        MarkdownDocument::new(blocks)
+      }
       _ => MarkdownDocument::default(),
     }
   }
@@ -276,11 +415,16 @@ impl MarkdownParser {
       Tag::BlockQuote(Some(kind)) => self.frames.push(Frame::Admonition {
         kind: admonition_kind(kind),
         blocks: Vec::new(),
+        places: Vec::new(),
       }),
-      Tag::BlockQuote(None) => self.frames.push(Frame::BlockQuote { blocks: Vec::new() }),
+      Tag::BlockQuote(None) => self.frames.push(Frame::BlockQuote {
+        blocks: Vec::new(),
+        places: Vec::new(),
+      }),
       Tag::FootnoteDefinition(label) => self.frames.push(Frame::FootnoteDefinition {
         label: label.to_string(),
         blocks: Vec::new(),
+        places: Vec::new(),
       }),
       Tag::CodeBlock(kind) => self.frames.push(Frame::CodeBlock {
         kind: code_block_kind(kind),
@@ -304,8 +448,12 @@ impl MarkdownParser {
         ordered: start.is_some(),
         start,
         items: Vec::new(),
+        places: Vec::new(),
       }),
-      Tag::Item => self.frames.push(Frame::Item { blocks: Vec::new() }),
+      Tag::Item => self.frames.push(Frame::Item {
+        blocks: Vec::new(),
+        places: Vec::new(),
+      }),
       Tag::Emphasis => self.frames.push(Frame::Emphasis { inlines: Vec::new() }),
       Tag::Strong => self.frames.push(Frame::Strong { inlines: Vec::new() }),
       Tag::Strikethrough => self.frames.push(Frame::Strikethrough { inlines: Vec::new() }),
@@ -393,8 +541,12 @@ impl MarkdownParser {
   fn close_blockquote(&mut self) {
     self.end_open_details();
     match self.frames.pop() {
-      Some(Frame::BlockQuote { blocks }) => self.push_block(MarkdownBlock::BlockQuote(blocks)),
-      Some(Frame::Admonition { kind, blocks }) => self.push_block(MarkdownBlock::Admonition { kind, blocks }),
+      Some(Frame::BlockQuote { blocks, places }) => {
+        self.push_placed(MarkdownBlock::BlockQuote(blocks), None, Place::holding(places))
+      }
+      Some(Frame::Admonition { kind, blocks, places }) => {
+        self.push_placed(MarkdownBlock::Admonition { kind, blocks }, None, Place::holding(places))
+      }
       Some(other) => self.frames.push(other),
       None => {}
     }
@@ -402,8 +554,12 @@ impl MarkdownParser {
 
   fn close_footnote_definition(&mut self) {
     self.end_open_details();
-    if let Some(Frame::FootnoteDefinition { label, blocks }) = self.frames.pop() {
-      self.push_block(MarkdownBlock::FootnoteDefinition { label, blocks });
+    if let Some(Frame::FootnoteDefinition { label, blocks, places }) = self.frames.pop() {
+      self.push_placed(
+        MarkdownBlock::FootnoteDefinition { label, blocks },
+        None,
+        Place::holding(places),
+      );
     }
   }
 
@@ -443,7 +599,7 @@ impl MarkdownParser {
       let inside = matches!(self.frames.last(), Some(Frame::Details { .. }));
       let unnamed = matches!(self.frames.last(), Some(Frame::Details { summary: None, .. }));
       if let Some(after) = strip_tag(trimmed, "details") {
-        let (open, after) = details_open(after);
+        let (open, plain, after) = details_open(after);
         if self.frames.len() == 1 {
           self.top_start = Some(written(start));
         }
@@ -451,20 +607,31 @@ impl MarkdownParser {
           summary: None,
           open,
           blocks: Vec::new(),
+          places: Vec::new(),
+          start: written(start).min(whole_end),
+          more: !plain,
         });
         at = text.len() - after.len();
         tagged = true;
         continue;
       }
       if unnamed && let Some(after) = strip_tag(trimmed, "summary") {
-        // Past the tag's own attributes and its `>`.
-        let after = after.find('>').map_or("", |end| &after[end + 1..]);
-        let (summary, after) = match after.to_ascii_lowercase().find("</summary>") {
-          Some(end) => (&after[..end], &after[end + "</summary>".len()..]),
+        // Past the tag's own attributes and its `>`. A tag that says anything, or a summary nothing closes, is
+        // more than is read of it.
+        let (said, after) = match after.find('>') {
+          Some(end) => (after[..end].trim(), &after[end + 1..]),
           None => (after, ""),
         };
-        if let Some(Frame::Details { summary: named, .. }) = self.frames.last_mut() {
+        let (summary, closed, after) = match after.to_ascii_lowercase().find("</summary>") {
+          Some(end) => (&after[..end], true, &after[end + "</summary>".len()..]),
+          None => (after, false, ""),
+        };
+        if let Some(Frame::Details {
+          summary: named, more, ..
+        }) = self.frames.last_mut()
+        {
           *named = Some(markdown_html_text(summary).trim().to_owned());
+          *more |= !said.is_empty() || !closed;
         }
         at = text.len() - after.len();
         tagged = true;
@@ -473,7 +640,7 @@ impl MarkdownParser {
       if inside && let Some(after) = strip_closing_tag(trimmed, "details") {
         at = text.len() - after.len();
         self.event_end = written(at).min(whole_end);
-        self.end_open_frame();
+        self.close_details(true);
         self.event_end = whole_end;
         tagged = true;
         continue;
@@ -495,15 +662,21 @@ impl MarkdownParser {
   /// what is open. `written` is where a byte of it is written in the source.
   fn read_beside(&mut self, text: &str, written: impl Fn(usize) -> usize) {
     let mut inner = Self::new();
+    inner.finds_definitions = self.finds_definitions;
     let document = inner.read(text, self.options);
-    for (index, block) in document.blocks.into_iter().enumerate() {
-      if self.frames.len() == 1
-        && let Some(range) = inner.ranges.get(index)
-      {
-        self.top_start = Some(written(range.start));
-        self.event_end = written(range.end);
+    self
+      .definitions
+      .extend(inner.definitions.drain(..).map(|definition| Definition {
+        range: written(definition.range.start)..written(definition.range.end),
+        again: definition.again,
+      }));
+    for (block, place) in document.blocks.into_iter().zip(inner.places) {
+      let place = place.written(&written);
+      if self.frames.len() == 1 {
+        self.top_start = Some(place.range.start);
       }
-      self.push_block(block);
+      self.event_end = place.range.end;
+      self.push_placed(block, Some(place.range.start), place);
     }
   }
 
@@ -511,24 +684,59 @@ impl MarkdownParser {
   fn end_open_frame(&mut self) {
     match self.frames.last() {
       Some(Frame::Paragraph { .. }) => self.close_paragraph(),
-      Some(Frame::Details { .. }) => {
-        if let Some(Frame::Details { summary, open, blocks }) = self.frames.pop() {
-          self.push_block(MarkdownBlock::Details {
-            summary: summary.unwrap_or_else(|| "Details".to_owned()),
-            open,
-            blocks,
-          });
-        }
-      }
+      Some(Frame::Details { .. }) => self.close_details(false),
       _ => {
         self.frames.pop();
       }
     }
   }
 
+  /// Ends the `<details>` block on top. `closed` is whether its closing tag does: one that nothing closes, or
+  /// that has no summary, is more than is read of it, and is shown under the word a summary would be.
+  fn close_details(&mut self, closed: bool) {
+    if let Some(Frame::Details {
+      summary,
+      open,
+      blocks,
+      places,
+      start,
+      more,
+    }) = self.frames.pop()
+    {
+      let more = more || !closed || summary.is_none();
+      self.push_placed(
+        MarkdownBlock::Details {
+          summary: summary.unwrap_or_else(|| "Details".to_owned()),
+          open,
+          blocks,
+        },
+        Some(start),
+        Place {
+          more,
+          ..Place::holding(places)
+        },
+      );
+    }
+  }
+
   fn close_list(&mut self) {
-    if let Some(Frame::List { ordered, start, items }) = self.frames.pop() {
-      self.push_block(MarkdownBlock::List { ordered, start, items });
+    if let Some(Frame::List {
+      ordered,
+      start,
+      items,
+      places,
+    }) = self.frames.pop()
+    {
+      // A list ends where its last item does: the range pulldown-cmark gives it runs over the definitions of
+      // links written after it, which are no part of it.
+      if let Some(last) = places.last() {
+        self.event_end = self.event_end.min(last.range.end.max(self.event_start));
+      }
+      self.push_placed(
+        MarkdownBlock::List { ordered, start, items },
+        None,
+        Place::holding(places),
+      );
     }
   }
 
@@ -573,10 +781,19 @@ impl MarkdownParser {
 
   fn close_item(&mut self) {
     self.end_open_details();
-    if let Some(Frame::Item { blocks }) = self.frames.pop()
-      && let Some(Frame::List { items, .. }) = self.frames.last_mut()
+    let range = self.event_start.min(self.event_end)..self.event_end;
+    if let Some(Frame::Item { blocks, places }) = self.frames.pop()
+      && let Some(Frame::List {
+        items,
+        places: of_items,
+        ..
+      }) = self.frames.last_mut()
     {
       items.push(MarkdownListItem::new(blocks));
+      of_items.push(Place {
+        range,
+        ..Place::holding(places)
+      });
     }
   }
 
@@ -701,27 +918,41 @@ impl MarkdownParser {
   }
 
   fn push_block(&mut self, block: MarkdownBlock) {
-    if let Some(Frame::Document { .. }) = self.frames.last() {
-      // A second block of one event starts where the first ended.
-      let start = self
-        .top_start
-        .take()
-        .unwrap_or_else(|| self.ranges.last().map_or(0, |range| range.end))
-        .min(self.event_end);
-      self.ranges.push(start..self.event_end);
-    }
+    self.push_placed(block, None, Place::default());
+  }
+
+  /// Puts `block` into what is open, with where it is written: `place` says what it holds, and its range is set
+  /// here, to the event being read, from `start` where the block starts elsewhere than the event does.
+  fn push_placed(&mut self, block: MarkdownBlock, start: Option<usize>, mut place: Place) {
+    place.range = match self.frames.last() {
+      // A block of the document starts where the first event of it did; a second block of one event starts
+      // where the first ended.
+      Some(Frame::Document { places, .. }) => {
+        let start = self
+          .top_start
+          .take()
+          .unwrap_or_else(|| places.last().map_or(0, |place| place.range.end))
+          .min(self.event_end);
+        start..self.event_end
+      }
+      _ => start.unwrap_or(self.event_start).min(self.event_end)..self.event_end,
+    };
     match self.frames.last_mut() {
-      Some(Frame::Document { blocks })
-      | Some(Frame::BlockQuote { blocks })
-      | Some(Frame::Admonition { blocks, .. })
-      | Some(Frame::Details { blocks, .. })
-      | Some(Frame::FootnoteDefinition { blocks, .. })
-      | Some(Frame::Item { blocks }) => blocks.push(block),
+      Some(Frame::Document { blocks, places })
+      | Some(Frame::BlockQuote { blocks, places })
+      | Some(Frame::Admonition { blocks, places, .. })
+      | Some(Frame::Details { blocks, places, .. })
+      | Some(Frame::FootnoteDefinition { blocks, places, .. })
+      | Some(Frame::Item { blocks, places }) => {
+        blocks.push(block);
+        places.push(place);
+      }
       _ => {}
     }
   }
 
   fn push_inline(&mut self, inline: MarkdownInline) {
+    let range = self.event_start.min(self.event_end)..self.event_end;
     match self.frames.last_mut() {
       Some(Frame::Paragraph { inlines })
       | Some(Frame::Heading { inlines, .. })
@@ -732,11 +963,13 @@ impl MarkdownParser {
       | Some(Frame::Link { inlines, .. })
       | Some(Frame::WikiLink { inlines, .. })
       | Some(Frame::Image { inlines, .. }) => inlines.push(inline),
-      Some(Frame::Item { blocks })
-      | Some(Frame::BlockQuote { blocks })
-      | Some(Frame::Admonition { blocks, .. })
-      | Some(Frame::Details { blocks, .. })
-      | Some(Frame::FootnoteDefinition { blocks, .. }) => push_implicit_paragraph_inline(blocks, inline),
+      Some(Frame::Item { blocks, places })
+      | Some(Frame::BlockQuote { blocks, places })
+      | Some(Frame::Admonition { blocks, places, .. })
+      | Some(Frame::Details { blocks, places, .. })
+      | Some(Frame::FootnoteDefinition { blocks, places, .. }) => {
+        push_implicit_paragraph_inline(blocks, places, inline, range)
+      }
       // A key in a key, or anything in a tag: its words go into the key's or the tag's.
       Some(Frame::Kbd { text }) | Some(Frame::Tag { text }) => {
         if let MarkdownInline::Text(words) = inline {
@@ -748,11 +981,25 @@ impl MarkdownParser {
   }
 }
 
-fn push_implicit_paragraph_inline(blocks: &mut Vec<MarkdownBlock>, inline: MarkdownInline) {
+/// Puts `inline`, read at `range` of the source with no paragraph round it (the text of an item of a tight
+/// list), into the paragraph `blocks` end with, or into a new one.
+fn push_implicit_paragraph_inline(
+  blocks: &mut Vec<MarkdownBlock>,
+  places: &mut Vec<Place>,
+  inline: MarkdownInline,
+  range: std::ops::Range<usize>,
+) {
   if let Some(MarkdownBlock::Paragraph(inlines)) = blocks.last_mut() {
     inlines.push(inline);
+    if let Some(place) = places.last_mut() {
+      place.range.end = place.range.end.max(range.end);
+    }
   } else {
     blocks.push(MarkdownBlock::Paragraph(vec![inline]));
+    places.push(Place {
+      range,
+      ..Place::default()
+    });
   }
 }
 
@@ -787,17 +1034,19 @@ fn next_details_tag(text: &str) -> Option<usize> {
   })
 }
 
-/// Whether a `<details` tag says `open`, and what follows the tag.
-fn details_open(after_name: &str) -> (bool, &str) {
+/// Whether a `<details` tag says `open`, whether it says nothing more than that (`<details>`, `<details open>`),
+/// and what follows the tag.
+fn details_open(after_name: &str) -> (bool, bool, &str) {
   match after_name.find('>') {
     Some(end) => {
-      let attributes = &after_name[..end];
+      let attributes = after_name[..end].trim();
       let open = attributes
         .split_whitespace()
         .any(|attribute| attribute.eq_ignore_ascii_case("open") || attribute.to_ascii_lowercase().starts_with("open="));
-      (open, &after_name[end + 1..])
+      let plain = attributes.is_empty() || attributes.eq_ignore_ascii_case("open");
+      (open, plain, &after_name[end + 1..])
     }
-    None => (false, ""),
+    None => (false, false, ""),
   }
 }
 
