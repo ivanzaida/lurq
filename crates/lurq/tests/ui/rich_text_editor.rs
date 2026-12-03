@@ -2838,3 +2838,87 @@ fn typing_beside_two_kept_blocks_leaves_no_empty_paragraph_between_them() {
   // What is written reads back as the same words and blocks, and writes the same again.
   assert_eq!(RichText::from_markdown(&written).to_markdown(), written);
 }
+
+#[test]
+fn a_definition_kept_in_a_block_stays_in_it_as_the_block_is_edited() {
+  // Issue #311: a definition no link uses is an object of its own in the quote or the item it is written in.
+  for (source, typed) in [
+    (
+      "> text\n>\n> [r]: https://one.example",
+      "> text!\n>\n> [r]: https://one.example",
+    ),
+    (
+      "- item\n\n  [r]: https://one.example\n- two",
+      "- item!\n\n  [r]: https://one.example\n\n- two",
+    ),
+  ] {
+    let mut editor = Editor::new(RichText::from_markdown(source));
+    assert_eq!(editor.document().objects.len(), 1, "{source:?}");
+    editor.focus();
+    editor.select(4, 4);
+    editor.type_text("!");
+    let written = editor.document().to_markdown();
+    assert_eq!(written, typed);
+    assert_eq!(RichText::from_markdown(&written).to_markdown(), written);
+    // It is laid out with its block, edited and read.
+    let (mut edited, ..) = edited_in(source, 400.0);
+    let content = edited.bounds(CONTENT);
+    assert!(!row_bottoms(&mut edited, content).is_empty(), "{source:?}");
+  }
+}
+
+#[test]
+fn an_editor_taller_than_its_page_that_takes_the_focus_leaves_the_page_where_it_is() {
+  use lurq::{
+    components::{Rect, RevealOnFocus, ScrollVertical},
+    layout::layout_kind::ScrollState,
+    node::dimension::Dimension,
+  };
+  // Issue #313: a title, and under it an editor far taller than the page, its start in view. The focus the app
+  // gives it scrolled the page by the height of the title, under the lines a person was reading.
+  let page = |reveal: Option<RevealOnFocus>| {
+    let value = Signal::new(RichText::from_markdown(
+      &"A line of text.
+
+"
+      .repeat(150),
+    ));
+    let editor = RichTextController::new();
+    let focus_now = Signal::new(false);
+    let scroll = ScrollState::new();
+    let (held, handle, asked, state) = (value.clone(), editor.clone(), focus_now.clone(), scroll.clone());
+    let mut stage = Stage::first_frame_in(App::new(), 640.0, 600.0, move |ctx| {
+      if asked.get() {
+        handle.input().focus(ctx);
+      }
+      let mut edited = RichTextEditor::new(held.clone())
+        .id(ID)
+        .controller(&handle)
+        .rows(1, 10_000)
+        .full_width(true);
+      if let Some(reveal) = reveal {
+        edited = edited.reveal_on_focus(reveal);
+      }
+      ScrollVertical::new(Column::new().child(Rect::new(640.0, 160.0)).child(edited.mount(ctx)))
+        .with_scroll_state(state.clone())
+        .width(Dimension::Px(640.0))
+        .height(Dimension::Px(600.0))
+        .into()
+    });
+    stage.pass();
+    let (_, _, _, height) = stage.bounds(ID);
+    assert!(height > 2000.0, "the editor is far taller than the page: {height}");
+    // The caret in a line that is in view, then the focus, as the app gives it.
+    assert!(editor.select(20, 20));
+    stage.pass();
+    focus_now.set(true);
+    stage.pass();
+    stage.pass();
+    assert!(editor.input().element_ref().focused(), "the editor has the focus");
+    scroll.scroll_y()
+  };
+  assert!(close(page(None), 0.0), "the page stays where it is read");
+  // Set to be revealed, it comes in by its edge in view, as any element taller than its view does.
+  let moved = page(Some(RevealOnFocus::Always));
+  assert!(moved > 100.0, "the title is out of view: {moved}");
+}

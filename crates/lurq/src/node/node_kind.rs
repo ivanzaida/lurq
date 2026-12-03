@@ -87,6 +87,24 @@ pub enum ContentKind {
   Url,
 }
 
+/// When a text input that takes the focus is scrolled into view by the scroll containers round it.
+///
+/// A focus the app asks for ([`Ctx::focus`](crate::app::ctx::Ctx::focus), a controller's `focus`,
+/// [`ElementHandle::focus`](crate::app::ElementHandle::focus)) moves no scroll by itself: an input on a page is
+/// read where the page stands, and one taller than the page would jump to its edge. On a phone the keyboard that
+/// comes up may cover the input, and there it is brought over it. Tab and Shift+Tab show the input they come to
+/// whatever this says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RevealOnFocus {
+  /// Where the on-screen keyboard is up, or comes up over the input: never on a platform that has none.
+  #[default]
+  WithKeyboard,
+  /// Every time the app gives it the focus, and with the keyboard too.
+  Always,
+  /// Neither by a focus nor by the keyboard: the app scrolls to it itself, where it wants to.
+  Never,
+}
+
 /// What the on-screen keyboard's Return key says, on a platform that labels it. The key sends Enter whatever
 /// it says.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

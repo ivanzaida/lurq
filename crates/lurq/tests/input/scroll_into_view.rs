@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use lurq::{
   app::{App, Tree, component::Component, ctx::Ctx, events::MouseButton},
-  components::{Button, Column, Rect, Row, ScrollHorizontal, ScrollVertical},
+  components::{Button, Column, Rect, RevealOnFocus, Row, ScrollHorizontal, ScrollVertical, TextInput},
   core::{ElementRect, ElementRef, Signal},
   node::Element,
 };
@@ -446,4 +446,157 @@ fn an_element_taller_than_the_view_partly_in_it_is_brought_in_by_its_edge_in_vie
   // Its end in the view (at 280, [280..380], the element ending at 340): its end to the view's end.
   let top = tall_top_after_focus(280.0);
   assert!((top + 300.0 - VIEW).abs() < 0.5, "its end at the view's end: top {top}");
+}
+
+/// A page 600 high that scrolls: a title of 160, a text input 3000 high (`tall`), a small one under it (`small`,
+/// at 3160) and 600 more under that. `adjust` sets each input.
+fn page_of_inputs(adjust: impl Fn(TextInput) -> TextInput) -> Tree {
+  let input = |id: &str, height: f32| {
+    adjust(
+      TextInput::new(Signal::new("words".to_owned()))
+        .multiline()
+        .id(id)
+        .size(300.0, height),
+    )
+  };
+  headless(
+    ScrollVertical::new(
+      Column::new()
+        .child(Rect::new(300.0, 160.0).id("title"))
+        .child(input("tall", 3000.0))
+        .child(input("small", 40.0))
+        .child(Rect::new(300.0, 600.0)),
+    )
+    .height(600.0),
+  )
+}
+
+/// Where the title's top is after `id` is given the focus as an app gives it.
+fn title_top_after_focus(tree: &mut Tree, id: &str) -> f32 {
+  tree.get_element_by_id_mut(id).expect("the input").focus();
+  tree.pass_headless(&mut App::new());
+  tree.pass_headless(&mut App::new());
+  let focused = tree
+    .focused_element()
+    .and_then(|element| element.id().map(str::to_owned));
+  assert_eq!(focused.as_deref(), Some(id));
+  bounds(tree, "title").y
+}
+
+#[test]
+fn a_text_input_that_takes_the_focus_moves_no_scroll() {
+  // Issue #313: an input taller than its page, its start in view, was scrolled to the page's top as it took the
+  // focus, and every line a person was reading moved up by the height of the title.
+  let mut tree = page_of_inputs(|input| input);
+  assert_eq!(title_top_after_focus(&mut tree, "tall"), 0.0);
+  // One that fits the page and is out of view stays there too: where there is no on-screen keyboard, the app
+  // scrolls to it where it wants it shown.
+  assert_eq!(title_top_after_focus(&mut tree, "small"), 0.0);
+}
+
+#[test]
+fn a_text_input_set_to_be_revealed_is_scrolled_into_view_as_it_takes_the_focus() {
+  let mut tree = page_of_inputs(|input| input.reveal_on_focus(RevealOnFocus::Always));
+  // Its box, by the rule of any element: one taller than the view comes in by its edge that is in view.
+  assert!((title_top_after_focus(&mut tree, "tall") - -160.0).abs() < 0.5);
+  // The small one, at 3160, ends at the view's end.
+  let top = title_top_after_focus(&mut tree, "small");
+  assert!((top - -2600.0).abs() < 0.5, "the title at {top}");
+  assert_within(bounds(&mut tree, "small"), 0.0, 600.0, "the small input");
+}
+
+#[test]
+fn the_on_screen_keyboard_brings_a_focused_text_input_over_it() {
+  let keyboard = lurq::app::window::SafeAreaInsets {
+    bottom: 300.0,
+    keyboard: 266.0,
+    ..Default::default()
+  };
+  // The keyboard comes up after the focus: the input rises over its top, at 300.
+  let mut tree = page_of_inputs(|input| input);
+  title_top_after_focus(&mut tree, "small");
+  tree.window().set_safe_area(keyboard);
+  tree.reveal_focused_input();
+  tree.pass_headless(&mut App::new());
+  assert_within(bounds(&mut tree, "small"), 0.0, 300.0, "over the keyboard");
+
+  // With the keyboard up already, the focus brings it there.
+  let mut tree = page_of_inputs(|input| input);
+  tree.window().set_safe_area(keyboard);
+  title_top_after_focus(&mut tree, "small");
+  assert_within(bounds(&mut tree, "small"), 0.0, 300.0, "under a keyboard that is up");
+
+  // One set never to be revealed stays where it is, whatever comes up.
+  let mut tree = page_of_inputs(|input| input.reveal_on_focus(RevealOnFocus::Never));
+  tree.window().set_safe_area(keyboard);
+  assert_eq!(title_top_after_focus(&mut tree, "small"), 0.0);
+  tree.reveal_focused_input();
+  tree.pass_headless(&mut App::new());
+  assert_eq!(bounds(&mut tree, "title").y, 0.0);
+}
+
+#[test]
+fn tab_shows_the_text_input_it_comes_to_whatever_it_is_set_to() {
+  let mut tree = headless(
+    ScrollVertical::new(
+      // The field is half in view: [580..620] of a view 600 high.
+      Column::new().child(Rect::new(300.0, 580.0).id("title")).child(
+        TextInput::new(Signal::new("words".to_owned()))
+          .id("field")
+          .tab_index(0)
+          .size(300.0, 40.0)
+          .reveal_on_focus(RevealOnFocus::Never),
+      ),
+    )
+    .height(600.0),
+  );
+  tree.key_down("Tab".to_owned(), "Tab".to_owned(), false, false, false);
+  tree.pass_headless(&mut App::new());
+  let focused = tree
+    .focused_element()
+    .and_then(|element| element.id().map(str::to_owned));
+  assert_eq!(focused.as_deref(), Some("field"));
+  assert_within(bounds(&mut tree, "field"), 0.0, 600.0, "the field Tab came to");
+}
+
+#[test]
+fn ctx_focus_moves_no_scroll_for_a_text_input() {
+  struct Page;
+  impl Component for Page {
+    type Props = RequestProps;
+
+    fn create(_ctx: &mut Ctx) -> Self {
+      Self
+    }
+
+    fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+      let state = ctx.props::<Self::Props>().0.clone();
+      if matches!(state.request.get(), Request::Focus) {
+        ctx.focus(&state.target);
+      }
+      ScrollVertical::new(
+        Column::new().child(Rect::new(300.0, 160.0).id("title")).child(
+          TextInput::new(Signal::new("words".to_owned()))
+            .multiline()
+            .id("tall")
+            .size(300.0, 3000.0)
+            .ref_element(state.target.clone()),
+        ),
+      )
+      .height(600.0)
+    }
+  }
+  let state = Arc::new(RequestState {
+    target: ElementRef::new(),
+    request: Signal::new(Request::None),
+  });
+  let mut app = App::new();
+  let mut tree = Tree::new();
+  tree.mount_root::<Page>(&mut app, RequestProps(state.clone()));
+  tree.pass_headless(&mut app);
+  state.request.set(Request::Focus);
+  tree.pass_headless(&mut app);
+  tree.pass_headless(&mut app);
+  assert!(state.target.focused());
+  assert_eq!(bounds(&mut tree, "title").y, 0.0);
 }

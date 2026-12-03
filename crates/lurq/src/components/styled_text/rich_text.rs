@@ -10,8 +10,8 @@ use super::{
 use crate::{
   app::component::{DevtoolsFormatter, DevtoolsInspectable},
   markdown::{
-    MarkdownBlock, MarkdownCodeBlockKind, MarkdownHeadingLevel, MarkdownInline, MarkdownListItem, MarkdownOptions,
-    MarkdownTableAlignment, MarkdownTableRow, hard_breaks, link_definition_ranges, parse_markdown_ranged,
+    Definition, MarkdownBlock, MarkdownCodeBlockKind, MarkdownHeadingLevel, MarkdownInline, MarkdownListItem,
+    MarkdownOptions, MarkdownTableAlignment, MarkdownTableRow, Place, Ranged, hard_breaks, parse_markdown_ranged,
     parse_markdown_with,
   },
 };
@@ -161,8 +161,12 @@ impl RichText {
   /// ([`InlineObjectKind::Markdown`]) that the editor draws as a document
   /// does and does not take apart: two quotes one after the other, which
   /// would be written as one, a heading that is the first thing in an item,
-  /// the definition of a link no link uses. What the document says is read
-  /// back from what it writes ([`Self::keeps`]).
+  /// a `<details>` block whose tags say more than `open` or that has no
+  /// summary. The definition of a link that no link uses, or that defines
+  /// its label again, is kept so too, by itself, where it stands: in the
+  /// quote, the item, the `<details>` block or the footnote it is written
+  /// in. What the document says is read back from what it writes
+  /// ([`Self::keeps`]).
   pub fn from_markdown(source: &str) -> Self {
     Self::read(source, None)
   }
@@ -206,13 +210,20 @@ impl RichText {
 
   fn read(source: &str, wiki_title: Option<TitleOf<'_>>) -> Self {
     let options = MarkdownOptions::new().wiki_links(wiki_title.is_some());
-    let (document, ranges) = parse_markdown_ranged(source, options);
+    let Ranged {
+      document,
+      ranges,
+      places,
+      definitions,
+    } = parse_markdown_ranged(source, options);
     let blocks = &document.blocks;
-    let check = Check::new(source, options, blocks, &ranges);
-    // A block the input holds so that it is written back as it is, is read; any other is kept as it is written.
+    let check = Check::new(source, options, blocks, &places, &definitions);
+    // A block the input holds so that it is written back as it is, is read; any other is kept as it is written,
+    // and so is one whose tags say more than is read of them (a `<details>` block's).
     let mut kept: Vec<bool> = blocks
       .iter()
-      .map(|block| !check.reads_back(block, wiki_title))
+      .enumerate()
+      .map(|(index, block)| places.get(index).is_some_and(Place::says_more) || !check.reads_back(block, wiki_title))
       .collect();
     let wanted = canonical_blocks(blocks);
     let mut read = Self::default();
@@ -220,10 +231,19 @@ impl RichText {
     // after the other are one): the first block that is not read back is kept too, until the whole is.
     for _ in 0..=blocks.len() {
       read = Self::assemble(source, blocks, &ranges, &kept, wiki_title, &check);
-      let again = parse_markdown_with(&read.to_markdown(), options);
+      let written = read.to_markdown();
+      let again = parse_markdown_with(&written, options);
       let again = canonical_blocks(&again.blocks);
       let Some(at) = (0..wanted.len().max(again.len())).find(|&index| wanted.get(index) != again.get(index)) else {
-        break;
+        // The blocks are read back: a definition kept in one of them must stand in what is written where it
+        // stood in the source, and the block of one that does not is kept whole.
+        match check.block_that_loses_a_definition(&written) {
+          Some(index) if kept.get(index) == Some(&false) => {
+            kept[index] = true;
+            continue;
+          }
+          _ => break,
+        }
       };
       let last = blocks.len().saturating_sub(1);
       match (at.min(last)..blocks.len())
@@ -260,16 +280,21 @@ impl RichText {
   ) -> Self {
     let mut reader = Reader {
       wiki_title,
+      definitions: &check.kept_definitions,
       ..Reader::default()
     };
-    let mut unused = check.unused_definitions.iter().peekable();
+    // The definitions of links that are not inlined and stand in no block, before the block `index` of the
+    // document: kept as they are written.
+    let outside = |index: usize| {
+      check
+        .kept_definitions
+        .iter()
+        .filter(move |definition| definition.path.is_empty() && definition.before == index)
+    };
     for (index, block) in blocks.iter().enumerate() {
       let range = ranges.get(index);
-      // The definitions of links no link uses before the block, kept as they are written.
-      while let Some(definitions) =
-        unused.next_if(|definitions| range.is_none_or(|range| definitions.start < range.start))
-      {
-        reader.kept(source[definitions.clone()].trim_end());
+      for definition in outside(index) {
+        reader.kept(&definition.text);
         reader.open = false;
       }
       match range {
@@ -284,12 +309,15 @@ impl RichText {
             .filter(|(at, _)| range.is_none_or(|range| range.contains(at)))
             .map(|(_, spaces)| *spaces)
             .collect();
+          // Those that stand in the block are kept in it, where they stand.
+          reader.at = vec![index];
           reader.block(block, &[], None);
+          reader.at.clear();
         }
       }
     }
-    for definitions in unused {
-      reader.kept(source[definitions.clone()].trim_end());
+    for definition in outside(blocks.len()) {
+      reader.kept(&definition.text);
       reader.open = false;
     }
     reader.finish()
@@ -880,6 +908,11 @@ struct Reader<'a> {
   extra: usize,
   /// What may draw a list of such a document in the document's place.
   on_list: Option<ListHook<'a>>,
+  /// The definitions of links kept as they are written, where the document is read to be written back.
+  definitions: &'a [KeptDefinition],
+  /// Where the block being read stands, where definitions are kept: its place among the document's blocks, and
+  /// under it the place of each block it stands in among those of the block that holds it.
+  at: Vec<usize>,
 }
 
 /// How many links, tasks, `<details>` blocks and blocks of code of a document were read: what gives the next of
@@ -1039,11 +1072,10 @@ impl Reader<'_> {
       // A quote is what it holds, in it: one that holds nothing is one empty paragraph of it.
       MarkdownBlock::BlockQuote(blocks) => {
         let inner = held(Container::Quote);
-        if blocks.is_empty() {
+        let before = self.kinds.len();
+        self.held(blocks, &inner);
+        if blocks.is_empty() && self.kinds.len() == before {
           self.start(ParagraphKind::within(&inner, ParagraphKind::Body));
-        }
-        for block in blocks {
-          self.block(block, &inner, None);
         }
       }
       // A note is what it holds, in a note of its sort.
@@ -1056,11 +1088,10 @@ impl Reader<'_> {
           Sort::Warning => NoteKind::Warning,
           Sort::Caution => NoteKind::Caution,
         }));
-        if blocks.is_empty() {
+        let before = self.kinds.len();
+        self.held(blocks, &inner);
+        if blocks.is_empty() && self.kinds.len() == before {
           self.start(ParagraphKind::within(&inner, ParagraphKind::Body));
-        }
-        for block in blocks {
-          self.block(block, &inner, None);
         }
       }
       // A `<details>` block is its summary and, under it, what it holds.
@@ -1080,9 +1111,7 @@ impl Reader<'_> {
         }
         self.open = false;
         let inner = held(Container::Details);
-        for block in blocks {
-          self.block(block, &inner, None);
-        }
+        self.held(blocks, &inner);
       }
       MarkdownBlock::List { ordered, start, items } => self.list(*ordered, *start, items, inside, 0),
       MarkdownBlock::CodeBlock { text, kind: code } => {
@@ -1129,10 +1158,16 @@ impl Reader<'_> {
               _ => self.start(here(head)),
             }
             let inner = held(Container::Footnote(label));
-            for block in rest {
+            let first = blocks.len() - rest.len();
+            for (index, block) in rest.iter().enumerate() {
               self.open = false;
+              self.keep_before(first + index, &inner);
+              self.at.push(first + index);
               self.block(block, &inner, None);
+              self.at.pop();
             }
+            self.open = false;
+            self.keep_before(blocks.len(), &inner);
           }
           // A label no footnote is read of: what it holds is read where it stands.
           _ => {
@@ -1228,7 +1263,8 @@ impl Reader<'_> {
       ParagraphKind::Bullet { depth }
     };
     let held = [inside, &[Container::Item { depth }]].concat();
-    for entry in items {
+    for (place, entry) in items.iter().enumerate() {
+      self.at.push(place);
       // An item that starts with `[ ]` or `[x]` is one of a checklist: its box stands for the mark.
       let mut blocks = std::borrow::Cow::Borrowed(&entry.blocks);
       let mut kind = item;
@@ -1263,14 +1299,51 @@ impl Reader<'_> {
         self.tasks.push((paragraph, self.counts.tasks));
         self.counts.tasks += 1;
       }
-      for block in rest {
+      // A definition before the item's own paragraph has no place of its own in the item: none is kept there.
+      let first = blocks.len() - rest.len();
+      for (index, block) in rest.iter().enumerate() {
+        self.keep_before(first + index, &held);
+        self.at.push(first + index);
         match block {
           MarkdownBlock::List { ordered, start, items } if depth < ParagraphKind::MAX_DEPTH => {
             self.list(*ordered, *start, items, inside, depth + 1);
           }
           block => self.block(block, &held, None),
         }
+        self.at.pop();
       }
+      self.keep_before(blocks.len(), &held);
+      self.at.pop();
+    }
+  }
+
+  /// Reads the blocks a block holds, in the blocks `inside`, and keeps the definitions that stand among them.
+  fn held(&mut self, blocks: &[MarkdownBlock], inside: &[Container]) {
+    for (index, block) in blocks.iter().enumerate() {
+      self.keep_before(index, inside);
+      self.at.push(index);
+      self.block(block, inside, None);
+      self.at.pop();
+    }
+    self.keep_before(blocks.len(), inside);
+  }
+
+  /// Keeps the definitions that stand before the block `index` of the block being read, in the blocks `inside`:
+  /// each run of them an object alone in a paragraph of its own, written back as it is.
+  fn keep_before(&mut self, index: usize, inside: &[Container]) {
+    let definitions = self.definitions;
+    if definitions.is_empty() || self.at.is_empty() {
+      return;
+    }
+    for definition in definitions {
+      if definition.before != index || definition.path != self.at {
+        continue;
+      }
+      self.start(ParagraphKind::within(inside, ParagraphKind::Body));
+      let at = self.text.len();
+      self.text.push(OBJECT_CHARACTER);
+      self.objects.push(InlineObject::markdown(at, definition.text.as_str()));
+      self.open = false;
     }
   }
 
@@ -1896,6 +1969,159 @@ fn escape(out: &mut String, text: &str, paragraph_start: bool, at: usize, object
   }
 }
 
+/// A definition of a link, or a run of them on lines one after the other, kept as it is written: one that is
+/// not inlined, as no link uses it or it defines its label again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct KeptDefinition {
+  /// The blocks it stands in, from the document's: the place of each among the blocks of the one that holds it
+  /// (a list holds its items, an item its blocks). None where it stands in no block.
+  path: Vec<usize>,
+  /// The place, among the blocks it stands with, of the block it is written before: how many they are where it is
+  /// written after them all.
+  before: usize,
+  /// Where it ends in the source.
+  end: usize,
+  /// What it says, as it is written where no block holds it.
+  text: String,
+}
+
+/// Where what is written at the byte `at` of a source stands among the blocks at `places`: the blocks it stands
+/// in, and the block it is written before ([`KeptDefinition::path`], [`KeptDefinition::before`]). With them,
+/// whether it is written in a block that holds no blocks: in the words of a paragraph, the lines of code.
+fn stands(mut places: &[Place], at: usize) -> (Vec<usize>, usize, bool) {
+  let mut path = Vec::new();
+  loop {
+    let before = places.partition_point(|place| place.range.start <= at);
+    match before.checked_sub(1).map(|index| (index, &places[index])) {
+      Some((index, place)) if place.holds && at < place.range.end => {
+        path.push(index);
+        places = &place.held;
+      }
+      Some((_, place)) => return (path, before, at < place.range.end),
+      None => return (path, before, false),
+    }
+  }
+}
+
+/// What a definition written at `range` of `source` says. In a block (`held`), its lines after the first are
+/// without what the blocks start their lines with (a quote's `>`, the room of an item): as many characters of
+/// them as stand before the definition on its first line.
+fn definition_text(source: &str, range: &std::ops::Range<usize>, held: bool) -> String {
+  let text = source[range.clone()].trim_end();
+  if !held || !text.contains('\n') {
+    return text.to_owned();
+  }
+  let line = source[..range.start].rfind('\n').map_or(0, |at| at + 1);
+  let lead = source[line..range.start].chars().count();
+  let mut said = String::with_capacity(text.len());
+  for (index, mut line) in text.split('\n').enumerate() {
+    if index > 0 {
+      said.push('\n');
+      for _ in 0..lead {
+        match line.strip_prefix([' ', '\t', '>']) {
+          Some(rest) => line = rest,
+          None => break,
+        }
+      }
+    }
+    said.push_str(line);
+  }
+  said
+}
+
+/// A label no link of a document refers to: characters of the private use area, which no source writes.
+const UNUSED_LABEL: &str = "\u{E000}lurq\u{E000}";
+
+/// `source` with the definition written at `range` defining a label nothing refers to: what the source reads as
+/// where no link uses the definition. The definition stays one, so what it stands between stays apart (two lists
+/// with a definition between them are two). Without the definition where its label is not found.
+fn relabelled(source: &str, range: &std::ops::Range<usize>) -> String {
+  let (before, after) = (&source[..range.start], &source[range.end..]);
+  let label_end = source[range.clone()].strip_prefix('[').and_then(|rest| {
+    let mut escaped = false;
+    rest.char_indices().find_map(|(at, character)| {
+      let ends = character == ']' && !escaped;
+      escaped = character == '\\' && !escaped;
+      ends.then_some(at)
+    })
+  });
+  match label_end {
+    Some(end) => format!(
+      "{before}[{UNUSED_LABEL}{}{after}",
+      &source[range.start + 1 + end..range.end]
+    ),
+    None => format!("{before}{after}"),
+  }
+}
+
+/// The definitions of links of `source` that are kept as they are written, in its order, and those a link uses,
+/// as they are written, a line each. `blocks`, `places` and `definitions` are what the source reads as.
+fn sort_definitions(
+  source: &str,
+  options: MarkdownOptions,
+  blocks: &[MarkdownBlock],
+  places: &[Place],
+  definitions: &[Definition],
+) -> (Vec<KeptDefinition>, String) {
+  // A definition no link uses is one the source reads the same with another label in it; one that defines its
+  // label again is read past, and no link uses it.
+  let (used, unused): (Vec<_>, Vec<_>) = definitions
+    .iter()
+    .filter(|definition| source.get(definition.range.clone()).is_some())
+    .partition(|definition| {
+      !definition.again
+        && !same_blocks(
+          blocks,
+          &parse_markdown_with(&relabelled(source, &definition.range), options).blocks,
+        )
+    });
+  let link_definitions = used
+    .into_iter()
+    .map(|definition| source[definition.range.clone()].trim_end().to_owned())
+    .collect::<Vec<_>>()
+    .join("\n");
+  let mut kept: Vec<KeptDefinition> = Vec::new();
+  let mut last_start = 0;
+  for definition in unused {
+    let range = &definition.range;
+    let (path, before, in_words) = stands(places, range.start);
+    // A label found defined again by reading the source with the first blanked, where the source has the words
+    // of a block: it is those words, and no definition.
+    if definition.again && in_words {
+      continue;
+    }
+    // On the next line, among the same blocks: one run. Where no block holds it, as the source writes it, the
+    // spaces between its lines too.
+    if let Some(last) = kept.last_mut()
+      && last.path == path
+      && last.before == before
+      && last.end <= range.start
+    {
+      let between = &source[last.end..range.start];
+      let one_line = between.matches('\n').count() <= 1;
+      if path.is_empty() && one_line && between.trim().is_empty() {
+        last.text = source[last_start..range.end].trim_end().to_owned();
+        last.end = range.end;
+        continue;
+      }
+      if !path.is_empty() && one_line && between.trim_matches([' ', '\t', '\r', '\n', '>']).is_empty() {
+        last.text.push('\n');
+        last.text.push_str(&definition_text(source, range, true));
+        last.end = range.end;
+        continue;
+      }
+    }
+    last_start = range.start;
+    kept.push(KeptDefinition {
+      text: definition_text(source, range, !path.is_empty()),
+      path,
+      before,
+      end: range.end,
+    });
+  }
+  (kept, link_definitions)
+}
+
 /// What tells whether a block of a source is read as it is written back.
 struct Check {
   options: MarkdownOptions,
@@ -1906,15 +2132,22 @@ struct Check {
   footnote_count: usize,
   /// The source's definitions of links that a link uses, which a block kept as it is written refers to.
   link_definitions: String,
-  /// The source's definitions of links that no link uses, outside its blocks: each run of them on lines one
-  /// after the other, kept as they are written (a parse of the source has none of them).
-  unused_definitions: Vec<std::ops::Range<usize>>,
+  /// The source's definitions of links that are not inlined (no link uses them, or they define a label again):
+  /// each run of them on lines one after the other, kept as it is written where it stands (a parse of the source
+  /// has none of them).
+  kept_definitions: Vec<KeptDefinition>,
   /// Where each line break of the source is, and whether it is written as spaces.
   hard_breaks: Vec<(usize, bool)>,
 }
 
 impl Check {
-  fn new(source: &str, options: MarkdownOptions, blocks: &[MarkdownBlock], ranges: &[std::ops::Range<usize>]) -> Self {
+  fn new(
+    source: &str,
+    options: MarkdownOptions,
+    blocks: &[MarkdownBlock],
+    places: &[Place],
+    definitions: &[Definition],
+  ) -> Self {
     let labels: Vec<&str> = blocks
       .iter()
       .filter_map(|block| match block {
@@ -1923,63 +2156,46 @@ impl Check {
       })
       .collect();
     let footnotes = labels.iter().map(|label| format!("\n\n[^{label}]: .")).collect();
-    // A definition no link uses is one the source reads the same without.
-    let (used, unused): (Vec<_>, Vec<_>) = link_definition_ranges(source, options).into_iter().partition(|range| {
-      let without = format!("{}{}", &source[..range.start], &source[range.end..]);
-      !same_blocks(blocks, &parse_markdown_with(&without, options).blocks)
-    });
-    let link_definitions = used
-      .into_iter()
-      .map(|range| source[range].trim_end().to_owned())
-      .collect::<Vec<_>>()
-      .join("\n");
-    // What the source says outside its blocks and its definitions, and reads as nothing by itself: the second
-    // definition of a label, which Markdown reads past. Kept as it is written, as a definition no link uses is.
-    let mut unused = unused;
-    let mut covered: Vec<std::ops::Range<usize>> = ranges
-      .iter()
-      .cloned()
-      .chain(link_definition_ranges(source, options))
-      .collect();
-    covered.sort_by_key(|range| range.start);
-    let mut at = 0;
-    for range in covered.iter().chain(std::iter::once(&(source.len()..source.len()))) {
-      if range.start > at
-        && let Some(between) = source.get(at..range.start)
-        && !between.trim().is_empty()
-        && parse_markdown_with(between, options).blocks.is_empty()
-      {
-        let start = at + (between.len() - between.trim_start().len());
-        unused.push(start..start + between.trim().len());
-      }
-      at = at.max(range.end);
-    }
-    unused.sort_by_key(|range| range.start);
-    let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
-    // Those in a block go with it.
-    for range in unused
-      .into_iter()
-      .filter(|range| !ranges.iter().any(|block| block.contains(&range.start)))
-    {
-      match runs.last_mut() {
-        // On the next line: one run, written as it is.
-        Some(last)
-          if source[last.end..range.start].trim().is_empty()
-            && source[last.end..range.start].matches('\n').count() <= 1 =>
-        {
-          last.end = range.end;
-        }
-        _ => runs.push(range),
-      }
-    }
+    let (kept_definitions, link_definitions) = sort_definitions(source, options, blocks, places, definitions);
     Self {
       options,
       footnotes,
       footnote_count: labels.len(),
       link_definitions,
-      unused_definitions: runs,
+      kept_definitions,
       hard_breaks: hard_breaks(source, options),
     }
+  }
+
+  /// The block of the document that holds a definition `written`, what was written of the document, does not
+  /// have where the source had it: among the same blocks, before the same block, saying the same. None where
+  /// each definition kept in a block stands in `written` as it stood.
+  fn block_that_loses_a_definition(&self, written: &str) -> Option<usize> {
+    if self
+      .kept_definitions
+      .iter()
+      .all(|definition| definition.path.is_empty())
+    {
+      return None;
+    }
+    let again = parse_markdown_ranged(written, self.options);
+    let (stand, _) = sort_definitions(
+      written,
+      self.options,
+      &again.document.blocks,
+      &again.places,
+      &again.definitions,
+    );
+    self
+      .kept_definitions
+      .iter()
+      .filter(|definition| !definition.path.is_empty())
+      .find(|definition| {
+        !stand.iter().any(|stands| {
+          stands.path == definition.path && stands.before == definition.before && stands.text == definition.text
+        })
+      })
+      .and_then(|definition| definition.path.first().copied())
   }
 
   /// Whether `block`, read as an input holds it, is written back as a block that reads as it.

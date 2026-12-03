@@ -10,6 +10,11 @@
 //! [`ElementHandle::focus`](super::ElementHandle::focus)) are queued and resolved by the next pass against its fresh
 //! layout; when one moves a container, the pass lays out again so the frame it draws already shows the element.
 //!
+//! A text input that takes the focus on request is scrolled into view where it is set to be
+//! ([`RevealOnFocus`](crate::node::node_kind::RevealOnFocus)): with the on-screen keyboard unless told otherwise, so
+//! on a platform that has none a focus moves no scroll, and a person reads on where the page stands. Tab's reveal
+//! and a request to scroll an input into view are not asked: they show it.
+//!
 //! What sticks to an edge of a container (`.sticky(..)`: the header of a table, its first column) covers what
 //! scrolls under it, so the element is shown clear of it, as the web's `scroll-padding` would have it: the
 //! viewport an element is brought into leaves out the room of what sticks to its edges, unless the element is in
@@ -30,13 +35,26 @@ use crate::{
     layout_result::LayoutResult,
     sticky_reach::{StickyReach, sticky_reach},
   },
-  node::Node,
+  node::{Node, node_kind::RevealOnFocus},
 };
 
 impl Tree {
   /// Queue scrolling the node into view in the next pass.
   pub(super) fn request_scroll_into_view(&mut self, node_id: NodeId) {
     self.pending_scroll_into_view.push(node_id);
+  }
+
+  /// Queue scrolling the node that has just taken the focus on request into view in the next pass. A text input
+  /// is scrolled where it is set to be ([`RevealOnFocus`]): by default only while the on-screen keyboard is up.
+  pub(super) fn request_focused_into_view(&mut self, node_id: NodeId) {
+    let reveals = match self.focused_reveal_on_focus() {
+      None | Some(RevealOnFocus::Always) => true,
+      Some(RevealOnFocus::WithKeyboard) => self.window().info().safe_area.keyboard > 0.0,
+      Some(RevealOnFocus::Never) => false,
+    };
+    if reveals {
+      self.request_scroll_into_view(node_id);
+    }
   }
 
   /// Resolve the queued requests against the last layout, in the order they were made. A `Ctx` request for an

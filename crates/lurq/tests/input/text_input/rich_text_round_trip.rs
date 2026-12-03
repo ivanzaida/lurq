@@ -304,7 +304,7 @@ fn a_block_kept_as_written_keeps_the_spaces_before_it() {
   let source = "> [!NOTE]\n> n\n\n    code";
   let document = read(source);
   assert_eq!(document.to_markdown(), "> [!NOTE]\n> n\n\n```\ncode\n```");
-  let (_, ranges) = crate::markdown::parse_markdown_ranged("a\n\n    code", Default::default());
+  let ranges = crate::markdown::parse_markdown_ranged("a\n\n    code", Default::default()).ranges;
   assert_eq!(ranges[1].start, 3, "{ranges:?}");
 }
 
@@ -340,4 +340,198 @@ fn a_definition_written_twice_keeps_its_second_copy() {
   assert!(written.contains("[a]: http://two"), "{written:?}");
   assert!(written.contains("http://one"), "{written:?}");
   assert_eq!(RichText::from_markdown(&written).to_markdown(), written);
+}
+
+/// The paragraphs of `document` that hold a block kept as it is written and nothing else: the kind of each, and
+/// what it keeps.
+fn kept_blocks(document: &RichText) -> Vec<(ParagraphKind, String)> {
+  let kinds = document.blocks();
+  document
+    .objects
+    .iter()
+    .filter(|object| object.kind == InlineObjectKind::Markdown)
+    .map(|object| {
+      let paragraph = document.text[..object.at].matches('\n').count();
+      (kinds[paragraph].0, object.source.to_string())
+    })
+    .collect()
+}
+
+#[test]
+fn a_definition_in_a_block_is_kept_where_it_stands() {
+  // Issue #311: a definition that is not inlined was kept at the top level and lost in a block. Each is an
+  // object of its own in the block, and the rest of the block stays text an editor edits.
+  let one = "[r]: https://one.example";
+  for (source, kind) in [
+    ("> text\n>\n> [r]: https://one.example", Quote),
+    (
+      "- item\n\n  [r]: https://one.example",
+      ParagraphKind::within(&[Container::Item { depth: 0 }], Body),
+    ),
+    (
+      "<details>\n<summary>S</summary>\n\ntext\n\n[r]: https://one.example\n\n</details>",
+      Detail,
+    ),
+    (
+      "Text[^1].\n\n[^1]: note\n\n    [r]: https://one.example",
+      ParagraphKind::within(&[Container::Footnote("1")], Body),
+    ),
+    ("> [!NOTE]\n> text\n>\n> [r]: https://one.example", Note(NoteKind::Note)),
+    (
+      "- a\n  - b\n\n    [r]: https://one.example\n\n- c",
+      ParagraphKind::within(&[Container::Item { depth: 1 }], Body),
+    ),
+  ] {
+    let document = read(source);
+    assert_eq!(document.to_markdown(), source);
+    assert_eq!(kept_blocks(&document), [(kind, one.to_owned())], "{source:?}");
+    assert!(
+      document.text.len() > OBJECT_CHARACTER.len_utf8(),
+      "{source:?} is not kept whole"
+    );
+  }
+}
+
+#[test]
+fn a_definition_written_again_in_a_block_is_kept_with_the_first() {
+  // Markdown reads past the second definition of a label; in a block too it is kept, with the first, one run.
+  let source = "> [r]: https://one.example\n> [r]: https://two.example";
+  let document = read(source);
+  assert_eq!(document.to_markdown(), source);
+  assert_eq!(
+    kept_blocks(&document),
+    [(Quote, "[r]: https://one.example\n[r]: https://two.example".to_owned())]
+  );
+
+  let source =
+    "<details>\n<summary>S</summary>\n\ntext\n\n[r]: https://one.example\n[r]: https://two.example\n\n</details>";
+  let document = read(source);
+  assert_eq!(document.to_markdown(), source);
+  assert_eq!(document.paragraphs, [Summary { open: false }, Detail, Detail]);
+
+  // Written with no blank line round what the block holds, the definitions are found in it too.
+  let document = read("<details>\n<summary>S</summary>\n[r]: one\n[r]: two\ntext\n</details>");
+  assert_eq!(
+    document.to_markdown(),
+    "<details>\n<summary>S</summary>\n\n[r]: one\n[r]: two\n\ntext\n\n</details>"
+  );
+}
+
+#[test]
+fn a_definition_after_a_list_is_kept_as_written() {
+  // pulldown-cmark's range of a list runs over the definitions written after it: they are no part of the list.
+  for source in [
+    "text\n\n- a\n\n[x]: https://one.example\n[y]: https://two.example",
+    "- a\n\n[r]: one\n[r]: two\n[r]: three",
+    "1. a\n2. b\n\n[r]: one\n\ntext",
+  ] {
+    let document = read(source);
+    assert_eq!(document.to_markdown(), source);
+    assert!(document.paragraphs[..2].iter().any(|kind| kind.is_item()), "{source:?}");
+  }
+  let ranges = crate::markdown::parse_markdown_ranged("- a\n\n[x]: one\n[y]: two", Default::default()).ranges;
+  assert_eq!(ranges, [0..5]);
+
+  // A definition between two lists keeps them two: it is not one a link uses for standing between them.
+  let source = "1. a\n2. b\n\n[r]: one\n\n3. c";
+  let document = read(source);
+  assert_eq!(document.to_markdown(), source);
+  assert_eq!(kept_blocks(&document), [(Body, "[r]: one".to_owned())]);
+}
+
+#[test]
+fn a_definition_in_a_block_that_a_link_uses_is_inlined() {
+  let document = read("> see [x][r]\n>\n> [r]: https://x.y");
+  assert_eq!(document.to_markdown(), "> see [x](https://x.y)");
+  assert!(document.objects.is_empty(), "{:?}", document.objects);
+  // Beside one no link uses, which is kept.
+  let document = read("- see [x][r]\n\n  [r]: https://x.y\n  [u]: https://u.v");
+  assert_eq!(document.to_markdown(), "- see [x](https://x.y)\n\n  [u]: https://u.v");
+}
+
+#[test]
+fn a_definition_that_has_no_place_of_its_own_keeps_its_block_whole() {
+  // Before the first paragraph of an item, which is the item: the list is kept as it is written.
+  let source = "- [r]: one\n  text\n- two";
+  let document = read(source);
+  assert_eq!(document.to_markdown(), source);
+  assert!(kept_as_written(&document, source));
+
+  // Of several lines in a quote in an item, it is written with what its blocks start their lines with.
+  let source = "> - a\n>\n>   [r]: one\n>   \"title\"\n>\n> after";
+  assert_eq!(read(source).to_markdown(), source);
+
+  // And every definition is there after a second save, where it stood.
+  for source in [
+    "- a\n\n  [r]: one\n\n  more\n- b",
+    "> q\n>\n> [a]: x\n>\n> r\n>\n> [b]: y\n> [a]: z",
+    "> - a\n>\n>   [r]: one\n>\n> [^n]: note\n>\n>     [s]: two",
+    "- a\n\n  > q\n  >\n  > [r]: one\n\n  [s]: two\n- b\n\n[t]: three",
+  ] {
+    let once = read(source).to_markdown();
+    for definition in source.lines().filter_map(|line| line.find('[').map(|at| &line[at..])) {
+      if definition.contains("]: ") {
+        assert!(once.contains(definition), "{definition:?} of {source:?} in {once:?}");
+      }
+    }
+    assert_eq!(read(&once).to_markdown(), once, "{source:?}");
+  }
+}
+
+#[test]
+fn a_details_block_that_says_more_than_open_is_kept_whole() {
+  // Issue #312: the attributes of its tags beside `open` were dropped as it was written back.
+  for source in [
+    "<details class=\"a\" open data-x=\"1\">\n<summary class=\"s\">S</summary>\n\ntext\n\n</details>",
+    "<details>\n<summary class=\"s\">S</summary>\n\ntext\n\n</details>",
+    "<details id=\"more\">\n<summary>S</summary>\n\ntext\n\n</details>",
+    "<details open=\"\">\n<summary>S</summary>\n\ntext\n\n</details>",
+    // With nothing round what it holds, on one line.
+    "<details class=\"a\"><summary>S</summary>body</details>",
+  ] {
+    let document = read(source);
+    assert_eq!(document.to_markdown(), source);
+    assert!(kept_as_written(&document, source), "{source:?}");
+  }
+  // In a block, the block is kept with it; what stands round it is read as ever.
+  let source = "Before.\n\n- a\n\n  <details data-x>\n  <summary>S</summary>\n\n  text\n\n  </details>\n- b\n\nAfter.";
+  let document = read(source);
+  assert_eq!(document.to_markdown(), source);
+  assert_eq!(document.paragraphs, [Body, Body, Body]);
+
+  // One that says `open` and nothing more is a block an editor edits, as before.
+  for (source, open) in [
+    ("<details>\n<summary>S</summary>\n\ntext\n\n</details>", false),
+    ("<details open>\n<summary>S</summary>\n\ntext\n\n</details>", true),
+  ] {
+    let document = read(source);
+    assert_eq!(document.paragraphs, [Summary { open }, Detail]);
+    assert_eq!(document.to_markdown(), source);
+  }
+}
+
+#[test]
+fn a_details_block_with_no_summary_of_its_own_is_kept_whole() {
+  // Issue #312: each was written back with a summary nobody wrote, `<summary>Details</summary>`, and one that
+  // nothing closes with a `</details>` added.
+  for source in [
+    "<details>\n\ntext\n\n</details>",
+    "<details>\n</details>",
+    "<details></details>",
+    "<details>\n<summary>S</summary>\n\ntext",
+    "<details>\n<!-- c -->\n<summary>S</summary>\n\ntext\n\n</details>",
+    "<details>\n<summary>S\n\ntext\n\n</details>",
+    "> <details>\n> <summary>S</summary>\n>\n> text",
+  ] {
+    let document = read(source);
+    assert_eq!(document.to_markdown(), source);
+    assert!(kept_as_written(&document, source), "{source:?}");
+    assert!(!document.to_markdown().contains("Details"), "{source:?}");
+  }
+  // What stands before it is read as ever, and it is the same after a second save.
+  let source = "Before.\n\n<details>\n<summary>S</summary>\n\ntext";
+  let document = read(source);
+  assert_eq!(document.to_markdown(), source);
+  assert_eq!(document.paragraphs, [Body, Body]);
+  assert_eq!(read(&document.to_markdown()).to_markdown(), source);
 }

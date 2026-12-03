@@ -11,6 +11,81 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-03
 
+### A text input that takes the focus moves no scroll, unless it is set to (issue #313)
+
+- **Question.** A text input taller than the viewport of the scroll round it, with a title above it, is focused
+  by the app (`Ctx::focus`, `TextInputController::focus`) while the scroll is at the top: the page jumps by the
+  height of the title, the input's top to the viewport's top, though the caret and the place pressed were in
+  view. It is the rule of #272's neighbour ("one larger than the viewport that is partly out of it is brought
+  in by its edge that is in view"). The issue asked for the caret to be revealed and not the box. Claude asked
+  what an input that fits its viewport should then show.
+- **Decision (Ivan, 2026-12-03).** "No need to move the scroll at all: that is for phones. It should be in the
+  input's settings." Asked then of the two that were choices:
+  - *The setting has three values, and by default the on-screen keyboard is what moves the scroll.*
+    `RevealOnFocus::WithKeyboard` (the default): a focus moves nothing, and an input the on-screen keyboard
+    comes up over, or takes the focus under, is scrolled into view over it, as it was. `Always`: every focus
+    the app asks for scrolls the input into view, as every one did before. `Never`: neither does. Not the
+    other way asked: one flag, off everywhere, which a phone's app would set on each of its inputs.
+  - *Tab and Shift+Tab still show the input they come to*, whatever it is set to: a walk by the keys that
+    left the focus out of view would have a person type blind. Only a focus the app asks for is what no
+    longer scrolls. Not the other way asked: no focus of a text input scrolling, Tab's too.
+- **How the rest is built** (no choice of what a person meets was in it).
+  - It is a setting of the engine's `TextInput` (`reveal_on_focus`), and of `Input`, `Textarea` and
+    `RichTextEditor` over it. What is no text input is scrolled into view by a focus as before.
+  - Where the scroll does move, it shows the input's box by the rule it had (CSSOM View's "nearest", #272):
+    the caret is not what is revealed.
+- **For an app that moves to it.** One that relied on `Ctx::focus` or a controller's `focus` to bring a text
+  input into view on a desktop sets `reveal_on_focus(RevealOnFocus::Always)`, or asks for the scroll itself
+  (`Ctx::scroll_into_view`).
+- **State.** Built on `fix/issues-311-312`, with the two under it.
+
+### What a round trip still lost after #310: issues #311 and #312
+
+- **Question.** Two more of the same day, of `RichText::from_markdown(..).to_markdown()`: a definition of a link
+  that is not inlined (no link uses it, or it is the second of its label) was kept at the top level (#288, #309)
+  and lost in a quote, an item of a list, a `<details>` block or a footnote, and after a list (#311); a
+  `<details>` block was written back with `open` alone of its attributes, its `<summary>` with none, and one
+  with no summary, with nothing in it, with a comment before its summary or that nothing closes was written
+  back with a summary nobody wrote, `<summary>Details</summary>`, and a `</details>` added (#312). Ivan sent
+  the two with "these too".
+- **Decision (Ivan, 2026-12-03).** Asked of the three that were choices:
+  - *A definition in a block is a thing of its own where it stands* (#311), as one at the top level is (#288):
+    an object kept as it is written, in the quote, the item, the `<details>` block or the footnote it stands
+    in, and the rest of the block is edited as ever. Where it cannot be put so (a definition of several lines
+    in a quote, one before the first paragraph of an item), the whole block is kept as it is written. Not the
+    other way asked: every block that holds such a definition one thing an editor does not take apart.
+  - *A `<details>` block whose tags say more than `open` is kept whole* (#312): the editor holds it as it is
+    written, one thing it draws as a document does and does not take apart, and writes it back byte for byte.
+    No type changes. Not the other way asked: what the tags say in the types (`MarkdownBlock::Details`,
+    `ParagraphKind::Summary`), as a fence's `info` is, the block still edited.
+  - *A `<details>` block with no summary, with nothing in it, with a comment before its summary, or that
+    nothing closes stays a details block in a document and is kept whole in the editor* (#312). `Markdown`
+    shows it as it did: a block that folds, under "Details" where it has no summary, holding what follows it
+    where nothing closes it. The editor keeps it as it is written. Not the other way asked: the parser reading
+    such a block as HTML, its tags blocks of HTML and what stands between them blocks of the document, which
+    an editor would edit and a document would not fold.
+- **How the rest is built** (no choice of what a person meets was in it).
+  - The parser says, to `RichText` alone, where each block is written, the blocks it holds too, which
+    `<details>` blocks say more than is read of them, and where every definition of a link is, the second of a
+    label too. Nothing of it is in the public types.
+  - A list ends where its last item does: pulldown-cmark's range of a list ran over the definitions written
+    after it, so they were taken for a part of the list and lost.
+  - What is written back is read again, and each definition must stand in it where it stood in the source; a
+    block where one does not is kept whole.
+  - Whether a link uses a definition is asked by reading the source with another label in the definition, not
+    without the definition: a definition between two lists keeps them two, and taken away it made them one, so
+    it was held to be used, and was lost.
+  - A `<details>` block's tags in capitals are still written back in small letters: only what they say is
+    looked at.
+- **Found, not done.**
+  - A summary's own markup (`<summary><b>S</b></summary>`) is read as its words and written back with none:
+    the words are kept, the tags are not. It is not in #312, and making such a block one the editor does not
+    take apart is a choice of its own.
+  - Text on the line after a block of math (`$$`, `x`, `$$`, then a line of words with no blank line between)
+    is kept as it is written with the line end before it: the first save writes an empty line more than the
+    second, so the two differ. It is so on `master` (`ba026ff2`), and Markdown reads no definition there.
+- **State.** Built on `fix/issues-311-312`.
+
 ### What the first app found of the two alike: issues #304 to #309
 
 - **Question.** Orchester moved its brief to the document and the editor that are alike (the entry under this

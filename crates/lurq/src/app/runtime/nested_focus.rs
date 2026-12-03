@@ -305,7 +305,7 @@ impl Tree {
     self.pending_row_focus = None;
     self.focus_node(target);
     if self.focused_node == Some(target.input_id) {
-      self.request_scroll_into_view(target.input_id);
+      self.request_focused_into_view(target.input_id);
       if let Some(modifiers) = press {
         self.activate_focused_button(modifiers);
       }
