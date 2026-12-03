@@ -432,6 +432,9 @@ struct VirtualizedRuntime<T> {
   build_seq: u64,
   /// Last coverage-probe failure, shown in the debug overlay panel.
   last_hole: Option<String>,
+  /// The layout before this one healed the window after scroll events it missed: one that does so again says it
+  /// at DEBUG.
+  healed_said: bool,
 }
 
 /// A scroll the bootstrap rows could not hold; see
@@ -492,6 +495,7 @@ impl<T> Default for VirtualizedRuntime<T> {
       recent_builds: std::collections::VecDeque::new(),
       build_seq: 0,
       last_hole: None,
+      healed_said: false,
     }
   }
 }
@@ -728,7 +732,10 @@ where
             )
           };
           let small_heights = sorted_heights.iter().filter(|height| **height < 10.0).count();
-          tracing::warn!(
+          // A hole stays through the layouts that follow it: the first of them says it at WARN.
+          crate::core::fault_log::say_fault!(
+            runtime.last_hole.is_none(),
+            warn,
             target: "lurq::vlist",
             "laid-out rows leave viewport hole y=[{from:.1}..{to:.1}] (viewport=[{viewport_top:.1}..{viewport_bottom:.1}] scroll_y={scroll_y:.1} window_built_at={:.1} rows={} rows_span=[{min_top:.1}..{max_bottom:.1}] zero_h={zero_height} first_row=({first_key}@{first_top:.1}) expected_first_top={expected_first_top:.1} window={:?} prefix_start={:.1} content_h={:.1} prefix_len={} heights={} h_min={height_min:.1} h_med={height_median:.1} h_max={height_max:.1} h_small={small_heights})",
             runtime.last_render_scroll_y,
@@ -739,7 +746,7 @@ where
             runtime.prefix.len(),
             runtime.heights.len(),
           );
-          tracing::warn!(
+          tracing::debug!(
             target: "lurq::vlist",
             "recent builds (scroll, start, end, prefix_start, items_changed): {:?}",
             runtime.recent_builds
@@ -755,16 +762,22 @@ where
       // leaves the already-materialized overscan margin (or the viewport
       // itself resized).
       let drifted = (runtime.last_render_scroll_y - scroll_y).abs() > runtime.rebuild_threshold;
-      if drifted && (runtime.last_render_scroll_y - scroll_y).abs() > runtime.rebuild_threshold * 2.0 {
+      let missed = drifted && (runtime.last_render_scroll_y - scroll_y).abs() > runtime.rebuild_threshold * 2.0;
+      if missed {
         // The scroll handler should have re-windowed well before this point —
-        // reaching here means scroll moved without the handlers firing.
-        tracing::warn!(
+        // reaching here means scroll moved without the handlers firing. A
+        // scroll that goes on so is healed in every layout: the first says it
+        // at WARN.
+        crate::core::fault_log::say_fault!(
+          !runtime.healed_said,
+          warn,
           target: "lurq::vlist",
           "virtualized window healed after missed scroll events: scroll_y={:.1} window_built_at={:.1}",
           scroll_y,
           runtime.last_render_scroll_y
         );
       }
+      runtime.healed_said = missed;
       if drifted || (runtime.last_viewport_height - viewport_height).abs() > HEIGHT_EPSILON {
         runtime.last_viewport_height = viewport_height;
         changed = true;
@@ -961,7 +974,8 @@ where
     let mut kept_row = None;
     if items_changed {
       let keys: Vec<String> = items.iter().map(|item| format!("{}", key_fn(item))).collect();
-      tracing::warn!(
+      // What a list is for: a row added, a page loaded. Nothing went wrong.
+      tracing::debug!(
         target: "lurq::vlist",
         "items changed in place: old_len={} new_len={} keys_equal={} scroll_y={:.1}",
         runtime.order.len(),

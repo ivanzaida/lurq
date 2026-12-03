@@ -854,6 +854,8 @@ pub struct Tree {
   disabled_hover: Option<NodeId>,
   active_path: Vec<NodeId>,
   dragging_scroll: Option<ScrollDrag>,
+  /// The last layout left something stale ([`verify_scroll_offsets`]): what the next finds is said at DEBUG.
+  stale_layout_said: bool,
   /// The middle-button autoscroll under way (`middle_button_autoscroll`).
   autoscroll: Option<autoscroll::Autoscroll>,
   /// The scroll containers a mouse's wheel left on their way ([`Tree::wheel`]).
@@ -1396,6 +1398,7 @@ impl Tree {
       disabled_hover: None,
       active_path: Vec::new(),
       dragging_scroll: None,
+      stale_layout_said: false,
       autoscroll: None,
       wheel_scrolls: Vec::new(),
       wheel_motion: true,
@@ -1872,7 +1875,7 @@ impl Tree {
     let completed = self.root_ctx.as_mut().is_some_and(Ctx::tick_futures);
     let dirty_after_poll = self.root_ctx.as_ref().is_some_and(Ctx::any_dirty);
     if completed || (!dirty_before && dirty_after_poll) {
-      tracing::info!(
+      tracing::debug!(
         target: "lurq::reactivity",
         "[lurq:reactivity] future_poll completed={} active_before={} dirty_before={} dirty_after_poll={}",
         completed,
@@ -1885,7 +1888,7 @@ impl Tree {
       self.needs_redraw = true;
       self.pending_pass_reasons.future_completed = true;
       self.apply_reactive_updates_after_event();
-      tracing::info!(
+      tracing::debug!(
         target: "lurq::reactivity",
         "[lurq:reactivity] future_completed applied dirty_after_apply={} needs_redraw={}",
         self.root_ctx.as_ref().is_some_and(Ctx::any_dirty),
@@ -2892,7 +2895,8 @@ impl Tree {
   /// (`bounds`, `click`) does still require a pass.
   ///
   /// Duplicate ids resolve to the first match, like the DOM; debug builds log
-  /// a warning when more than one node carries the id.
+  /// a warning when more than one node carries the id, once for each id (and
+  /// at DEBUG after that).
   pub fn get_element_by_id(&mut self, id: &str) -> Option<ElementRef<'_>> {
     self.refresh_dirty_subtrees_settled();
     let root = self.root.as_ref()?;
@@ -2901,7 +2905,13 @@ impl Tree {
     {
       let count = count_element_id_matches(root, id);
       if count > 1 {
-        tracing::warn!(
+        // An app may look an id up in every frame: each id is warned of once.
+        static SAID: std::sync::Mutex<std::collections::BTreeSet<String>> =
+          std::sync::Mutex::new(std::collections::BTreeSet::new());
+        let first = SAID.lock().is_ok_and(|mut said| said.insert(id.to_owned()));
+        crate::core::fault_log::say_fault!(
+          first,
+          warn,
           target: "lurq::lookup",
           "get_element_by_id({id:?}) matched {count} nodes; returning the first in tree order"
         );
@@ -6698,7 +6708,8 @@ impl Tree {
       );
       return drag.target_id;
     };
-    tracing::warn!(
+    // What the drag does by itself when a list builds its rows again under it: nothing went wrong.
+    tracing::debug!(
       target: "lurq::scroll",
       "scrollbar drag target rebound after retained-tree rebuild ({:?} -> {:?})",
       drag.target_id,
@@ -8523,7 +8534,12 @@ impl Tree {
         }
         {
           crate::app::profile_support::frame_section!("ul:verify_scroll_walk");
-          verify_scroll_offsets(root, &layout);
+          let mut stale = StaleLayout {
+            repeats: self.stale_layout_said,
+            found: false,
+          };
+          verify_scroll_offsets(root, &layout, &mut stale);
+          self.stale_layout_said = stale.found;
         }
       }
       if let (Some(component), Some(ctx)) = (&self.root_component, &self.root_ctx) {
@@ -11485,17 +11501,35 @@ impl SelectHandle<'_> {
   }
 }
 
+/// What [`verify_scroll_offsets`] found in one layout. A layout that is stale stays so in every pass until what
+/// made it so changes: the pass that first finds it says it at WARN, and the passes after it at DEBUG.
+struct StaleLayout {
+  /// The pass before this one found something too.
+  repeats: bool,
+  found: bool,
+}
+
+impl StaleLayout {
+  /// Marks the pass as one that found something; whether it is the first of its run.
+  fn first(&mut self) -> bool {
+    self.found = true;
+    !self.repeats
+  }
+}
+
 /// Post-layout invariant probe: every scroll container's child offset in the
 /// final layout must equal `-scroll` from its own state. A mismatch means a
 /// stale cached layout leaked through the incremental relayout paths.
-fn verify_scroll_offsets(node: &Node, result: &crate::layout::layout_result::LayoutResult) {
+fn verify_scroll_offsets(node: &Node, result: &crate::layout::layout_result::LayoutResult, stale: &mut StaleLayout) {
   if let LayoutKind::ScrollModifier { state, .. } = node.layout_kind()
     && let Some(child) = result.children.first()
   {
     let expected_y = -state.scroll_y();
     let expected_x = -state.scroll_x();
     if (child.offset.y - expected_y).abs() > 0.5 || (child.offset.x - expected_x).abs() > 0.5 {
-      tracing::warn!(
+      crate::core::fault_log::say_fault!(
+        stale.first(),
+        warn,
         target: "lurq::layout",
         "stale scroll offset in final layout: offset=({:.1},{:.1}) expected=({expected_x:.1},{expected_y:.1}) content_h={:.1}",
         child.offset.x,
@@ -11512,7 +11546,9 @@ fn verify_scroll_offsets(node: &Node, result: &crate::layout::layout_result::Lay
     && requested > 1000.0
     && (result.size.height - requested).abs() > 0.5
   {
-    tracing::warn!(
+    crate::core::fault_log::say_fault!(
+      stale.first(),
+      warn,
       target: "lurq::layout",
       "stale child geometry in final layout: laid_h={:.1} requested_h={requested:.1} (tag={} local_dirty={} descendant_dirty={} has_cached={})",
       result.size.height,
@@ -11525,7 +11561,7 @@ fn verify_scroll_offsets(node: &Node, result: &crate::layout::layout_result::Lay
   // What it checks is in scroll containers: a virtualized list's spacer, an offset kept stale.
   for (child_layout, child) in result.children.iter().zip(node.children()) {
     if child.layout_cache.subtree().scroll {
-      verify_scroll_offsets(child, &child_layout.result);
+      verify_scroll_offsets(child, &child_layout.result, stale);
     }
   }
 }
