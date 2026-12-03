@@ -40,7 +40,7 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   `[lurq/router]`): nothing was decided of them.
 - **For an app that moves to it.** One that watched for these lines at WARN or INFO (a test that counts them by
   level) reads them at DEBUG: `RUST_LOG=lurq::vlist=debug`, `lurq::reactivity=debug`, `lurq::scroll=debug`.
-- **State.** In work on `fix/log-noise`.
+- **State.** Built on `fix/log-noise` (#316).
 
 ### A text input that takes the focus moves no scroll, unless it is set to (issue #313)
 
