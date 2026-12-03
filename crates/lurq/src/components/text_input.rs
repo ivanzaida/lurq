@@ -1,4 +1,6 @@
-pub use crate::node::node_kind::{ContentKind, KeyboardKind, ReturnKey, TextInputOverflow, TextInputOverflowAnchor};
+pub use crate::node::node_kind::{
+  ContentKind, KeyboardKind, ReturnKey, RevealOnFocus, TextInputOverflow, TextInputOverflowAnchor,
+};
 use crate::{
   app::theme::CaretMode,
   core::Signal,
@@ -1051,6 +1053,14 @@ impl TextInput {
   /// What the on-screen keyboard's Return key says. The key sends Enter whatever it says.
   pub fn return_key(mut self, return_key: crate::node::node_kind::ReturnKey) -> Self {
     self.update_node(|node| crate::node::NodeUpdate::text_input_return_key(node, return_key));
+    self
+  }
+
+  /// When the input is scrolled into view as it takes the focus: with the on-screen keyboard unless told
+  /// otherwise, so a focus the app asks for moves no scroll where there is no such keyboard. See
+  /// [`RevealOnFocus`](crate::node::node_kind::RevealOnFocus).
+  pub fn reveal_on_focus(mut self, reveal: crate::node::node_kind::RevealOnFocus) -> Self {
+    self.update_node(|node| crate::node::NodeUpdate::text_input_reveal_on_focus(node, reveal));
     self
   }
 

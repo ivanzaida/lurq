@@ -6937,7 +6937,7 @@ impl Tree {
       self.pending_row_focus = None;
       self.focus_node(target);
       if self.focused_node == Some(target.input_id) {
-        self.request_scroll_into_view(target.input_id);
+        self.request_focused_into_view(target.input_id);
       }
     }
   }
@@ -11200,14 +11200,17 @@ impl<'t> ElementHandle<'t> {
 
   /// Focuses this node through the tree's focus machinery (fires `on_focus`
   /// / `on_blur` handlers declared on the node itself), then scrolls it into
-  /// view in the next pass like [`ElementHandle::scroll_into_view`].
+  /// view in the next pass like [`ElementHandle::scroll_into_view`]. A text
+  /// input is scrolled where it is set to be
+  /// ([`RevealOnFocus`](crate::node::node_kind::RevealOnFocus)): by default
+  /// only while the on-screen keyboard is up.
   pub fn focus(&mut self) {
     self.tree.focus_node(FocusTarget {
       input_id: self.node_id,
       event_id: self.node_id,
     });
     if self.tree.focused_node == Some(self.node_id) {
-      self.tree.request_scroll_into_view(self.node_id);
+      self.tree.request_focused_into_view(self.node_id);
     }
     self.invalidate_render();
   }

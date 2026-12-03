@@ -132,6 +132,8 @@ pub(crate) struct BoxStates {
   pub label: Option<Arc<str>>,
   /// What the box is to what reads the tree, in place of a `textbox`: a search field's `searchbox`.
   pub role: Option<&'static str>,
+  /// When the box is scrolled into view as it takes the focus.
+  pub reveal_on_focus: crate::components::RevealOnFocus,
 }
 
 impl Default for BoxStates {
@@ -143,6 +145,7 @@ impl Default for BoxStates {
       valid: false,
       read_only: false,
       disabled: false,
+      reveal_on_focus: crate::components::RevealOnFocus::default(),
       fluid: false,
       label: None,
       role: None,
@@ -374,6 +377,7 @@ pub(crate) fn text_box_as(
     // one wherever it is.
     .tab_index(0)
     .disabled(states.disabled)
+    .reveal_on_focus(states.reveal_on_focus)
     .describe("a11y_role", states.role.unwrap_or("textbox"))
     .describe("a11y_role", role)
     .describe("a11y_invalid", if invalid { "true" } else { "false" });

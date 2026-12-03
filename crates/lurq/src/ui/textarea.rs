@@ -205,6 +205,14 @@ impl Textarea {
     self
   }
 
+  /// When it is scrolled into view as it takes the focus: with the on-screen keyboard unless told otherwise, so
+  /// that a focus the app asks for leaves its page where it is read. See
+  /// [`RevealOnFocus`](crate::components::RevealOnFocus).
+  pub fn reveal_on_focus(mut self, reveal: crate::components::RevealOnFocus) -> Self {
+    self.boxed.reveal_on_focus = reveal;
+    self
+  }
+
   /// Whether it takes no input.
   pub fn disabled(mut self, disabled: bool) -> Self {
     self.boxed.disabled = disabled;

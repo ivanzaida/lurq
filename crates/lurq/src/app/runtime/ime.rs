@@ -312,9 +312,11 @@ impl Tree {
   /// unlike its node, survives re-renders). A shell resets the platform's
   /// input method when it changes, so a composition does not carry over to
   /// another input.
-  /// Brings the focused text input into view in the next pass: a keyboard came up over it.
+  /// Brings the focused text input into view in the next pass: a keyboard came up over it. One set never to be
+  /// scrolled into view ([`RevealOnFocus::Never`](crate::node::node_kind::RevealOnFocus::Never)) stays.
   pub fn reveal_focused_input(&mut self) {
-    if self.focused_text_input_state().is_none() {
+    use crate::node::node_kind::RevealOnFocus;
+    if matches!(self.focused_reveal_on_focus(), None | Some(RevealOnFocus::Never)) {
       return;
     }
     if let Some(focused) = self.focused_node {
@@ -446,6 +448,12 @@ impl Tree {
     }
     self.needs_redraw = true;
     self.apply_reactive_updates_after_event();
+  }
+
+  /// When the focused text input is scrolled into view as it takes the focus: none where what has the focus is no
+  /// text input.
+  pub(super) fn focused_reveal_on_focus(&self) -> Option<crate::node::node_kind::RevealOnFocus> {
+    self.focused_text_input_state().map(|state| state.reveal_on_focus())
   }
 
   fn focused_text_input_state(&self) -> Option<TextInputState> {

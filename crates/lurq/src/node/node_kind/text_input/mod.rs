@@ -136,6 +136,7 @@ struct TextInputInner {
   keyboard: KeyboardKind,
   return_key: ReturnKey,
   content: ContentKind,
+  reveal_on_focus: RevealOnFocus,
   focused: bool,
   /// While focused, the input keeps what it shows when a render binds it to another signal: see
   /// [`TextInputState::copy_runtime_state_from`].
@@ -269,6 +270,7 @@ impl TextInputState {
         max_rows: None,
         mask: None,
         keyboard: KeyboardKind::default(),
+        reveal_on_focus: RevealOnFocus::default(),
         return_key: ReturnKey::default(),
         content: ContentKind::default(),
         focused: false,
@@ -481,6 +483,15 @@ impl TextInputState {
 
   pub(crate) fn set_return_key(&self, return_key: ReturnKey) {
     self.inner.lock().return_key = return_key;
+  }
+
+  pub(crate) fn set_reveal_on_focus(&self, reveal: RevealOnFocus) {
+    self.inner.lock().reveal_on_focus = reveal;
+  }
+
+  /// When the input is scrolled into view as it takes the focus.
+  pub(crate) fn reveal_on_focus(&self) -> RevealOnFocus {
+    self.inner.lock().reveal_on_focus
   }
 
   pub(crate) fn set_content(&self, content: ContentKind) {

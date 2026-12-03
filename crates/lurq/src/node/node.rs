@@ -871,6 +871,7 @@ pub(crate) trait NodeUpdate {
   fn text_input_unmask(&mut self);
   fn text_input_keyboard(&mut self, keyboard: crate::node::node_kind::KeyboardKind);
   fn text_input_return_key(&mut self, return_key: crate::node::node_kind::ReturnKey);
+  fn text_input_reveal_on_focus(&mut self, reveal: crate::node::node_kind::RevealOnFocus);
   fn text_input_content(&mut self, content: crate::node::node_kind::ContentKind);
   fn text_input_style(&mut self, text_style: TextStyle);
   fn text_input_placeholder_style(&mut self, text_style: TextStyle);
@@ -2806,6 +2807,12 @@ impl NodeUpdate for Node {
   fn text_input_return_key(&mut self, return_key: crate::node::node_kind::ReturnKey) {
     if let NodeKind::TextInput { state, .. } = &self.node_kind {
       state.set_return_key(return_key);
+    }
+  }
+
+  fn text_input_reveal_on_focus(&mut self, reveal: crate::node::node_kind::RevealOnFocus) {
+    if let NodeKind::TextInput { state, .. } = &self.node_kind {
+      state.set_reveal_on_focus(reveal);
     }
   }
 

@@ -2945,7 +2945,11 @@ impl Ctx {
   /// Requests for refs absent from that tree are ignored. The last request wins.
   ///
   /// The focused element is then scrolled into view like
-  /// [`Ctx::scroll_into_view`], as a browser's `element.focus()` does.
+  /// [`Ctx::scroll_into_view`], as a browser's `element.focus()` does. A
+  /// text input is scrolled where it is set to be
+  /// ([`RevealOnFocus`](crate::node::node_kind::RevealOnFocus)): by default
+  /// only while the on-screen keyboard is up, so its page stays where it
+  /// is read.
   pub fn focus(&self, element: &ElementRef) {
     self.element_requests.lock().focus = Some(element.clone());
     self.wake_window();
