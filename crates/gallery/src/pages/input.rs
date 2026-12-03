@@ -643,6 +643,13 @@ impl Component for InputPage {
           "It can be focused, selected and copied, and not changed.",
         ),
         (
+          "reveal_on_focus",
+          "RevealOnFocus",
+          "WithKeyboard",
+          "When a focus the app gives it scrolls it into view: `WithKeyboard`, only while the on-screen keyboard \
+           is up; `Always`; `Never`. Tab shows it whatever this says.",
+        ),
+        (
           "disabled",
           "bool",
           "false",

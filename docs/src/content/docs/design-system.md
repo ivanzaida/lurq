@@ -699,6 +699,7 @@ Input::new(email.clone()).invalid(!email_ok);
 | `size(InputSize)` | `Sm` 32, `Md` 36 (the default), `Lg` 40 high, with text of 13, 14, 15 |
 | `invalid(bool)`, `warning(bool)`, `valid(bool)` | What the app judged of what it holds: the edge in the destructive, warning or success color. One is shown, in that order |
 | `read_only(bool)` | It is focused, selected and copied, and every edit is refused |
+| `reveal_on_focus(RevealOnFocus)` | When a focus the app asks for scrolls it into view: `WithKeyboard` (the default), only while the on-screen keyboard is up, so on a desktop its page stays where it is read; `Always`; `Never`. Tab shows it whatever this says. See [scrolling focus into view](../focus-navigation/#scrolling-focus-into-view) |
 | `full_width(bool)` | As wide as what holds it, in place of 260 |
 | `error_icon(name)` | An icon before the description while the field is invalid (its error, or a description of an invalid field): 14, 6 before the words, in their color, centred on them (part `Icon`). A field that is not invalid draws none |
 | `control_end(bool)` | The label and the description on the left, one over the other and 2 apart, taking the row's room (part `Text`), and the control at the row's end, 16 from them and in the middle of their height: a row of settings with its switch or select. The orientation is not read; a fluid field is not drawn so. State `FieldState::ControlEnd`; with `full_width(true)` as wide as what holds it |
@@ -888,6 +889,7 @@ Textarea::new(terms.clone()).read_only(true).size(TextareaSize::Sm);
 | `size(TextareaSize)` | The type of an input's sizes: `Sm` 13, `Md` 14 (the default), `Lg` 15, each with a line of 1.5. A row is that high |
 | `invalid(bool)`, `warning(bool)`, `valid(bool)` | What the app judged of what it holds: the edge in the destructive, warning or success color. One is shown, in that order |
 | `read_only(bool)` | It is focused, selected and copied, and every edit is refused |
+| `reveal_on_focus(RevealOnFocus)` | When a focus the app asks for scrolls it into view: `WithKeyboard` (the default), only while the on-screen keyboard is up, so on a desktop its page stays where it is read; `Always`; `Never`. Tab shows it whatever this says. See [scrolling focus into view](../focus-navigation/#scrolling-focus-into-view) |
 | `on_input(handler)` | Called before an edit with the `TextInputEvent` (`new_value` is what it will hold); `prevent_default()` refuses it. A read-only one makes no edit |
 | `squiggles(ranges)` | Wavy lines in `Destructive` under ranges of its text, bytes of it: what the app's spelling checker marks. See [text editing](#text-editing) |
 | `full_width(bool)` | As wide as what holds it, in place of 260: in a form, as wide as its field. The state `FullWidth` |
@@ -3708,6 +3710,7 @@ RichTextEditor::new(notes.clone())
 | `controller(&RichTextController)` | The app's handle on the editor, kept from one render to the next: `toggle_mark`, `set_paragraphs`, `toggle_paragraphs`, `set_link`, `insert_text`, `insert_link`, `insert_picture(source, label)`, `insert_object(&InlineObject)` for a picture with a width, `select`, `undo`, `redo`, `value`, and `input()`, the engine's controller of its text |
 | `invalid(bool)`, `warning(bool)`, `valid(bool)` | What the app judged of what it holds: its edge in the destructive, warning or success color |
 | `read_only(bool)` | It is focused, selected and copied, and not changed: its tools take no input |
+| `reveal_on_focus(RevealOnFocus)` | When a focus the app asks for scrolls it into view: `WithKeyboard` (the default), only while the on-screen keyboard is up, so on a desktop its page stays where it is read; `Always`; `Never`. Tab shows it whatever this says. See [scrolling focus into view](../focus-navigation/#scrolling-focus-into-view) |
 | `full_width(bool)` | As wide as what holds it, in place of 560 |
 | `label(&str)` | What it is called, to what reads the tree |
 | `name(..)` | The name of its document in a form (feature `form`): its value there is the document as Markdown, as it is at each change |

@@ -768,6 +768,13 @@ impl Component for TextInputPage {
         "All of its text selected as it takes the focus, so that what is typed takes its place.",
       ),
       (
+        "reveal_on_focus",
+        "RevealOnFocus",
+        "WithKeyboard",
+        "When a focus the app gives it scrolls it into view: `WithKeyboard`, only while the on-screen keyboard \
+         is up; `Always`; `Never`. Tab shows it whatever this says.",
+      ),
+      (
         "keep_selection / inactive_selection_color",
         "bool / impl Into<TextColor>",
         "false",

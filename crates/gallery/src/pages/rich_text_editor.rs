@@ -1097,6 +1097,14 @@ impl Component for RichTextEditorPage {
         "It can be read, selected and copied, and not changed: it shows its document as a `Markdown` draws it, \
          by the same code, and its tools take no input.",
       ),
+      (
+        "reveal_on_focus",
+        "RevealOnFocus",
+        "WithKeyboard",
+        "When a focus the app gives it scrolls it into view: `WithKeyboard`, only while the on-screen keyboard \
+         is up, so an editor taller than its page stays where it is read; `Always`; `Never`. Tab shows it \
+         whatever this says.",
+      ),
       ("disabled", "bool", "false", "Half the opacity; it takes no input."),
       (
         "full_width",

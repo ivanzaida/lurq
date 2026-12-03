@@ -436,6 +436,21 @@ Pointer input is not trapped; a click on the page behind a `Parent`- or element-
 
 When Tab or Shift+Tab, `ctx.focus(&element_ref)` or `ElementHandle::focus()` moves focus to an element inside a scroll container, every scroll container around it scrolls by the smallest amount that shows the element, innermost first, on each axis the container scrolls, like a browser's `element.focus()`. An element already in view does not move anything; one taller or wider than the viewport is aligned to the viewport start. A focus request scrolls in the pass that applies it, so the frame drawn next already shows the element. Focus moved by a click does not scroll: what was clicked is already on screen, and moving it under the pointer would be a jump.
 
+A text input that takes the focus on request (`ctx.focus`, a controller's `focus`, `ElementHandle::focus()`) moves no scroll by itself: a person reads on where the page stands, and an input taller than its page (an editor under a title) does not jump to its edge. It is a setting of the input, `reveal_on_focus`:
+
+```rust
+use lurq::components::{RevealOnFocus, TextInput};
+
+// A field of a dialog that the app wants shown as soon as it has the focus, on a desktop too.
+TextInput::new(name).reveal_on_focus(RevealOnFocus::Always)
+```
+
+- `RevealOnFocus::WithKeyboard`, the default: the input is scrolled into view where the on-screen keyboard is up or comes up over it, so that it rises over the keyboard on a phone. On a platform with no such keyboard a focus moves nothing.
+- `RevealOnFocus::Always`: every focus the app asks for scrolls it into view, as any other element's does, and the keyboard too.
+- `RevealOnFocus::Never`: neither does. The app scrolls to it itself, with `ctx.scroll_into_view` or `ctx.scroll_range_into_view` for the lines of a range.
+
+Tab and Shift+Tab show the input they come to whatever it is set to. [`Input`](../design-system/#input), [`Textarea`](../design-system/#textarea) and [`RichTextEditor`](../design-system/#rich-text-editor) take the same `reveal_on_focus`.
+
 What sticks at an edge of a scroll container (`.sticky(..)`, see [Sticky elements](../layout/#sticky-elements)) is left out of the viewport an element is scrolled into, as the web's `scroll-padding` would leave it: a row the arrow keys move to is shown under a table's header that stays at the top, not behind it, and clear of a first column that stays at the start. Only the sticky elements at that edge are left out, by their inset and size, and not one the element is in itself.
 
 To scroll an element into view without focusing it, use `ctx.scroll_into_view(&element_ref)` in a component, or `ElementHandle::scroll_into_view()` on a handle from `Tree::get_element_by_id_mut` (see [Scroll](../layout/#scroll)).
