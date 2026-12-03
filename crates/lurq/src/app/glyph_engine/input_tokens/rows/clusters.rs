@@ -3,7 +3,7 @@ use std::{
   ops::Range,
 };
 
-use cosmic_text::{Align, Hinting, ShapeLine, Wrap};
+use cosmic_text::{Align, Hinting, ShapeLine, ShapeWord, Wrap};
 
 use super::super::InputConfig;
 
@@ -40,6 +40,7 @@ impl Paragraph {
     object_band: Option<(f32, f32)>,
   ) -> Self {
     let mut shape = original.clone();
+    join_whole(&mut shape, config);
     let mut styles = Vec::new();
     let mut metrics = Vec::new();
     let mut blank_words = Vec::new();
@@ -125,4 +126,107 @@ impl Paragraph {
       clusters,
     }
   }
+}
+
+/// Makes one word of the words of each run that a row is not to end in ([`TokenChip::whole`](super::super::TokenChip)):
+/// two words that meet inside such a run are one, the space between them a part of it, as a word joiner between
+/// them would make them. Rows are broken between words, so the run goes to the next row whole where it does not
+/// fit on its own, and is broken by its glyphs only where it is wider than a row.
+///
+/// In text that runs left to right the run is a word of its glyphs alone, in a span of its own, as a document's
+/// link is in the isolate its marks make: what is written against it with no space (a comma after it, a bracket
+/// before it) is a word of the span beside it, and cosmic-text breaks a word that is wider than a row from where
+/// the row stands when the word starts its span. So the rows end at the same glyphs typed in as read, in a link
+/// wider than a row and at a comma after a link too.
+fn join_whole(shape: &mut ShapeLine, config: &InputConfig) {
+  if !config.styles.iter().any(|style| style.chip.whole.is_some()) {
+    return;
+  }
+  // A glyph's metadata is its style's place and one, here: none for the input's own type.
+  let whole = |metadata: usize| {
+    metadata
+      .checked_sub(1)
+      .and_then(|token| config.styles.get(token))
+      .and_then(|style| style.chip.whole)
+  };
+  let rtl = shape.rtl;
+  let mut spans = Vec::with_capacity(shape.spans.len());
+  for mut span in std::mem::take(&mut shape.spans) {
+    if rtl || span.level.is_rtl() {
+      join_words(&mut span.words, &whole);
+      spans.push(span);
+      continue;
+    }
+    // The words, cut where a run starts and ends in one, and those of one run made one: each with its run.
+    let mut words: Vec<(ShapeWord, Option<u32>)> = Vec::with_capacity(span.words.len());
+    for word in std::mem::take(&mut span.words) {
+      let blank = word.blank;
+      if word.glyphs.is_empty() {
+        words.push((word, None));
+        continue;
+      }
+      // Whether the glyph before this one was of this word: a piece of no run is of one word alone.
+      let mut same_word = false;
+      for glyph in word.glyphs {
+        let run = whole(glyph.metadata);
+        match words.last_mut() {
+          Some((last, of)) if *of == run && (run.is_some() || same_word) => {
+            // A run of several words is none of them blank: its spaces are a part of it.
+            last.blank &= blank && same_word;
+            last.glyphs.push(glyph);
+          }
+          _ => words.push((
+            ShapeWord {
+              blank,
+              glyphs: vec![glyph],
+            },
+            run,
+          )),
+        }
+        same_word = true;
+      }
+    }
+    if !words.iter().any(|(_, run)| run.is_some()) {
+      span.words = words.into_iter().map(|(word, _)| word).collect();
+      spans.push(span);
+      continue;
+    }
+    // A span ends before each run, and after it.
+    let mut part = super::empty_span(&span);
+    let mut after_run = false;
+    for (word, run) in words {
+      if (run.is_some() || after_run) && !part.words.is_empty() {
+        spans.push(std::mem::replace(&mut part, super::empty_span(&span)));
+      }
+      part.words.push(word);
+      after_run = run.is_some();
+    }
+    spans.push(part);
+  }
+  shape.spans = spans;
+}
+
+/// Makes one word of the words of `words` that meet in a run, in the order they are kept in.
+fn join_words(words: &mut Vec<ShapeWord>, whole: &impl Fn(usize) -> Option<u32>) {
+  let meet = |left: &ShapeWord, right: &ShapeWord| {
+    left.glyphs.iter().any(|a| {
+      let run = whole(a.metadata);
+      run.is_some()
+        && right
+          .glyphs
+          .iter()
+          .any(|b| (a.end == b.start || b.end == a.start) && whole(b.metadata) == run)
+    })
+  };
+  let mut joined: Vec<ShapeWord> = Vec::with_capacity(words.len());
+  for word in std::mem::take(words) {
+    match joined.last_mut() {
+      Some(last) if meet(last, &word) => {
+        last.blank = false;
+        last.glyphs.extend(word.glyphs);
+      }
+      _ => joined.push(word),
+    }
+  }
+  *words = joined;
 }

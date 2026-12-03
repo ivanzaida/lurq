@@ -60,6 +60,16 @@ impl LayoutEngine {
         .filter_map(|((range, ..), look)| Some((range, look?)))
         .collect()
     };
+    // A link of a text that is typed in is kept on a row where it fits, as a document keeps its links by the
+    // joiners it puts in them: the text typed in has no byte it does not say, so its layout is told.
+    let kept_whole: Vec<Range<usize>> = if state.is_document() {
+      Vec::new()
+    } else {
+      crate::components::styled_text::link_ranges(&spans)
+        .into_iter()
+        .map(|(range, ..)| range)
+        .collect()
+    };
     let token = |range: Range<usize>, span: &StyledSpan, base: &TextStyle| {
       let look = links
         .iter()
@@ -93,6 +103,10 @@ impl LayoutEngine {
       let mut chip = TokenChip {
         height: resolved.height,
         border: resolved.border,
+        whole: kept_whole
+          .iter()
+          .position(|link| link.start <= range.start && range.start < link.end)
+          .and_then(|link| u32::try_from(link).ok()),
         ..TokenChip::default()
       };
       let mut padding = resolved.padding;

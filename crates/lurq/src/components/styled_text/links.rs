@@ -68,7 +68,7 @@ pub(crate) struct InputLinkLook {
 pub(crate) struct ShownLink {
   pub(crate) link: MarkdownLink,
   pub(crate) presentation: MarkdownLinkPresentation,
-  /// The bytes of its words, with the joiners that keep them on a row where the link has runs.
+  /// The bytes of its words, with the joiners that keep them on a row.
   pub(crate) label: Range<usize>,
   /// The bytes from its first run to its last.
   pub(crate) trailing: Range<usize>,
