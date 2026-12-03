@@ -300,6 +300,13 @@ starts a new one, a nested list is flattened, and a table, a rule and other raw 
 writes a document that `from_markdown` reads back as the same one: marks nested, numbered items numbered, what
 would read as markup escaped, an underline as `<u>…</u>`.
 
+A block that would not be written back as the block it was is kept as it is written, an object alone in its
+paragraph (`InlineObjectKind::Markdown`) that an editor draws as a document does and does not take apart: among
+them a `<details>` block that has no summary, that nothing closes, or whose tags say more than `open`. A definition
+of a link (`[label]: destination`) that no link uses, or that defines its label again, is kept so by itself, where
+it stands: at the top level, and in the quote, the item, the `<details>` block or the footnote it is written in,
+the rest of which stays text an editor edits. A definition a link uses is not kept: the link has its destination.
+
 An image is an [object](#objects) where it stands, alone in its paragraph or among words: `![label](source)`, or
 `<img src="source" alt="label" width="320">` for one with a width, which Markdown has no other way to say. Both are
 read, and each is written as it was. An image inside a link keeps the link, and one inside bold words stays inside
