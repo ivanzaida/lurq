@@ -437,6 +437,13 @@ impl Component for CommandBarPage {
       ),
       ("disabled", "bool", "false", "Its tabs and its commands take no input."),
       (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \
+         does what it did and leaves the focus where it was.",
+      ),
+      (
         "more_label",
         "&str",
         "\"More commands\"",

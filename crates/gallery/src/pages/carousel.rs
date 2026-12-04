@@ -339,6 +339,13 @@ impl Component for CarouselPage {
         "Its words to tooling: \"Carousel\", \"Previous slide\", \"Next slide\", \"Slide 2 of 4\".",
       ),
       ("disabled", "bool", "false", "Half the opacity; it takes nothing."),
+      (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \
+         does what it did and leaves the focus where it was.",
+      ),
     ];
     let playground = self.play(ctx);
     self.frame.page(

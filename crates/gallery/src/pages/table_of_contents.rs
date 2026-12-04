@@ -379,6 +379,12 @@ impl Component for TableOfContentsPage {
         "false",
         "The entry takes no input; the keys pass it by.",
       ),
+      (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \n         does what it did and leaves the focus where it was.",
+      ),
     ];
     // The playground's article and its list need 420 too.
     let playground = self.play(ctx);

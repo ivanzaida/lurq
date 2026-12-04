@@ -318,6 +318,12 @@ impl Component for BannerPage {
         "What it is to tooling, as an alert's.",
       ),
       ("label", "&str", "the text", "What it is called to tooling."),
+      (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \n         does what it did and leaves the focus where it was.",
+      ),
     ];
     let playground = self.play(ctx);
     self.frame.page(

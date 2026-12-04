@@ -311,6 +311,13 @@ impl Component for ToggletipPage {
         "Shown whatever the button says, or never.",
       ),
       ("disabled", "bool", "false", "The button takes nothing."),
+      (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \
+         does what it did and leaves the focus where it was.",
+      ),
       ("width", "impl Into<Length>", "230", "How wide the panel is."),
       (
         "force",

@@ -1178,6 +1178,13 @@ impl Component for AudioPlayerPage {
       ),
       ("disabled", "bool", "false", "Half the opacity; it takes nothing."),
       (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \
+         does what it did and leaves the focus where it was.",
+      ),
+      (
         "mount",
         "&mut Ctx",
         "",

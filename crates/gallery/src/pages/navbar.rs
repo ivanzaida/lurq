@@ -495,6 +495,13 @@ impl Component for NavbarPage {
         "The bar's id; its links are {id}-links-0 and on, the menu button {id}-menu, the links over the page \
          {id}-drawer.",
       ),
+      (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \
+         does what it did and leaves the focus where it was.",
+      ),
     ];
     let playground = self.play(ctx);
     self.frame.page(

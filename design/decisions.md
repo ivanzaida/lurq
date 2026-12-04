@@ -59,9 +59,28 @@ dropped). When a decision is replaced, the old entry stays and says what replace
     anywhere on it leaves the focus where it was, the panel it opens too (a select's list, a date picker's
     calendar): the focus stays in the editor a toolbar's control stands over. What the app built and handed
     in was built before, and is as the app made it.
-  - A component that holds nothing but what the app gave it (`Toolbar`, `ButtonGroup`, `Field`, `Fieldset`)
-    has no stops of its own and no flag.
-- **State.** In work on `feat/focusable`.
+  - A component that holds nothing but what the app gave it as elements (`Field`, `Fieldset`, `InputGroup`)
+    has no stops of its own and no flag. `Toolbar` and `ButtonGroup` take their buttons and toggles as what
+    they are, so those are theirs and go with them; an element a toolbar is given as it is stays the app's.
+  - A component mounted where the scope is (`Ctx::mount`, `Element::component`) remembers it and renders in it
+    whenever it renders: no host says it for itself. What the app builds when a component calls it (a tab's
+    panel, a table's cell and detail, a property's own editor, a preview over a seek bar) is called outside
+    every scope. A node told `focusable(true)` in the scope takes none.
+  - What a renderer is given of an item says whether it takes the focus (`TabEntry::focusable`,
+    `TreeRow::focusable`, `SwatchItem::focusable` and the like), and a tree's row that takes none is not where
+    Tab comes into the tree, nor one the keys of a mounted tree step to. `Step`, whose fields are public, has
+    the flag as a field and a `Default` of its own in place of the derived one.
+- **Found, not done.**
+  - `TreeItem::focusable` is read by `TreeView` alone: `Cascader`, `TreeSelect` and `ColumnView` build their
+    rows of the same items and do not read it. Their own `focusable(false)` covers every row.
+  - An option of a `Select`, a `Combobox`, a `Listbox` or a `Transfer` (`SelectOption`, the engine's) has no
+    flag of its own, nor has a column or a row of a `Table`, a `Property` of a grid, a `CalendarEvent` or a
+    `ToolbarCommand`: the component's flag covers them.
+  - Which of the `Steps` takes the focus is the steps' own rule (the ones a person goes back to); the flag
+    of a step takes it away from one of those.
+  - The gallery's pages have the prop in their tables but for `Table`, `DataGrid` and the components with no
+    page of their own name; no page has a demo of it.
+- **State.** Built on `feat/focusable`.
 
 ### A layer that takes the focus as it opens shows it, after a mouse too (issue #315)
 

@@ -449,6 +449,13 @@ impl Component for InputOtpPage {
         "Half the opacity on the muted fill; it takes no input.",
       ),
       (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \
+         does what it did and leaves the focus where it was.",
+      ),
+      (
         "label",
         "&str",
         "",

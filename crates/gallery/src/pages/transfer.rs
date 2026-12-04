@@ -296,6 +296,13 @@ impl Component for TransferPage {
       ("label", "&str", "", "What the transfer is called, to tooling."),
       ("disabled", "bool", "false", "Nothing in it takes input."),
       (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \
+         does what it did and leaves the focus where it was.",
+      ),
+      (
         "density",
         "Density",
         "the theme's",

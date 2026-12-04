@@ -469,6 +469,13 @@ impl Component for MediaVolumePage {
         "Dimmed; takes no input and Tab passes it by.",
       ),
       (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \
+         does what it did and leaves the focus where it was.",
+      ),
+      (
         "style / rules / state",
         "MediaVolumePart, Recipe, Name",
         "",

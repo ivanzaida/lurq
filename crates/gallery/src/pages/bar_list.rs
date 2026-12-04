@@ -363,6 +363,13 @@ impl Component for BarListPage {
         "",
         "Root, Header, Title, Description, Rows, Row, Name, Track, Bar, Value, Empty.",
       ),
+      (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \
+         does what it did and leaves the focus where it was.",
+      ),
     ];
     let playground = self.play(ctx);
     self.frame.page(

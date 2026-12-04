@@ -141,6 +141,12 @@ impl Component for TogglePage {
         "On while the signal is true, which a press turns.",
       ),
       ("disabled", "bool", "false", "Half the opacity; it takes no input."),
+      (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \n         does what it did and leaves the focus where it was.",
+      ),
     ];
     let playground = self.play.card(ctx);
     self.frame.page(
@@ -343,6 +349,12 @@ impl Component for ButtonGroupPage {
       ("button, buttons", "Button", "", "Buttons after the ones it has."),
       ("label", "&str", "", "What the group is called to what reads the tree."),
       ("disabled", "bool", "false", "Every button in it is disabled."),
+      (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \n         does what it did and leaves the focus where it was.",
+      ),
       (
         "variant",
         "ButtonGroupVariant",
@@ -585,6 +597,12 @@ impl Component for ToggleGroupPage {
         "The size of every toggle in the group: a ButtonSize.",
       ),
       ("disabled", "bool", "false", "The whole group takes no input."),
+      (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \n         does what it did and leaves the focus where it was.",
+      ),
     ];
     let playground = self.play.card(ctx);
     self.frame.page(
@@ -785,6 +803,12 @@ impl Component for SegmentedControlPage {
       ),
       ("disabled", "bool", "false", "Half the opacity; no segment is pressed."),
       (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \n         does what it did and leaves the focus where it was.",
+      ),
+      (
         "tab_stop",
         "bool",
         "true",
@@ -957,6 +981,12 @@ impl Component for LinkPage {
         "A link that leaves the app: an arrow up and to the right after its text, where it has no trailing icon.",
       ),
       ("disabled", "bool", "false", "Half the opacity; it takes no input."),
+      (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \n         does what it did and leaves the focus where it was.",
+      ),
     ];
     let playground = self.play.card(ctx);
     self.frame.page(
