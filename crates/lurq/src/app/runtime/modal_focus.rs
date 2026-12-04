@@ -1,6 +1,8 @@
 //! The focus of a modal that takes it (`Modal::takes_focus`), as a browser's
 //! `<dialog>` opened with `showModal()` has it: as the modal opens, the focus
 //! goes to its first stop of Tab, and as it closes, back to what had it before.
+//! The focus it puts there is shown, its ring drawn after a press of the mouse
+//! too: see `focus_visible.rs`.
 //! An overlay that takes it (`Overlay::takes_focus`) does not trap Tab, and is
 //! told from another by its anchor: see `overlay_layers.rs`.
 //!
@@ -62,7 +64,7 @@ impl Tree {
         }
       });
       if let Some(target) = first {
-        self.focus_node(target);
+        self.focus_layer_entry(target);
       }
     }
   }

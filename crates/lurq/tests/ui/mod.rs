@@ -67,6 +67,7 @@ mod file_upload;
 mod find_bar;
 mod floating_panel;
 mod fluid_field;
+mod focus_shown;
 mod follows_room;
 mod forced_on_one_item;
 // The form controls of `components`, which need the engine's forms.

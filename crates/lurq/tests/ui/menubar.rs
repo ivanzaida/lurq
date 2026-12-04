@@ -171,8 +171,8 @@ fn a_press_on_a_title_opens_its_menu_under_it_and_a_press_again_closes_it() {
   let (tx, ty, _, th) = stage.bounds("bar-0");
   let (mx, my, mw, _) = stage.bounds("bar-0-menu");
   assert_eq!((mx, my, mw), (tx, ty + th + 4.0, 230.0));
-  // Opened by the pointer, it shows no focus until a key.
-  assert_eq!(stage.fill_color("new"), None);
+  // Its first item has the focus and is lit, opened by the mouse as from the keyboard.
+  assert!(lit(&mut stage, "new"));
   stage.click("bar-0");
   assert_eq!(held.open.get(), None);
   assert!(!stage.paints("New"));

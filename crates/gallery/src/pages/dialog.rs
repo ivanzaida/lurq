@@ -518,9 +518,9 @@ impl Component for DialogPage {
         ),
         Section::new(
           "Dialog",
-          "The page holds whether it is open, in a signal. As it opens the focus goes to its first button, and \
-           back to the button that opened it as it closes; while it is open nothing under the veil takes the \
-           pointer, and Tab goes round the dialog's buttons.",
+          "The page holds whether it is open, in a signal. As it opens the focus goes to its first button, with \
+           its ring whether a key or the mouse opened it, and back to the button that opened it as it closes; \
+           while it is open nothing under the veil takes the pointer, and Tab goes round the dialog's buttons.",
           self.frame.demo(
             0,
             asks,

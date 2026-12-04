@@ -459,7 +459,8 @@ impl Modal {
 
   /// Whether the focus goes into the modal as it opens, to its first stop of Tab, and back to what had it when
   /// it closes, as a browser's `<dialog>` opened with `showModal()` does. A focus that has gone somewhere else
-  /// by then stays there. Off by default.
+  /// by then stays there. The focus it puts there is shown, its ring drawn, after a key and after a press of
+  /// the mouse, and not after a finger or a pen until a key is pressed. Off by default.
   pub fn takes_focus(mut self, takes: bool) -> Self {
     self.takes_focus = takes;
     self
@@ -670,7 +671,8 @@ impl Overlay {
   /// menu's.
   ///
   /// - As it opens, the focus goes to the first element in it that takes the focus. An app's focus request in the same
-  ///   pass wins. The ring shows as the input that opened it shows it: after a key, not after a press of the pointer.
+  ///   pass wins. The focus it puts there is shown, its ring drawn, after a key and after a press of the mouse: what
+  ///   Enter presses is seen. After a finger or a pen it is not, until a key is pressed.
   /// - As it closes with the focus inside it, the focus goes back to what had it when it opened (the button that opened
   ///   a menu, the item of a submenu), or, where that is gone or nothing had it, to its anchor. A focus that has gone
   ///   somewhere else stays there.
@@ -1019,6 +1021,8 @@ impl Timer {
 #[derive(Default)]
 struct ElementRequests {
   focus: Option<ElementRef>,
+  /// The focus asked for is to be shown whatever the last input was: see [`Ctx::focus_visible`].
+  focus_shown: bool,
   /// The focus is to go on as Tab would from where it is, or was, and back where nothing follows: see
   /// [`FocusHandle::focus_onward`].
   focus_onward: bool,
@@ -1033,6 +1037,14 @@ struct ElementRequests {
   scroll_states_to_top: Vec<crate::layout::layout_kind::ScrollState>,
   /// The scroll containers to take to an offset, by their states: the last asked of each.
   scroll_states_to: Vec<(crate::layout::layout_kind::ScrollState, f32, f32)>,
+}
+
+impl ElementRequests {
+  /// The last request wins, with how it asked to be shown.
+  fn ask_focus(&mut self, element: &ElementRef, shown: bool) {
+    self.focus = Some(element.clone());
+    self.focus_shown = shown;
+  }
 }
 
 /// What moves the focus from a handler, which has no `Ctx`: made by [`Ctx::focus_handle`], kept by a component and
@@ -1053,7 +1065,13 @@ impl FocusHandle {
 
   /// Focuses `element`, as [`Ctx::focus`] does.
   pub fn focus(&self, element: &ElementRef) {
-    self.requests.lock().focus = Some(element.clone());
+    self.requests.lock().ask_focus(element, false);
+    self.wake();
+  }
+
+  /// Focuses `element` and shows its focus, as [`Ctx::focus_visible`] does.
+  pub fn focus_visible(&self, element: &ElementRef) {
+    self.requests.lock().ask_focus(element, true);
     self.wake();
   }
 
@@ -2951,7 +2969,20 @@ impl Ctx {
   /// only while the on-screen keyboard is up, so its page stays where it
   /// is read.
   pub fn focus(&self, element: &ElementRef) {
-    self.element_requests.lock().focus = Some(element.clone());
+    self.element_requests.lock().ask_focus(element, false);
+    self.wake_window();
+  }
+
+  /// [`focus`](Self::focus), with the focus shown whatever the last input was: the element is focus-visible,
+  /// its ring drawn, after a press of the mouse or a tap too, as the web's
+  /// `element.focus({ focusVisible: true })`. For code that moves the focus for a person, who then has to see
+  /// where the keys go: a step of a wizard that puts the focus on its next action, a shortcut's target.
+  ///
+  /// The focus is shown until it goes elsewhere or a pointer is pressed, as the ring of the keyboard is. A
+  /// layer that takes the focus as it opens (a dialog, a popover, a menu) shows the control it puts it on
+  /// by itself, and needs no request.
+  pub fn focus_visible(&self, element: &ElementRef) {
+    self.element_requests.lock().ask_focus(element, true);
     self.wake_window();
   }
 
@@ -3218,8 +3249,10 @@ impl Ctx {
     std::mem::take(&mut self.element_requests.lock().focus_onward)
   }
 
-  pub(crate) fn focus_request(&self) -> Option<ElementRef> {
-    self.element_requests.lock().focus.clone()
+  /// The element asked to take the focus, and whether its focus is to be shown ([`Ctx::focus_visible`]).
+  pub(crate) fn focus_request(&self) -> Option<(ElementRef, bool)> {
+    let requests = self.element_requests.lock();
+    Some((requests.focus.clone()?, requests.focus_shown))
   }
 
   pub(crate) fn take_focus_request(&self) -> Option<ElementRef> {

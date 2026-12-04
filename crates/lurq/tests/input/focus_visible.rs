@@ -1,11 +1,21 @@
-//! Focus-visible: a focus ring for keyboard focus only, like CSS `:focus-visible`.
+//! Focus-visible: a focus ring for keyboard focus only, like CSS `:focus-visible`, and for a focus that is shown
+//! whatever the last input was: one an app asks for so (`Ctx::focus_visible`, `ElementHandle::focus_visible`) and
+//! the one a layer that takes the focus puts on a control as it opens.
+
+use std::sync::Arc;
 
 #[allow(deprecated)]
 use lurq::{
-  app::{Tree, events::MouseButton, theme::BorderSize},
-  components::{Button, Checkbox, Column, Slider, TextInput},
+  app::{
+    App, Tree,
+    component::Component,
+    ctx::Ctx,
+    events::{MouseButton, TouchPhase},
+    theme::BorderSize,
+  },
+  components::{Button, Checkbox, Column, Modal, Popup, Rect, Root, Slider, TextInput},
   core::{ElementRef, Signal},
-  node::{CheckboxStyle, SliderPartStyle, Style, color::Color, interaction_state::InteractionState},
+  node::{CheckboxStyle, Element, SliderPartStyle, Style, color::Color, interaction_state::InteractionState},
 };
 
 use crate::support::{RenderSnapshot, pointer_click, render_pass};
@@ -244,4 +254,243 @@ fn slider_thumb_focused_style_is_keyboard_only() {
 
   tab(&mut tree);
   assert!(has_stroke(&render_pass(&mut tree), RING));
+}
+
+#[test]
+fn a_focus_asked_to_be_shown_draws_its_ring_after_a_click() {
+  let mut screen = screen();
+  click_center(&mut screen.tree, "open");
+  screen.tree.get_element_by_id_mut("save").expect("save").focus_visible();
+  assert_eq!(focused_id(&screen.tree).as_deref(), Some("save"));
+  assert!(screen.tree.focus_visible(), "asked to be shown");
+  assert!(screen.save.focus_visible() && screen.state.is_focus_visible());
+  assert!(has_stroke(&render_pass(&mut screen.tree), RING), "its ring is drawn");
+
+  // A plain request for the focus it has leaves it shown.
+  screen.tree.get_element_by_id_mut("save").expect("save").focus();
+  assert!(screen.tree.focus_visible());
+
+  // A press of the pointer takes the ring away, on the control itself too.
+  click_center(&mut screen.tree, "save");
+  assert_eq!(focused_id(&screen.tree).as_deref(), Some("save"));
+  assert!(!screen.tree.focus_visible(), "a press shows no ring");
+  assert!(!has_stroke(&render_pass(&mut screen.tree), RING));
+}
+
+#[test]
+fn a_focus_that_is_shown_is_that_focus_alone() {
+  let mut screen = screen();
+  click_center(&mut screen.tree, "open");
+  screen.tree.get_element_by_id_mut("save").expect("save").focus_visible();
+  screen.tree.get_element_by_id_mut("open").expect("open").focus();
+  assert_eq!(focused_id(&screen.tree).as_deref(), Some("open"));
+  assert!(
+    !screen.tree.focus_visible(),
+    "the focus that goes elsewhere follows the last input"
+  );
+  assert!(!screen.save.focus_visible());
+
+  // What has the focus already and is asked to be shown is shown.
+  screen.tree.get_element_by_id_mut("open").expect("open").focus_visible();
+  assert!(screen.tree.focus_visible());
+}
+
+#[test]
+fn a_focus_asked_to_be_shown_is_shown_after_a_finger_too() {
+  let mut screen = screen();
+  screen.tree.finger(1, TouchPhase::Start, 300.0, 300.0, None);
+  screen.tree.finger(1, TouchPhase::End, 300.0, 300.0, None);
+  screen.tree.get_element_by_id_mut("save").expect("save").focus_visible();
+  assert!(screen.tree.focus_visible(), "the app asked for it");
+  // The finger that lands next takes it away.
+  screen.tree.finger(1, TouchPhase::Start, 300.0, 300.0, None);
+  screen.tree.finger(1, TouchPhase::End, 300.0, 300.0, None);
+  assert!(!screen.tree.focus_visible());
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Ask {
+  Nothing,
+  Focus,
+  FocusVisible,
+}
+
+struct AskState {
+  target: ElementRef,
+  ask: Signal<Ask>,
+}
+
+#[derive(Clone, lurq::DevtoolsInspectable)]
+struct AskProps(#[devtools_ignore] Arc<AskState>);
+
+impl PartialEq for AskProps {
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.0, &other.0)
+  }
+}
+
+/// Two buttons; render asks for the focus of the first as the signal says, and the second asks for it shown
+/// from its handler, through a `FocusHandle`.
+struct Asking;
+
+impl Component for Asking {
+  type Props = AskProps;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let state = ctx.props::<Self::Props>().0.clone();
+    match state.ask.get() {
+      Ask::Nothing => {}
+      Ask::Focus => ctx.focus(&state.target),
+      Ask::FocusVisible => ctx.focus_visible(&state.target),
+    }
+    let (handle, target) = (ctx.focus_handle(), state.target.clone());
+    Column::new()
+      .child(
+        Button::new("Save")
+          .id("save")
+          .size(120.0, 32.0)
+          .tab_index(0)
+          .ref_element(state.target.clone()),
+      )
+      .child(
+        Button::new("Go")
+          .id("go")
+          .size(120.0, 32.0)
+          .tab_index(0)
+          .on_click(move |_| handle.focus_visible(&target)),
+      )
+      .child(Button::new("Other").id("other").size(120.0, 32.0).tab_index(0))
+  }
+}
+
+fn asking() -> (Tree, App, Arc<AskState>) {
+  let state = Arc::new(AskState {
+    target: ElementRef::new(),
+    ask: Signal::new(Ask::Nothing),
+  });
+  let mut app = App::new();
+  let mut tree = Tree::new();
+  tree.mount_root::<Asking>(&mut app, AskProps(state.clone()));
+  tree.pass_headless(&mut app);
+  (tree, app, state)
+}
+
+#[test]
+fn ctx_focus_visible_shows_the_ring_after_a_click_and_ctx_focus_does_not() {
+  let (mut tree, mut app, state) = asking();
+  click_center(&mut tree, "other");
+  state.ask.set(Ask::Focus);
+  tree.pass_headless(&mut app);
+  tree.pass_headless(&mut app);
+  assert!(state.target.focused());
+  assert!(!tree.focus_visible(), "`Ctx::focus` follows the last input, a click");
+
+  let (mut tree, mut app, state) = asking();
+  click_center(&mut tree, "other");
+  state.ask.set(Ask::FocusVisible);
+  tree.pass_headless(&mut app);
+  tree.pass_headless(&mut app);
+  assert!(state.target.focused());
+  assert!(tree.focus_visible(), "`Ctx::focus_visible` shows it");
+  assert!(state.target.focus_visible());
+}
+
+#[test]
+fn a_focus_handle_asks_for_a_focus_that_is_shown() {
+  let (mut tree, mut app, state) = asking();
+  click_center(&mut tree, "go");
+  tree.pass_headless(&mut app);
+  tree.pass_headless(&mut app);
+  assert_eq!(focused_id(&tree).as_deref(), Some("save"));
+  assert!(tree.focus_visible(), "asked from a handler of a click");
+  assert!(state.target.focus_visible());
+}
+
+/// A page with a button and, where `open`, a modal that takes the focus with two buttons in it.
+fn page_with_modal(open: bool) -> Column {
+  Column::new()
+    .size(400.0, 300.0)
+    .child(Button::new("Open").id("open").size(120.0, 32.0).tab_index(0))
+    .child(
+      Modal::new(
+        Column::new()
+          .child(Button::new("Cancel").id("cancel").size(120.0, 32.0).tab_index(0))
+          .child(Button::new("Confirm").id("confirm").size(120.0, 32.0).tab_index(0)),
+      )
+      .open_when(open)
+      .target(Root)
+      .takes_focus(true),
+    )
+}
+
+/// The same with an overlay that takes the focus, hung from a box of the page.
+fn page_with_overlay(open: bool) -> Column {
+  let anchor = ElementRef::new();
+  Column::new()
+    .size(400.0, 300.0)
+    .child(Button::new("Open").id("open").size(120.0, 32.0).tab_index(0))
+    .child(Rect::new(80.0, 24.0).ref_element(anchor.clone()))
+    .child(
+      Popup::new(
+        anchor,
+        Column::new()
+          .child(Button::new("Cancel").id("cancel").size(120.0, 32.0).tab_index(0))
+          .child(Button::new("Confirm").id("confirm").size(120.0, 32.0).tab_index(0)),
+      )
+      .open_when(open)
+      .takes_focus(true),
+    )
+}
+
+/// The page with its layer closed, the `input` that comes before the layer opens, and the page with it open.
+fn opened_after(page: fn(bool) -> Column, input: impl FnOnce(&mut Tree)) -> Tree {
+  let mut tree = Tree::new();
+  tree.set_root(page(false));
+  tree.pass_headless(&mut App::new());
+  input(&mut tree);
+  tree.set_root(page(true));
+  tree.pass_headless(&mut App::new());
+  tree.pass_headless(&mut App::new());
+  assert_eq!(focused_id(&tree).as_deref(), Some("cancel"), "the layer took the focus");
+  tree
+}
+
+#[test]
+fn a_layer_that_takes_the_focus_shows_it_after_a_press_of_the_mouse() {
+  for page in [page_with_modal as fn(bool) -> Column, page_with_overlay] {
+    let tree = opened_after(page, |tree| click_center(tree, "open"));
+    assert!(tree.focus_visible(), "opened by the mouse");
+
+    let tree = opened_after(page, |tree| key(tree, "Enter", false));
+    assert!(tree.focus_visible(), "opened by a key");
+
+    let tree = opened_after(page, |_| {});
+    assert!(tree.focus_visible(), "opened before any input");
+  }
+}
+
+#[test]
+fn a_layer_opened_by_a_finger_shows_no_ring_until_a_key_is_pressed() {
+  for page in [page_with_modal as fn(bool) -> Column, page_with_overlay] {
+    let mut tree = opened_after(page, |tree| {
+      tree.finger(1, TouchPhase::Start, 60.0, 16.0, None);
+      tree.finger(1, TouchPhase::End, 60.0, 16.0, None);
+    });
+    assert!(!tree.focus_visible(), "opened by a finger");
+    key(&mut tree, "ArrowDown", false);
+    assert!(tree.focus_visible(), "a key shows it");
+  }
+}
+
+#[test]
+fn a_press_of_the_mouse_takes_away_the_ring_a_layer_showed() {
+  let mut tree = opened_after(page_with_modal, |tree| click_center(tree, "open"));
+  assert!(tree.focus_visible());
+  // Beside the buttons: the focus stays on the one that had it.
+  pointer_click(&mut tree, 300.0, 250.0, MouseButton::Left);
+  assert!(!tree.focus_visible(), "a press shows no ring");
 }
