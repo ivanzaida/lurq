@@ -998,6 +998,13 @@ impl Component for DockLayoutPage {
         "Mounts it: it keeps what each panel holds while it moves, what is dragged, and what is shown from a strip. \
          Unmounted it is a still layout.",
       ),
+      (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \
+         does what it did and leaves the focus where it was.",
+      ),
     ];
     let panel_rows = [
       (

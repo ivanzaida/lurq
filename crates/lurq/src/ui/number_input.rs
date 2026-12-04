@@ -608,6 +608,7 @@ pub struct NumberInput {
   name: Option<Arc<str>>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl NumberInput {
@@ -631,6 +632,7 @@ impl NumberInput {
 
   fn bound(bound: Bound) -> Self {
     Self {
+      focusable: true,
       model: Model {
         bound,
         on_change: Vec::new(),
@@ -840,9 +842,23 @@ impl NumberInput {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the input in `theme`. Converting a number input into an element does this in the theme of what is
   /// being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let mut model = self.model;
     model.precision = self.precision.unwrap_or_else(|| decimals_of(model.step));
     if let (Some(min), Some(max)) = (model.min, model.max)

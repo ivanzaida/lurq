@@ -654,6 +654,7 @@ pub struct VideoPlayer {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl Default for VideoPlayer {
@@ -703,6 +704,7 @@ impl VideoPlayer {
   /// A player of nothing yet: a black picture, paused at the start, of no known length.
   pub fn new() -> Self {
     Self {
+      focusable: true,
       media: None,
       poster: None,
       children: Vec::new(),
@@ -907,7 +909,7 @@ impl VideoPlayer {
 
   /// Where its chapters start, in seconds: the seek bar is cut there.
   pub fn preview(mut self, preview: impl Fn(f64) -> Element + Send + Sync + 'static) -> Self {
-    self.preview = Some(Arc::new(preview));
+    self.preview = Some(Arc::new(move |at| crate::node::focus_scope::app_scope(|| preview(at))));
     self
   }
 
@@ -1413,10 +1415,24 @@ impl VideoPlayer {
     self.poster.is_some() && !self.ended && self.error.is_none() && standing
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds a still picture of the player in `theme`, for a test or a screenshot: its controls shown, its menus
   /// closed, nothing kept between two of them. An app gives the player to its tree, or mounts it
   /// ([`mount`](Self::mount)).
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let held = Live::still();
     view(self, theme, &held, None).render_themed()
   }
@@ -1425,6 +1441,11 @@ impl VideoPlayer {
   /// plays, its menus and its tooltips. Converting it into an element does the same once the render that returns
   /// it has returned.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.key.clone();
     let props = VideoPlayerProps(self);
     match key {
@@ -1774,6 +1795,8 @@ impl Component for VideoPlayerHost {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let player = ctx.props::<VideoPlayerProps>().0.clone();
+    // Put in a tree, it is declared where no scope is: the scope it was told is entered here.
+    let _focus = crate::node::focus_scope::enter(player.focusable);
     let live = &self.live;
     #[cfg(feature = "media")]
     let player = playing(player, live, ctx);

@@ -340,6 +340,13 @@ impl Component for RatingPage {
         "Dimmed; it takes no input and is no stop of Tab.",
       ),
       (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \
+         does what it did and leaves the focus where it was.",
+      ),
+      (
         "size",
         "RatingSize",
         "Md",

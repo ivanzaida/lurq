@@ -110,6 +110,7 @@ pub struct Collapsible {
   bound: Option<Signal<bool>>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl Collapsible {
@@ -125,6 +126,7 @@ impl Collapsible {
 
   fn of(label: &str, body: Content) -> Self {
     Self {
+      focusable: true,
       label: Arc::from(label),
       header: None,
       body,
@@ -239,9 +241,23 @@ impl Collapsible {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the collapsible in `theme`. Converting a collapsible into an
   /// element does this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let case = Case {
       variant: None,
       size: None,
@@ -262,6 +278,7 @@ impl Collapsible {
       on_open_change.insert(0, Arc::new(move |next| bound.set(next)));
     }
     let view = CollapsibleView {
+      focusable: true,
       label: self.label,
       header: self.header,
       open: self.open,
@@ -310,6 +327,8 @@ pub struct CollapsibleView {
   on_open_change: Vec<Arc<dyn Fn(bool) + Send + Sync>>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  /// Whether its header takes the focus: `false` for an accordion's item told `focusable(false)`.
+  focusable: bool,
 }
 
 impl CollapsibleView {
@@ -341,7 +360,14 @@ impl CollapsibleView {
       on_open_change: vec![press],
       id,
       key,
+      focusable: true,
     }
+  }
+
+  /// Whether its header takes the focus; it does unless told otherwise.
+  pub(crate) fn takes_focus(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
   }
 
   /// The style of a part, as this collapsible is to be drawn.
@@ -371,6 +397,7 @@ impl CollapsibleView {
   /// what it opens is open.
   pub fn trigger(&self) -> components::Button {
     let mut trigger = pressable(&self.part(CollapsiblePart::Trigger), self.disabled)
+      .focusable(self.focusable)
       .justify(Justify::Start)
       .align_items(Alignment::Center)
       .describe("a11y_role", "button")

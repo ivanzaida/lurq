@@ -269,11 +269,13 @@ pub struct LinkPreview {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl Clone for LinkPreview {
   fn clone(&self) -> Self {
     Self {
+      focusable: true,
       url: self.url.clone(),
       title: self.title.clone(),
       description: self.description.clone(),
@@ -307,6 +309,7 @@ impl LinkPreview {
   /// A preview of the page at `url`, which shows what the page says about itself.
   pub fn new(url: &str) -> Self {
     Self {
+      focusable: true,
       url: Arc::from(url.trim()),
       title: None,
       description: None,
@@ -538,6 +541,11 @@ impl LinkPreview {
   /// The preview mounted in `ctx`: what converting it into an element does once the render that returns it has
   /// returned.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.key.clone();
     let props = LinkPreviewProps(self);
     match key {
@@ -546,9 +554,23 @@ impl LinkPreview {
     }
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the preview in `theme` as it is with nothing fetched: what it was given, and the address for the
   /// rest. The still picture of it, for a test; converted into an element it fetches.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let fetched = if self.needs_nothing_fetched() {
       None
     } else {
@@ -806,12 +828,15 @@ fn address_of(url: &str) -> String {
 /// A preview in a tree is its component, declared: the component that renders the tree mounts it.
 impl From<LinkPreview> for Element {
   fn from(preview: LinkPreview) -> Self {
-    let key = preview.key.clone();
-    let props = LinkPreviewProps(preview);
-    match key {
-      Some(key) => Element::component_keyed::<LinkPreviewHost>(key, props),
-      None => Element::component::<LinkPreviewHost>(props),
-    }
+    let focusable = preview.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || {
+      let key = preview.key.clone();
+      let props = LinkPreviewProps(preview);
+      match key {
+        Some(key) => Element::component_keyed::<LinkPreviewHost>(key, props),
+        None => Element::component::<LinkPreviewHost>(props),
+      }
+    })
   }
 }
 

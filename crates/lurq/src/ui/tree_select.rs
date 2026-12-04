@@ -189,6 +189,7 @@ pub struct TreeSelect<T: 'static = (), V: ?Sized + 'static = T> {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl<T: Clone + PartialEq + Send + Sync + 'static> TreeSelect<T, T> {
@@ -276,6 +277,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> TreeSele
     tell: Tell<T, V>,
   ) -> Self {
     Self {
+      focusable: true,
       items: items.into_iter().collect(),
       chosen,
       write,
@@ -581,9 +583,23 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> TreeSele
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the select in `theme`, with nothing kept but what the app gives it. Converting a select into an element
   /// does this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let kept = Kept {
       open: self.open.clone().unwrap_or_else(|| Signal::new(false)),
       anchor: ElementRef::new(),
@@ -597,6 +613,11 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> TreeSele
   /// The select mounted where it is declared: it keeps whether its panel is open, the trigger the panel hangs
   /// from, which the focus goes back to, and which branches are open.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.key.clone();
     let props = TreeSelectProps { select: self };
     match key {

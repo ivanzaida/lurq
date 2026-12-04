@@ -339,12 +339,14 @@ pub struct Splitter {
   key: Option<Arc<str>>,
   /// What the host of a mounted splitter is told: the sizes the splitter itself wrote last.
   host: Option<Arc<HostLink>>,
+  focusable: bool,
 }
 
 impl Splitter {
   /// A splitter of panes side by side: [`Splitter::orientation`] lays them one over the other.
   pub fn new() -> Self {
     Self {
+      focusable: true,
       orientation: Orientation::Horizontal,
       panes: Vec::new(),
       sizes: None,
@@ -530,9 +532,23 @@ impl Splitter {
     }
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the splitter in `theme`. Converting a splitter into an element does this in the theme of what is being
   /// rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let view = self.view(theme);
     match theme.renderer::<Splitter>() {
       Some(renderer) => renderer(view),
@@ -544,6 +560,11 @@ impl Splitter {
   /// gives it no signal for them, and shows the sizes the app sets in [`Splitter::sizes`] from outside, which renders
   /// it again. Moving a divider renders nothing again.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.key.clone();
     let props = SplitterProps {
       splitter: Arc::new(Mutex::new(self)),

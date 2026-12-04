@@ -184,6 +184,8 @@ pub struct DockPanel {
 /// A panel but for what it holds: what every render reads of it.
 #[derive(Clone)]
 struct PanelInfo {
+  /// Whether its tab takes the focus ([`DockPanel::focusable`]).
+  focusable: bool,
   id: Arc<str>,
   title: Arc<str>,
   icon: Option<Name>,
@@ -199,10 +201,20 @@ struct PanelInfo {
 }
 
 impl DockPanel {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.info.focusable = focusable;
+    self
+  }
+
   /// A panel called `title`, which the state names `id`.
   pub fn new(id: &str, title: &str) -> Self {
     Self {
       info: PanelInfo {
+        focusable: true,
         id: Arc::from(id),
         title: Arc::from(title),
         icon: None,
@@ -409,6 +421,7 @@ pub struct DockLayout {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 /// An element held where what holds it is shared between threads: what a panel holds, what an empty area shows.
@@ -421,6 +434,7 @@ fn held(element: &Held) -> Element {
 impl DockLayout {
   fn with(hold: Hold, panels: impl IntoIterator<Item = DockPanel>) -> Self {
     Self {
+      focusable: true,
       hold,
       panels: panels.into_iter().collect(),
       on_change: Vec::new(),
@@ -609,9 +623,23 @@ impl DockLayout {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the layout in `theme` as its state says: a still layout, which keeps nothing a panel holds and is not
   /// dragged. Converting it into an element does this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let layout = Arc::new(self.prepare());
     let host = Kept::new();
     let raw = layout.raw();
@@ -624,6 +652,11 @@ impl DockLayout {
   /// Mounts the layout: it keeps what each panel holds while it moves, what is dragged, and what is shown from a
   /// strip. It fills what holds it, which gives it a size; two layouts in one component have their own keys or ids.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     // Two layouts in one component are told apart by their keys, or by their ids.
     let key = self
       .key
@@ -1901,6 +1934,7 @@ impl<'a> Builder<'a> {
     let prepared = self.panel_of(panel);
     let title = self.title(panel);
     let mut tab = pressable(&part, false)
+      .focusable(prepared.as_ref().is_none_or(|panel| panel.focusable))
       .align_items(Alignment::Center)
       .tab_index(if selected { 0 } else { -1 })
       .describe("a11y_role", "tab")

@@ -86,13 +86,24 @@ pub struct TableOfContentsEntry {
   disabled: bool,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl TableOfContentsEntry {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// An entry called `label` for the section `anchor` is on: the ref the app gave the section's element
   /// (`.ref_element(anchor.clone())`), or its heading.
   pub fn new(label: &str, anchor: &ElementRef) -> Self {
     Self {
+      focusable: true,
       label: Arc::from(label),
       anchor: anchor.clone(),
       level: 1,
@@ -213,12 +224,14 @@ pub struct TableOfContents {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl TableOfContents {
   /// A list of `entries`: [`TableOfContentsEntry`]s, or pairs of a label and the ref of a section.
   pub fn new(entries: impl IntoIterator<Item = impl Into<TableOfContentsEntry>>) -> Self {
     Self {
+      focusable: true,
       entries: entries.into_iter().map(Into::into).collect(),
       title: super::current_locale().navigation.on_this_page.clone(),
       container: None,
@@ -339,6 +352,11 @@ impl TableOfContents {
   /// The list mounted where it is declared: it follows the scroll of its container, keeps the entry marked where
   /// the app gave it no signal, and goes to a section when its entry is pressed.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.key.clone();
     // Keyed, it keeps its host where what is before it comes and goes.
     let props = Props { contents: self };
@@ -348,9 +366,23 @@ impl TableOfContents {
     }
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the list in `theme`, still: it marks what its signal says, the first entry where it has none.
   /// Converting it into an element does this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let current = self.current.as_ref().map_or(0, Signal::get);
     let chosen = self.current.clone();
     let on_change = self.on_change.clone();
@@ -519,6 +551,7 @@ impl TableOfContentsView {
     let label = recipe.part(TableOfContentsPart::Label);
     let indent = recipe.part(TableOfContentsPart::Indent).rest().width;
     let mut row = pressable(&part, entry.disabled)
+      .focusable(entry.focusable)
       .justify(Justify::Start)
       .align_items(Alignment::Center)
       .focus_entry(current)

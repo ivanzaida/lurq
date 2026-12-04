@@ -379,11 +379,13 @@ pub struct Calendar<V: Picked = Date> {
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
   value: PhantomData<fn() -> V>,
+  focusable: bool,
 }
 
 impl<V: Picked> Calendar<V> {
   pub(crate) fn with(selection: Selection) -> Self {
     Self {
+      focusable: true,
       selection,
       month: None,
       min: None,
@@ -631,6 +633,11 @@ impl<V: Picked> Calendar<V> {
   /// value to its month when the app sets it to a date that is not shown, keeps the first press of a range and shows
   /// where the range would end, and names its months and days as the app says (`App::set_date_locale`).
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.key.clone();
     // Keyed, it keeps its host where what is before it comes and goes.
     let props = CalendarProps { calendar: self };
@@ -671,9 +678,23 @@ impl<V: Picked> Calendar<V> {
     YearMonth::of(date.clamp_to(self.min, self.max))
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the calendar in `theme`, with what its memory keeps where it has one. Converting a calendar into an
   /// element does this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let today = self.today.unwrap_or_else(Date::today);
     let kept = self
       .kept

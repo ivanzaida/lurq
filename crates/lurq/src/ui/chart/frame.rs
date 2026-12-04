@@ -67,6 +67,8 @@ pub struct ChartProps {
   pub forced: Option<Interaction>,
   pub id: Option<Arc<str>>,
   pub key: Option<Arc<str>>,
+  /// Whether nothing of the chart takes the focus: what `focusable(false)` sets.
+  pub unfocusable: bool,
 }
 
 impl ChartProps {
@@ -283,6 +285,15 @@ macro_rules! chart_props {
       self.props.key = Some(key.into());
       self
     }
+
+    /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the
+    /// focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: the plot
+    /// of a mounted chart is no stop of Tab, and a press of a point or of a series in the legend still does
+    /// what it did, and leaves the focus where it was.
+    pub fn focusable(mut self, focusable: bool) -> Self {
+      self.props.unfocusable = !focusable;
+      self
+    }
   };
 }
 
@@ -389,6 +400,7 @@ impl ChartFrame {
   }
 
   fn render_with(mut self, host: Option<Arc<ChartHostState>>) -> Element {
+    let _focus = crate::node::focus_scope::enter(!self.props.unfocusable);
     self.laid_width = host.as_ref().map_or(0.0, |host| host.canvas.width());
     let plot = self.plot_element(host.as_ref());
     let axis = self.axis_element();

@@ -458,7 +458,9 @@ impl Component for TabsPage {
         [
           Tab::new(0, "Lists"),
           Tab::new(1, "Members").count(4),
-          Tab::new(2, "Billing").trailing_icon(icons::LOCK).disabled_reason("Comes with the next release"),
+          Tab::new(2, "Billing")
+            .trailing_icon(icons::LOCK)
+            .disabled_reason("Comes with the next release"),
           Tab::new(9, "Settings").at_end(true),
         ],
       )
@@ -565,6 +567,13 @@ impl Component for TabsPage {
         "Along the top with the panel under it, or down the side with the panel beside it.",
       ),
       ("disabled", "bool", "false", "No tab can be selected; each is dimmed."),
+      (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \
+         does what it did and leaves the focus where it was.",
+      ),
       (
         "manual",
         "bool",

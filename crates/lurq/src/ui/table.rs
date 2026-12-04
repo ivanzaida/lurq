@@ -522,7 +522,10 @@ impl<R: 'static> TableColumn<R> {
 
   /// A row's cell is what this builds: a badge, an avatar with a name, a progress.
   pub fn cell(mut self, cell: impl Fn(&R) -> Element + Send + Sync + 'static) -> Self {
-    self.content = Content::Element(Arc::new(cell));
+    // What the app builds is the app's: outside the scope of a table that takes no focus.
+    self.content = Content::Element(Arc::new(move |row: &R| {
+      crate::node::focus_scope::app_scope(|| cell(row))
+    }));
     self
   }
 
@@ -981,11 +984,13 @@ pub struct Table<R, K = usize> {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl<R, K: Clone> Clone for Table<R, K> {
   fn clone(&self) -> Self {
     Self {
+      focusable: true,
       columns: self.columns.clone(),
       rows: self.rows.clone(),
       key_of: self.key_of.clone(),
@@ -1077,6 +1082,7 @@ impl<R: Send + Sync + 'static> Table<R, usize> {
   /// nor built again.
   pub fn new_shared(columns: impl IntoIterator<Item = TableColumn<R>>, rows: Arc<Vec<R>>) -> Self {
     Self {
+      focusable: true,
       columns: columns.into_iter().collect(),
       rows,
       key_of: Arc::new(|index, _| index),
@@ -1163,6 +1169,7 @@ impl<R: Send + Sync + 'static> Table<R, usize> {
     key: impl Fn(&R) -> K + Send + Sync + 'static,
   ) -> Table<R, K> {
     Table {
+      focusable: true,
       columns: self.columns,
       rows: self.rows,
       key_of: Arc::new(move |_, row| key(row)),
@@ -1707,9 +1714,23 @@ impl<R: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Tab
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the table in `theme` with every row. Converting a table into an element does this in the theme of
   /// what is being rendered.
-  pub fn build(mut self, theme: &Theme) -> Element {
+  pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(mut self, theme: &Theme) -> Element {
     self.find_grouping();
     let tracks = ColumnTracks::new(self.track_specs(theme));
     let view = self.view(theme, tracks, None);
@@ -1723,6 +1744,11 @@ impl<R: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Tab
   /// widths its columns have measured from render to render, and takes PageUp and PageDown. For a table of
   /// many rows, or one whose columns are as wide as their content.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.key.clone();
     let props = TableProps {
       table: Arc::new(Mutex::new(self)),
@@ -1789,7 +1815,9 @@ impl<R: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Tab
   }
 
   pub(super) fn set_detail(mut self, detail: impl Fn(&R) -> Element + Send + Sync + 'static) -> Self {
-    self.detail = Some(Arc::new(detail));
+    self.detail = Some(Arc::new(move |row: &R| {
+      crate::node::focus_scope::app_scope(|| detail(row))
+    }));
     self
   }
 

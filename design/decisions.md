@@ -11,6 +11,77 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-03
 
+### A component of the design system is put in the tree, not mounted: `mount(ctx)` goes
+
+- **Question.** 83 components of `lurq::ui` have a `mount(ctx)` beside their conversion into an element. Ten
+  of them declare their component as they are converted (`Element::component`: `Carousel`, `Lightbox`,
+  `CodeBlock`), so `mount` does what `into()` does; 63 are built with no state by `into()` and keep their state
+  only where they are mounted (a calendar its month, a picker whether it is open, a table its rows). Two ways
+  into the tree for one component is what every change has to be made twice for, `focusable` the latest. Ivan,
+  2026-12-04: "let us take the mounts off the components: we have `Element::component`, or the like". Claude
+  asked what becomes of the method, what `into()` gives, and when.
+- **Decision (Ivan, 2026-12-04).**
+  - *`mount(ctx)` stays for one release, deprecated*, a thin alias of what `into()` does, and is removed in the
+    release after. Not the others asked: removed at once, or left as it is with no mark.
+  - *`into()` is always the mounted component*; `build(&theme)` stays the build with no state, for a theme's
+    renderer and for tests. Not the other asked: `build` taken off the public API too.
+  - *After `focusable`*: that work is finished as it is, and this one is a branch over it. Not the others
+    asked: this one first, or both in one branch.
+- **For an app that moves to it.** `.child(Calendar::new(..))` keeps its state where it kept none; an app that
+  wants the build with no state calls `build(&theme)`. `x.mount(ctx)` becomes `x`, and warns until then. In the
+  repository about 1,390 calls are rewritten (the gallery 688, the tests 467, the guide 116, `ui` itself 103).
+- **State.** Decided; not started. It follows `feat/focusable`.
+
+### Every control of the design system can be told to take no focus: `focusable(false)`
+
+- **Question.** The engine's elements have `.focusable(false)`: the element never takes the focus, by a press,
+  by Tab or by a request, and a press of it leaves the focus where it was while its handlers still run. The
+  components of `lurq::ui` did not pass it on (`ui::Button` has `tab_stop`, which a request still focuses).
+  Ivan, after #315: "this flag has to be added to all the elements that have a focus". Claude asked what it
+  means on a component of several parts, whether a layer has it, whether a text field has it, and where the
+  work goes.
+- **Decision (Ivan, 2026-12-03).**
+  - *On a component of several parts, both*: each of its items has the flag (`MenuItem::focusable`,
+    `Tab::focusable`, an accordion's item, a row), and the component has it as the short way to say it of all
+    its own stops (`Menu::focusable`, `Tabs::focusable`). What the app put in it (a tab's panel, a cell's
+    button, an accordion's body) is not touched: it has its own flag. Not the others asked: the item alone, or
+    the whole alone. (Asked first whether a menu could say it of each item by itself: it could not, an item
+    had `disabled` alone.)
+  - *Controls only; a layer has no such flag.* `Dialog`, `Sheet`, `Popover`, `Popconfirm`, `Lightbox`,
+    `ActionSheet`, `CommandPalette` and what holds the app's content (`Card`) keep the settings they have
+    (`initial_focus`, `keeps_focus`, `takes_focus`). Not the other asked: a layer that takes no focus as it
+    opens and whose own controls take none.
+  - *Text fields have it too*, all of them: one told `focusable(false)` shows its text and takes no caret.
+    Not the other asked: no flag on a field, as `read_only` and `disabled` are there.
+  - *On a branch of its own over #315's* (`feat/focusable`), a pull request of its own.
+- **How the rest is built** (no choice of what a person meets was in it).
+  - What a component told `focusable(false)` builds is built as unfocusable: every node of it, so that a press
+    anywhere on it leaves the focus where it was, the panel it opens too (a select's list, a date picker's
+    calendar): the focus stays in the editor a toolbar's control stands over. What the app built and handed
+    in was built before, and is as the app made it.
+  - A component that holds nothing but what the app gave it as elements (`Field`, `Fieldset`, `InputGroup`)
+    has no stops of its own and no flag. `Toolbar` and `ButtonGroup` take their buttons and toggles as what
+    they are, so those are theirs and go with them; an element a toolbar is given as it is stays the app's.
+  - A component mounted where the scope is (`Ctx::mount`, `Element::component`) remembers it and renders in it
+    whenever it renders: no host says it for itself. What the app builds when a component calls it (a tab's
+    panel, a table's cell and detail, a property's own editor, a preview over a seek bar) is called outside
+    every scope. A node told `focusable(true)` in the scope takes none.
+  - What a renderer is given of an item says whether it takes the focus (`TabEntry::focusable`,
+    `TreeRow::focusable`, `SwatchItem::focusable` and the like), and a tree's row that takes none is not where
+    Tab comes into the tree, nor one the keys of a mounted tree step to. `Step`, whose fields are public, has
+    the flag as a field and a `Default` of its own in place of the derived one.
+- **Found, not done.**
+  - `TreeItem::focusable` is read by `TreeView` alone: `Cascader`, `TreeSelect` and `ColumnView` build their
+    rows of the same items and do not read it. Their own `focusable(false)` covers every row.
+  - An option of a `Select`, a `Combobox`, a `Listbox` or a `Transfer` (`SelectOption`, the engine's) has no
+    flag of its own, nor has a column or a row of a `Table`, a `Property` of a grid, a `CalendarEvent` or a
+    `ToolbarCommand`: the component's flag covers them.
+  - Which of the `Steps` takes the focus is the steps' own rule (the ones a person goes back to); the flag
+    of a step takes it away from one of those.
+  - The gallery's pages have the prop in their tables but for `Table`, `DataGrid` and the components with no
+    page of their own name; no page has a demo of it.
+- **State.** Built on `feat/focusable`.
+
 ### A layer that takes the focus as it opens shows it, after a mouse too (issue #315)
 
 - **Question.** A dialog opened by a press of the mouse puts the focus on one of its controls, and no ring is

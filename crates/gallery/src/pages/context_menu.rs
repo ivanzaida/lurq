@@ -364,6 +364,13 @@ impl Component for ContextMenuPage {
       ),
       ("disabled", "bool", "false", "The element has no menu now."),
       (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \
+         does what it did and leaves the focus where it was.",
+      ),
+      (
         "inline",
         "bool",
         "false",

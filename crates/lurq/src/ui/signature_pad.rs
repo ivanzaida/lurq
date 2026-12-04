@@ -315,11 +315,13 @@ pub struct SignaturePad {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl SignaturePad {
   fn of(value: Signature, bound: Option<Signal<Signature>>) -> Self {
     Self {
+      focusable: true,
       value,
       bound,
       on_change: Vec::new(),
@@ -485,14 +487,33 @@ impl SignaturePad {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the still form of the pad in `theme`: the signature shown, nothing taken. Converting a pad into an
   /// element, or [`mount`](Self::mount), makes the pad that is signed on.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     self.core().build(theme, None)
   }
 
   /// Mounts the pad, which keeps the stroke being drawn: the pad that is signed on.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.key.clone();
     let props = SignaturePadProps(self.core());
     match key {
@@ -557,12 +578,15 @@ impl SignaturePad {
 /// A pad in a tree is its component, declared: the component that renders the tree mounts it.
 impl From<SignaturePad> for Element {
   fn from(pad: SignaturePad) -> Self {
-    let key = pad.key.clone();
-    let props = SignaturePadProps(pad.core());
-    match key {
-      Some(key) => Element::component_keyed::<SignaturePadHost>(key, props),
-      None => Element::component::<SignaturePadHost>(props),
-    }
+    let focusable = pad.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || {
+      let key = pad.key.clone();
+      let props = SignaturePadProps(pad.core());
+      match key {
+        Some(key) => Element::component_keyed::<SignaturePadHost>(key, props),
+        None => Element::component::<SignaturePadHost>(props),
+      }
+    })
   }
 }
 

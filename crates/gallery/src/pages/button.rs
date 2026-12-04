@@ -796,7 +796,7 @@ impl ButtonPage {
   }
 
   fn table(&self) -> Element {
-    let rows: [(&str, &str, &str, &str); 18] = [
+    let rows: [(&str, &str, &str, &str); 19] = [
       (
         "label",
         "&str",
@@ -856,6 +856,13 @@ impl ButtonPage {
         "bool",
         "false",
         "Half the opacity; it leaves the order of Tab and takes no input.",
+      ),
+      (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \
+         does what it did and leaves the focus where it was.",
       ),
       ("full_width", "bool", "false", "As wide as what it is in."),
       (

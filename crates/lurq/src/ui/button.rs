@@ -205,6 +205,7 @@ pub struct Button {
   on_open_aside: Vec<EventHandler<crate::app::events::MouseEvent>>,
   on_focus: Vec<FocusHandler>,
   tab_stop: bool,
+  focusable: bool,
   autofocus: bool,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
@@ -240,6 +241,7 @@ impl Button {
       on_open_aside: Vec::new(),
       on_focus: Vec::new(),
       tab_stop: true,
+      focusable: true,
       autofocus: false,
       id: None,
       key: None,
@@ -394,6 +396,16 @@ impl Button {
     self
   }
 
+  /// Whether the button takes the focus; it does unless told otherwise. `false` is a button that never takes it,
+  /// by a press, by Tab or by a request (`Ctx::focus`), the engine's `focusable(false)`: a press of it does what
+  /// it did and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a
+  /// toolbar's over an editor. [`tab_stop(false)`](Self::tab_stop) is the lesser: the app can still focus that
+  /// one.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Whether the focus goes to the button as the dialog, the popover or the menu it is in opens, in place of their
   /// first stop of Tab: a dialog's main action, so that Enter does it. It is a stop of Tab as it was, in its place.
   /// Off unless told.
@@ -501,6 +513,7 @@ impl Button {
   /// Builds the button in `theme`. Converting a button into an element does
   /// this in the theme of what is being rendered.
   pub fn build(mut self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
     // An icon with an empty label and nothing else beside it is an icon alone: no gap and no padding for a label.
     self.icon_only = self.icon_only
       || self.label.is_empty()
@@ -560,10 +573,10 @@ impl Button {
       #[cfg(feature = "form")]
       submit: self.submit,
     };
-    match theme.renderer::<Button>() {
+    crate::node::focus_scope::focusable_scope(focusable, || match theme.renderer::<Button>() {
       Some(renderer) => renderer(view),
       None => view.render(),
-    }
+    })
   }
 }
 

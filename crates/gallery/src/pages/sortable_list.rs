@@ -387,6 +387,13 @@ impl Component for SortableListPage {
         "No row is moved or selected. A row has its own too.",
       ),
       (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \
+         does what it did and leaves the focus where it was.",
+      ),
+      (
         "label",
         "&str",
         "",

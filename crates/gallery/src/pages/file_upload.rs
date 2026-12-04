@@ -487,6 +487,13 @@ impl Component for FileUploadPage {
         "",
         "Opens the dialog, shows a drag on its zone, and moves the focus on as files go.",
       ),
+      (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \
+         does what it did and leaves the focus where it was.",
+      ),
     ];
     let playground = self.play(ctx);
     self.frame.page(

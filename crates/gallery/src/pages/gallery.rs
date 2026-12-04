@@ -296,6 +296,13 @@ impl Component for GalleryPage {
         "",
         "What it is called to tooling, and a gallery that takes nothing.",
       ),
+      (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \
+         does what it did and leaves the focus where it was.",
+      ),
     ];
     let playground = self.play(ctx);
     self.frame.page(

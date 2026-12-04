@@ -2640,7 +2640,8 @@ impl NodeUpdate for Node {
   }
 
   fn focusable(&mut self, focusable: bool) {
-    self.focusable = Some(focusable);
+    // In a component of `ui` told to take no focus, nothing of it says it takes it (`focus_scope`).
+    self.focusable = Some(focusable && !crate::node::focus_scope::unfocusable());
   }
 
   fn tab_index(&mut self, tab_index: i32) {
@@ -3028,7 +3029,7 @@ impl Node {
       scrollbar_style: Guard::new(None),
       element_ref: None,
       interaction: None,
-      focusable: None,
+      focusable: crate::node::focus_scope::default_focusable(),
       tab_index: None,
       focus_group: None,
       focus_entry: false,
@@ -4791,7 +4792,7 @@ impl Node {
   /// [`Ctx::focus`](crate::app::ctx::Ctx::focus); `focusable(false)` keeps a
   /// node from ever taking focus, by click, Tab or request.
   pub fn focusable(mut self, focusable: bool) -> Self {
-    self.focusable = Some(focusable);
+    self.focusable = Some(focusable && !crate::node::focus_scope::unfocusable());
     self
   }
 

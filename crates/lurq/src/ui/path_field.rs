@@ -151,12 +151,14 @@ pub struct PathField {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   host: Option<Hosted>,
+  focusable: bool,
 }
 
 impl PathField {
   /// A path field bound to `value`: it shows the path the signal holds, and what is typed or chosen is set on it.
   pub fn new(value: Signal<String>) -> Self {
     Self {
+      focusable: true,
       input: Input::new(value.clone()).size(PathFieldSize::Sm),
       value,
       picks: None,
@@ -350,6 +352,11 @@ impl PathField {
   /// The path field mounted where it is declared: where it [picks](Self::picks), its button opens the system's
   /// dialog, which it keeps from render to render, and what is chosen is set on the signal.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.input.key.clone();
     let props = PathFieldProps { field: Arc::new(self) };
     match key {
@@ -358,9 +365,23 @@ impl PathField {
     }
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the path field in `theme`. Converting it into an element does this in the theme of what is being
   /// rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let (disabled, read_only) = (self.input.boxed.disabled, self.input.boxed.read_only);
     let case = self
       .input

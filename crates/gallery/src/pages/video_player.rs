@@ -1921,6 +1921,12 @@ impl Component for VideoPlayerPage {
         "Mounts it at once: it keeps its width, the timer that fades the bar, its menus and its tooltips. \
          Given to a tree as it is (.child(player)), it is the same component.",
       ),
+      (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \n         does what it did and leaves the focus where it was.",
+      ),
     ];
     self.frame.page(
       ctx,

@@ -112,6 +112,7 @@ pub struct SearchField {
   input_rules: Recipe,
   forced: Option<Interaction>,
   element_ref: Option<crate::core::ElementRef>,
+  focusable: bool,
 }
 
 impl SearchField {
@@ -120,6 +121,7 @@ impl SearchField {
     let mut input = Input::new(value.clone()).icon(icons::SEARCH);
     input.boxed.role = Some("searchbox");
     Self {
+      focusable: true,
       input,
       value,
       shortcut: None,
@@ -290,9 +292,23 @@ impl SearchField {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the search field in `theme`. Converting it into an element does this in the theme of what is being
   /// rendered, which renders again as the field fills and empties.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let filled = !self.value.get().is_empty();
     let case: Case = self
       .input

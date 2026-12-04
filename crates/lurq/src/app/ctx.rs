@@ -1329,6 +1329,8 @@ pub struct Ctx {
   /// A mount gives a node that stands for an unchanged component in place of a copy of its output: set while a
   /// declared component is mounted ([`Self::mount_holding`]).
   holding: bool,
+  /// The component was mounted where what is built takes no focus (`node::focus_scope`): it renders so too.
+  unfocusable: bool,
 }
 
 #[derive(Clone)]
@@ -1831,6 +1833,7 @@ struct ComponentWrapper<C: Component> {
 
 impl<C: Component> AnyComponent for ComponentWrapper<C> {
   fn render(&self, ctx: &mut Ctx) -> Element {
+    let _focus = crate::node::focus_scope::remembered(ctx.unfocusable);
     let mut element: Element = self.component.render(ctx).into();
     // The components its output declares (`Element::component`) are mounted now that `ctx` is free again.
     element.node.mount_declared_components(ctx);
@@ -1930,6 +1933,7 @@ impl Ctx {
       click_outside_active_cursors: Vec::new(),
       rendering: false,
       holding: false,
+      unfocusable: false,
     }
   }
 
@@ -3427,6 +3431,10 @@ impl Ctx {
       let has_slot_children = slot.ctx.slot_children.is_some() || slot_children.is_some();
       let props_changed = slot.ctx.props_changed(&props);
       let inherited = slot.ctx.inherit_contexts(&self.context_map);
+      // It takes the focus, or none, as what it is mounted in now is built: `ui`'s `focusable(false)`.
+      let unfocusable = crate::node::focus_scope::unfocusable();
+      let focus_changed = slot.ctx.unfocusable != unfocusable;
+      slot.ctx.unfocusable = unfocusable;
       // A component is in the theme it is mounted in now (`in_theme`), not the one its slot was made in: a stage
       // switched to the other appearance renders what is on it again, in that theme.
       let theme_changed = match (&slot.ctx.theme, &self.theme) {
@@ -3461,6 +3469,7 @@ impl Ctx {
       let mut context_changed = inherited == Inherited::Changed;
       let mut needs_render = has_slot_children
         || props_changed
+        || focus_changed
         || theme_changed
         || inherited == Inherited::Changed
         || slot.ctx.any_dirty()
@@ -3544,6 +3553,7 @@ impl Ctx {
       child_ctx.i18n = self.i18n.clone();
     }
     child_ctx.inherit_contexts(&self.context_map);
+    child_ctx.unfocusable = crate::node::focus_scope::unfocusable();
     child_ctx.slot_children = slot_children;
     child_ctx.set_props(props);
     child_ctx.scope_id = slot_id;

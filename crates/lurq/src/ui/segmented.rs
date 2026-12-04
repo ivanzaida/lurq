@@ -90,6 +90,7 @@ struct Segment {
   icon: Option<Name>,
   icon_only: bool,
   disabled: bool,
+  focusable: bool,
   selected: bool,
   id: Option<Arc<str>>,
   count: Option<Arc<str>>,
@@ -137,11 +138,13 @@ pub struct SegmentedControl<T = ()> {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl<T: Clone + PartialEq + Send + Sync + 'static> SegmentedControl<T> {
   fn of(chosen: Chosen<T>, choices: impl IntoIterator<Item = impl Into<Choice<T>>>) -> Self {
     Self {
+      focusable: true,
       choices: choices.into_iter().map(Into::into).collect(),
       chosen,
       on_change: Vec::new(),
@@ -271,6 +274,11 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> SegmentedControl<T> {
   /// Puts the control in the tree of `ctx`'s component, in the theme of what is being rendered: it keeps where its
   /// segments were laid out, and its thumb slides from the chosen one to the one chosen next.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.key.clone();
     // Keyed, it keeps its host where what is before it comes and goes.
     let props = SegmentedProps { control: self };
@@ -280,9 +288,23 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> SegmentedControl<T> {
     }
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the control in `theme`. Converting a control into an element
   /// does this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     self.build_with(theme, None)
   }
 
@@ -364,6 +386,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> SegmentedControl<T> {
         icon: choice.icon,
         icon_only: choice.icon_only,
         disabled: choice.disabled,
+        focusable: choice.focusable,
         id: choice.id,
         count: choice.count,
         states: choice.states,
@@ -390,7 +413,8 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> SegmentedControl<T> {
       let forced = self.forced.filter(|_| Some(index) == entry);
       let part = |part: SegmentedControlPart| recipe.part(part).forced(forced);
       let pick = segment.pick;
-      let pressed = pressable(&part(SegmentedControlPart::Segment), self.disabled || segment.disabled);
+      let pressed =
+        pressable(&part(SegmentedControlPart::Segment), self.disabled || segment.disabled).focusable(segment.focusable);
       let mut pressed = tab_stop(pressed, self.tab_stop)
         .focus_entry(segment.selected)
         .on_click(move |_| pick());
@@ -496,7 +520,8 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Component for SegmentedHost<T
     let SegmentedProps { control } = ctx.props::<SegmentedProps<T>>().clone();
     // Read so that the control renders again where the chosen segment was laid out elsewhere.
     let _ = self.slide.moved.get();
-    control.build_with(&current_theme(), Some(&self.slide))
+    let focusable = control.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, || control.build_with(&current_theme(), Some(&self.slide)))
   }
 }
 

@@ -153,6 +153,7 @@ pub struct Transfer<T: 'static = ()> {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl<T: Clone + PartialEq + Send + Sync + 'static> Transfer<T> {
@@ -181,6 +182,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Transfer<T> {
 
   fn of(items: impl IntoIterator<Item = impl Into<SelectOption<T>>>) -> Self {
     Self {
+      focusable: true,
       items: items.into_iter().map(Into::into).collect(),
       value: Vec::new(),
       write: None,
@@ -353,10 +355,24 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Transfer<T> {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the still form of the transfer in `theme`, with nothing kept but what the app gives it: side by side
   /// whatever its room, wide only, with nothing checked unless the app holds what is. Converting a transfer into an
   /// element gives the live one in place of this, which keeps what is checked and stacks in a narrow room.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let kept = Kept {
       checked: Arc::default(),
       revision: None,
@@ -371,6 +387,11 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Transfer<T> {
   /// The transfer mounted where it is declared: it keeps what is checked, measures its room before it is painted
   /// and finds its narrow form there, and builds only the items near the view of a long list.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.key.clone();
     let props = TransferProps { transfer: self };
     match key {
@@ -573,12 +594,15 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Transfer<T> {
 /// keeps what is checked and finds its narrow form by its own room. `.child(transfer)` stacks in a narrow room.
 impl<T: Clone + PartialEq + Send + Sync + 'static> From<Transfer<T>> for Element {
   fn from(transfer: Transfer<T>) -> Self {
-    let key = transfer.key.clone();
-    let props = TransferProps { transfer };
-    match key {
-      Some(key) => Element::component_keyed::<TransferHost<T>>(key, props),
-      None => Element::component::<TransferHost<T>>(props),
-    }
+    let focusable = transfer.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || {
+      let key = transfer.key.clone();
+      let props = TransferProps { transfer };
+      match key {
+        Some(key) => Element::component_keyed::<TransferHost<T>>(key, props),
+        None => Element::component::<TransferHost<T>>(props),
+      }
+    })
   }
 }
 

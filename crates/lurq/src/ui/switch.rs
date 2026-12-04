@@ -6,13 +6,15 @@ use super::{
   names,
   part_style::{Length, PartTransition},
   recipe::{Case, Interaction, Name, Recipe, ResolvedPart, ResolvedRecipe, Selector},
-  shared::{beside_first_line, control_label, label_top, fading, pressable},
+  shared::{beside_first_line, control_label, fading, label_top, pressable},
   theme::{Themed, current_theme},
 };
 use crate::{
   animation::Transition,
-  app::events::MouseEvent,
-  app::theme::{BorderSize, MotionDuration, OpacityLevel, PaletteColor, RadiusSize, Theme, TypographyStyle},
+  app::{
+    events::MouseEvent,
+    theme::{BorderSize, MotionDuration, OpacityLevel, PaletteColor, RadiusSize, Theme, TypographyStyle},
+  },
   components::{self, Row},
   core::{ElementRef, Signal},
   layout::{Alignment, layout_kind::Justify},
@@ -98,12 +100,14 @@ pub struct Switch {
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
   element: Option<ElementRef>,
+  focusable: bool,
 }
 
 impl Switch {
   /// A switch called `label`, with the label beside it.
   pub fn new(label: &str) -> Self {
     Self {
+      focusable: true,
       label: Arc::from(label),
       label_hidden: false,
       label_wraps: false,
@@ -230,9 +234,23 @@ impl Switch {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the switch in `theme`. Converting a switch into an element does
   /// this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let case = Case {
       variant: None,
       size: None,
@@ -395,7 +413,9 @@ impl SwitchView {
       return None;
     }
     let part = self.part(SwitchPart::Label);
-    let wraps = self.label_wraps.then(|| label_top(&part, &self.part(SwitchPart::Track)));
+    let wraps = self
+      .label_wraps
+      .then(|| label_top(&part, &self.part(SwitchPart::Track)));
     Some(control_label(&part, &self.label, wraps))
   }
 
@@ -431,7 +451,10 @@ impl SwitchView {
         .child(self.beside_label(track))
         .with_children(self.label());
       return if self.wraps() {
-        root.align_items(Alignment::Start).max_width(Dimension::Pct(100.0)).into()
+        root
+          .align_items(Alignment::Start)
+          .max_width(Dimension::Pct(100.0))
+          .into()
       } else {
         root.into()
       };
@@ -441,7 +464,11 @@ impl SwitchView {
       track = track.justify(Justify::End);
     }
     let mut root = Row::new()
-      .align_items(if self.wraps() { Alignment::Start } else { Alignment::Center })
+      .align_items(if self.wraps() {
+        Alignment::Start
+      } else {
+        Alignment::Center
+      })
       .part(&self.part(SwitchPart::Root))
       .child(self.beside_label(track));
     if self.wraps() {
@@ -456,7 +483,9 @@ impl SwitchView {
 
 /// What a press of a switch, a checkbox or its label does: `press`, where it has one, and nothing more. It is its
 /// own, and does not reach what is around it (a row that is pressed).
-pub(crate) fn own_press(press: Option<impl Fn() + Send + Sync + 'static>) -> impl Fn(MouseEvent) + Send + Sync + 'static {
+pub(crate) fn own_press(
+  press: Option<impl Fn() + Send + Sync + 'static>,
+) -> impl Fn(MouseEvent) + Send + Sync + 'static {
   move |event: MouseEvent| {
     event.stop_propagation();
     if let Some(press) = &press {

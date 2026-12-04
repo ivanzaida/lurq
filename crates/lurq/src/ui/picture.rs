@@ -503,11 +503,22 @@ pub struct Picture {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl Picture {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   fn of(source: Source) -> Self {
     Self {
+      focusable: true,
       source,
       label: None,
       decorative: false,
@@ -998,6 +1009,11 @@ impl Picture {
   /// The picture mounted in `ctx`: what converting it into an element does once the render that returns it
   /// has returned.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.key.clone();
     let props = PictureProps(self);
     match key {
@@ -1159,12 +1175,15 @@ impl From<crate::images::ImageData> for Picture {
 /// A picture in a tree is its component, declared: the component that renders the tree mounts it.
 impl From<Picture> for Element {
   fn from(picture: Picture) -> Self {
-    let key = picture.key.clone();
-    let props = PictureProps(picture);
-    match key {
-      Some(key) => Element::component_keyed::<PictureHost>(key, props),
-      None => Element::component::<PictureHost>(props),
-    }
+    let focusable = picture.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || {
+      let key = picture.key.clone();
+      let props = PictureProps(picture);
+      match key {
+        Some(key) => Element::component_keyed::<PictureHost>(key, props),
+        None => Element::component::<PictureHost>(props),
+      }
+    })
   }
 }
 
@@ -1224,7 +1243,7 @@ struct Plain<'a> {
     &'a Option<Name>,
     &'a [Name],
   ),
-  flags: [bool; 8],
+  flags: [bool; 9],
   /// The signal that says whether its lightbox is open, by its id.
   open: Option<usize>,
   load: (Option<f64>, Option<bool>, Option<Interaction>),
@@ -1280,6 +1299,7 @@ impl Picture {
       forced,
       id,
       key,
+      focusable,
     } = self;
     let made_anew = progress_text.is_some()
       || fallback.is_some()
@@ -1318,6 +1338,7 @@ impl Picture {
         *selected,
         *disabled,
         *lightbox,
+        *focusable,
       ],
       open: open.as_ref().map(Signal::id),
       load: (*progress, *force_bar_shown, *forced),

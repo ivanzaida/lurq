@@ -462,6 +462,13 @@ impl Component for CheckboxPage {
         "false",
         "Half the opacity, with its label, and an empty box muted; it takes no input.",
       ),
+      (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \
+         does what it did and leaves the focus where it was.",
+      ),
     ];
     let playground = self.play(ctx);
     let marks = self.marks(ctx);

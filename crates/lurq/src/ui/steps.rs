@@ -158,7 +158,7 @@ pub type StepsOrientation = Orientation;
 /// let billing = Step::new("Billing").icon(icons::USER).invalid(true);
 /// let plain: Step = "Finish".into();
 /// ```
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Step {
   pub title: Arc<str>,
   pub description: Option<Arc<str>>,
@@ -167,9 +167,36 @@ pub struct Step {
   pub disabled: bool,
   pub id: Option<Arc<str>>,
   pub key: Option<Arc<str>>,
+  /// Whether it takes the focus where it is one a person goes back to; it does unless told otherwise.
+  pub focusable: bool,
+}
+
+/// A step with no title, which takes the focus as any step does.
+impl Default for Step {
+  fn default() -> Self {
+    Self {
+      title: Arc::from(""),
+      description: None,
+      icon: None,
+      invalid: false,
+      disabled: false,
+      id: None,
+      key: None,
+      focusable: true,
+    }
+  }
 }
 
 impl Step {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// A step called `title`.
   pub fn new(title: &str) -> Self {
     Self {
@@ -290,6 +317,7 @@ pub struct Steps {
   key: Option<Arc<str>>,
   /// The form the room gives steps in a row, where they are mounted.
   shape: Shape,
+  focusable: bool,
 }
 
 impl Steps {
@@ -320,6 +348,7 @@ impl Steps {
 
   fn with(current: CurrentStep, steps: impl IntoIterator<Item = impl Into<Step>>) -> Self {
     Self {
+      focusable: true,
       current,
       steps: steps.into_iter().map(Into::into).collect(),
       orientation: StepsOrientation::default(),
@@ -456,6 +485,11 @@ impl Steps {
   /// only built are in a row whatever their room: their titles give way, to nothing if they must, and their marks
   /// and lines never do.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     match self.key.clone() {
       Some(key) => ctx.mount_keyed::<StepsHost>(&key, StepsProps { steps: self }),
       None => ctx.mount::<StepsHost>(StepsProps { steps: self }),
@@ -504,10 +538,24 @@ impl Steps {
     (self.pressable || !self.on_change.is_empty()) && !self.disabled && !shown
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the steps in `theme`, in a row or a column as they were told, whatever their room: their titles give
   /// way in a row too narrow for them, and their marks and lines never do. Converting steps into an element does
   /// this in the theme of what is being rendered; [`mount`](Self::mount) is what measures the room.
-  pub fn build(mut self, theme: &Theme) -> Element {
+  pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(mut self, theme: &Theme) -> Element {
     // Down the page they are the steps of a column, in everything.
     if self.shape == Shape::Down {
       self.orientation = Orientation::Vertical;
@@ -951,6 +999,7 @@ impl StepsView {
     }
     if focused {
       let mut button = pressable(&part, false)
+        .focusable(step.step.focusable)
         .justify(Justify::Start)
         .describe("a11y_role", if step.pressable { "button" } else { "listitem" })
         .focus_entry(Some(index) == self.entry());

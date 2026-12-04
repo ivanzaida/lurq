@@ -580,7 +580,11 @@ impl Component for CalendarPage {
     let panel_keys = items().child(item(
       Column::new()
         .spacing(8.0)
-        .child(TextInput::new(self.panel_text.clone()).placeholder("The focus stays here").width(248.0))
+        .child(
+          TextInput::new(self.panel_text.clone())
+            .placeholder("The focus stays here")
+            .width(248.0),
+        )
         .child(
           Calendar::new(self.panel_chosen.clone())
             .keys(CalendarKeys::Panel)
@@ -684,6 +688,13 @@ impl Component for CalendarPage {
         "The day marked as today, in the state Current.",
       ),
       ("disabled", "bool", "false", "Half the opacity; it takes no input."),
+      (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \
+         does what it did and leaves the focus where it was.",
+      ),
       (
         "label",
         "&str",

@@ -405,6 +405,7 @@ Button::new("Saving…").loading(saving.get());
 | `description(text)` | A second line under the label that says more of what the button does. The button is as high as the two lines, with an icon of 20 beside them |
 | `leading(element)`, `trailing(element)` | Any element before and after the label, where an icon by name is not enough |
 | `disabled(bool)` | It takes no input: no press, hover or focus, and Tab passes it by. It is dimmed to the theme's `OpacityLevel::Disabled` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 | `full_width(bool)` | As wide as what it is in |
 | `fill_label(bool)` | The label (and its description) takes the room the button has: what is before it stands at the button's start, what is after it (a `trailing_icon`, a `trailing` element) at its end, as a select's chevron does. Seen on a button wider than its content (`full_width`, a width of the app's). State `ButtonState::FillLabel` |
 | `description_wraps(bool)` | The description goes on to the next lines in the room the button has, in place of one line cut with an ellipsis: an answer that says what a press of it leads to. State `ButtonState::DescriptionWraps` |
@@ -476,6 +477,35 @@ ListItem::new("KON-12 Tasks list")
   .on_open_aside(move |press: MouseEvent| open(route.clone(), if press.shift { Where::NewTab } else { Where::Behind }));
 ```
 
+
+### Controls that take no focus
+
+Every control of the design system has `focusable(bool)`, the engine's [`.focusable(false)`](../focus-navigation/#focusable-elements) carried to all of it: told `false`, nothing of the control ever takes the focus, by a press, by Tab, by the arrows of a group or by a request (`ctx.focus`, `ctx.focus_visible`), and a press anywhere on it still does what it did and leaves the focus where it was. It is for a control that acts on what has the focus and must leave it there: a toolbar over an editor, a font's select beside a document, a button that inserts at the caret. [`tab_stop(false)`](#pointer-only-pressables) is the lesser: Tab passes that one by and a press leaves the focus, and the app can still focus it.
+
+```rust
+use lurq::ui::{Button, Menu, MenuItem, Select, Tab, Tabs, Toolbar, icons};
+
+// Nothing of the bar takes the focus: a press of Bold leaves the caret in the editor.
+Toolbar::new()
+  .item(Button::new("Bold").icon(icons::BOLD).icon_only(true))
+  .focusable(false);
+// The list a select opens takes none either: an option is pressed, and the focus is where it was.
+Select::new(size, sizes()).focusable(false);
+// One item of a component by itself: the arrows pass it by, and a press of it still chooses it.
+Menu::new(open, anchor)
+  .item(MenuItem::new("Paste"))
+  .item(MenuItem::new("Paste and match style").focusable(false));
+Tabs::new(tab, [Tab::new(0, "All"), Tab::new(1, "Archive").focusable(false)]);
+```
+
+- **A text field has it too**: one told `false` shows its text and takes no caret. `read_only` is the field a person can still select in.
+- **On a component of several items, both.** The component has it as the short way to say it of all its own stops, and each item has it by itself: `MenuItem`, `Tab`, `DocumentTab`, `WindowTab`, `AccordionItem`, `BreadcrumbStep`, `TreeItem` (in a tree view), `SidebarItem`, `NavItem`, `NavLink`, `Step`, `TableOfContentsEntry`, `TimelineItem`, `SortableItem`, `BarListItem`, `StatusItem`, `CommandBarTab`, `Swatch`, `AudioQueueItem`, `DockPanel`, and a `Choice` of a group (`ToggleGroup`, `SegmentedControl`, `RadioGroup`, `ChipGroup`, `CheckboxGroup`). An item that takes none is passed by the arrows and by Tab, the pointer over it moves no focus to it, and a press of it still does what it did. A component whose every item takes none is no stop of Tab.
+- **What the app put in a component keeps its own.** A tab's panel, a table's cell, an accordion's body, a splitter's pane, a dock's panel, the element a toolbar was given as it is: they take the focus as the app made them. A toolbar's own buttons and toggles go with the toolbar.
+- **What a control opens takes none either.** The list of a select, the calendar of a date picker, a menu told `false`: the layer opens, takes no focus, and its options are pressed.
+- **A layer has no such flag.** `Dialog`, `Sheet`, `Popover`, `Popconfirm`, `Lightbox`, `ActionSheet`, `CommandPalette` and `Card` keep the settings they have (`initial_focus`, `keeps_focus`); what is in them is the app's.
+- **A theme's renderer needs nothing for it.** What a renderer builds for a control told `false` takes no focus, whatever it builds it of: the nodes are made unfocusable as they are made, and one that says `focusable(true)` takes none all the same. What a renderer is given of an item says it (`TabEntry::focusable`, `TreeRow::focusable`).
+- **In a chart** the plot of a mounted chart is no stop of Tab, and a series of the legend is pressed with the focus left where it was.
+
 ## Toggle
 
 A button that stays on until it is pressed again: bold in an editor, a filter that holds.
@@ -499,6 +529,7 @@ Toggle::new("Bold")
 | `size(size)` | A `ToggleSize` (a `ButtonSize`): a toggle is as high as a button of that size |
 | `focuses(&ElementRef)` | What a press of it gives the focus to, in place of taking it itself: the text a toggle of an editor's bar works on. It is still a stop of Tab |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 Parts: `TogglePart::Root`, `Label`, `Icon`. States: `ToggleState::On`, `Disabled`, `IconOnly`. In the design a toggle has no fill until the pointer is on it or it is on, and then the `Highlight` fill; it is padded 10.
 
@@ -527,6 +558,7 @@ ButtonGroup::new([Button::new("Merge").on_click(|_| merge())])
 | `size(size)` | The `ButtonGroupSize` (a `ButtonSize`) of every button in it |
 | `label(&str)` | What the group is called to what reads the tree, a `group` |
 | `disabled(bool)` | Every button in it is disabled. State: `ButtonGroupState::Disabled` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a button has them. `force` draws the first button |
 
 - The group gives its buttons their variant and their size and squares their corners: the corners of the group are the round ones. A button keeps the rest of what it was given: its icon, what a press does, whether it is disabled.
@@ -562,6 +594,7 @@ ToggleGroup::multiple(marks.clone(), [
 | `invalid(bool)` | Its line is in the destructive color; a field's judgment sets it |
 | `size(size)`, `disabled(bool)` | For the whole group: a `ToggleGroupSize` (a `ButtonSize`) |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a button has them. `force` draws the toggle Tab stops on |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise. An item of it has the same by itself (`Choice::focusable`) |
 
 The group is generic over its values: `new` and `controlled` make a `ToggleGroup<T>`, whose `on_change` is told `&T`, and `multiple` and `controlled_multiple` a `ToggleGroup<T, [T]>`, told `&[T]`; the compiler checks what a handler is told. `T` is `()` where nothing names it, as in the theme's `resolve::<ToggleGroup>`. A choice is a value and a label, `(value, "Label")`, or a `Choice` with an icon, the icon alone, or disabled. Tab stops in the group once; the arrow keys move between its toggles, and Space or Enter turns the one the focus is on. Parts: `ToggleGroupPart::Root`, `Item` (laid over a toggle's root) and `Separator`. States: `ToggleGroupState::Horizontal`, `Vertical`, `Disabled`, `Invalid`.
 
@@ -594,6 +627,7 @@ SegmentedControl::controlled(theme.preferred_appearance(), [(None, "System"), (S
 | `full_width(bool)` | As wide as what it is in, its segments sharing the width |
 | `tab_stop(bool)` | `false`: Tab passes its segments by and a press chooses one and leaves the focus where it was; the arrows move along them once the app focuses one. See [pointer-only pressables](#pointer-only-pressables) |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a button has them. `force` draws the segment Tab stops on: the chosen one, else the first that is not disabled |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise. An item of it has the same by itself (`Choice::focusable`) |
 
 - The control is one choice: Tab stops in it once, at the chosen segment; Left and Right move the focus to the next segment and choose it, Home and End the first and the last, and a click chooses one.
 - A choice is a `(value, label)` or a `ui::Choice`: `icon(name)`, `icon_only(bool)` and `disabled(bool)`, and of its own `id(..)` (the segment's id, after which its parts are named: `<id>-label`, `<id>-count`), `count(n)` (a number after the label, in the part `Count`, 12 in `MutedForeground`), `state(name, on)` (a state of the theme's recipe on that segment alone, resolved over the control's and `Selected`: a choice that warns) and `element_ref(ElementRef)` (on the segment, for a popup it opens to hang from). A [radio group](#radio) draws the same; a toggle group and a chip group take a choice's `id` and `state`.
@@ -618,6 +652,7 @@ Link::new("lurq.dev").href("https://lurq.dev").external(true);
 | `href(&str)` | The address a press opens in the browser ([`open_url`](../ctx/#opening-an-address)), after the `on_click` handlers are told, unless one of them calls `event.prevent_default()`. An app with a router gives none, and goes to its route in `on_click` |
 | `trailing_icon(name)`, `external(bool)` | An icon after the text; `external(true)` is the arrow of a link that leaves the app, where it has no trailing icon of its own |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `force(..)`, `id`, `key` | As a button has them |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 Parts: `LinkPart::Root`, `Label` (14/500), `Icon` (14, four after the text). While the pointer is on the link or the focus is in it, the label has an `underline` (a `within` rule: the root is an interaction group): a straight line under the text alone, not under the icon. The root's own edge would curl up at its ends, rounded as it is for the focus ring.
 
@@ -666,6 +701,7 @@ Switch::new("Sync in background").label_hidden(true).bind(sync.clone());
 | `whole(bool)` | The track and the label are one control: the root is what is pressed, focused and ringed, one stop of Tab, and the id is on it, the parts named after it (`x-track`, `x-thumb`, `x-label`). State `SwitchState::Whole` |
 | `element_ref(ElementRef)` | Refers to what is pressed and focused once it is laid out: the track, or the whole where it is `whole`. What a screen moves the focus to (`ctx.focus(&element)`), or a popup hangs from |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the track, or of the whole where it is `whole` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - A press of the track or of the label asks for the other state. Tab reaches the track, Space and Enter press it, and the focus ring is the track's; a whole switch's are the root's, round the track and the label, with the small radius.
 - A press of a switch or of its label is the switch's alone: a row around it that is pressed (a list item, a row of settings with its own press) is not pressed by it.
@@ -708,6 +744,7 @@ Input::new(email.clone()).invalid(!email_ok);
 | `completion(&str)`, `squiggles(ranges)` | What would complete what is typed, drawn after it and taken by Tab; and wavy lines under ranges of its text, what the app's spelling checker marks. See [text editing](#text-editing) |
 | `name(..)` | The name of its value in a form (feature `form`) |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the control, the box that is typed in |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - It is the engine's `TextInput`, single line, dressed by the recipe: the control *is* the box, so that the ring of its focus is drawn on it. A text input is focus-visible however it was focused, so a click shows the ring too. Tab reaches it wherever it is (`tab_index(0)`).
 - Parts: `InputPart::Root` (the place it takes: its width, and the room between the icon and the text), `Control` (the box: edge, fill, height, the type of the value), `Placeholder` (laid over the control's type), `Icon`. States: `InputState::Invalid`, `Warning`, `Valid`, `ReadOnly`, `Disabled`, `FullWidth`, `Icon`. Sizes: `InputSize::Sm`, `Md`, `Lg` (`InputSize` is `TextBoxSize`, which a textarea has too).
@@ -855,6 +892,7 @@ InfoLabel::new("Region")
 | `force_open(Option<bool>)` | The tooltip shown whatever the pointer and the focus do, or never |
 | `mount(ctx)` | The label where it goes, with its tooltip on it. Converting it (`.into()`) builds its still form: the label and the mark, on which nothing shows |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the root's, and the mark is `<id>-mark`; `force` draws the mark under the pointer or focused |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - The explanation is the theme's [tooltip](#tooltip), mounted on the label: it shows after the pointer has rested on the label or on its mark for the tooltip's delay, and at once when the keyboard's focus comes to the mark, which is a stop of Tab; it goes when they leave, on a press, and on Escape. It is a mounted component for that reason alone: `mount(ctx)` puts the tooltip on it.
 - A label longer than the room it has ends in an ellipsis on its one line, and the mark keeps its place after it.
@@ -896,6 +934,7 @@ Textarea::new(terms.clone()).read_only(true).size(TextareaSize::Sm);
 | `name(..)` | The name of its text in a form (feature `form`) |
 | `label(&str)` | What it is called, to what reads the tree. It draws nothing: a [field](#field) gives it its own label |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the box |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - It is the engine's multiline `TextInput`: as high as its text between its rows, its own scroll bar past them, Enter a new line. Tab reaches it wherever it is, as every control of the design system; a disabled one is passed by and takes no click. A read-only one is a stop of Tab and refuses every edit.
 - Parts: `TextareaPart::Root` (the place it takes: its width, and its opacity while disabled), `Control` (the box, which is the text input: its edge, fill and padding, and the type and color of what it holds, as an input's control), `Placeholder` (laid over the control's type). States: `TextareaState::Invalid`, `Warning`, `Valid`, `ReadOnly`, `Disabled`, `FullWidth`. Sizes: `TextareaSize::Sm`, `Md`, `Lg` (`TextareaSize` is `TextBoxSize`, an input's sizes).
@@ -950,6 +989,7 @@ Button::empty()
 | `element_ref(ElementRef)` | Refers to what is pressed and focused once it is laid out: the box, or the whole where it is `whole`. What a screen moves the focus to (`ctx.focus(&element)`), or a popup hangs from |
 | `mark_only(bool)` | The box alone with its check or dash, for a row that is pressed as a whole (a filter's option): no press, no focus, no stop of Tab and no label, hidden from what reads the tree, for the row is the control and says it is checked (`a11y_checked` on the row). In the recipe's parts and states: checked, indeterminate, invalid and disabled look as they do. Its id and its element ref are on the box, its check `x-indicator`. `CheckboxView::mark_alone()` for a renderer |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the box, or of the whole where it is `whole` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - A press of the box or of the label asks for the other state; a press of an indeterminate one asks for checked. Tab reaches the box, Space and Enter press it, and the focus ring is the box's; a whole checkbox's are the root's, round the box and the label.
 - A press of a checkbox or of its label is the checkbox's alone: a row around it that is pressed is not pressed by it.
@@ -993,6 +1033,7 @@ Radio::new("Compact").selected(true).on_change(|selected| println!("compact: {se
 | `label(&str)` | What the group is called to tooling. It draws nothing: a [field](#field) gives it its label |
 | `invalid(bool)` | Every radio's edge in the destructive color: the choice was made wrongly, or not at all |
 | `disabled(bool)` | The whole group takes no input. `Choice::disabled` takes one choice out |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 | `whole(bool)` | Each radio pressed as a whole, as `Radio::whole` says; a choice's id is then on its whole. The group is one stop of Tab still |
 | choices | A `(value, label)` or a `Choice`, whose `id(..)` is its radio's (its mark's, its parts named after it: `<id>-label`, `<id>-count`), `count(n)` a number after the label, `state(name, on)` a state of the theme's on its radio alone, and `element_ref(..)` a ref to its mark |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the radio Tab would stop on |
@@ -1072,6 +1113,7 @@ RangeSlider::new(price.clone()).step(5).label("Price");
 | `label(&str)` | What the slider is called, to what reads the tree. The slider shows no text: the field it is in does |
 | `name(..)` | The name of its value in a form (feature `form`); a range slider gives its low value and its high one under it |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the slider's node |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - It is the engine's [`Slider`](../styling-events/#slider-styling) dressed by the recipe: a drag of the thumb, a press on the track and the keys set the signal, snapped to the step and kept in the range. Tab reaches it wherever it is (`tab_index(0)`), and the focus ring is the thumb's. A vertical slider is dragged along its height, and the up and down arrows move it.
 - The keys: the arrows a step (right and up toward the greatest value), Page Up and Page Down a tenth of the range in whole steps and at least one, Home and End to the least and the greatest. The [engine's slider keys](../styling-events/#slider-keys) are the same for a vertical slider and for each thumb of a range slider.
@@ -1113,6 +1155,7 @@ AngleSlider::new(tilt.clone()).min(-180).max(180).step(15).wrap(false);
 | `locale(&Locale)` | The words it speaks in, its name, in place of the app's (`App::set_locale(Locale::for_tag("uk"))`, English where it set none), whose words are `Locale::input`. A `label` told by itself stays; the degrees are a sign, the same in every locale |
 | `value_text(Fn(f64) -> String)` | What it says the angle is, in its middle and to tooling: "45°" unless told, with the decimals of the step ("22.5°") |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the dial, what is dragged and focused |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - The angle is drawn as on a compass: 0 at the top and growing clockwise, the dot on the ring at it. An angle the app gives is snapped to the step and kept in the range; where it goes round, 370 is 10 and 360 is 0.
 - The pointer: a press anywhere on the dial sets the angle it is at (of a range of more than a turn, the turn nearer to the angle it holds; past the ends of a range of less than a turn, the nearer end), and a drag goes on round from there, snapped to the step. A press at the dial's very middle, where a point has no angle, sets nothing and the drag goes on from where it moves. A finger or a pen turns it as the mouse does, and is taken from the page. A press focuses it, so the keys go on from it.
@@ -1165,6 +1208,7 @@ Rating::at(3.0).icon(icons::HEART).empty_icon(icons::HEART);
 | `label(&str)` | What it is called to tooling, "Rating" unless told. It draws nothing: a [field](#field) gives it its label |
 | `value_text(Fn(Option<f64>, u32) -> String)` | What it says it holds to tooling: "3 of 5 stars", and "No rating" for none, unless told |
 | `invalid(bool)`, `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the row of stars, what takes the focus |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - To a screen reader it is a slider, the WAI-ARIA pattern for a rating that is one stop of Tab and takes halves: called by its label, of the range from none (or the first step where it is not clearable) to the number of stars, with its value in words. Tab stops on it once. Left and Down take a step off, Right and Up add one, Home and End go to the least and the most, a digit sets that many stars, and where it is clearable 0, Backspace and Delete set none. The ring of the focus is around the row of stars.
 - The pointer: a press of a star sets that many, and in halves the half of the star under the pointer decides. A press focuses the rating, so the keys go on from it. Mounted (`mount(ctx)`), the rating keeps where the pointer is, and the stars up to the one under it are lit as a press would set them; the pointer gone, the value is lit again. Converted into an element, or given to a field, it takes the presses and the keys and lights nothing under the pointer.
@@ -1210,6 +1254,7 @@ let png = signature.get().to_png(2.0, ink, 2.0); // Option<Vec<u8>>, a PNG file
 | `locale(&Locale)` | The words it speaks in, its name, the words under its line, its buttons' names and what it says it holds, in place of the app's (`App::set_locale(Locale::for_tag("uk"))`, English where it set none), whose words are `Locale::input`. A word told by itself (`placeholder`, `undo_label` and the others) stays |
 | `invalid(bool)`, `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the pad, what takes the focus; its canvas is `<id>-surface` and its buttons `<id>-undo` and `<id>-clear` |
 | `mount(ctx)`, `build(theme)` | Converted into an element, or mounted, it is the pad that is signed on: it keeps the stroke being drawn. `build` is its still form, which shows the signature and takes nothing |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - **The value.** A `Signature` is the app's: `strokes`, each a `SignatureStroke` of `points` in the order they were drawn, and the `width` and `height` of the surface they were signed on. A `SignaturePoint` is `x` and `y` in logical pixels from that surface's top left, `pressure` from 0 to 1 where the input measures it (a pen, a screen that feels force; `None` for a mouse) and `time` in milliseconds from the first point of its stroke. A stroke of one point is a dot. It is `Clone`, `PartialEq` and inspectable, to keep in a signal and to store. Given back to a pad of another size, it is drawn scaled to fit from its top left, keeping its shape, and a stroke drawn on it joins it in its own pixels.
 - **The pointer.** A press draws a stroke where the pointer goes until it is let go, and the stroke is shown as it is drawn; the signature is told only when it is let go. A move of less than three quarters of a pixel from the last point is no point. A stroke stays on the pad: one dragged past its edge goes along the edge. A finger or a pen draws as the mouse does, with its pressure, and is taken from the page: it does not scroll what the pad is in. A second finger while one draws draws nothing, and a touch the system takes away signs nothing.
@@ -1257,6 +1302,7 @@ ShortcutRecorder::controlled(saved, move |shortcut| store(shortcut.to_string()))
 | `size(ShortcutRecorderSize)` | A box's sizes: `Sm` 32 high, the board's and the default, `Md` 36, `Lg` 40 |
 | `invalid(bool)`, `warning(bool)`, `valid(bool)`, `read_only(bool)`, `disabled(bool)`, `full_width(bool)`, `name(..)` | As an [input](#input) has them. Read only, it does not record and has no cross. Its `name` gives the form its shortcut written as `Ctrl+Shift+P` |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the box's |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - A press of the box, or Enter or Space while it has the focus, starts recording. While it records it takes every key of the window ([`captures_keys`](../styling-events/#taking-every-key)): the app's own shortcuts and the accelerators of its menu are held back, and Tab is recorded with what is held. It shows the modifiers as they are held, and takes the combination when a key that is no modifier goes down ([`Accelerator::from_key_event`](../window-lifecycle-menus/#reactive-updates-and-shortcuts)). Escape gives up, the focus leaving it gives up, and Backspace and Delete with no modifier empty an optional one.
 - It records where it is mounted (`mount(ctx)`), which keeps whether it records, the modifiers held and the combination it refused. Converted into an element it shows its shortcut and its cross empties it, but a press does not record. In a [field](#field) the app mounts (`Field::new("Shortcut", recorder).mount(ctx)`) the field mounts it: it records, is called by the field's label, judged as the field is, and disabled where it is, and a combination it refuses says why under it, over the field's description.
@@ -1314,6 +1360,7 @@ Select::controlled(rows, [(10, "10"), (20, "20"), (50, "50")], move |rows| set_r
 | `label(&str)` | What it is called, to what reads the tree. The field it is in shows its label |
 | `name(..)` | The name of its value in a form, the chosen option's label (feature `form`) |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the select's node. `state(SelectState::Open, true)` draws the trigger as it is while open, for a gallery |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - It is the engine's [`Select`](../styling-events/#select) dressed by the recipe, not a second one: a press, or Enter, Space and the arrows from the keyboard, open the list under it (over it where there is no room); the arrows, Home, End and the first letters move through it, skipping disabled options and the groups' labels; Enter or a press chooses, and Escape closes. Tab closes it too and goes on to the next stop, as from a closed select. Tab reaches it wherever it is (`tab_index(0)`); a disabled one does not open and Tab passes it by.
 - It stands beside an [input](#input): the same box, sizes, edge, ring and judgments. The ring is a line of 2 inside the box in `Ring`, shown from the keyboard and while the list is open.
@@ -1434,6 +1481,7 @@ Menu::new(open, anchor)
 | `keeps_focus(&MenuKeys)` | It leaves the focus in the app's field as it opens, where a person goes on typing: see [a menu that keeps the focus in a field](#a-menu-that-keeps-the-focus-in-a-field) |
 | `page(Signal<Option<usize>>)`, `back_label(&str)` | Which item's [page](#menu) the menu shows in its place, by the item's place among what the menu holds (items, separators and headings counted), `None` for its own items; and what the row back is called before the page's title ("Back"). A menu whose items have pages is given the signal; a person closing the menu sets it back to `None` |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the panel |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise. An item of it has the same by itself (`MenuItem::focusable`) |
 
 | `MenuItem` | |
 | --- | --- |
@@ -1682,6 +1730,7 @@ toasts.show(
 | `timer(bool)` | A rail along the bottom edge that says how long it has left |
 | `duration(Duration)`, `persistent(bool)` | How long a `Toasts` shows it (`TOAST_DURATION`, 5 s), or that it stays until it is closed |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the panel; `force` draws the close control |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 | `Toasts` | |
 | --- | --- |
@@ -1752,6 +1801,7 @@ Tabs::new(canvas, [(0, "Canvas"), (1, "Layout"), (2, "Text")])
 | `mount(ctx)` | Puts the tabs in the tree of the app's component, where the overflowing form keeps where its list is scrolled and whether its menu is open. Converted into an element on their own (`build(theme)`, `Element::from`), the tabs are the still form: scrolled to the start, a menu that does not open |
 | `more_label(&str)`, `scroll_back_label(&str)`, `scroll_on_label(&str)` | The words of the overflowing form: what the More button says and is called (it says "More" and is called "More tabs" unless told otherwise), and the names of the scroll buttons, "Scroll back" and "Scroll on" |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `disabled` makes every tab disabled. `force` draws the tab Tab stops on, the selected one, and not the panel. `id` is the root's; in the overflowing form the scroll buttons are `<id>-back` and `<id>-on` and the More button `<id>-more` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise. An item of it has the same by itself (`Tab::focusable`) |
 | `Tab::new(value, label)` | A tab. `icon(name)` before the label, `count(n)` after it, `badge(n)` a count of what waits for the person in a pill after them (part `Badge`, its id `<id>-badge`), `disabled(bool)`, `disabled_reason(&str)` disabled and why (see below), `separated(bool)` a separator before it (a rule between groups of tabs), `dot(PaletteColor)` a dot of 6 in a role of the palette after the count and the badge (part `Dot`, `<id>-dot`), `count_pending(bool)` a bone as wide as a digit in the count's place while the count is read (in the part `Count`, `<id>-count`, the bone `CountSkeleton`; the tab says `a11y_busy`), `inert(bool)` a tab a press leaves alone (drawn as it is, selected or not, but no press, menu item or arrow key selects or focuses it; state `TabsState::Inert`), `trailing_icon(name)` an icon after the label, the count, the badge and the dot (part `TrailingIcon`, `<id>-trailing_icon`, 14 square): the lock of a tab not built yet, `at_end(bool)` the tab stands at the end of the line along the top, after the room that grows, the note and the app's element, with the other tabs so placed, as far apart as the list's tabs (a page's Settings after its lists; it is still a tab of the list, its arrow keys reach it after the tabs at the start and the More menu lists it in its order; mounted tabs count it in what the list needs to stand whole; down the side it stands after the others), `state(name, on)` the tab alone in a state the theme's recipe names, which every part of it sees beside its own states (a count of what waits in `Warning`: `recipe.when(Selector::new().state("waits"), TabsPart::Count, ..)`), `tooltip(Tooltip)` and `hint(&str)` a tooltip on the tab whether it can be selected or not, in place of a reason's (see below), `panel(Fn() -> Element)` what it shows while selected, `on_open_aside(handler)` called for the middle button or a press with Ctrl (Cmd) in place of selecting it (see [pointer-only pressables](#pointer-only-pressables); its item in the More menu is chosen as before), `id` (its item in the More menu is `<id>-item`), `key` |
 
 - Exactly one tab is selected, and the app holds which. A press of a tab selects it; a press of the selected one or of a disabled one asks for nothing, and tells nothing. Tabs that `reselect` tell `on_change` of a press of the selected one, and set nothing.
@@ -1807,6 +1857,7 @@ Accordion::multiple(sections, [
 | `label(&str)` | What the accordion is called, to what reads the tree: a `group` of that name |
 | `AccordionItem::new(value, label, content)`, `AccordionItem::text(value, label, body)` | An item: its value, what its header says, and what it shows while it is open, an element or a text. `disabled(bool)`, `id` (its header's) and `key` on an item |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `disabled` is every header's; `state` is every item's; `force` draws the header Tab stops on first, that of the first item that is not disabled |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise. An item of it has the same by itself (`AccordionItem::focusable`) |
 
 - Each header is a stop of Tab, as a web accordion's is, and Space and Enter press it; Up and Down move the focus from
   one header to the next and round, Home and End to the first and the last. A disabled header is passed by, and so is
@@ -1858,6 +1909,7 @@ Collapsible::text("Why is this here?", "Because the build needs it.")
 | `icon(..)`, `open_icon(..)` | The icon of the chevron by its name in the theme's set, `chevrons-vertical` unless told otherwise, and the one while it is open, the same unless told otherwise. `icon(None)` takes the chevron away |
 | `header(element)` | An element of the app's in the header in place of the label's text: a title with a count and marks of its own. The label is still what the header is called to what reads the tree, and the whole header is pressed |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the header |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - The whole header is pressed; Tab reaches it, and Space and Enter press it. What it holds opens and closes as an
   accordion's item does. A chevron that turns as it opens, in place of one icon for another: `icon(icons::CHEVRON_RIGHT)`
@@ -1968,6 +2020,7 @@ Breadcrumb::new([BreadcrumbStep::new("~/projects/kon").link(false), "Settings".i
 | `label(&str)`, `more_label(&str)` | What the whole and the ellipsis are called to what reads the tree: "Breadcrumb" and "Show the hidden steps" unless told otherwise |
 | `separator(BreadcrumbSeparator)` | What stands between two steps: `BreadcrumbSeparator::chevron()` (the default), `slash()`, `Icon(name)` or `Text(..)` |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the first link, the one Tab stops on first, in the state. The id is the prefix of the parts' ids by the part-ids rule: the ellipsis `x-ellipsis`, the separators `x-separator`, `x-separator-2`, `x-separator-3` in their order (a repeated part with no key is numbered from its second node, as in every component: there is no `x-separator-1`), a link and the page by their step's value, which is their key (`x-link-Home`, `x-page-Run 12`); a step given its own `id` keeps it |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise. An item of it has the same by itself (`BreadcrumbStep::focusable`) |
 | `BreadcrumbStep::new(label)` | A step. `value(&str)` is what `on_select` is told (its label until then), `icon(name)` an icon before its text, `on_select(Fn())` called when it is followed, `on_open_aside(handler)` called for the middle button or a press with Ctrl (Cmd) on its link in place of following it (see [pointer-only pressables](#pointer-only-pressables)), `disabled(bool)` dimmed and not followed (Tab passes it, and its item in the menu is disabled), `link(bool)` whether it is a link over what its place makes it (`true` on the last step ends the trail with a link; `false` on a step before it makes it plain text in the part `Text`: not followed, no stop of Tab, a disabled item in the menu; a place on the way that cannot be gone to), `state(name, on)` a state the theme's recipe names for this step alone (a key in mono, a last step drawn as the steps before it: `recipe.when(Selector::new().state("ancestor"), BreadcrumbPart::Page, ..)`), `id` the id of its link, of the page, or of its item in the menu while it is hidden, `key` the key of its link |
 
 - A link is followed by a click, and by Enter or Space while it is focused. The links and the ellipsis are stops of Tab in their order; the page is not. Choosing a hidden step in the menu follows it as a press of its link would.
@@ -2013,6 +2066,7 @@ Pagination::controlled(current, 12, move |to| go(to));
 | `label(&str)` | What the whole is called to what reads the tree: "Pagination" unless it is said |
 | `on_change(handler)` | Called with the page of each press |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the first button that takes input (previous, or the first page that is not the current one) in the state. Its buttons have ids after the pagination's: `{id}-previous`, `{id}-next`, `{id}-page-3` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - Which pages are drawn is the pagination's: the first and the last always, the current one with its siblings on each side, and an ellipsis where pages are left out. While every page fits in `2 × siblings + 5` every page is drawn; once they do not, that many things are drawn wherever the current page is, so that the row does not change its length as a person goes through it. Near an end the pages run on to that end and take the room of the ellipsis that is not needed there: on page 1 of 20, `1 2 3 4 5 … 20`; on page 10, `1 … 9 10 11 … 20`; on page 20, `1 … 16 17 18 19 20`. An ellipsis always stands for two pages or more. `Pagination::pages_shown(current, pages, siblings)` says what is drawn, as `PageItem::Page(n)` and `PageItem::Ellipsis`.
 - A current page past the ends is drawn as the end it is past; the signal is not changed. With no pages, previous and next are drawn, disabled, and nothing between them.
@@ -2068,6 +2122,7 @@ Steps::controlled(page, ["Account", "Finish"], move |index| go_to(index));
 | `ahead(bool)` | Where steps are pressed, a step to come is pressed too: a process whose steps can be taken in any order |
 | `label(&str)` | What the list of steps is called to what reads the tree |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the step Tab would enter at in the state. With an `id`, each step has the id `<id>-<index>`, its mark `<id>-<index>-marker`, and the line after it `<id>-<index>-line` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise. An item of it has the same by itself (`Step::focusable`) |
 | `Step::new(title)` | A step. `description(&str)` a line under the title, `icon(name)` an icon of the theme's set in place of its number until it is done, `invalid(bool)` that it has gone wrong, `disabled(bool)` that it takes no press and is dimmed, `id` the id of its element in place of `<id>-<index>`, `key` |
 
 - In a row the steps share the width: where they do not fit, a step gives way before the lines, which are never shorter than 24. The descriptions wrap first, each step down to its title; only when every step is at its title is a title cut with an ellipsis, the last step's first (`ShrinkLimit::ContentFirst`).
@@ -2119,6 +2174,7 @@ TableOfContents::new([("Runtime theme", &theme), ("Palette", &palette)])
 | `title(&str)` | What the list is called over its entries, in place of "On this page"; drawn in capitals. An empty one draws no title |
 | `label(&str)` | What it is called to tooling, in place of its title |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the marked entry |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise. An item of it has the same by itself (`TableOfContentsEntry::focusable`) |
 
 | Entry | |
 | --- | --- |
@@ -2246,6 +2302,7 @@ Tag::new("main").term("branch:").icon(icons::BRANCH);
 | `shape(TagShape)` | `Default`, or `Pill`: round at both ends, with no line around it |
 | `remove_label(&str)` | What the remove button is called to what reads the tree: "Remove" and the tag's text by default |
 | `disabled(bool)` | Dimmed; its remove button is not pressed and Tab passes it by |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 | `tab_stop(bool)` | `false`: Tab passes the remove button by, and a press of it takes the tag away and leaves the focus where it was; focused by the app, Enter, Space, Backspace and Delete press it. See [pointer-only pressables](#pointer-only-pressables) |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the root's; `force` draws the remove button |
 
@@ -2283,6 +2340,7 @@ ChipGroup::multiple(languages, [
 | `bind(Signal<bool>)` | Chosen while the signal is true, which a press turns |
 | `icon(name)` | An icon before the text while it is not chosen; a chosen chip has the check there |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 | `ChipGroup` | |
 | --- | --- |
@@ -2511,6 +2569,7 @@ ExpandableTile::new("Team", Text::new("Unlimited seats, SSO, audit log."))
 | `on_open_change(Fn(bool))` | Told of a press, with what the tile is to be: after the signal is set where it is bound, and not when the app sets it |
 | `icon(..)`, `open_icon(..)` | The icon of the chevron (`chevron-down`), and of the open tile's (`chevron-up`, or its `icon` where it was given one); `None` for no chevron |
 | `disabled(bool)` | It takes no input |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 | `full_width(bool)` | As wide as what holds it, in place of the design's 260 |
 | `label(&str)` | What it is called to tooling, in place of its title |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them |
@@ -2557,6 +2616,7 @@ ScrollArea::new()
 | `scroll_state(ScrollState)` | The app's: where it is scrolled to, read and set |
 | `width(..)`, `height(..)`, `max_height(..)` | Its size, `impl Into<Length>`; it is as large as the room it is given without one |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them; `force` draws its ring of focus |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - Its content scrolls with the wheel (smoothly, as every scroll container's), a finger, a drag of the bar's thumb and a press on its track. A bar is drawn over the content's edge unless the area has a `gutter`; content that runs under it, as a text does, is given a padding of the root at its end.
 - A scroll area with a label is a stop of Tab with the ring of the focus inside it. With the focus on it, Up and Down scroll it by 40, Left and Right likewise across, PageUp, PageDown, Space and Shift+Space by what it shows, Home and End to its ends: the keys of any scroll container that has the focus itself. Give a label to an area whose content has nothing that takes the focus, so that the keyboard reaches it. One with no label is no stop: the controls in it are.
@@ -2845,6 +2905,7 @@ PasswordInput::new(chosen.clone())
 | `input_rules(&recipe)` | Rules over the theme's recipe for the input it is made of |
 | `placeholder`, `icon`, `size`, `invalid`, `warning`, `valid`, `read_only`, `disabled`, `label`, `full_width`, `on_input`, `name` | As an [input](#input) has them |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the control |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - While the password is masked the dots are 1 apart; the placeholder is set as any placeholder, with no spacing of its own.
 - It is an [input](#input) in every other way: its box, its sizes, its judgments, a field's label. Whether the password is shown is kept by a `Signal<bool>` bound with `bind_reveal`, by the app with `reveal` and `on_reveal`, or, with neither, by the input mounted with `mount(ctx)`. The eye is drawn unless `reveal_button(false)`; converted into an element with neither a signal nor a handler, the input is its still form, and the eye turns nothing.
@@ -2880,6 +2941,7 @@ SearchField::new(query.clone())
 | `input_rules(&recipe)` | Rules over the theme's recipe for the input it is made of |
 | `placeholder`, `size`, `invalid`, `warning`, `valid`, `read_only`, `disabled`, `label`, `full_width`, `on_input`, `name` | As an [input](#input) has them |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the control |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - The hint of a key is never wider than 112: a longer one is cut with an ellipsis, and the icon and the text keep their room.
 - While it holds something a clear button is at its end, which empties it and takes no focus, so the caret stays in it; Escape does the same while the focus is in it, and keeps the focus there. Escape in an empty field does what it does in any input. A read-only or disabled field has no clear button, and Escape does not empty it.
@@ -2966,6 +3028,7 @@ NumberInput::controlled(seats.get(), move |value| seats.set(value)).on_change_en
 | `increase_label(&str)`, `decrease_label(&str)` | What the buttons are called to what reads the tree: "Increase" and "Decrease" when not given |
 | `name(..)` | The name of its text in a form's data. A form's number is bound with `NumberInput::new(form.number("seats"))` |
 | `label`, `full_width`, `disabled`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As an [input](#input) has them. `id` is the id of the box that is typed in |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - What is typed is kept as text while it is typed, and is the value as soon as it is a number. A minus (first, where the range has room below 0), digits and one decimal separator (where the precision keeps decimals) are taken; anything else is not. A number pasted as it is written (`$2,000`) is read and typed as the number. On Enter and when the focus leaves, the text is put right: the number rounded to the precision, kept in the range and written in the format; what is not a number goes back to the value. When the range changes under the value (a `max` set lower than it), the value is taken into the range at once, as a slider's is, in both forms: an input bound to a signal shows it, writes it and tells `on_change`; a controlled one, whose value the app holds, shows the clamped value, tells `on_change` once, as a press of a stepper would, and shows what the app answers with.
 - In the focus the number is typed plain, with the decimal separator and nothing around it; out of it, it is written in the format. A locale's decimal separator is the format's: `NumberFormat::new().separators(',', '.')`.
@@ -3013,6 +3076,7 @@ InputOtp::new(recovery.clone())
 | `size(InputOtpSize)` | `Sm`, `Md`, `Lg`: cells of 32 by 36, 36 by 40, 40 by 44, with type of 14, 16, 18 |
 | `invalid`, `warning`, `valid`, `read_only`, `disabled`, `label`, `name` | As an [input](#input) has them; `name` is the whole code's in its form |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the input under the cells |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - To a person it is one field. Tab puts the focus on the first empty cell. Typing fills the cell that has the focus and goes on to the next; typing on a filled cell replaces its character. Past the end of a full code what is typed goes nowhere, until a key or a click puts the focus back on a cell: the last cell is not typed over, and `on_complete` is called once as the code fills. Ctrl+A (Cmd+A) selects the whole code: Backspace or Delete then clears it, and a character typed starts it again. Backspace empties the cell that has the focus, or, on an empty one, goes back and empties the one before; Delete empties it and stays. Left and Right move, no further than the first empty cell; Home and End go to the first cell and to the first empty one. A click puts the focus on the cell clicked, or on the first empty one where that is before it.
 - A code has no gaps: emptying a cell before the last filled one moves the cells after it up.
@@ -3062,6 +3126,7 @@ SwatchPicker::controlled(app.color(), swatches, |color: &Color| app.set_color(*c
 | `framed(bool)` | A panel of its own (the default), or the grid alone, for a popover or a picker that frames it |
 | `label(&str)`, `invalid(bool)`, `disabled(bool)` | What it is called to what reads the tree; the panel's edge in `Destructive`; no swatch taking input, each dimmed |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the swatch Tab stops on |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise. An item of it has the same by itself (`Swatch::focusable`) |
 
 - Exactly one swatch is chosen, ringed in `Foreground`. The grid is one stop of Tab, at the chosen swatch or the first that is not disabled; Left and Right move along a row and on to the next (a [focus group](../focus-navigation/#focus-groups), without going round), Up and Down a row in the same column, Home and End to the first and the last swatch, and a disabled swatch is passed by. A click, Enter or Space chooses; the arrows only move the focus.
 - It is a control a [field](#field) holds: the field names it, judges it invalid and disables it.
@@ -3103,6 +3168,7 @@ CheckboxCardGroup::new(add_ons, [
 | `disabled_reason(&str)` | Disabled for a reason: the reason under the description (part `Reason`) and to tooling (`a11y_disabled_reason`), a lock (part `Lock`) in place of the box or the mark |
 | `loading(bool)` | What it chose is under way: no press, dimmed, its box or mark kept, `a11y_busy` to tooling (state `Loading`) |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the card |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 | `CheckboxCardGroup<T>` | |
 | --- | --- |
@@ -3146,6 +3212,7 @@ RadioCard::new("Team")
 | `selected(bool)` | Whether it is the one of several selected: the dot in its mark. The card does not keep it |
 | `on_change(handler)` | Called with `true` on a press while the card is not selected. A press of the one selected calls nothing |
 | `invalid(bool)`, `full_width(bool)`, `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a checkbox card has them |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 | `RadioCardGroup<T>` | |
 | --- | --- |
@@ -3276,6 +3343,7 @@ Combobox::optional(assignee.clone(), people)
 | `size(ComboboxSize)` | `Sm` 32, `Md` 36 (the default), `Lg` 40 high, with text of 13, 14, 15 |
 | `invalid(bool)`, `warning(bool)`, `valid(bool)` | What is chosen is wrong, doubtful or right: the edge and the ring in the destructive, warning or success color. Of the three, the first that is set is shown |
 | `disabled(bool)`, `full_width(bool)`, `label(&str)`, `name(..)` | As a [select](#select) has them. `name` is the name of the value in a form: the chosen option's label |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the box; its input has the id with `-input` after it |
 
 - The box is a select's with a text input in it, which keeps the focus the whole time. A press anywhere on the box focuses the input and opens the list; typing opens it too and filters it, with the first option that can be chosen highlighted. Down and Up move the highlight, which a row shows as it shows the pointer; Enter chooses; Escape closes the list and a second Escape clears what was typed; Tab chooses nothing, closes the list and goes on.
@@ -3318,6 +3386,7 @@ MultiSelect::new(languages.clone(), [
 | `filter(..)`, `on_query(..)`, `loading(bool)`, `loading_text(&str)`, `empty_text(&str)`, `query(..)` | As a [combobox](#combobox) has them |
 | `size(MultiSelectSize)` | `Sm` 32, `Md` 36, `Lg` 40 high at least, with tags of 20, 24, 28 |
 | `invalid`, `warning`, `valid`, `disabled`, `full_width`, `label`, `name`, `state`, `style`, `rules`, `force`, `id`, `key` | As a combobox has them. A disabled one keeps its tags and takes none away; `full_width` is in place of 280 |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - The box holds the chosen values as tags ([tag](#tag)s of `TagShape::Pill`), and a text input after them, which keeps the focus while the list is open. The tags go on to the next line where they do not fit, and the box grows with them.
 - Typing opens the list and filters it; Down and Up move the highlight; Enter or a press chooses an option or takes it back, and the list stays open while one chooses; a choice clears what was typed, and the list shows every option again. A tag's cross takes its value away, and so does Backspace in the empty input, the last one's. Escape closes the list and a second Escape clears what was typed; Tab goes on, and what was typed is cleared when the focus leaves. A press of a tag or of the clear control does not open the list.
@@ -3374,6 +3443,7 @@ Cascader::controlled(app.city(), items, |city| app.set_city(*city));
 | `placement`, `offset`, `collision`, `inline`, `dismiss_on_escape`, `dismiss_on_outside_press` | As a [popover](#popover) has them: the panel is one |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the trigger's; the panel has it with `-panel`, the columns with `-columns` (each column that, `-column-` and its place), the cross with `-clear` |
 | `mount(ctx)` | In place of converting it: the cascader keeps whether it is open, the trigger the focus goes back to and the columns open in it |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - It is built of what is there already: its trigger is a [select](#select)'s box (the same recipe, sizes, ring, judgments and fluid form in a [field](#field)), the one a [tree select](#tree-select) has, its panel a [popover](#popover) and what the panel holds a [column view](#column-view), with a column view's columns, options, chevrons and keys. What a `TreeItem` has, it has here: `icon`, `disabled`, `lazy`, `trailing`. A tree select is its sibling for a tree shown in one column, of which any number may be chosen.
 - A press, Enter, Space, Down or Up on the trigger opens the panel with the columns of the path to what is chosen open, and the focus on it, or on the first option. A press of an option that holds others opens its column; a press of one that holds nothing chooses it and closes the panel, and the panel closes first and the handler is told after, so a handler that opens a dialog keeps its focus. Up and Down go through a column and open the column of the option they reach, Home and End go to its ends, Right goes into what an option holds and Left back to the option the column is of, a letter to the next option that starts with it; Enter on an option that holds nothing chooses it, on one that holds others goes into it. Moving chooses nothing.
@@ -3433,6 +3503,7 @@ TreeSelect::controlled(app.file(), items, |file| app.open(file));
 | `placement`, `offset`, `collision`, `inline`, `dismiss_on_escape`, `dismiss_on_outside_press` | As a [popover](#popover) has them: the panel is one |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the trigger's; the panel has it with `-panel`, the tree with `-tree`, the cross with `-clear` |
 | `mount(ctx)` | In place of converting it: the select keeps whether it is open, the trigger the focus goes back to and which branches are open |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - It is built of what is there already: its trigger is a [select](#select)'s box (the same recipe, sizes, ring and judgments), its panel a [popover](#popover) and what the panel holds a [tree view](#tree-view), with a tree's rows, icons, chevrons and keys. What a `TreeItem` has, it has here: `disabled`, `lazy`, `trailing`.
 - A press, Enter, Space, Down or Up on the trigger opens the panel, and the focus goes to the chosen row, or the first. Up and Down move through the rows, Right and Left open, close and go in and out, a letter goes to the next row that starts with it. Of one, a press of a row or Space chooses it, Enter does on a row that holds nothing (on one that holds others it opens or closes it), and the panel closes first and the handler is told after, so a handler that opens a dialog keeps its focus. Of any number, a press of a row or Space adds it or takes it out, a press with Shift chooses the rows from the last chosen to it, and the panel stays open.
@@ -3483,6 +3554,7 @@ Transfer::controlled(app.features(), items, |features| app.set_features(features
 | `label(&str)`, `disabled(bool)`, `density(Density)` | What the transfer is called, to what reads the tree; nothing in it takes input; how high an item is, whatever the theme's density |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the root's; the lists' items have it with `-source` and `-target` (each item that and `-` and its place), their headers' checkboxes with `-source-all` and `-target-all`, the buttons with `-add` and `-remove` |
 | `mount(ctx)` | The transfer keeps what is checked, measures its room before it is painted and finds its narrow form there, and a list of more than two hundred items builds only those near its view. Converting it into an element declares the same component; `build(theme)` is the still form, wide only |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - Each list is a [listbox](#listbox) of any number with `checkboxes(true)`: a press of an item checks it or unchecks it and leaves the rest, a press with Shift checks the range from the last one checked and keeps what else is, and the keys are a listbox's: one stop of Tab, Up and Down, Home and End, the page keys, a letter, Space to check, Shift with the keys to check a range, Ctrl+A to check every item that can be. A disabled item is faded, is not checked and does not move.
 - The checkbox in a list's header checks every item of the list that can be checked, or none, and is half checked while some are; it is disabled while none can be. The count beside it says how many are checked, of how many items the list has.
@@ -3548,6 +3620,7 @@ TokenInput::new(template.clone())
 | `on_input(handler)` | Called before an edit, taking a token away by its cross too; `prevent_default()` refuses it |
 | `controller(TextInputController)` | Kept by the app: reads the selection and puts text at it, a token chosen from a picker |
 | `label(&str)`, `name(..)`, `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As an [input](#input) has them. `id` is the id of the control |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - Over a list (`TokenInput::list`) the tokens and what is typed are two things. The list holds the items and nothing
   else; the draft is the text after the tokens, and it is in no item until Enter or a separator makes one of it,
@@ -3619,6 +3692,7 @@ Mentions::new(comment.clone(), &mentions)
 | `input_rules(&recipe)` | Rules laid over the token input it is |
 | `size(MentionsSize)` | An input's sizes (`MentionsSize` is `TextBoxSize`): the type of its text and mentions, 13, 14 or 15 |
 | `placeholder`, `invalid`, `warning`, `valid`, `read_only`, `disabled`, `label`, `name`, `on_input`, `state`, `style`, `rules`, `force`, `id`, `key` | As a token input has them |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - Typing a trigger at the start of the text or after a space opens the list under it while it offers something. Up and
   Down move the offer that Enter (or Tab) chooses, a click chooses one, the pointer moves the active one, and Escape
@@ -3718,6 +3792,7 @@ RichTextEditor::new(notes.clone())
 | `paragraph_text`, `heading_text(Fn(level))`, `code_block_text`, `link_placeholder`, `shortcuts_text`, `count_text(Fn(words))` | The words it draws: the styles of its style control, the field of a link, and the footer's two texts |
 | `mount(ctx)` | Puts it in the tree: it keeps the text being edited, what its bar shows and the panel of a link |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. Its parts have the id with `-content`, `-toolbar`, `-style`, `-bold` and each tool's name, `-count` and `-link-field` after it |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - Its value is a [`RichText`](../text-input-styled/#one-value-richtext): the text, the marks over it (`StyledSpan`s), what each paragraph is (`ParagraphKind`) and the pictures in it (`InlineObject`s). `RichText::from_markdown` and `to_markdown` read and write the Markdown an app stores: an item of a task list (`- [ ]`, `- [x]`) is one of a checklist, and a thematic break (`---`) a divider.
 - An item of a checklist has a box before it: a press on the box checks it or unchecks it and leaves the caret where it was, and so does Ctrl+Enter (Cmd+Enter on a Mac) in the item, each one step of the undo. Enter after a checked item starts one that is not checked. A divider is a line across the box, in a paragraph that holds no text: text typed in it makes it a paragraph. The tools `RichTextTool::Checklist` and `RichTextTool::Divider` are not on the bar unless the app names them; an app's `/` menu runs `set_paragraphs(ParagraphKind::Checklist { checked: false })` and `insert_divider()` of its controller.
@@ -3779,6 +3854,7 @@ Editable::controlled(&name, move |typed| rename(typed)).editing(renaming.clone()
 | `confirm_label(&str)`, `cancel_label(&str)` | What its two buttons are called: "Save" and "Cancel" |
 | `mount(ctx)` | Puts it in the tree: it keeps whether it is being edited and what is typed, and moves the focus as an edit starts and ends |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. The field has the id with `-field` after it, the buttons `-confirm` and `-cancel` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - The reading form is one stop of Tab. A press of it, Enter, Space or F2 puts a field where the text was, with the text selected and the focus in it. Enter keeps what was typed and Escape drops it, as the two buttons do; leaving the field keeps it.
 - When an edit ends by a key or a button the focus goes back to the reading form. When it ends because the focus went elsewhere, the focus stays where it went: Tab in the field keeps the edit and goes on to the control after the editable. The two buttons are pressed by the pointer and are no stops of Tab.
@@ -3834,6 +3910,7 @@ Alert::new("Working offline")
 | `label(&str)` | What it is called to tooling, in place of its title |
 | `role(&str)` | What it is to tooling, in place of the variant's |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the close control's states; `id` is the id of the box |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - It is read where it stands and is not an overlay. It is as wide as the room it is given, and its title and description wrap in the room the icon, the actions and the close control leave them; a stacked alert's words have all of its width but the icon's and the close control's.
 - Its actions are 8 apart in the part `Action`, at its end and centred on their height, or in a stacked alert under the description and the body, as wide as the words. Given an id `x`, the row of them is `x-action`; each action keeps the id the app gave it.
@@ -3880,6 +3957,7 @@ Banner::new("No connection. Changes will sync later.")
 | `centered(bool)` | Its icon, text and action in its middle rather than from its start |
 | `sticky(bool)` | It sticks to the top of what scrolls the page it is on |
 | `role(&str)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As an alert has them. `id` is the id of the bar, `key` the key of what stands in the page |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - It stays in the tree whether it is shown or not, so it fades in as `open(true)` shows it and out as `open(false)` takes it away (the `Panel` part's `enter` and `exit`: `ui::FADE_IN` over the theme's base duration, `ui::FADE_OUT` over its fast one). Taken away it is no height, and what is under it moves up.
 - A text too long for one line goes on to the next in the room the rest leaves it; a centred one is as wide as it is, and no wider than that room.
@@ -4015,6 +4093,7 @@ CodeBlock::new("fn main() {\n  let app = App::new();\n}")
 | `row_height(f32)` | How high each line is: 21 (`CODE_BLOCK_ROW_HEIGHT`) unless told, the code's own line of 17 and 4 between; the padding of 14 around the lines is kept to the glyphs of the first and the last |
 | `mount(ctx)` | Mounted where it is declared, the copy button shows a check in `Success`, named `copied_text`, for two seconds (`CODE_BLOCK_COPIED_FOR`) after the clipboard took the code, or an alert in `Destructive`, named `copy_failed_text` (state `CopyFailed`), where it refused it, and a long block follows its scrolling. Converted into an element on its own it copies and does not show that it did; a long block of a greatest height is mounted as `mount` mounts it |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the copy button under the pointer or held; `id` is the block's, with `{id}-title`, `{id}-meta`, `{id}-copy`, `{id}-code`, `{id}-scroll` (the scroll area) and `{id}-fold` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - The bar is there where the block has a title, a language or a copy button; with none of them the code stands alone in the block.
 - The code is one text in both forms, scrolling sideways and wrapped, and a selection runs across its lines and copies them with their line breaks. Its numbers stand in the input's gutter at the first row of each line as it is laid out (`components::LineGutter`), and a picked line's band covers every row it wrapped into; neither is selected or copied. The copy button copies all of it.
@@ -4495,6 +4574,7 @@ let help = Toggletip::new("What is a workspace?")
 | `dismiss_on_escape(bool)`, `dismiss_on_outside_press(bool)` | Whether Escape, and a press outside it and its button, close it: both on by default |
 | `force_open(Option<bool>)` | `Some(true)` shows the panel whatever the button says, `Some(false)` never |
 | `disabled(bool)` | The button takes nothing |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 | `force(Option<Interaction>)` | Draws its button hovered, pressed or focused with nothing on it |
 | `width(..)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `key` | As a [popover](#popover) has them |
 | `id` | The id of the button; the root of the panel is `<id>-panel` |
@@ -4603,6 +4683,7 @@ Notification::new("Ivy Chen requested a review")
 | `close_label(&str)`, `unread_label(&str)` | What dismisses it says and is called ("Dismiss"), and what its dot is called to tooling ("Unread") |
 | `label(&str)` | What it is called to tooling, in place of its title |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the notification's states where it is pressed, and else those of a row's close control; `id` is the id of the box, with `<id>-close` and `<id>-action-0`, `<id>-action-1` for what is in it |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - A notification stays: it is there until the app takes it out of what it lists. A [toast](#toast) leaves by itself and is shown over the window from anywhere; an [alert](#alert), a [banner](#banner) and a [callout](#callout) are part of the page they stand in and say something about it. It keeps nothing: whether it was read and whether it is listed are the app's, and it tells what a person did.
 - Given `on_click` it is pressed as a whole: a button to what reads the tree, a stop of Tab with the ring inside it, pressed by Enter and Space. Its own buttons and what dismisses it are pressed apart from it, each a stop of Tab after it. Without `on_click` it is an `article` that takes no focus and answers no pointer.
@@ -4711,6 +4792,7 @@ Stack::new()
 | `on_click(..)` | Hears the press, and Enter and Space, before the content is scrolled; a handler that prevents the event's default keeps the content where it is. A second handler is called after the first |
 | `force_shown(Option<bool>)` | Shown wherever the content is scrolled to, or never |
 | `disabled(bool)` | It takes no input |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 | `mount(ctx)` | The button where it goes: it shows and goes with the scroll. Converting it (`.into()`) builds its still form, always shown, whose press takes the content to its top at once |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them |
 
@@ -4807,6 +4889,7 @@ ContextMenu::new(editing.clone(), editor)
 | `offset(impl Into<SpacingValue>)`, `collision(CollisionStrategy)` | How far its corner is from the point it was asked for, down and toward the end (under its element, from the keyboard), and what it does where the window has no room there (opens up or back, by default) |
 | `bar(bool)` | The commands in one row, as the board's edit menu over selected text has them. Left and Right move between them; a separator is a line down the row, and a heading is left out |
 | `disabled(bool)` | The element has no menu now |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `id`, `key` | As a [button](#button) has them. `id` is the panel's |
 
 - It opens at the pointer on a press of the secondary button on the element (and on Control and a press on macOS), at the finger on a long press, and under the element from its start on the Menu key or Shift+F10 while the focus is in the element. A press asks for the menu of the innermost element that has one; asked for again on its element, it moves to the new point.
@@ -4867,6 +4950,7 @@ SidebarTrigger::new(collapsed.clone()).open(open.clone());
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the root |
 | `mount(ctx)` | Puts it where it goes, keeping which lists are open and the rail's menus |
 | `build(&theme)` | The sidebar as it is at rest in that theme, with no tooltips on the rail and nothing kept: for a gallery or a test. Converted into an element on its own (`.into()`) it is the same in the theme of what is being rendered |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise. An item of it has the same by itself (`SidebarItem::focusable`) |
 
 | `SidebarGroup` | |
 | --- | --- |
@@ -4933,6 +5017,7 @@ Menubar::new(open)
 | `menu(MenubarMenu)`, `menus(..)` | Menus, after the bar's others |
 | `label(&str)` | The bar's name to what reads the tree |
 | `disabled(bool)` | No menu of the bar can be opened |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the first item that is not disabled, the one Tab stops on. `id` is the bar's; its items are `{id}-0`, `{id}-1` and on, and each menu's panel `{id}-0-menu` |
 
 | `MenubarMenu` | |
@@ -5023,6 +5108,7 @@ Toolbar::new()
 | `more_icon(name)` | The icon of the More button: `more-horizontal` by default, a command bar's chevron |
 | `secondary_command(ToolbarCommand)`, `secondary_commands(..)` | A command that is never in the bar, only in the menu of More, after what did not fit; with one, More is always there |
 | `disabled(bool)` | Its buttons, toggles and groups of toggles are disabled, and so are the items of its menu and More; an element given as it is is the app's to disable. State: `ToolbarState::Disabled` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the More button; a control is forced with its own. The More button has the id with `-more` after it, its menu `-menu` |
 
 | `ToolbarItem` | |
@@ -5085,6 +5171,7 @@ Stack::new()
 | `side(ActionBarSide)` | The edge of the room it is given that it stands at: `Bottom` (the default) or `Top` |
 | `clear_label(&str)` | What the clear button is called: "Clear selection" |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the clear button; an action is forced with its own. The clear button has the id with `-clear` after it |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - It is as large as the room it is given and takes no press itself: put it over what it acts on, in a `Stack`. The bar stands 16 from the bottom (or the top) of that room, in the middle; it comes in with a fade and a move of 16 from that edge, and leaves the same way as the count goes to none.
 - It is a toolbar to what reads the tree, called by its label or what it says, and one stop of Tab whose Left and Right move between its buttons.
@@ -5229,6 +5316,7 @@ DockLayout::new(layout.clone(), [
 | `maximize_label`, `restore_label`, `close_label`, `more_label`, `float_label`, `hide_label`, `put_back_label`, `move_left_label`, `move_right_label`, `move_top_label`, `move_bottom_label`, `strip_label` | The words of its buttons and menus: "Maximize", "Restore", "Close", "More", "Float", "Hide", "Put back", "Move to the left" (and the right, the top, the bottom), "Hidden panels" |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the shown tab of each bar of capitals. Its parts are found by ids after `id`: `{id}-tab-{panel}`, `{id}-group-{panel}` (a group by its first panel) and `{id}-body-{panel}`, `{id}-strip-{panel}`, `{id}-flyout-{panel}`, `{id}-maximize-{panel}`, `{id}-close-{panel}`, and `{id}-split-{path}` with its dividers `{id}-split-{path}-divider-{n}` |
 | `mount(ctx)` | Mounts it: what each panel holds is kept while it moves, and a drag, a strip and the menus work. Converted into an element it is drawn as its state says, and nothing in it is kept or dragged |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise. An item of it has the same by itself (`DockPanel::focusable`) |
 
 | `DockPanel` | |
 | --- | --- |
@@ -5301,6 +5389,7 @@ Splitter::new().grip(true).framed(true).pane(sidebar).pane(content);
 | `label(&str)` | What a divider is called where the pane before it has no label |
 | `mount(ctx)` | Mounted where it is declared: it keeps its sizes where the app gives it no signal, and shows the sizes the app sets in the signal from outside |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the dividers; `id` is the root's, and the dividers are `{id}-divider-{n}` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - A drag holds the pointer: the divider follows it wherever it goes, in the window and out of it, the cursor is the resizing one over the divider and for the whole drag, and no text is selected by it. A double press puts the divider back where it began, or opens the closed pane beside it. A closed pane is inert (`.inert`, see Focus And Keyboard Navigation): what is in it stays mounted and takes neither the focus nor the pointer.
 - A divider is a stop of Tab. The arrow keys of its orientation (Left and Right across, Up and Down one over the other) move it by a step, with Shift by a larger one; Home and End take the pane before it to its least and most size, and Enter closes and opens the collapsible pane beside it.
@@ -5358,6 +5447,7 @@ PropertyGrid::new()
 | `on_change(Fn(&str))` | Called with the id of a property a person changed (its `id`, else its name), after its value is set; not when the app sets a value |
 | `mount(ctx)` | The grid mounted where it is declared: it keeps which categories are open and where the divider is, Escape gives an editor's focus back to its row, and a text is told as the focus leaves it |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. With an `id`, a category's row is `<id>-<category>`, a property's `<id>-<property>`, its editor's holder `<id>-<property>-editor`, its reset `<id>-<property>-reset`, the divider `<id>-divider` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 | `Property<V>` | |
 | --- | --- |
@@ -5425,6 +5515,7 @@ DocumentTabs::new(shown.clone(), files.iter().map(|file| {
 | `DocumentTab::new(value, name)` | A tab. `icon(name)` an icon before its name, `dirty(bool)` a document not saved, `pinned(bool)` a square of the pin at the start with no close control, `preview(bool)` its name in italics, `on_close(Fn())` its own handler, called before the bar's, `disabled`, `id` (its close control is `{id}-close`, its item in the menu `{id}-item`) and `key` (what the focus follows it by when it moves: its name and how many before it have the same unless told) |
 | `shortcuts(bool)` | Whether the editor's keys work from anywhere in the window, the focus in the document or elsewhere: on unless told otherwise |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the tab Tab stops on; the bar's buttons have ids after its own, `{id}-add` and `{id}-more` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise. An item of it has the same by itself (`DocumentTab::focusable`) |
 
 - The tabs are one stop of Tab, at the one shown. Left and Right move the focus between them, and Space and Enter show the one focused: a document is not opened by an arrow. The new tab button and the More button are stops of their own.
 - A tab under the pointer, or holding the focus, shows its cross whole; another's is at half, and a document not saved shows a dot in its place, which the cross takes the place of under the pointer. The close control is no stop of Tab: Ctrl+W closes the tab focused, and the focus goes to the tab after it, or before it where it was the last.
@@ -5470,6 +5561,7 @@ StatusBar::new().variant(StatusBarVariant::Warning).leading(["Paused on a breakp
 | `StatusItem::new(text)` | An item: its text, which is its name to what reads the tree. `icon(name)` an icon before it, `icon_only(bool)` the icon alone, `variant(StatusItemVariant)` its tone, `tooltip(&str)`, `progress(0..1)` a rail after its text, `priority(i32)` how long it stays in a bar too narrow (the lower leave first, 0 unless told), `disabled`, `id`, `key` |
 | `StatusItem::on_select(Fn())` | Called when it is pressed, by a click, Space or Enter: an item with a handler is a button, one without says what it says. Each one adds |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the first pressed item |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise. An item of it has the same by itself (`StatusItem::focusable`) |
 
 - The items that are pressed are one stop of Tab, at the first of them; Left and Right move between them and pass the others by.
 - Where the bar is too narrow its items leave it whole, those of the lowest priority first; of one priority, the end `drops_first` says before the other, each from its end. An item that left is no stop of Tab. A text is 240 wide at most, and ends in an ellipsis.
@@ -5589,6 +5681,7 @@ WindowTabs::controlled(1, [(1, "blur.rs"), (2, "theme.rs")], |id| show(*id));
 | `label(&str)`, `add_label(&str)`, `close_label(&str)`, `more_label(&str)` | What the list is called to tooling; the add button's name ("New tab"); the word before a tab's label that names its close button ("Close", which makes "Close blur.rs"); what the More button and its menu are called ("Show the hidden tabs") |
 | `mount(ctx)` | Mounted where it is declared: the dragged tab follows the pointer, the selected tab is kept in view where the strip scrolls, and the focus goes to the selected tab when the keys close the one it was on |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the tab Tab stops on; `id` is the strip's, with `{id}-list` for the list, `{id}-add` for the add button and `{id}-more` for the More button; a tab in its menu is the tab's id with `-item` after it |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise. An item of it has the same by itself (`WindowTab::focusable`) |
 
 - The strip is as wide as its tabs and its add button, never wider, nor wider than what holds it, a row or a column. Given less room (a title bar narrower than its tabs), the tabs share it alike down to 72 each, the icon and the close slot, and past that the list scrolls sideways between the strip's start and the add button, which stays at the end; mounted, the selected tab is kept in view. A wheel turned up and down over the strip scrolls it sideways, as a browser's tab strip does.
 - A press on a tab selects it when it is let go. A press and a move of more than 4 pixels is a drag: it selects the tab, and, mounted, the tab follows the pointer along the strip, drawn over the others, which make room for it where it would be let go. Let go, `on_reorder(from, to)` is told where it went; let go more than the strip's height above or below the strip, or out of the window past any of its edges (`DragEvent::outside_window`), `on_detach` is told instead; Escape puts the tab back, and its release tells nothing. Converted into an element on its own, the strip still tells where a dragged tab was let go, but the tab does not follow the pointer on the way.
@@ -5647,6 +5740,7 @@ CommandBar::new(tab.clone(), [
 | `label(&str)` | What the bar is called to what reads the tree: "Commands". The row of its commands is called by the selected tab |
 | `more_label(&str)` | What the chevron at the end is called, in its tooltip and to what reads the tree: "More commands" |
 | `disabled(bool)` | Its tabs and its commands take no input, the items of its menu too. State: `CommandBarState::Disabled` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise. An item of it has the same by itself (`CommandBarTab::focusable`) |
 | `mount(ctx)` | Puts the bar in the tree of `ctx`'s component: its tabs and its toolbar keep what they keep. `build(theme)` and `From<CommandBar> for Element` draw it once with nothing kept: what does not fit is cut off |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the chevron; a command is forced with its own. The tabs have the id with `-tabs` after it, the row of commands `-bar`, the chevron `-bar-more` and its menu `-bar-menu` |
 
@@ -5721,6 +5815,7 @@ view.on_key_down(move |event: KeyboardEvent| {
 | `return_focus(ElementRef)` | Where the focus goes as the bar closes with the focus in it: the view it searched |
 | `mount(ctx)` | Puts the bar in the tree of `ctx`'s component, which puts the focus in its field as it opens (as its `open` signal turns true, or as it is first rendered where it has none: a bar open from the start leaves the focus where it is) and where `return_focus` says as it closes. `build(theme)` and `From<FindBar> for Element` draw it with nothing kept |
 | `disabled(bool)` | Its controls take no input. State: `FindBarState::Disabled` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 | `label`, `placeholder`, `replace_placeholder` | What the bar and its field are called, "Find", and what the fields show: "Find", "Replace" |
 | `previous_label`, `next_label`, `close_label`, `match_case_label`, `whole_word_label`, `regex_label`, `replace_label`, `replace_all_label`, `toggle_replace_label` | What its controls are called to what reads the tree |
 | `match_case_text`, `whole_word_text`, `regex_text` | What its options show: "Aa", "ab" and ".*" |
@@ -5862,6 +5957,7 @@ PathField::new(report.clone())
 | `icon(..)` | The glyph at the start of the box, by its name in the theme's set: a folder, or a file for a field that picks one, unless told otherwise. `icon(None)` takes it away |
 | `placeholder(&str)`, `size(..)`, `invalid`, `warning`, `valid`, `read_only`, `disabled`, `full_width`, `label(&str)`, `name(..)`, `on_input(..)`, `on_submit(..)` | As an [input](#input) has them. `PathFieldSize` is the input's sizes, the button's too, and the small one unless told: the board's. A read-only field's button takes nothing; `full_width` is in place of 440 |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the control, what is typed in; the button has it with `-browse` after it |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - It is an [input](#input) and an outlined [button](#button) side by side: Tab stops in the input, then on the button; Enter in the input is told to `on_submit`, Enter and Space on the button press it.
 - The dialog is the system's with the feature `file_dialog`, through `lurq::files::FileDialog` (`pick_folder`, `pick`, `pick_save`): see [Files a person gives](../styling-events/#files-a-person-gives) for what each platform has. A browser has no dialog for a folder or for where to save, and no path of a file: there the button tells `on_browse` and nothing is chosen. Under an MCP server with a [`FileDialogBroker`](../mcp-file-dialogs/) the broker answers in the dialog's place.
@@ -5915,6 +6011,7 @@ SettingsCard::group([
 | `label(&str)` | What the card is called to what reads the tree, in place of the title of its own row. It draws nothing: a heading over a group of settings is the page's own text |
 | `density(Density)`, `width(..)` | How high its rows are, whatever the theme is at; a width of its own in place of all the room it is given |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `disabled` takes everything in the card out of input and dims it; `force` draws the card's own row where it opens, and the pressed rows of a group. A row has the id the app gave it |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - A row is a [list item](#list): its `icon`, its `description`, the control at its end (`trailing`), a `value` and a `chevron` for one that leads to a page of its own, which `on_click` or `href` makes pressed. The card puts each in the list item's `Setting` state, which is the design's Settings Row. Nothing else is a settings row: `ListItem::new("Open at login").description("..").trailing(Switch::new(..))` in a `SettingsCard`.
 - A card with a row of its own and rows under it opens. Its own row is pressed as a whole, by the pointer and by Enter and Space, after what the app made of its press, and shows a chevron at its end: down while the card is closed, up while it is open. A press of the control in that row is the control's and not the card's, and the control is a stop of Tab after the row. The rows open and close with their height over the theme's base duration and fade with it, as a [collapsible](#collapsible)'s panel does, and at once where motion is reduced; while the card is closed they are not there.
@@ -5959,6 +6056,7 @@ ColumnView::controlled(app.path(), items, |path| app.go(path));
 | `press_activates(bool)`, `activate_branches(bool)`, `open_on_hover(bool)` | For a menu of columns, a [cascader](#cascader)'s: a single press activates the item it chooses; an item that holds others is not activated, and Enter goes into it as Right does (`activate_branches(false)`); the pointer on an item that holds others chooses it, opening its column |
 | `label(&str)`, `loading_label(&str)` | What the view is called to what reads the tree, and the spinner of a column whose items are on their way, "Loading" |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the root's, and each column has it with `-column-` and its place; `force` draws the item Tab stops on so |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 | `mount(ctx)` | In place of converting it: the view keeps where its columns are scrolled to, starts at the end of its path and brings the last column into sight as the path grows |
 
 - The first column is what is at the top; each one after it is what the item chosen in the one before holds. A press of an item ends the path at it. An item on the path is in the highlight and the one the path ends at on the info fill; a value of the path that is no item ends the path before it.
@@ -6010,6 +6108,7 @@ SortableList::new(settings.map(|name| SortableItem::new(name, name).trailing(swi
 | `handle(bool)`, `handle_only(bool)` | Whether each row has its grip (it has unless told otherwise), and whether a row is dragged by its grip alone and not by the rest of it |
 | `label(&str)` | What the list is called to what reads the tree |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the row Tab stops on so |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise. An item of it has the same by itself (`SortableItem::focusable`) |
 | `mount(ctx)` | In place of converting it: the list keeps a drag from one render to the next, and draws it |
 
 - The list does not keep the order: the app's rows do, and it shows them in the order it is given. A row is a [list item](#list) in the list's dress, so it has a list item's two lines, its veils, its ring and its heights at each [density](../theme/#density).
@@ -6170,6 +6269,7 @@ TreeView::new(selected, items)
 | `on_activate(handler)` | Told of the row a double click or Enter activates, or in the touch form (`ui::touch_form()`) a tap, never held back for a second: open the file. A row that opens opens or closes as well |
 | `on_open_change(handler)` | Told of each row a press or a key opens or closes, `(&value, open)`: where a lazy row's children are brought |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the root; `force` draws the row Tab stops on so, the first selected, else the first that is not disabled |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise. An item of it has the same by itself (`TreeItem::focusable`) |
 | `mount(ctx)` | In place of converting it: the tree in the engine's virtual list, for thousands of rows. Give it a height |
 
 - What is open and what is selected are the app's, as an [accordion](#accordion)'s open items are: a signal the tree reads and writes, or the app's own state and a handler. The rows are one flat list of what is shown: what a closed row holds is not built.
@@ -6223,6 +6323,7 @@ Navbar::new()
 | `label(&str)` | What the navigation region is called to tooling: "Main" unless told |
 | `menu_label(&str)` | What the menu button of a narrow window is called to tooling: "Menu" unless told. Whether the links are open it says with `a11y_expanded` |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the bar's; its links are `{id}-links` (the items `{id}-links-0` and on, a panel `{id}-links-0-panel`), the menu button `{id}-menu`, the links over the page `{id}-drawer` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - It is mounted (`mount(ctx)`): its links are a mounted navigation menu, and on a narrow window a mounted [sidebar](#sidebar). Converted into an element on its own it is drawn with what the signals it is given say, for a gallery or a test.
 - The links take the room the bar has to spare and no more: where they do not fit they are cut at its end, and never run under what stands after them, which keeps its width. A bar that has more than its window's room for its links is one for `narrow(true)`.
@@ -6264,6 +6365,7 @@ NavigationMenu::new()
 | `variant(impl Into<Name>)` | A `NavigationMenuVariant`, or a variant a theme's recipe names. `Menu`, the board's: each item a box lit under the pointer and while its panel is open. `Links`: the text alone, as a navbar has it |
 | `open_delay(..)`, `close_delay(..)` | How long the pointer rests on an item before its panel opens (the theme's base duration), and how long a panel stays after the pointer has left it and its item (the slow one) |
 | `disabled(bool)`, `label(&str)` | No item can be pressed; what the navigation region is called to tooling, "Main" unless told |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise. An item of it has the same by itself (`NavItem::focusable`, `NavLink::focusable`) |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the row's; its items are `{id}-0` and on unless they have ids of their own, each panel `{id}-0-panel`, its links `{id}-0-0` and on |
 
 | `NavItem`, `NavPanel`, `NavLink` | |
@@ -6350,6 +6452,7 @@ Table::new_shared(columns, rows.clone()).row_key(|row: &Crate| row.id).height(48
 | `resizable(bool)`, `on_column_resize(\|id, width\|)`, `on_column_resize_end(\|id, width\|)`, `resize_label(\|title\| String)` | Columns made wider or narrower by a person (off unless told): told while a column moves and when it is done; what a resizer is called, "Resize Name" unless told |
 | `mount(ctx)` | The table mounted: it builds the rows and the columns in view and a few around them, and keeps its columns' measured widths and the widths a person made them |
 | `label(&str)`, `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. A row's id is the table's with `-row-` and its place; a header's `-header-` and its column's id; the header's checkbox `-select-all` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - What the rows are, their order, what is selected and what they are sorted by are the app's. A press of a sortable header asks for the rows sorted by it alone, ascending, then descending, then not at all; a press with Shift adds its column to the sort after the others, ascending, or turns it in its place to descending, then takes it out (`TableSort::after_press`). Where the rows are sorted by more than one column, each sorted header shows its place in the sort after its arrow (`TablePart::SortOrder`, mono 11 in `MutedForeground`). The app gives the rows in that order: `TableSort::sort_rows(&sort, &columns, &mut rows)` sorts them by the first column, the rows equal in it by the next, each by its key or its text, and `TableSort::sort` by one. A column's menu sorts by its column alone, and its "clear" takes the column out of the sort.
 - With a selection a table has a column of checkboxes. A press of a row selects it alone, with Ctrl (Cmd) adds it or takes it out, with Shift selects the rows from the last selected one to it; a press of its checkbox adds or takes it out, with Shift the range. The header's checkbox selects every row the table shows, or none where all are, and is mixed while some are. A press in a column of `controls` is the control's alone.
@@ -6443,6 +6546,7 @@ BarChart::new(
 | `orientation(Orientation)` | Bars standing up from the bottom (`Vertical`, the board's), or lying across from the start (`Horizontal`): the names of the categories at the start, each at its bar's height and at most 160 wide, the ticks' numbers under the plot. Long names read better across |
 | `title`, `description`, `label`, `size`, `height`, `legend`, `hidden`, `hidden_controlled`, `on_hidden_change`, `value_text`, `grid`, `value_axis`, `empty_text`, `loading`, `motion`, `on_select`, `state`, `style`, `rules`, `force`, `id`, `key` | As every [chart](#charts) has them |
 | `mount(ctx)` | The tooltip of the bar under the pointer or the focus, the arrows between categories and series, `on_select` told a press. Converted into an element it is the still chart |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - The board's Bar Chart (`Sk5h8`): the chart's frame at `Md`, bars 12 apart sharing the plot's width, their tops rounded 4, on the line of the plot's bottom in `Border`; the names under them mono 11 in `MutedForeground`, each under its bar. Several series stand side by side in a category, 4 apart, and the legend under the plot names them in dots. Stacked (`jJ85X`), they stand one on another with a pixel of the card between segments and the top of each stack rounded, 14 between stacks. A value under zero goes down from zero, its bottom rounded, and zero is a line across the plot. The band behind the category under the pointer or the focus is in `Muted`.
 - Its motion: the bars grow from the line of zero as the chart is first shown (from its start, lying across), and move from where they were to their new place when the data changes; the bars of a series shown again grow, and those of one hidden shrink away.
@@ -6477,6 +6581,7 @@ LineChart::new(
 | `axis_labels(texts)` | The texts under the plot, spread from its start to its end, in place of the categories' names; of more than eight categories eight are written |
 | `title`, `description`, `label`, `size`, `height`, `legend`, `hidden`, `hidden_controlled`, `on_hidden_change`, `value_text`, `grid`, `value_axis`, `empty_text`, `loading`, `motion`, `on_select`, `state`, `style`, `rules`, `force`, `id`, `key` | As every [chart](#charts) has them; `size` is `Sm` and `grid` on unless told, as the board draws it |
 | `mount(ctx)` | The cursor, the marks and the tooltip of the place under the pointer or the focus, the arrows, `on_select` told a press. Converted into an element it is the still chart |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - The board's Line Chart (`ufn5w`): the chart's frame at `Sm`, a plot of 140 with its lines across at the ticks, lines 2 wide with round joins and ends in the series' colors, the first drawn over the others, the names under the plot from its start to its end, and the legend in dots. At the place under the pointer: a line of 1 in `Input` across the plot (the frame's `ChartPart::Cursor`), a mark of 10 on each line in its color ringed 2 in `Card`, and the Chart Tooltip with every series' value there, 10 before the cursor and 4 from the plot's top (after it where there is no room before it).
 - The pointer finds its place at once whatever the number of values (they are evenly apart), and the series whose value there is nearest it. A line of ten thousand values is one path, with no mark of its own for each.
@@ -6508,6 +6613,7 @@ AreaChart::new(
 | `AreaChart::new(categories, series)`, `curve`, `axis_labels` | As a [line chart](#line-chart)'s |
 | `stacked(bool)` | The areas one on another, the first at the bottom, each from the line of the one under it: overlaid unless told. A stacked series' missing value counts as none |
 | everything else | As every chart has it, with the line chart's cursor, tooltip and keys |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - The board's Area Chart (`yTmhJ`): a line chart whose lines have the fill under them, down to zero, in the series' colors at 0.16 (`LineChartPart::Area`), the line over it. Its parts and states are the line chart's.
 - Where the board draws nothing: stacked areas, several series, the tooltip and the keys (the line chart's).
@@ -6537,6 +6643,7 @@ ScatterChart::new([
 | `trend(bool)` | The straight line that fits the first series shown best (by least squares), from its least x to its most, over the points |
 | `x_text(Fn(f64) -> String)` | How a number across is written, under the plot and as a tooltip's title: `value_text`'s unless told |
 | everything else | As every chart has it; `size` is `Sm`, `grid` on and `legend` off unless told, as the board draws it |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - The board's Scatter Chart (`s9y62`): the chart's frame at `Sm`, a plot of 140 with its lines across at the ticks of the value up, the numbers of the value across under it from its start to its end (both scales start and end on round ticks), dots of 8 in the series' colors at 0.85, and the trend 1 wide in `MutedForeground` at 0.6 over them. The point under the pointer is a dot of 10 ringed 2 in `Card`.
 - The pointer finds the point nearest it in two dimensions, within 24. Left and Right go along a series in the order of its x, Up and Down between the series.
@@ -6572,6 +6679,7 @@ PieChart::new(
 | `share_text(\|share\| ..)` | How a share from 0 to 1 is written in the legend and to tooling: a whole percent, `<1%` for a sliver, unless told |
 | `title`, `description`, `label`, `size`, `height`, `legend`, `hidden`, `hidden_controlled`, `on_hidden_change`, `value_text`, `empty_text`, `loading`, `on_select`, `state`, `style`, `rules`, `force`, `id`, `key` | As every [chart](#charts) has them; `height` is the pie's side, `hidden` the slices hidden by name, `legend` on unless told |
 | `mount(ctx)` | The slice under the pointer or the focus picked out with its tooltip, the arrows round the slices, `on_select` told a press (`ChartPoint { series: 0, index }`). Converted into an element it is the still chart |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - The board's Pie Chart (`dDHPj`): the chart's frame at `Sm`, a pie of 96 from the top and clockwise, a line of 1.5 of `Card` on each side of the line between two slices; the legend beside it, 18 away, its items 7 apart, each a dot of 8, the name 12 in `CardForeground` and the share mono 11 in `MutedForeground` at its end. The Donut Chart (`GJ5Mg`): `Md`, a ring of 96 with a hole of 0.66 and no lines between slices, the legend 20 away with names of 13 and items 8 apart.
 - A slice hidden through the legend leaves the whole to the others, whose shares are written again. A slice too narrow at the rim to keep its color between two lines joins its neighbour without one, and is still in the legend (`<1%`), the tooltip, the keys and to tooling; one slice is the whole disc; a value under zero or not a number is no slice; all zero is no data (`empty_text`).
@@ -6605,6 +6713,7 @@ RadarChart::new(
 | `value_axis(bool)` | The rings' numbers beside the first axis, each under its ring; off unless told |
 | `title`, `description`, `label`, `size`, `height`, `legend`, `hidden`, `hidden_controlled`, `on_hidden_change`, `value_text`, `empty_text`, `loading`, `on_select`, `state`, `style`, `rules`, `force`, `id`, `key` | As every [chart](#charts) has them; `height` is the square's side |
 | `mount(ctx)` | The series and the axis under the pointer or the focus picked out with the tooltip of every series' value on that axis; Left and Right round the axes, Up and Down between the series, `on_select` told a press (`ChartPoint { series, index: axis }`). Converted into an element it is the still chart |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - The board's Radar Chart (`cokgK`): the chart's frame at `Sm`, the plot a square of 150 (180 in `Md`) in the middle of the frame; the outer ring 15 inside the square, the rings at the scale's round ticks (from zero, or the least value under it, to a round number at or over the most, about three) and the spokes, 1 in `Border`, polygons through the axes (circles where there are fewer than three axes); each series' area and its edge of 1.5 in its color at 0.2; the legend under the plot in dots where there is more than one series.
 - The axes' names, mono 11 in `MutedForeground`, stand 6 outside the outer ring, away from the center: over the top axis, before a left one, after a right one.
@@ -6642,6 +6751,7 @@ Heatmap::new(
 | `missing_text` | What the tooltip and tooling say of a cell with no value: "No value" unless told |
 | `title`, `description`, `label`, `size`, `height`, `legend`, `value_text`, `empty_text`, `loading`, `on_select`, `state`, `style`, `rules`, `force`, `id`, `key` | As every [chart](#charts) has them; `height` makes the cells as tall as the rows can be in it, `legend` is the scale |
 | `mount(ctx)` | The cell under the pointer or the focus ringed with its tooltip; the arrows from cell to cell, Left and Right along a row and Up and Down along a column; `on_select` told a press (`ChartPoint { series: row, index: column }`). Converted into an element it is the still chart |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - The board's Heatmap (`rSu67`): the chart's frame at `Sm`; the rows' names mono 10 in `MutedForeground` at the plot's start, every other one where more than four rows are as close as the board's; cells of 14 with corners of 3, 4 apart; the scale under the grid at the frame's end, its words mono 11 in `MutedForeground` 6 from its steps of 12 with corners of 3 (`FGewe`).
 - The scale's steps are measured from the board: a value at or under the scale's least is in `Muted`; the others are `Chart1` at a quarter, a half, three quarters and the whole of its opacity (with five steps), drawn over the card. A value's step is as high as its share of the range, rounded up, so that any value over the least shows. A cell and the scale's step of its value are drawn in one color, so a cell is the scale's color at its value.
@@ -6714,6 +6824,7 @@ DataGrid::new(columns, files.get())
 | `resizable(bool)` | Columns made wider or narrower by a person: on unless told |
 | `mount(ctx)` | The grid that works: its cells take the focus and are edited, and it builds the rows and the columns in view. Converted into an element it is the still form of itself, read and selected as a table |
 | `sort`, `sort_controlled`, `on_sort_change`, `selected`, `selected_controlled`, `on_selection_change`, `checkboxes`, `on_row_click`, `on_row_activate`, `on_column_resize`, `on_column_resize_end`, `density`, `height`, `max_height`, `empty`, `empty_text`, `loading`, `loading_rows`, `pagination`, `count`, `total`, `count_text`, `select_all_label`, `select_row_label`, `resize_label`, `label`, `disabled`, `state`, `style`, `rules`, `force`, `id`, `key` | As a [table](#table) has them. A cell's id is the grid's with `-cell-`, its row and its column (`files-cell-2-0`); the editor's is the grid's with `-editor` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - The grid is one stop of Tab after its header (whose sortable and resizable headers are a stop of their own), at the cell that last had the focus or the first cell of the first selected row. Left and Right move along the row, Up and Down to the same column of the row before and after, Home and End to the row's first and last cell, Ctrl+Home and Ctrl+End to the first cell of the first row and the last of the last, PageUp and PageDown by what the grid's height shows; a row or a column that is not built is scrolled to, built and focused. Tab goes on to the next cell of the row, Shift+Tab to the one before, and out of the grid from the row's last and first. Space selects the row (with Shift from the last selected one), Enter on a cell that is not edited activates its row, as a double press of it does. A press of a cell focuses it and does not select its row: the rows are selected with their checkboxes and Space.
 - Filters: a column says how it is filtered (`TableColumn::filter_text` and the others), and its menu has "Filter…", which opens a panel under its header (a choice of contains, starts with or equals and a box for a text; the values the column has, each ticked, with "Select all" and "Select none", at most 500 of them; boxes of at least and at most for a number, of from and to for a day; a choice of all, yes or no), "Clear filter" and "Clear all filters". A change applies as it is made. With `filter_row(true)` a row under the header, which stays with it, has a filter in the cell of each column that filters: a box for a text (contains), for a number or a day (`>10`, `<=5`, `5..20`, `=7` or one value; `>` and `<` are taken as at least and at most), a choice of a value or of yes and no. A filtered column's header has the funnel after its title (`TablePart::FilterIcon`, `icons::FILTER`). The grid shows the rows every filter lets through, in their order: grouped, the groups are of those, and a summary is of them; the count reads "12 of 340 rows". `TableFilters` is the app's value (`with`, `without`, `get`, `iter`, `valid(ids)`), its text `filter("name" contains "lurq") filter("size" at_least:10) filter("status" in "Passing" "Failed") filter("updated" from:2026-01-01 to:2026-02-01) filter("shared" is:true)` (`to_text`, `parse`, `Display`, `FromStr`) and, with `persistent_storage`, a value of the storage. A filter is a `ColumnFilter`: `Text { how: TextMatch, text }`, `Number { at_least, at_most }`, `Date { from, to }`, `Set(values)`, `Bool(value)`. Parts: `TablePart::FilterRow` (44 high on `Background`, a line under it), `FilterLabel` (the panel's words over its boxes, 12 in `MutedForeground`).
@@ -6784,6 +6895,7 @@ Calendar::new(due.clone()).memory(&self.memory);
 | `today(Date)` | The day marked as today (the state `Current`), in place of the system's |
 | `other_end(Option<Date>)` | Of a calendar of one date: the other end of a range its date is one end of, the date of the range's other picker, marked (the state `OtherEnd`, on `Highlight` with its radius, `range_other_end` to tooling) while a person chooses this end |
 | `disabled(bool)` | It takes no input |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 | `footer(element)` | An element of the app's under the months, across the panel, in the part `Footer`: 8 under a line of 1 in `Border`. Today and Clear, a line of what the days mean. It is not in the focus group of the days |
 | `label(&str)` | What the calendar is called to tooling: its panel is then a `group`. Each month is a `grid` called by its month whatever it says |
 | `previous_label(&str)`, `next_label(&str)` | What the buttons of the heading are called: "Previous month" and "Next month" in English |
@@ -6857,6 +6969,7 @@ DatePicker::controlled(self.due.get(), move |date| due.set(date));
 | `on_submit(Fn(Option<Date>))` | Told of Enter, once the text is put right, with the date it holds |
 | `on_open_change(Fn(bool))`, `on_dismiss(Fn())` | Told of the calendar opening and closing, and of Escape or a press outside closing it |
 | `state`, `style`, `rules`, `force`, `id`, `key` | As an input has them. `id` is the field's; the button has it with `-trigger`, the cross `-clear`, the panel `-panel`, the calendar `-calendar` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - Its text, the field's form of a date, how what is typed is read and the names of its button, cross and panel, is its calendar's `DateText`: its own `.locale(..)`, else the app's `app.set_date_locale(..)`, else English. `trigger_label`, `clear_label` and `panel_label` are above it.
 - What is typed is read as it is typed, in the locale's short form (`Nov 12, 2026`), in its numbers (`11/12/2026`, `12.11.2026`) or as ISO 8601, a month by its name or the start of it in the locale's words or in English: a date that can be chosen is the value at once, and the field keeps what is half typed while it has the focus. The year has four digits, so `Nov 12, 20` is no date yet. When the focus leaves the field, or on Enter, the text is written again as the picker writes the value; an emptied field is no date, and anything else takes back the date it had.
@@ -6893,6 +7006,7 @@ DateRangePicker::new(period.clone())
 | `months(n)` | How many months the calendar shows side by side: one as the design draws it, or two |
 | `preset(label, DateRange)`, `presets([(label, DateRange)])` | Ranges offered beside the calendar, after those offered already; a press chooses one and closes the calendar. The one chosen is on the secondary fill |
 | everything else | As a [date picker](#date-picker)'s, over a range: `format(Fn(DateRange) -> String)`, `parse(Fn(&str) -> Option<DateRange>)`, `on_change(Fn(Option<DateRange>))`, `on_submit(Fn(Option<DateRange>))`; the button and the panel are called "Choose dates" |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - The range is in one field, as the design draws it: `Nov 9 – Nov 15, 2026`, the year once where both ends are in it. What is typed is read as two dates in any form the locale reads, with a dash or `to` between them; the year of the first may be left out where it is the second's.
 - In the calendar the first press starts the range, the pointer and the keys show where it would end, and the second press ends it and closes the calendar. Escape or a press outside drops a range half chosen. Neither end may be a day that cannot be chosen.
@@ -6946,6 +7060,7 @@ EventCalendar::new(chosen.clone(), events)
 | `first_day(Weekday)`, `locale(..)`, `today(Date)` | The day weeks start on, the words of its dates and the day it marks as today, in place of the app's locale and the system's day |
 | `previous_label(&str)`, `next_label(&str)`, `today_label(&str)`, `more_text(Fn(usize) -> String)` | The names of its buttons, in place of the locale's, and what stands for the events not shown, in place of "+N more" |
 | `disabled(bool)` | It takes no input |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 | `label(&str)` | What its box is called to tooling, which is then a `group` |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the day Tab would enter at. Each day has the calendar's id with `-day-` and its date after it (`team-day-2026-11-12`), the buttons with `-nav-previous`, `-nav-next` and `-today`, a day's "+N more" with `-more-` and the date; its other parts `-` and the part's name, by the date where there is one of each day (see [ids of parts](#ids-of-parts)) |
 | `mount(ctx)` | The calendar where it is declared: it keeps the period it shows, and follows the chosen day to its period when the app sets it to a day that is not shown. Converted (`.into()`) it keeps nothing, and its buttons show no other period unless the app gives it `shown` |
@@ -7011,6 +7126,7 @@ ColorPicker::controlled(series, move |color| set_series(color));
 | `label(&str)` | What the picker is called, to what reads the tree: a `group` |
 | `saturation_label`, `brightness_label`, `hue_label`, `alpha_label`, `format_label` | The words the sliders and the switch say to tooling: "Saturation", "Brightness", "Hue", "Alpha", "Format" |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the panel's; the area is `{id}-area`, the rails `{id}-hue` and `{id}-alpha`, the hex `{id}-hex`, the swatches `{id}-swatch-0` and on, the switch `{id}-format`, a channel `{id}-r` and the like |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - The area is a slider of two axes: a press or a drag sets saturation across and brightness up, and a drag past its edge keeps the color at the edge. With the focus in it the arrows step by 1%, ten with Shift; PageUp and PageDown step the brightness by 10%; Home and End take the saturation to none and to the whole. The rails are sliders: of hue from 0° to 360° (the true hues, red through yellow, green, cyan, blue and magenta back to red, so that the thumb is at the hue), and of alpha from 0% to 100%; a press or a drag, the arrows by a degree or 1%, ten with Shift, PageUp and PageDown a tenth, Home and End to the ends. A press of the area or a rail gives it the focus, and each is a stop of Tab.
 - The picker keeps, while it is in the tree, the hue and saturation its color last had, which a grey and black do not say: moving through the greys does not lose the hue. It keeps the fields a person switched to, and where a drag began.
@@ -7051,6 +7167,7 @@ ColorField::controlled(series, move |color: Color| set_series(color));
 | `eyedropper(bool)` | The eyedropper at the box's end, which picks a color from the screen ([`EyeDropper`](../resources-media/#a-color-from-the-screen)): shown where the platform can pick, on by default; `false` hides it anyway |
 | `trigger_label(&str)`, `swatch_label(&str)`, `panel_label(&str)` | What the eyedropper, the swatch that opens the picker and the popover are called to what reads the tree: "Pick a color from the screen", "Choose color" and "Color" |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the box's; the swatch is `{id}-swatch`, the eyedropper `{id}-trigger`, the popover `{id}-panel`, the picker `{id}-picker` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - What is typed is read on Enter and as the focus leaves, in any form a color is written in, as the picker's hex is: a color is the value and is written again as its hex in capitals, an emptied optional field is none, and anything else takes back the hex. The box keeps what is half typed while it has the focus.
 - The picker opens in a [popover](#popover) under the field from the swatch at its start or Down in the box, with the focus in its area; a change in it sets the field's value at once. Escape and a press outside close it, and the focus goes back to the box; Tab from its last field goes on past the field. The field keeps, while it is in the tree, whether its picker is open.
@@ -7083,6 +7200,7 @@ ColorSwatch::new(amber).size(ColorSwatchSize::Lg).on_click(move |_| choose(amber
 | `on_click(handler)` | A click, and Enter and Space while it has the focus: the swatch is then a button, a stop of Tab. Each call adds |
 | `label(&str)` | What it is called, to what reads the tree: its color's hex in capitals where it has none |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - A color that is not opaque stands over a checkerboard of squares of 4, `Background` and `Muted`.
 - To what reads the tree a swatch is an `img` called by its label or its hex; one with `on_click` is a `button`, with `a11y_pressed` where it is selected.
@@ -7120,6 +7238,7 @@ DropZone::new()
 | `on_reject(Fn(&[RejectedFile]))` | Called with the files it refused and why: `RejectReason::Kind`, `TooLarge`, `TooMany`, `Folder` |
 | `mount(ctx)` | The zone mounted where it is declared: it shows a drag over it, and a press, Enter or Space opens the system's dialog |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `state(DropZoneState::DragOver, true)` draws a drag with none |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - It is a stop of Tab, a `button` to tooling called by its label. A press, Enter or Space opens the system's dialog for files to open ([`lurq::files::FileDialog`](../styling-events/#files-a-person-gives), with the feature `file_dialog`), filtered by the extensions it accepts; a second press while the dialog is open opens no second one. What is chosen is sorted as a drop is.
 - A drag over it is taken where it takes at least one of its files; one it takes none of is refused (`FileDragEvent::refuse`) and drawn so. The drop gives `on_files` what it takes and `on_reject` the rest, each only where there is something to tell. A folder is refused.
@@ -7163,6 +7282,7 @@ files.update(|files| files[0] = files[0].clone().uploading(0.62));
 | `on_remove(Fn(&UploadFile))`, `on_retry(Fn(&UploadFile))` | Called with a file a person removed (one being sent is to be stopped), and with a failed file to send again (the app sets it uploading) |
 | `mount(ctx)` | Mounted where it is declared: its button or zone opens the system's dialog, the zone shows a drag, and the focus of a removed file's control goes on |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. With an `id`, the button or zone is `<id>-trigger`, a file `<id>-<file's id>`, its controls `<id>-<file's id>-remove` and `-retry` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 | `UploadFile` | |
 | --- | --- |
@@ -7207,6 +7327,7 @@ Field::new("Due date", DateField::optional(due.clone()).min(Date::today())).moun
 | `size(DateFieldSize)`, `invalid`, `warning`, `valid`, `read_only`, `disabled`, `full_width`, `label`, `name` | As an [input](#input)'s; `DateFieldSize` is `TextBoxSize`. The form holds the date in ISO 8601 |
 | `on_change(Fn(V))` | Told of another date: once every segment is filled, or, for `optional`, when one is emptied. Not for the app setting it |
 | `state`, `style`, `rules`, `force`, `id`, `key` | As an input has them. Each segment has the id with its name after it: `due-day`, `due-month`, `due-year` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - Each segment is a spin button and a stop of Tab, as a browser's own date input and the date fields of macOS are: Tab and Shift+Tab go from one to the next, and so do Left and Right. Digits fill the focused segment and go on to the next once it is full, or once no other digit could follow (`4` is April). Up and Down step it, round from the last to the first, and an empty year starts at this year; Home and End go to its ends; Backspace takes the last digit typed, or empties it.
 - The value is a date only when every segment is filled with a day that exists and is in the range. Until then a field of `new` keeps the date it had, one of `optional` holds none, and what is typed stays. A date the app sets shows in place of what was typed.
@@ -7240,6 +7361,7 @@ TimeField::optional(lap.clone()).seconds(true).mount(ctx);
 | `seconds(bool)` | A segment for the seconds. Without it the value's seconds are kept as they are |
 | `hour_cycle(HourCycle)` | From 0 to 23, or from 1 to 12 with a last segment for AM and PM, in place of the locale's |
 | everything else | As a [date field](#date-field)'s: `min(Time)`, `max(Time)`, `locale`, `memory`, `icon` (the timer's), the input's sizes and states |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - Its segments are a date field's. On a clock of twelve hours the last is the half of the day, which `A`, `P` and the arrows set. Up and Down go round the clock: 23 is before 0, and a step of 15 goes from 45 to 0.
 - In the design the box is 120 by 36, the hours and the minutes with a colon between them, a timer's glyph at the end; it is wider for its seconds and its half of the day. Its parts and states are the date field's (`DateFieldPart`, `DateFieldState`).
@@ -7277,6 +7399,7 @@ TimePicker::new(slot.clone())
 | `trigger_label(&str)`, `panel_label(&str)` | What the button and the panel are called to tooling: the locale's `Choose time` |
 | `placeholder`, `locale`, `size(TimePickerSize)`, `invalid`, `warning`, `valid`, `read_only`, `disabled`, `full_width`, `label`, `name` | As a date picker's |
 | `on_change(Fn(V))`, `on_input(Fn(&TextInputEvent))`, `on_submit(Fn(V))`, `on_open_change(Fn(bool))`, `on_dismiss(Fn())` | As a date picker's; a minute closes the panel before `on_change` is called |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - What is typed is read as it is typed (`9:30`, `14:05`, `2:05 pm`) and is the value as soon as it is a time in the range; the focus leaving and Enter write it as the locale writes times.
 - The panel opens from the button at the start of the field and from Down in it, the focus on the hour held, each column scrolled to its item. A press of an hour sets the hour and leaves the panel open; a press of a minute sets the minute and closes it, the focus back in the field.
@@ -7312,6 +7435,7 @@ YearPicker::new(year.clone()).min(1900).mount(ctx);
 | `label`, `invalid`, `disabled` | Its name to tooling, which makes the panel a `group`; a field's judgment; no input |
 | `on_change(Fn(V))` | Told of another month chosen; not for the one chosen, nor for the app setting it |
 | `state`, `style`, `rules`, `force`, `id`, `key` | Each month has the id with `-cell-` and the month after it: `due-cell-2026-11` (a year picker's year `due-cell-2026`); the buttons `-nav-previous` and `-nav-next` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - `ui::YearPicker` is one of years: `YearPicker::new(Signal<i32>)` and the same builder over `i32`, twelve years from the start of a decade (`2020 – 2031`), the buttons going ten years, called `Previous years` and `Next years`.
 - To the keyboard the cells are one stop of Tab, at the chosen one, this one or the first that can be chosen: Left and Right go one, Up and Down four (a row), Home and End to the ends of the row, PageUp and PageDown a page (a year of months, ten years), into the page before or after, which is then shown. Enter and Space choose. To what reads the tree the cells are a `grid` called by its heading, of `gridcell`s that say `a11y_selected`, `a11y_current` and `a11y_disabled`.
@@ -7367,6 +7491,7 @@ List::new().contained(true).title("Recent").item(ListItem::new("theme.md").chevr
 | `contained(bool)`, `title(&str)`, `action(element)` | The rows in a box, touching, under a header with a title (in capitals) and an action: the one action, a second takes its place |
 | `label(&str)`, `density(Density)`, `force(..)` | What the list is called to what reads the tree; the density of every row; every row drawn as under the pointer or focused |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `id`, `key` | As a [button](#button) has them, on the row and on the list |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - A row given `on_click` or `href` is pressed: by the pointer, and by Enter and Space while it is focused, and Tab stops at it. A row that is not pressed is not a stop of Tab and answers no pointer: a control in it (a switch at its end) is pressed on its own. In a row that is pressed, what the app put at its end with `trailing` keeps its own presses, which are not the row's, and is a stop of Tab after the row. A title longer than its room is cut with an ellipsis, and a description goes on to the next line. In a list Up and Down, Home and End move between the rows that are pressed and the controls in rows, and a letter to the next whose title starts with it.
 - A row with `href` goes to its path in the router around it (`router::current_navigator`), after its `on_click`; outside a router it goes nowhere.
@@ -7422,6 +7547,7 @@ Listbox::new(item, items).style(ListboxPart::Root, |s| s.height(320.0)).mount(ct
 | `invalid(bool)`, `disabled(bool)`, `full_width(bool)`, `density(Density)` | Its edge in `Destructive`; no option chosen; as wide as what holds it, in place of 220; how high an option is |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the box; each option's is that id, `-` and its place from 0 |
 | `mount(ctx)` | In place of building it: the options in a virtual list, which builds only those near the view, for thousands. Give `Root` a height |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - It is one stop of Tab, at the chosen option or the first. Up and Down move through the options, Home and End to the first and the last, PageUp and PageDown by what the box shows, without going round, and a letter to the next option that starts with it; a disabled option is passed by.
 - Of one, the choice follows the focus, as in a radio group: a key that moves the focus chooses what it moves to, a letter too. With `follow_focus(false)` the focus and the choice are apart: the focus moves alone and Space, Enter or a press choose.
@@ -7530,6 +7656,7 @@ Timeline::new(entries)
 | `action(element)` | The one action, at the end of the item beside what is pressed; a second takes the place of the first |
 | `on_select(Fn())` | The item is pressed: a press, Enter or Space calls it, before the timeline's handler. A second handler is called after the first |
 | `disabled(bool)`, `id`, `key` | An item that is pressed takes nothing, faded and passed by the keys |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise. An item of it has the same by itself (`TimelineItem::focusable`) |
 
 - Each item is its rail beside its content. The rail is the mark over a line that runs to the next item's mark: the line is as long as the item, so a title or a description that wraps, or content under the time, makes it longer. The last item has no line and no room under its content, unless the timeline shows more, whose item is then the last.
 - The titles and the descriptions wrap in the room the rail, the other side and the action leave them; the action keeps its room at the end of the item, beside what is pressed and never in it.
@@ -7576,6 +7703,7 @@ BarList::new([BarListItem::new("target/", 27.4), BarListItem::new("node_modules/
 | `on_select(Fn(&str))` | Told the key of the row pressed (its name, unless it has a `key`), after the row's own handlers: every row that is not disabled is then pressed |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the first row that is pressed |
 | `BarListItem::on_select(Fn())`, `disabled(bool)`, `key(..)`, `id(..)`, `color(..)` | A row's own handler, called before the list's; a row that takes nothing; what the list's `on_select` is told in its place |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise. An item of it has the same by itself (`BarListItem::focusable`) |
 
 - The bars share one scale, from 0 to `max`: 9.2 of a scale to 10 fills 92% of its track. A value under 0 draws no bar, and one over the scale fills its track; the value is written as it is either way.
 - A name longer than its column of 92 is cut with an ellipsis; the track gives way, the value keeps its room.
@@ -7648,6 +7776,7 @@ StatCard::new("Frames per second", "144")
 | `size(impl Into<Name>)` | A `StatCardSize`: `Md`, the board's stat card, or `Sm`, the card the board draws around its sparkline |
 | `on_click(impl IntoMouseEventHandler)` | The card is pressed and a stop of Tab; a second handler is called after the first |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - Its number, its change and what it is measured against are the app's words. A label or a value longer than the card wraps.
 - To what reads the tree it is a `group` called by its label and described by its value, its change and what it is measured against ("144, +12.5% vs 0.59"); a card that is pressed is a `button`.
@@ -7741,6 +7870,7 @@ VideoPlayer::new().media(frame).controls(false).child(my_controls).mount(ctx);
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the buttons of the bar as under the pointer or focused. The controls have ids after the player's: `{id}-play`, `{id}-seek`, `{id}-mute`, `{id}-time`, `{id}-captions`, `{id}-speed`, `{id}-settings`, `{id}-pip`, `{id}-fullscreen`, `{id}-more`, `{id}-center`, `{id}-retry`, `{id}-controls`, `{id}-caption`, `{id}-overlay`, and the menus' panels `{id}-settings-menu`, `{id}-speed-menu`, `{id}-more-menu` |
 | `mount(ctx)` | Keeps its width, the timer that fades the bar, its menus and their pages, the seek bar's preview and its tooltips. `.child(player)` is the same component, declared: what renders the tree mounts it |
 | `build(theme)` | A still picture for a test or a screenshot: the bar shown, the large form unless told or given a width in pixels, its menus not opened, no tooltips and no preview |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - A press on a control tells the app what the value is to be and changes nothing by itself: bound, the signal is set first; held, the app answers with the next render. No handler is called when the app sets a value, nor for a choice of what is already chosen.
 - **Forms.** The large form has the seek bar over a row of play, the volume (its slider folds into its button under 480), the time, then captions (where it has them), the speed ("1×"), settings, picture in picture and fullscreen. The compact form, under 400 wide, has play, the time, mute, a "more" menu of captions (where it has them), speed, quality and picture in picture, and fullscreen. The minimal form, under 280, is one row: play, the seek bar and the elapsed time. Mounted, the form follows the width it is laid out at from the first frame (`ElementRef::observe_rect_before_paint`); `size` says another. `VideoPlayerSize::for_width` gives the form of a width, and `VIDEO_PLAYER_COMPACT_BELOW`, `VIDEO_PLAYER_MINIMAL_BELOW` and `VIDEO_PLAYER_VOLUME_FOLDS_BELOW` are the widths.
@@ -7814,6 +7944,7 @@ AudioPlayer::controlled(17.0, 42.0, |_| {})
 | `mount(ctx)` | The tooltips of the buttons, the speed menu, the mini player's form from its own width, and the time over the mini player's line under the pointer. `.child(player)` is the same component, declared: what renders the tree mounts it |
 | `build(theme)` | A still picture for a test or a screenshot: no tooltips, no speed menu, a mini player as wide as it is given |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the play button; `id` is the root's, and each control has it with `-play`, `-seek`, `-previous`, `-next`, `-shuffle`, `-repeat`, `-more`, `-speed`, `-volume`, `-queue`, `-expand`, `-retry`, `-rate`, `-line` after it |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - Built of the media parts: `PlayButton`, `SeekBar`, `Waveform`, `MediaTime`, `MediaVolume`, `MediaSpeedMenu`. Shuffle and repeat are `Toggle`s; previous, next, more, queue and expand ghost `Button`s; "Try again" a `Link`.
 - Keys: Tab reaches each control; Space on play presses it, and with the focus on the bar or the volume plays and pauses; the arrows move the bar and the volume.
@@ -7854,6 +7985,7 @@ AudioQueue::new(
 | `mount(ctx)` | Mounts it at once, with the tooltips of the rows' more buttons. `.child(queue)` is a component that has them too |
 | `build(theme)` | A still picture for a test or a screenshot: the buttons have no tooltips |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` draws the row Tab would stop on |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise. An item of it has the same by itself (`AudioQueueItem::focusable`) |
 
 | `AudioQueueItem` | |
 | --- | --- |
@@ -7912,6 +8044,7 @@ SeekBar::controlled(at, 250.0, move |to| seek_to(to));
 | `mount(ctx)` | Puts it where it goes keeping the time under the pointer and the width it is laid out at: it shows the chip with the time, and the preview over it. `.child(bar)` is the same component, declared: what renders the tree mounts it |
 | `build(theme)` | A still picture for a test or a screenshot: with no chip, and it reads nothing of a pointer that does not press it |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of what is dragged and focused. A mounted bar forced `Hovered` shows its position in the chip |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - It is the engine's slider over a track the bar draws itself: the engine's slider takes the drag, the press on the track and the focus, and paints the thumb; the track, what is played, what is loaded and the chapters' gaps are the bar's. The track's ends are half the thumb wide, so what is played ends under the thumb's middle.
 - The keys: Right and Up a step later, Left and Down a step earlier, Page Up and Page Down a tenth of the whole in whole steps, Home and End to the ends. A disabled bar is not a stop of Tab and takes nothing.
@@ -7950,6 +8083,7 @@ MediaTime::new(0.0, None).live(true);
 | `on_click(handler)` | A press: a player turns the reading between elapsed and remaining. Given it, the time is a button, a stop of Tab with the ring of the focus, which Enter and Space press. Each call adds |
 | `label(&str)` | What it is called, to what reads the tree: what it reads unless told ("1:24 of 4:10", "2:46 left") |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `force` shows only on a time that is pressed |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - From an hour up both readings have hours (`1:02:45 / 2:10:00`). `media_time_text(seconds, hours)` is a reading alone as a string, `media_rate_text(rate)` a speed as a menu names it, and `MEDIA_RATES` the speeds a player offers.
 - Parts: `MediaTimePart::Root` (the row, or the button), `Elapsed`, `Divider`, `Total`, `Live` (what the recipe lays over the badge's root). States: `MediaTimeState::OnMedia`, `Remaining`, `Unknown`, `Live`, `Pressable`. Sizes: `MediaTimeSize::Sm`, `Md`, `Lg`.
@@ -8023,6 +8157,7 @@ PlayButton::new()
 | `variant(PlayButtonVariant)` | `Primary` on a surface of the theme; `Overlay` over a picture |
 | `play_label(&str)`, `pause_label(&str)`, `replay_label(&str)` | What it is called while a press would play, pause or play again: "Play", "Pause", "Replay" |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the disc |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - A click, Enter and Space press it; Tab reaches it, and the ring of the focus is drawn from the keyboard.
 - Parts: `PlayButtonPart::Root` (the disc, what is pressed), `Icon`. States: `PlayButtonState::Playing`, `Replay`, `Loading`, `Disabled`. Variants `PlayButtonVariant::Primary`, `Overlay`; sizes `PlayButtonSize::Sm`, `Md`, `Lg`, `Xl`.
@@ -8329,6 +8464,7 @@ Picture::from_resource("images/lake.jpg")
 | `lightbox(bool)`, `open(Signal<bool>)`, `on_open_change(Fn(bool))` | A press, and the last button of a large picture's bar, open the picture alone in a [lightbox](#lightbox) over the window, with its title and description; whether it is open, to read and to set; and what tells of it. Without a signal the picture keeps it. A picture that is chosen by a press is opened by the button |
 | `variant(PictureVariant)` | `Desktop`, or `Phone` (the board's `Mobile/Picture`, `T9drb`): a large picture runs edge to edge with no corners and no line, its badge 16 in, its bar always there with no buttons and a title of 15, and a long press brings its actions, Download and the menu's items, in an [action sheet](#action-sheet). A picture is the phone's under a finger, `Pointer::Coarse` ([the touch form](#the-touch-form)), whatever the window's width and the density, unless told |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the box |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - A picture is a component of its own wherever it is put: `Row::new().child(Picture::from_url(..))`. It is mounted
   by the component whose render returns it, keeps its load, its menu and its lightbox there, and is told apart from
@@ -8443,6 +8579,7 @@ Gallery::keyed(photos.iter().map(|photo| (photo.id, Picture::from_file(&photo.pa
 | `on_select(Fn(usize))` | A press of a picture, with its place, in a gallery that neither chooses nor opens |
 | `label(&str)`, `disabled(bool)` | What it is called to tooling; and a gallery that takes nothing, its pictures at half the opacity |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the gallery; its pictures are `<id>-0`, `<id>-1`, … |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - It is a component wherever it is put, as a [picture](#picture) is: it keeps which picture is open, and what is
   chosen where the app gives no signal.
@@ -8490,6 +8627,7 @@ Carousel::new(cards)
 | `width(Length)` | How wide it is, its buttons with it: all the room there is unless told, and never wider than its room. The slides share what the buttons leave |
 | `label(&str)`, `previous_label(&str)`, `next_label(&str)`, `slide_label(Fn(usize, usize) -> String)` | Its words to tooling: "Carousel", "Previous slide", "Next slide", "Slide 2 of 4" |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the carousel; its parts are `<id>-previous`, `-next`, `-viewport`, `-slide-<n>`, `-dot-<n>` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - It is a component wherever it is put, as a [picture](#picture) is: it keeps which slide it is at.
 - A press of a round button turns by one, a press of a dot goes to its place; a turn takes the slides there over a
@@ -8609,6 +8747,7 @@ LinkPreview::new(url).on_remove(move || draft.drop_preview());
 | `loading(bool)` | The skeleton, whatever is known: an app that reads the page itself and has nothing to give yet |
 | `label(&str)`, `no_preview_text(&str)`, `remove_label(&str)`, `locale(&Locale)` | What tooling calls it in place of its title; "No preview for this page." and "Remove preview", which are `Locale::display`'s unless told |
 | `disabled(bool)`, `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them. `id` is the link's; the close button is `{id}-remove` |
+| `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - **It works from the address alone.** As it renders it asks its fetcher for the page's `resources::LinkMeta` and is drawn again when the fetch comes further. When every field the form shows is given (the title, the description and the site, the picture and the icon given or said to be none; an inline one shows no description and no picture) the fetcher is not asked. lurq's own fetcher reads the start of the page through the app's loader and keeps what it found in memory by the address ([link previews](../resources-media/#link-previews)); it needs the feature `http`. The gallery gives its previews a fetcher of its own and fetches nothing unless told.
 - **A page that tells nothing** (no title, no description, no picture), one that could not be read, and every page in a build without `http` or in a browser, is its address (without the scheme), the link mark, and a line under it: "No preview for this page.", or what went wrong in the locale's words (`DisplayWords::link_error`: "The page was not found.", "The site answered 503."). What the app gave stands over it. A page read that names no icon has its site's `/favicon.ico` tried, through the same loader and kept by it as any load; a picture or an icon that does not load is left out, and the link mark stands for the icon.

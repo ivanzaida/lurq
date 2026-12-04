@@ -341,12 +341,14 @@ pub struct CheckboxCard {
   content: Content,
   checked: bool,
   on_change: Vec<Arc<dyn Fn(bool) + Send + Sync>>,
+  focusable: bool,
 }
 
 impl CheckboxCard {
   /// A checkbox card called `title`.
   pub fn new(title: &str) -> Self {
     Self {
+      focusable: true,
       content: Content::new(title),
       checked: false,
       on_change: Vec::new(),
@@ -375,9 +377,23 @@ impl CheckboxCard {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the card in `theme`. Converting a card into an element does this in the theme of what is being
   /// rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let (handlers, next) = (self.on_change, !self.checked);
     let press: Option<Press> = (!handlers.is_empty()).then(|| {
       Arc::new(move || {
@@ -427,12 +443,14 @@ pub struct RadioCard {
   content: Content,
   selected: bool,
   on_change: Vec<Arc<dyn Fn(bool) + Send + Sync>>,
+  focusable: bool,
 }
 
 impl RadioCard {
   /// A radio card called `title`.
   pub fn new(title: &str) -> Self {
     Self {
+      focusable: true,
       content: Content::new(title),
       selected: false,
       on_change: Vec::new(),
@@ -452,9 +470,23 @@ impl RadioCard {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the card in `theme`. Converting a card into an element does this in the theme of what is being
   /// rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let handlers = self.on_change;
     let press: Option<Press> = (!handlers.is_empty() && !self.selected).then(|| {
       Arc::new(move || {
@@ -1021,6 +1053,7 @@ pub struct RadioCardGroup<T = ()> {
   set: Option<Arc<dyn Fn(T) + Send + Sync>>,
   on_change: Vec<Arc<dyn Fn(&T) + Send + Sync>>,
   group: Group,
+  focusable: bool,
 }
 
 impl<T: Clone + PartialEq + Send + Sync + 'static> RadioCardGroup<T> {
@@ -1030,6 +1063,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> RadioCardGroup<T> {
     cards: impl IntoIterator<Item = (T, RadioCard)>,
   ) -> Self {
     Self {
+      focusable: true,
       cards: cards.into_iter().collect(),
       selected,
       set,
@@ -1063,9 +1097,23 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> RadioCardGroup<T> {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the group in `theme`. Converting a group into an element does this in the theme of what is being
   /// rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let (recipe, item) = self.group.resolve::<Self>(theme);
     let (invalid, disabled, forced) = (self.group.invalid, self.group.disabled, self.group.forced);
     let takes = |card: &RadioCard| !disabled && !card.content.disabled;
@@ -1159,11 +1207,13 @@ pub struct CheckboxCardGroup<T = ()> {
   bound: Option<Turn<T>>,
   on_change: Vec<Arc<dyn Fn(&[T]) + Send + Sync>>,
   group: Group,
+  focusable: bool,
 }
 
 impl<T: Clone + PartialEq + Send + Sync + 'static> CheckboxCardGroup<T> {
   fn of(checked: Vec<T>, bound: Option<Turn<T>>, cards: impl IntoIterator<Item = (T, CheckboxCard)>) -> Self {
     Self {
+      focusable: true,
       cards: cards.into_iter().collect(),
       checked,
       bound,
@@ -1199,9 +1249,23 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> CheckboxCardGroup<T> {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the group in `theme`. Converting a group into an element does this in the theme of what is being
   /// rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let (recipe, item) = self.group.resolve::<Self>(theme);
     let (invalid, disabled, forced) = (self.group.invalid, self.group.disabled, self.group.forced);
     let entry = self

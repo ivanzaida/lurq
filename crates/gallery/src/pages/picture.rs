@@ -1145,6 +1145,13 @@ impl Component for PicturePage {
          edge to edge, its bar is always there with no buttons, and a long press brings its actions in a sheet.",
         ),
         ("disabled", "bool", "false", "Half the opacity; it takes nothing."),
+        (
+          "focusable",
+          "bool",
+          "true",
+          "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \
+           does what it did and leaves the focus where it was.",
+        ),
       ]
     });
     let playground = self.play(ctx);

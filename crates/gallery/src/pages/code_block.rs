@@ -695,6 +695,12 @@ impl Component for CodeBlockPage {
         "",
         "Mounted, the copy button shows a check for 2 seconds after it copied.",
       ),
+      (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \n         does what it did and leaves the focus where it was.",
+      ),
     ];
     let playground = self.play(ctx);
     self.frame.page(

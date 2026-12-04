@@ -171,6 +171,7 @@ pub struct SeekBar {
   /// Of a mounted bar, what it keeps between renders: the time under the pointer, what the chip hangs from, and
   /// how wide the bar is laid out.
   hover: Option<Hover>,
+  focusable: bool,
 }
 
 impl SeekBar {
@@ -178,6 +179,7 @@ impl SeekBar {
   /// the signal.
   pub fn new(position: Signal<f32>, duration: impl Into<f64>) -> Self {
     Self {
+      focusable: true,
       position,
       controlled: None,
       duration: duration.into(),
@@ -294,7 +296,7 @@ impl SeekBar {
   /// What shows the moment under the pointer, given its time in seconds: a frame of the video, shown in a frame of
   /// 128 by 72 over the time. Shown by a mounted bar.
   pub fn preview(mut self, preview: impl Fn(f64) -> Element + Send + Sync + 'static) -> Self {
-    self.preview = Some(Arc::new(preview));
+    self.preview = Some(Arc::new(move |at| crate::node::focus_scope::app_scope(|| preview(at))));
     self
   }
 
@@ -341,12 +343,31 @@ impl SeekBar {
   /// Puts the bar where it goes, keeping the time under the pointer between renders: it shows the chip with the
   /// time, and the preview over it.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     ctx.mount::<SeekBarHost>(SeekBarProps { bar: self })
+  }
+
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
   }
 
   /// Builds a still picture of the seek bar in `theme`, for a test or a screenshot: no chip, nothing read of a
   /// pointer that does not press it. An app gives the bar to its tree, or mounts it ([`SeekBar::mount`]).
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let duration = if self.duration.is_finite() {
       self.duration.max(0.0)
     } else {
@@ -513,6 +534,8 @@ impl Component for SeekBarHost {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let mut bar = ctx.props::<SeekBarProps>().bar.clone();
+    // Put in a tree, it is declared where no scope is: the scope it was told is entered here.
+    let _focus = crate::node::focus_scope::enter(bar.focusable);
     bar.hover = Some(self.hover.clone());
     bar.build(&current_theme())
   }

@@ -138,6 +138,7 @@ use crate::{
 /// `gridcell`s with `a11y_colindex` and `a11y_readonly`, its headers `columnheader`s.
 pub struct DataGrid<R, K = usize> {
   table: Table<R, K>,
+  focusable: bool,
 }
 
 impl<X: Send + Sync + 'static> DataGrid<SourceRow<X>, usize> {
@@ -157,6 +158,7 @@ impl<X: Send + Sync + 'static> DataGrid<SourceRow<X>, usize> {
     Fut: std::future::Future<Output = Result<GridPage<X>, String>> + Send + 'static,
   {
     DataGrid {
+      focusable: true,
       table: Table::over_source(columns, total, fetch).as_grid(),
     }
   }
@@ -167,6 +169,7 @@ impl<R: Send + Sync + 'static> DataGrid<R, usize> {
   /// ([`row_key`](Self::row_key)).
   pub fn new(columns: impl IntoIterator<Item = TableColumn<R>>, rows: impl IntoIterator<Item = R>) -> Self {
     Self {
+      focusable: true,
       table: Table::new(columns, rows).as_grid(),
     }
   }
@@ -175,6 +178,7 @@ impl<R: Send + Sync + 'static> DataGrid<R, usize> {
   /// built again.
   pub fn new_shared(columns: impl IntoIterator<Item = TableColumn<R>>, rows: Arc<Vec<R>>) -> Self {
     Self {
+      focusable: true,
       table: Table::new_shared(columns, rows).as_grid(),
     }
   }
@@ -186,6 +190,7 @@ impl<R: Send + Sync + 'static> DataGrid<R, usize> {
     key: impl Fn(&R) -> K + Send + Sync + 'static,
   ) -> DataGrid<R, K> {
     DataGrid {
+      focusable: true,
       table: self.table.row_key(key),
     }
   }
@@ -194,6 +199,7 @@ impl<R: Send + Sync + 'static> DataGrid<R, usize> {
 impl<R: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> DataGrid<R, K> {
   fn with(self, change: impl FnOnce(Table<R, K>) -> Table<R, K>) -> Self {
     Self {
+      focusable: true,
       table: change(self.table),
     }
   }
@@ -707,14 +713,33 @@ impl<R: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Dat
     self.with(|table| table.key(key))
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the still form of the grid in `theme`: every row and every cell, read and selected as a table's.
   pub fn build(self, theme: &crate::app::theme::Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &crate::app::theme::Theme) -> Element {
     self.table.build(theme)
   }
 
   /// The grid mounted where it is declared: its cells take the focus and are edited, and it builds the rows and
   /// the columns in view and a few around them.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     self.table.mount(ctx)
   }
 }
@@ -733,6 +758,7 @@ impl<R: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> cra
 
 impl<R: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> From<DataGrid<R, K>> for Element {
   fn from(grid: DataGrid<R, K>) -> Self {
-    grid.table.into()
+    let focusable = grid.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || grid.table.into())
   }
 }

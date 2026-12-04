@@ -71,9 +71,19 @@ pub struct AccordionItem<T> {
   disabled: bool,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl<T> AccordionItem<T> {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// An item of `value` whose header says `label`, and that shows `content` while it is open.
   pub fn new(value: T, label: &str, content: impl Into<Element>) -> Self {
     Self::of(value, label, Content::Element(content.into()))
@@ -86,6 +96,7 @@ impl<T> AccordionItem<T> {
 
   fn of(value: T, label: &str, body: Content) -> Self {
     Self {
+      focusable: true,
       value,
       label: Arc::from(label),
       body,
@@ -198,6 +209,7 @@ pub struct Accordion<T = (), V: ?Sized = Option<T>> {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl<T: Clone + PartialEq + Send + Sync + 'static> Accordion<T, Option<T>> {
@@ -281,6 +293,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Accordio
     toggle: impl Fn(&T) -> Vec<T> + Send + Sync + 'static,
   ) -> Self {
     Self {
+      focusable: true,
       items: items.into_iter().collect(),
       open,
       toggle: Arc::new(toggle),
@@ -358,9 +371,23 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Accordio
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the accordion in `theme`. Converting an accordion into an
   /// element does this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let breakpoint = super::current_breakpoint();
     let states = self.states;
     let case = |open: bool, disabled: bool| {
@@ -410,6 +437,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Accordio
           item.id,
           item.key,
         )
+        .takes_focus(item.focusable)
       })
       .collect();
     let view = AccordionView {

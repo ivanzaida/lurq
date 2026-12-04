@@ -790,7 +790,8 @@ impl Property<()> {
   pub fn custom(name: &str, editor: impl Fn() -> Element + Send + Sync + 'static) -> Self {
     Self {
       name: Arc::from(name),
-      editor: Arc::new(move |_| editor()),
+      // What the app builds is the app's: outside the scope of a grid that takes no focus.
+      editor: Arc::new(move |_| crate::node::focus_scope::app_scope(&editor)),
       get: None,
       set: None,
       default: None,
@@ -988,6 +989,7 @@ pub struct PropertyGrid {
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
   host: Option<GridHost>,
+  focusable: bool,
 }
 
 impl Default for PropertyGrid {
@@ -1000,6 +1002,7 @@ impl PropertyGrid {
   /// A grid with no category yet.
   pub fn new() -> Self {
     Self {
+      focusable: true,
       title: None,
       trailing: None,
       categories: Vec::new(),
@@ -1027,7 +1030,7 @@ impl PropertyGrid {
 
   /// What stands at the end of the header: its buttons.
   pub fn trailing(mut self, trailing: impl Fn() -> Element + Send + Sync + 'static) -> Self {
-    self.trailing = Some(Arc::new(trailing));
+    self.trailing = Some(Arc::new(move || crate::node::focus_scope::app_scope(&trailing)));
     self
   }
 
@@ -1132,6 +1135,11 @@ impl PropertyGrid {
 
   /// The grid mounted where it is declared: it keeps which categories are open and where the divider was dragged.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.key.clone();
     let props = GridProps { grid: Arc::new(self) };
     match key {
@@ -1147,9 +1155,23 @@ impl PropertyGrid {
       .unwrap_or(category.default_open)
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the grid in `theme`. Converting a grid into an element does this in the theme of what is being
   /// rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let view = self.view(theme);
     match theme.renderer::<PropertyGrid>() {
       Some(renderer) => renderer(view),

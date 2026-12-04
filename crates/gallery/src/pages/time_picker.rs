@@ -311,6 +311,12 @@ impl Component for TimePickerPage {
         "",
         "Told of the panel opening and closing, and of Escape or a press outside closing it.",
       ),
+      (
+        "focusable",
+        "bool",
+        "true",
+        "False: nothing of it takes the focus, by a press, Tab, the arrows or a request, and a press still \n         does what it did and leaves the focus where it was.",
+      ),
     ];
     let playground = self.play(ctx);
     self.frame.page(

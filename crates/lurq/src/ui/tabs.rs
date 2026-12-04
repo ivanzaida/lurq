@@ -208,12 +208,23 @@ pub struct Tab<T> {
   on_open_aside: Vec<EventHandler<crate::app::events::MouseEvent>>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl<T> Tab<T> {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// A tab of `value`, called `label`.
   pub fn new(value: T, label: &str) -> Self {
     Self {
+      focusable: true,
       value,
       label: Arc::from(label),
       icon: None,
@@ -350,7 +361,8 @@ impl<T> Tab<T> {
 
   /// What the tab shows while it is the selected one, built only then.
   pub fn panel(mut self, panel: impl Fn() -> Element + Send + Sync + 'static) -> Self {
-    self.panel = Some(Arc::new(panel));
+    // What the app builds is the app's: outside the scope of tabs that take no focus.
+    self.panel = Some(Arc::new(move || crate::node::focus_scope::app_scope(&panel)));
     self
   }
 
@@ -597,6 +609,8 @@ pub struct TabEntry {
   /// Why the tab cannot be selected, where the app said.
   pub reason: Option<Arc<str>>,
   pub disabled: bool,
+  /// Whether it takes the focus: `false` where its item was told `focusable(false)`.
+  pub focusable: bool,
   pub separated: bool,
   pub selected: bool,
   /// The dot after the count, in a role of the palette.
@@ -694,11 +708,13 @@ pub struct Tabs<T = ()> {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl<T: Clone + PartialEq + Send + Sync + 'static> Tabs<T> {
   fn of(selected: T, tabs: impl IntoIterator<Item = impl Into<Tab<T>>>, write: Option<Write<T>>) -> Self {
     Self {
+      focusable: true,
       tabs: tabs.into_iter().map(Into::into).collect(),
       selected: Some(selected),
       write,
@@ -935,6 +951,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Tabs<T> {
           badge: tab.badge,
           reason: tab.reason,
           disabled: tab.disabled,
+          focusable: tab.focusable,
           separated: tab.separated,
           selected: chosen,
           dot: tab.dot,
@@ -990,6 +1007,11 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Tabs<T> {
   /// where a list along the top that has no room for its tabs becomes that
   /// form without being asked.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let mut tabs = self.prepare();
     let key = tabs.key.take();
     // Keyed, they keep what is theirs wherever they are among what else is mounted beside them.
@@ -999,12 +1021,26 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Tabs<T> {
     }
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the tabs in `theme`, with nothing kept: the overflowing form is
   /// its still form, scrolled to its start, whose menu does not open, and a
   /// list too wide for its room ends its labels in an ellipsis.
   /// Converting tabs into an element does this in the theme of what is being
   /// rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     self.prepare().build(theme, Kept::new(Signal::new(false)), None, None)
   }
 }
@@ -1373,6 +1409,9 @@ impl TabsView {
     .describe("a11y_role", "tab")
     .describe("a11y_name", entry.label.clone())
     .describe("a11y_selected", if entry.selected { "true" } else { "false" });
+    if !entry.focusable {
+      tab = tab.focusable(false);
+    }
     if self.vertical() {
       tab = tab.justify(Justify::Start);
     }

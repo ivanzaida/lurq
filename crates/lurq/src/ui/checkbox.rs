@@ -110,12 +110,14 @@ pub struct Checkbox {
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
   element: Option<ElementRef>,
+  focusable: bool,
 }
 
 impl Checkbox {
   /// A checkbox called `label`, with the label beside it.
   pub fn new(label: &str) -> Self {
     Self {
+      focusable: true,
       label: Arc::from(label),
       label_hidden: false,
       label_wraps: false,
@@ -281,9 +283,23 @@ impl Checkbox {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the checkbox in `theme`. Converting a checkbox into an element
   /// does this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let case = Case {
       variant: None,
       size: None,
@@ -748,11 +764,13 @@ pub struct CheckboxGroup<T = ()> {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl<T: Clone + PartialEq + Send + Sync + 'static> CheckboxGroup<T> {
   fn of(checked: Vec<T>, bound: Option<Turn<T>>, choices: impl IntoIterator<Item = impl Into<Choice<T>>>) -> Self {
     Self {
+      focusable: true,
       choices: choices.into_iter().map(Into::into).collect(),
       checked,
       bound,
@@ -862,9 +880,23 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> CheckboxGroup<T> {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the group in `theme`. Converting a group into an element does
   /// this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let case = Case {
       variant: None,
       size: None,
@@ -881,7 +913,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> CheckboxGroup<T> {
     let entry = self
       .choices
       .iter()
-      .position(|choice| !self.disabled && !choice.disabled);
+      .position(|choice| !self.disabled && !choice.disabled && choice.focusable);
     let checkboxes = self
       .choices
       .iter()
@@ -897,6 +929,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> CheckboxGroup<T> {
           .checked(self.checked.contains(&choice.value))
           .invalid(self.invalid)
           .disabled(self.disabled || choice.disabled)
+          .focusable(choice.focusable)
           .rules(&item)
           .on_change(move |_| press());
         if Some(index) == entry {

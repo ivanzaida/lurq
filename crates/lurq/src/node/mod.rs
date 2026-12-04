@@ -10,6 +10,7 @@ pub mod dimension;
 pub(crate) mod dsl;
 pub mod element;
 mod focus_group;
+pub(crate) mod focus_scope;
 mod font_features;
 pub mod gradient;
 #[cfg(feature = "markdown")]

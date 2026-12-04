@@ -103,12 +103,14 @@ pub struct NavbarBrand {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl NavbarBrand {
   /// A brand called `name`.
   pub fn new(name: &str) -> Self {
     Self {
+      focusable: true,
       name: Arc::from(name),
       icon: None,
       media: None,
@@ -179,8 +181,22 @@ impl NavbarBrand {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the brand in `theme`, in the parts of a navbar.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let case = Case {
       variant: None,
       size: None,
@@ -294,6 +310,7 @@ pub struct Navbar {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl Default for Navbar {
@@ -303,9 +320,19 @@ impl Default for Navbar {
 }
 
 impl Navbar {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// A bar with nothing in it.
   pub fn new() -> Self {
     Self {
+      focusable: true,
       label: super::current_locale().navigation.main.clone(),
       menu_label: super::current_locale().navigation.menu.clone(),
       brand: None,
@@ -446,6 +473,11 @@ impl Navbar {
 
   /// Puts the bar where it goes, its links mounted with it.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     ctx.mount::<NavbarHost>(NavbarProps { navbar: self })
   }
 
@@ -595,19 +627,22 @@ fn sidebar_link(link: &NavLink) -> SidebarItem {
 /// [`Navbar::mount`] is what an app puts in its window.
 impl From<Navbar> for Element {
   fn from(navbar: Navbar) -> Self {
-    let theme = current_theme();
-    let narrow = navbar.narrow.unwrap_or_else(window_is_narrow);
-    let open = navbar.menu_open.clone().unwrap_or_else(|| Signal::new(false));
-    let (links, drawer, menu_button) = if narrow {
-      (
-        None,
-        Some(Element::from(navbar.drawer(&open))),
-        Some(navbar.menu_button(&open, &theme)),
-      )
-    } else {
-      (Some(Element::from(navbar.menu())), None, None)
-    };
-    build(navbar, &theme, narrow, links, drawer, menu_button)
+    let focusable = navbar.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || {
+      let theme = current_theme();
+      let narrow = navbar.narrow.unwrap_or_else(window_is_narrow);
+      let open = navbar.menu_open.clone().unwrap_or_else(|| Signal::new(false));
+      let (links, drawer, menu_button) = if narrow {
+        (
+          None,
+          Some(Element::from(navbar.drawer(&open))),
+          Some(navbar.menu_button(&open, &theme)),
+        )
+      } else {
+        (Some(Element::from(navbar.menu())), None, None)
+      };
+      build(navbar, &theme, narrow, links, drawer, menu_button)
+    })
   }
 }
 
