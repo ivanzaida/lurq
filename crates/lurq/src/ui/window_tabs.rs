@@ -744,7 +744,9 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> WindowTabs<T> {
   /// ```
   /// use lurq::ui::WindowTabs;
   ///
-  /// let tabs = WindowTabs::new().on_add(|| {}).add_unavailable("A project is opening");
+  /// let tabs = WindowTabs::controlled(1, [(1, "blur.rs"), (2, "theme.rs")], |_| {})
+  ///   .on_add(|| {})
+  ///   .add_unavailable("A project is opening");
   /// ```
   pub fn add_unavailable(mut self, reason: &str) -> Self {
     self.add_reason = (!reason.is_empty()).then(|| Arc::from(reason));
