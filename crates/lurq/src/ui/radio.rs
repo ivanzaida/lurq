@@ -863,7 +863,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> RadioGroup<T> {
       .resolve::<Self>(&case, Some(&self.rules))
       .owned_by(self.id.as_ref());
     let item = recipe.rules_for(RadioGroupPart::Item, RadioPart::Root);
-    let takes = |choice: &Choice<T>| !self.disabled && !choice.disabled;
+    let takes = |choice: &Choice<T>| !self.disabled && !choice.disabled && choice.focusable;
     // What Tab stops on: the selected radio, else the first that takes a press.
     let entry = self
       .choices
@@ -880,6 +880,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> RadioGroup<T> {
           .selected(selected)
           .invalid(self.invalid)
           .disabled(self.disabled || choice.disabled)
+          .focusable(choice.focusable)
           .whole(self.whole)
           .rules(&item);
         if let Some(id) = &choice.id {

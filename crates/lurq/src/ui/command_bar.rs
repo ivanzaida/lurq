@@ -85,12 +85,23 @@ pub struct CommandBarTab<T> {
   disabled: bool,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl<T> CommandBarTab<T> {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// The tab of `value`, called `label`, with no commands yet.
   pub fn new(value: T, label: &str) -> Self {
     Self {
+      focusable: true,
       value,
       label: Arc::from(label),
       items: Vec::new(),
@@ -364,7 +375,9 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> CommandBar<T> {
     let mut chosen = None;
     let mut tabs = Vec::with_capacity(self.tabs.len());
     for (at, tab) in self.tabs.into_iter().enumerate() {
-      let mut entry = Tab::new(tab.value.clone(), &tab.label).disabled(tab.disabled);
+      let mut entry = Tab::new(tab.value.clone(), &tab.label)
+        .disabled(tab.disabled)
+        .focusable(tab.focusable);
       if let Some(id) = &tab.id {
         entry = entry.id(id.clone());
       }

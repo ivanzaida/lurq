@@ -90,6 +90,7 @@ struct Segment {
   icon: Option<Name>,
   icon_only: bool,
   disabled: bool,
+  focusable: bool,
   selected: bool,
   id: Option<Arc<str>>,
   count: Option<Arc<str>>,
@@ -385,6 +386,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> SegmentedControl<T> {
         icon: choice.icon,
         icon_only: choice.icon_only,
         disabled: choice.disabled,
+        focusable: choice.focusable,
         id: choice.id,
         count: choice.count,
         states: choice.states,
@@ -411,7 +413,8 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> SegmentedControl<T> {
       let forced = self.forced.filter(|_| Some(index) == entry);
       let part = |part: SegmentedControlPart| recipe.part(part).forced(forced);
       let pick = segment.pick;
-      let pressed = pressable(&part(SegmentedControlPart::Segment), self.disabled || segment.disabled);
+      let pressed =
+        pressable(&part(SegmentedControlPart::Segment), self.disabled || segment.disabled).focusable(segment.focusable);
       let mut pressed = tab_stop(pressed, self.tab_stop)
         .focus_entry(segment.selected)
         .on_click(move |_| pick());

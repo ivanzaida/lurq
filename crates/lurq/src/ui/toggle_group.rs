@@ -42,6 +42,7 @@ struct Item {
   icon: Option<Name>,
   icon_only: bool,
   disabled: bool,
+  focusable: bool,
   on: bool,
   pick: Arc<dyn Fn() + Send + Sync>,
   id: Option<Arc<str>>,
@@ -275,6 +276,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> ToggleGr
         icon: choice.icon,
         icon_only: choice.icon_only,
         disabled: choice.disabled,
+        focusable: choice.focusable,
         id: choice.id,
         states: choice.states,
       })
@@ -393,6 +395,7 @@ impl Toggles {
         .icon_only(choice.icon_only)
         .on(choice.on)
         .disabled(self.disabled || choice.disabled)
+        .focusable(choice.focusable)
         .rules(&item)
         .force(self.forced.filter(|_| Some(index) == entry))
         .on_change(move |_| pick());

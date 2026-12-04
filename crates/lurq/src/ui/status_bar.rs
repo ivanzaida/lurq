@@ -132,12 +132,23 @@ pub struct StatusItem {
   disabled: bool,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl StatusItem {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// An item that says `label`.
   pub fn new(label: &str) -> Self {
     Self {
+      focusable: true,
       label: Arc::from(label),
       icon: None,
       icon_only: false,
@@ -528,6 +539,7 @@ impl StatusBarView {
     }
     let handlers = item.on_select.clone();
     let mut button = pressable(&part(StatusBarPart::Item), item.disabled)
+      .focusable(item.focusable)
       .focus_entry(forced.is_some())
       .describe("a11y_name", item.label.clone())
       .on_click(move |_| {

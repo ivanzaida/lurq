@@ -260,12 +260,23 @@ pub struct TimelineItem<T = ()> {
   disabled: bool,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl TimelineItem {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// An item that says what happened: "Released 0.60".
   pub fn new(title: &str) -> Self {
     Self {
+      focusable: true,
       value: (),
       title: Arc::from(title),
       description: None,
@@ -290,6 +301,7 @@ impl<T> TimelineItem<T> {
   /// id of the event, of the commit, of the step.
   pub fn value<V>(self, value: V) -> TimelineItem<V> {
     TimelineItem {
+      focusable: true,
       value,
       title: self.title,
       description: self.description,
@@ -738,6 +750,7 @@ impl<T: Send + Sync + 'static> Timeline<T> {
           action: item.action,
           on_select: handlers,
           disabled: item.disabled,
+          focusable: item.focusable,
           forced: if forced_at == Some(index) { self.forced } else { None },
           recipe: {
             // An item with an id names its parts after it; one with a key only, after the timeline's id and the key.
@@ -996,6 +1009,8 @@ pub struct TimelineItemView {
   on_select: Vec<Select>,
   /// Whether an item that is pressed takes nothing now.
   pub disabled: bool,
+  /// Whether it takes the focus: `false` where its item was told `focusable(false)`.
+  pub focusable: bool,
   forced: Option<Interaction>,
   recipe: ResolvedRecipe,
   id: Option<Arc<str>>,
@@ -1180,6 +1195,7 @@ impl TimelineItemView {
     if self.pressable() {
       let handlers = self.on_select.clone();
       let mut button = pressable(&part, self.disabled)
+        .focusable(self.focusable)
         .flex(1.0)
         .min_width(Dimension::Px(0.0))
         .justify(Justify::Start)

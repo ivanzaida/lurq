@@ -233,12 +233,23 @@ pub struct SidebarItem {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl SidebarItem {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// An item called `label`.
   pub fn new(label: &str) -> Self {
     Self {
+      focusable: true,
       label: Arc::from(label),
       icon: None,
       badge: None,
@@ -1161,6 +1172,7 @@ impl Build<'_> {
     .item(item.id.as_ref(), SidebarPart::Item);
     let part = |name: SidebarPart| recipe.part(name).forced(item.forced);
     let mut button = pressable(&part(SidebarPart::Item), item.disabled)
+      .focusable(item.focusable)
       .justify(if self.collapsed {
         Justify::Center
       } else {

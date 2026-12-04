@@ -124,12 +124,23 @@ pub struct SortableItem<T> {
   disabled: bool,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl<T> SortableItem<T> {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// A row of `value` that says `title`.
   pub fn new(value: T, title: &str) -> Self {
     Self {
+      focusable: true,
       value,
       title: Arc::from(title),
       description: None,
@@ -567,6 +578,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> SortableList<T> {
           trailing: item.trailing.clone(),
           selected: is_selected[index],
           disabled: !enabled[index],
+          focusable: item.focusable,
           ghost: drag.as_ref().is_some_and(|drag| drag.rows.contains(&index)),
           dragged,
           handle: self.handle || self.handle_only,
@@ -911,6 +923,8 @@ pub struct SortableRow {
   pub trailing: Option<Element>,
   pub selected: bool,
   pub disabled: bool,
+  /// Whether it takes the focus: `false` where its item was told `focusable(false)`.
+  pub focusable: bool,
   /// Whether it is dragged: a ghost stands in its place.
   pub ghost: bool,
   /// Whether it is the row under the pointer of a drag.
@@ -1059,6 +1073,7 @@ impl SortableRow {
     let mut item = ListItem::new(&self.title)
       .selected(self.selected)
       .disabled(self.disabled)
+      .focusable(self.focusable)
       .force(self.forced)
       .rules(&Self::item_rules(recipe));
     if let Some(description) = &self.description {

@@ -184,6 +184,8 @@ pub struct DockPanel {
 /// A panel but for what it holds: what every render reads of it.
 #[derive(Clone)]
 struct PanelInfo {
+  /// Whether its tab takes the focus ([`DockPanel::focusable`]).
+  focusable: bool,
   id: Arc<str>,
   title: Arc<str>,
   icon: Option<Name>,
@@ -199,10 +201,20 @@ struct PanelInfo {
 }
 
 impl DockPanel {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.info.focusable = focusable;
+    self
+  }
+
   /// A panel called `title`, which the state names `id`.
   pub fn new(id: &str, title: &str) -> Self {
     Self {
       info: PanelInfo {
+        focusable: true,
         id: Arc::from(id),
         title: Arc::from(title),
         icon: None,
@@ -1922,6 +1934,7 @@ impl<'a> Builder<'a> {
     let prepared = self.panel_of(panel);
     let title = self.title(panel);
     let mut tab = pressable(&part, false)
+      .focusable(prepared.as_ref().is_none_or(|panel| panel.focusable))
       .align_items(Alignment::Center)
       .tab_index(if selected { 0 } else { -1 })
       .describe("a11y_role", "tab")

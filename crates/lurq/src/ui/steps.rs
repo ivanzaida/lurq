@@ -158,7 +158,7 @@ pub type StepsOrientation = Orientation;
 /// let billing = Step::new("Billing").icon(icons::USER).invalid(true);
 /// let plain: Step = "Finish".into();
 /// ```
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Step {
   pub title: Arc<str>,
   pub description: Option<Arc<str>>,
@@ -167,9 +167,36 @@ pub struct Step {
   pub disabled: bool,
   pub id: Option<Arc<str>>,
   pub key: Option<Arc<str>>,
+  /// Whether it takes the focus where it is one a person goes back to; it does unless told otherwise.
+  pub focusable: bool,
+}
+
+/// A step with no title, which takes the focus as any step does.
+impl Default for Step {
+  fn default() -> Self {
+    Self {
+      title: Arc::from(""),
+      description: None,
+      icon: None,
+      invalid: false,
+      disabled: false,
+      id: None,
+      key: None,
+      focusable: true,
+    }
+  }
 }
 
 impl Step {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// A step called `title`.
   pub fn new(title: &str) -> Self {
     Self {
@@ -972,6 +999,7 @@ impl StepsView {
     }
     if focused {
       let mut button = pressable(&part, false)
+        .focusable(step.step.focusable)
         .justify(Justify::Start)
         .describe("a11y_role", if step.pressable { "button" } else { "listitem" })
         .focus_entry(Some(index) == self.entry());

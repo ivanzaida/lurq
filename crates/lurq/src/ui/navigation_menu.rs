@@ -165,12 +165,23 @@ pub struct NavLink {
   pub(crate) disabled: bool,
   pub(crate) id: Option<Arc<str>>,
   pub(crate) key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl NavLink {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// A link called `title`.
   pub fn new(title: &str) -> Self {
     Self {
+      focusable: true,
       title: Arc::from(title),
       description: None,
       icon: None,
@@ -311,12 +322,23 @@ pub struct NavItem {
   pub(crate) panel: Option<NavPanel>,
   pub(crate) id: Option<Arc<str>>,
   pub(crate) key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl NavItem {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// An item called `label`.
   pub fn new(label: &str) -> Self {
     Self {
+      focusable: true,
       label: Arc::from(label),
       href: None,
       on_select: Vec::new(),
@@ -1224,6 +1246,7 @@ impl NavigationMenuView {
     let disabled = self.is_disabled(index);
     let open = self.open == Some(index);
     let mut button = pressable(&self.item_part(index, NavigationMenuPart::Item), disabled)
+      .focusable(item.focusable)
       .align_items(Alignment::Center)
       .describe("a11y_name", item.label.clone())
       .focus_label(item.label.clone());
@@ -1372,6 +1395,7 @@ impl NavigationMenuView {
     let part = |name: NavigationMenuPart| recipe.part(name).forced(self.forced);
     let fill = Dimension::Pct(100.0);
     let mut button = pressable(&part(NavigationMenuPart::Link), link.disabled)
+      .focusable(link.focusable)
       .width(fill)
       .justify(Justify::Start)
       .align_items(Alignment::Start)

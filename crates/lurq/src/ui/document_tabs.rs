@@ -157,12 +157,23 @@ pub struct DocumentTab<T> {
   on_close: Vec<Call>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl<T> DocumentTab<T> {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// The tab of `value`, called `label`: the document's name.
   pub fn new(value: T, label: &str) -> Self {
     Self {
+      focusable: true,
       value,
       label: Arc::from(label),
       icon: None,
@@ -617,6 +628,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Document
           pinned: tab.pinned,
           preview: tab.preview,
           disabled: tab.disabled,
+          focusable: tab.focusable,
           selected,
           select,
           close,
@@ -698,6 +710,8 @@ pub struct DocumentTabEntry {
   pub pinned: bool,
   pub preview: bool,
   pub disabled: bool,
+  /// Whether it takes the focus: `false` where its item was told `focusable(false)`.
+  pub focusable: bool,
   pub selected: bool,
   select: Call,
   close: Call,
@@ -1055,6 +1069,7 @@ impl DocumentTabsView {
     let disabled = self.disabled || entry.disabled;
     let (select, close, keep) = (entry.select.clone(), entry.close.clone(), entry.keep.clone());
     let mut tab = pressable(&part(DocumentTabsPart::Tab), disabled)
+      .focusable(entry.focusable)
       .interaction_group(true)
       .focus_entry(entry.selected)
       .key(entry.key.clone())

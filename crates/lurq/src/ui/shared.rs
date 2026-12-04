@@ -279,12 +279,23 @@ pub struct Choice<T> {
   pub(crate) count: Option<Arc<str>>,
   pub(crate) states: Vec<Name>,
   pub(crate) element: Option<ElementRef>,
+  pub(crate) focusable: bool,
 }
 
 impl<T> Choice<T> {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// A choice of `value`, called `label`.
   pub fn new(value: T, label: impl AsRef<str>) -> Self {
     Self {
+      focusable: true,
       value,
       label: Arc::from(label.as_ref()),
       icon: None,

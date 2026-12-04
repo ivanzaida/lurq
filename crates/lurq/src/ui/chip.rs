@@ -401,6 +401,7 @@ struct Item {
   label: Arc<str>,
   icon: Option<Name>,
   disabled: bool,
+  focusable: bool,
   selected: bool,
   pick: Arc<dyn Fn() + Send + Sync>,
   id: Option<Arc<str>>,
@@ -633,6 +634,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> ChipGrou
         label: choice.label,
         icon: choice.icon,
         disabled: choice.disabled,
+        focusable: choice.focusable,
         id: choice.id,
         states: choice.states,
       })
@@ -647,6 +649,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> ChipGrou
       let mut chip = Chip::new(&choice.label)
         .selected(choice.selected)
         .disabled(self.disabled || choice.disabled)
+        .focusable(choice.focusable)
         .rules(&item)
         .force(self.forced.filter(|_| Some(index) == entry))
         .on_change(move |_| pick());

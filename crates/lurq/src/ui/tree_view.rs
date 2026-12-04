@@ -159,12 +159,23 @@ pub struct TreeItem<T> {
   pub(crate) items: Vec<TreeItem<T>>,
   pub(crate) id: Option<Arc<str>>,
   pub(crate) key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl<T> TreeItem<T> {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// An item of `value` that says `label`, with no icon.
   pub fn new(value: T, label: &str) -> Self {
     Self {
+      focusable: true,
       value,
       label: Arc::from(label),
       label_content: None,
@@ -755,10 +766,10 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, M: RowSelection<T>> TreeView<
     });
     let entry = flat
       .iter()
-      .position(|row| !row.disabled && !row.kept && self.selected.contains(&row.value));
+      .position(|row| !row.disabled && !row.kept && row.focusable && self.selected.contains(&row.value));
     // The forced interaction is drawn on the row Tab would stop on alone, as it can only be: the entry, else
     // the first row that is not disabled.
-    let forced_at = entry.or_else(|| flat.iter().position(|row| !row.disabled && !row.kept));
+    let forced_at = entry.or_else(|| flat.iter().position(|row| !row.disabled && !row.kept && row.focusable));
 
     // What a tree with menus or a drag keeps from one build to the next, and the drag drawn now.
     let moves = !self.on_move.is_empty() && !self.disabled;
@@ -873,6 +884,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, M: RowSelection<T>> TreeView<
           loading: row.loading,
           selected,
           disabled: row.disabled,
+          focusable: row.focusable,
           icon: if row.open { row.open_icon.or(row.icon) } else { row.icon },
           trailing: row.trailing,
           trailing_on_hover: row.trailing_on_hover,
@@ -943,6 +955,7 @@ struct Flat<T> {
   trailing: Option<Element>,
   trailing_on_hover: bool,
   disabled: bool,
+  focusable: bool,
   opens: bool,
   open: bool,
   loading: bool,
@@ -995,6 +1008,7 @@ fn flatten<T: Clone + PartialEq>(
       trailing: item.trailing.clone(),
       trailing_on_hover: item.trailing_on_hover,
       disabled: row_disabled,
+      focusable: item.focusable,
       opens,
       open: is_open,
       level,
@@ -1491,6 +1505,8 @@ pub struct TreeRow {
   pub loading: bool,
   pub selected: bool,
   pub disabled: bool,
+  /// Whether it takes the focus: `false` where its item was told `focusable(false)`.
+  pub focusable: bool,
   /// The icon before its label: the open one while it is open, where it has one.
   pub icon: Option<Name>,
   /// What stands at its end.
@@ -1550,6 +1566,7 @@ impl TreeRow {
   pub fn button(&self) -> components::Button {
     let flag = |on: bool| if on { "true" } else { "false" };
     let mut row = pressable(&self.part(TreeViewPart::Row), self.disabled)
+      .focusable(self.focusable)
       .justify(Justify::Start)
       .align_items(Alignment::Stretch)
       // The guides reach over the room between two rows.
@@ -2189,7 +2206,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, M: RowSelection<T>> Component
         .rows
         .iter()
         .zip(&under)
-        .map(|(row, under)| !row.disabled && !under.kept)
+        .map(|(row, under)| !row.disabled && !under.kept && row.focusable)
         .collect(),
       toggles: view.rows.iter().map(|row| row.toggle.clone()).collect(),
       step,

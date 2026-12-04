@@ -913,7 +913,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> CheckboxGroup<T> {
     let entry = self
       .choices
       .iter()
-      .position(|choice| !self.disabled && !choice.disabled);
+      .position(|choice| !self.disabled && !choice.disabled && choice.focusable);
     let checkboxes = self
       .choices
       .iter()
@@ -929,6 +929,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> CheckboxGroup<T> {
           .checked(self.checked.contains(&choice.value))
           .invalid(self.invalid)
           .disabled(self.disabled || choice.disabled)
+          .focusable(choice.focusable)
           .rules(&item)
           .on_change(move |_| press());
         if Some(index) == entry {

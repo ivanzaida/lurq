@@ -278,6 +278,7 @@ impl Collapsible {
       on_open_change.insert(0, Arc::new(move |next| bound.set(next)));
     }
     let view = CollapsibleView {
+      focusable: true,
       label: self.label,
       header: self.header,
       open: self.open,
@@ -326,6 +327,8 @@ pub struct CollapsibleView {
   on_open_change: Vec<Arc<dyn Fn(bool) + Send + Sync>>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  /// Whether its header takes the focus: `false` for an accordion's item told `focusable(false)`.
+  focusable: bool,
 }
 
 impl CollapsibleView {
@@ -357,7 +360,14 @@ impl CollapsibleView {
       on_open_change: vec![press],
       id,
       key,
+      focusable: true,
     }
+  }
+
+  /// Whether its header takes the focus; it does unless told otherwise.
+  pub(crate) fn takes_focus(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
   }
 
   /// The style of a part, as this collapsible is to be drawn.
@@ -387,6 +397,7 @@ impl CollapsibleView {
   /// what it opens is open.
   pub fn trigger(&self) -> components::Button {
     let mut trigger = pressable(&self.part(CollapsiblePart::Trigger), self.disabled)
+      .focusable(self.focusable)
       .justify(Justify::Start)
       .align_items(Alignment::Center)
       .describe("a11y_role", "button")

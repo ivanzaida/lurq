@@ -86,13 +86,24 @@ pub struct TableOfContentsEntry {
   disabled: bool,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl TableOfContentsEntry {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// An entry called `label` for the section `anchor` is on: the ref the app gave the section's element
   /// (`.ref_element(anchor.clone())`), or its heading.
   pub fn new(label: &str, anchor: &ElementRef) -> Self {
     Self {
+      focusable: true,
       label: Arc::from(label),
       anchor: anchor.clone(),
       level: 1,
@@ -540,6 +551,7 @@ impl TableOfContentsView {
     let label = recipe.part(TableOfContentsPart::Label);
     let indent = recipe.part(TableOfContentsPart::Indent).rest().width;
     let mut row = pressable(&part, entry.disabled)
+      .focusable(entry.focusable)
       .justify(Justify::Start)
       .align_items(Alignment::Center)
       .focus_entry(current)

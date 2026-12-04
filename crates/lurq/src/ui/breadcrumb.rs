@@ -157,13 +157,24 @@ pub struct BreadcrumbStep {
   on_open_aside: Vec<EventHandler<crate::app::events::MouseEvent>>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl BreadcrumbStep {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// A step called `label`, whose value is its label until it is given another.
   pub fn new(label: &str) -> Self {
     let label: Arc<str> = Arc::from(label);
     Self {
+      focusable: true,
       value: label.clone(),
       label,
       icon: None,
@@ -1070,7 +1081,7 @@ impl BreadcrumbView {
       return super::Tooltip::new(&step.label).when_cut(&text).declared(page);
     }
     let part = self.step_part(index, BreadcrumbPart::Link);
-    let pressed = tab_stop(pressable(&part, self.is_disabled(index)), self.tab_stop);
+    let pressed = tab_stop(pressable(&part, self.is_disabled(index)), self.tab_stop).focusable(step.focusable);
     // Ahead of following the step, which a press that asks for it aside does not reach.
     let aside = if self.is_disabled(index) {
       &[][..]

@@ -905,3 +905,375 @@ fn what_the_app_put_in_a_bar_or_a_dock_keeps_its_focus() {
     .into()
   });
 }
+
+/// A component of items whose first item (`first`) was told to take no focus and whose second (`second`) was not:
+/// a press of the first leaves the focus where it was, and Tab from `before` comes to the second.
+#[track_caller]
+fn the_first_item_takes_none(control: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static) {
+  let mut stage = page(control);
+  stage.click("before");
+  stage.click("first");
+  assert_eq!(
+    focused(&stage).as_deref(),
+    Some("before"),
+    "a press of the item that takes none"
+  );
+  stage.key("Escape");
+  stage.pass();
+  if focused(&stage).as_deref() != Some("before") {
+    stage.click("before");
+  }
+  stage.key("Tab");
+  assert_eq!(
+    focused(&stage).as_deref(),
+    Some("second"),
+    "Tab comes to the item that takes it"
+  );
+}
+
+#[test]
+fn an_item_told_so_takes_no_focus_and_the_others_do() {
+  the_first_item_takes_none(|_| {
+    Tabs::new(
+      Signal::new(1),
+      [
+        Tab::new(0, "All").id("first").focusable(false),
+        Tab::new(1, "Open").id("second"),
+      ],
+    )
+    .into()
+  });
+  the_first_item_takes_none(|_| {
+    DocumentTabs::new(
+      Signal::new("b"),
+      [
+        DocumentTab::new("a", "a.rs").id("first").focusable(false),
+        DocumentTab::new("b", "b.rs").id("second"),
+      ],
+    )
+    .into()
+  });
+  the_first_item_takes_none(|_| {
+    WindowTabs::new(
+      Signal::new(2_u8),
+      [
+        WindowTab::new(1_u8, "Project").id("first").focusable(false),
+        WindowTab::new(2, "Notes").id("second"),
+      ],
+    )
+    .into()
+  });
+  the_first_item_takes_none(|_| {
+    Accordion::multiple(
+      Signal::new(Vec::new()),
+      [
+        AccordionItem::text(0, "First", "One").id("first").focusable(false),
+        AccordionItem::text(1, "Second", "Two").id("second"),
+      ],
+    )
+    .into()
+  });
+  the_first_item_takes_none(|_| {
+    Breadcrumb::new([
+      BreadcrumbStep::new("Home")
+        .on_select(|| {})
+        .id("first")
+        .focusable(false),
+      BreadcrumbStep::new("Projects").on_select(|| {}).id("second"),
+      BreadcrumbStep::new("lurq"),
+    ])
+    .into()
+  });
+  the_first_item_takes_none(|_| {
+    TreeView::new(
+      Signal::new(None),
+      [
+        TreeItem::new("a", "src").id("first").focusable(false),
+        TreeItem::new("b", "docs").id("second"),
+      ],
+    )
+    .into()
+  });
+  the_first_item_takes_none(|_| {
+    Sidebar::new()
+      .narrow(false)
+      .group(
+        SidebarGroup::new("Project")
+          .item(
+            SidebarItem::new("Overview")
+              .on_select(|| {})
+              .id("first")
+              .focusable(false),
+          )
+          .item(SidebarItem::new("Inbox").on_select(|| {}).id("second")),
+      )
+      .into()
+  });
+  the_first_item_takes_none(|_| {
+    NavigationMenu::new()
+      .item(NavItem::new("Docs").on_select(|| {}).id("first").focusable(false))
+      .item(NavItem::new("Blog").on_select(|| {}).id("second"))
+      .into()
+  });
+  the_first_item_takes_none(|_| {
+    TableOfContents::new([
+      TableOfContentsEntry::new("Intro", &lurq::core::ElementRef::new())
+        .id("first")
+        .focusable(false),
+      TableOfContentsEntry::new("Use", &lurq::core::ElementRef::new()).id("second"),
+    ])
+    .into()
+  });
+  the_first_item_takes_none(|_| {
+    Timeline::new([
+      TimelineItem::new("Released")
+        .on_select(|| {})
+        .id("first")
+        .focusable(false),
+      TimelineItem::new("Planned").on_select(|| {}).id("second"),
+    ])
+    .into()
+  });
+  the_first_item_takes_none(|_| {
+    SortableList::new([
+      SortableItem::new(0, "First").id("first").focusable(false),
+      SortableItem::new(1, "Second").id("second"),
+    ])
+    .into()
+  });
+  the_first_item_takes_none(|_| {
+    BarList::new([
+      BarListItem::new("text", 9.2)
+        .on_select(|| {})
+        .id("first")
+        .focusable(false),
+      BarListItem::new("mesh", 7.0).on_select(|| {}).id("second"),
+    ])
+    .into()
+  });
+  the_first_item_takes_none(|_| {
+    StatusBar::new()
+      .leading([
+        StatusItem::new("main").on_select(|| {}).id("first").focusable(false),
+        StatusItem::new("sync").on_select(|| {}).id("second"),
+      ])
+      .into()
+  });
+  the_first_item_takes_none(|_| {
+    CommandBar::new(
+      Signal::new(1),
+      [
+        CommandBarTab::new(0, "Home").id("first").focusable(false),
+        CommandBarTab::new(1, "Insert").id("second"),
+      ],
+    )
+    .into()
+  });
+  the_first_item_takes_none(|_| {
+    ToggleGroup::new(
+      Signal::new("b"),
+      [
+        Choice::new("a", "A").id("first").focusable(false),
+        Choice::new("b", "B").id("second"),
+      ],
+    )
+    .into()
+  });
+  the_first_item_takes_none(|_| {
+    SegmentedControl::new(
+      Signal::new("b"),
+      [
+        Choice::new("a", "A").id("first").focusable(false),
+        Choice::new("b", "B").id("second"),
+      ],
+    )
+    .into()
+  });
+  the_first_item_takes_none(|_| {
+    RadioGroup::new(
+      Signal::new("b"),
+      [
+        Choice::new("a", "A").id("first").focusable(false),
+        Choice::new("b", "B").id("second"),
+      ],
+    )
+    .into()
+  });
+  let blue = lurq::node::color::Color::from_hex("#2563eb");
+  let green = lurq::node::color::Color::from_hex("#16a34a");
+  the_first_item_takes_none(move |_| {
+    SwatchPicker::new(
+      Signal::new(green),
+      [
+        Swatch::new(blue).id("first").focusable(false),
+        Swatch::new(green).id("second"),
+      ],
+    )
+    .into()
+  });
+  the_first_item_takes_none(|_| {
+    AudioQueue::new(
+      Signal::new(Some(1)),
+      [
+        AudioQueueItem::new("Night Drive").id("first").focusable(false),
+        AudioQueueItem::new("Paper Boats").id("second"),
+      ],
+    )
+    .into()
+  });
+}
+
+/// Which of the steps takes the focus is the steps' own rule (the ones a person can go back to): the step told to
+/// take none is pressed and leaves the focus where it was, and the same step not told so takes it.
+#[test]
+fn a_step_told_so_takes_no_focus() {
+  for focusable in [true, false] {
+    let mut stage = page(move |_| {
+      Steps::controlled(
+        1,
+        [
+          Step::new("Plan").id("first").focusable(focusable),
+          Step::new("Build"),
+          Step::new("Ship"),
+        ],
+        |_| {},
+      )
+      .pressable(true)
+      .into()
+    });
+    stage.click("before");
+    stage.click("first");
+    let expected = if focusable { "first" } else { "before" };
+    assert_eq!(focused(&stage).as_deref(), Some(expected));
+  }
+}
+
+/// A page with a button that opens a menu of Cut (`cut`), Copy (`copy`) and Paste (`paste`), made by `menu` from
+/// the open signal and the button's ref.
+fn menu_page(
+  open: &Signal<bool>,
+  menu: impl Fn(Menu) -> Menu + Send + Sync + 'static,
+  item: impl Fn(MenuItem, &'static str) -> MenuItem + Send + Sync + 'static,
+) -> Stage {
+  let (anchor, held) = (lurq::core::ElementRef::new(), open.clone());
+  let mut stage = Stage::new(move |_| {
+    let show = held.clone();
+    Column::new()
+      .size(600.0, 900.0)
+      .child(
+        Row::new()
+          .ref_element(anchor.clone())
+          .child(Button::new("Edit").id("before").on_click(move |_| show.set(true))),
+      )
+      .child(menu(
+        Menu::new(held.clone(), anchor.clone())
+          .item(item(MenuItem::new("Cut").id("cut"), "cut"))
+          .item(item(MenuItem::new("Copy").id("copy"), "copy"))
+          .item(item(MenuItem::new("Paste").id("paste"), "paste")),
+      ))
+      .into()
+  });
+  stage.tree.resize(600, 900);
+  stage.pass();
+  stage
+}
+
+#[test]
+fn a_menu_item_told_so_takes_no_focus_and_is_still_chosen() {
+  let open = Signal::new(false);
+  let chosen = Arc::new(AtomicUsize::new(0));
+  let count = chosen.clone();
+  let mut stage = menu_page(
+    &open,
+    |menu| menu,
+    move |item, name| {
+      let count = count.clone();
+      let item = item.on_select(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+      });
+      if name == "cut" { item.focusable(false) } else { item }
+    },
+  );
+  stage.click("before");
+  assert!(open.get());
+  stage.pass();
+  // The menu takes the focus as it opens: on the first item that takes it.
+  assert_eq!(focused(&stage).as_deref(), Some("copy"));
+  // The arrows pass the item by, going round.
+  stage.key("ArrowUp");
+  assert_eq!(focused(&stage).as_deref(), Some("paste"));
+  stage.key("ArrowDown");
+  assert_eq!(focused(&stage).as_deref(), Some("copy"));
+  // The pointer on it moves no focus to it, and a press of it chooses it.
+  stage.hover("cut");
+  assert_eq!(focused(&stage).as_deref(), Some("copy"));
+  stage.click("cut");
+  assert_eq!(chosen.load(Ordering::SeqCst), 1, "a press chooses it");
+  assert!(!open.get());
+}
+
+#[test]
+fn a_menu_told_so_takes_no_focus_and_its_items_are_still_chosen() {
+  let open = Signal::new(false);
+  let chosen = Arc::new(AtomicUsize::new(0));
+  let count = chosen.clone();
+  let mut stage = menu_page(
+    &open,
+    |menu| menu.focusable(false),
+    move |item, _| {
+      let count = count.clone();
+      item.on_select(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+      })
+    },
+  );
+  stage.click("before");
+  assert!(open.get());
+  stage.pass();
+  assert_eq!(
+    focused(&stage).as_deref(),
+    Some("before"),
+    "the focus stays on what opened it"
+  );
+  stage.hover("copy");
+  assert_eq!(focused(&stage).as_deref(), Some("before"));
+  stage.click("copy");
+  assert_eq!(chosen.load(Ordering::SeqCst), 1, "a press chooses the item");
+  assert!(!open.get());
+  assert_eq!(focused(&stage).as_deref(), Some("before"));
+}
+
+#[test]
+fn a_choice_or_a_panel_told_so_takes_no_focus() {
+  the_first_item_takes_none(|_| {
+    ChipGroup::new(
+      Signal::new("b"),
+      [
+        Choice::new("a", "A").id("first").focusable(false),
+        Choice::new("b", "B").id("second"),
+      ],
+    )
+    .into()
+  });
+  // A checkbox of a group has no id of its choice's: it is pressed where its label is.
+  for focusable in [true, false] {
+    let mut stage = page(move |_| {
+      CheckboxGroup::new(
+        Signal::new(vec!["b"]),
+        [
+          Choice::new("a", "Apples").focusable(focusable),
+          Choice::new("b", "Pears"),
+        ],
+      )
+      .into()
+    });
+    stage.click("before");
+    let quad = stage.text_quad("Apples").expect("the label is painted");
+    press(&mut stage, quad.x + quad.width / 2.0, quad.y + quad.height / 2.0);
+    assert_eq!(
+      focused(&stage).as_deref() == Some("before"),
+      !focusable,
+      "a press of the choice moves the focus only where it takes it"
+    );
+  }
+}

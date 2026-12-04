@@ -93,12 +93,23 @@ pub struct BarListItem {
   disabled: bool,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl BarListItem {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// A row of `name` and its `value`: `BarListItem::new("text_pipeline", 9.2)`.
   pub fn new(name: &str, value: impl Into<f64>) -> Self {
     Self {
+      focusable: true,
       name: Arc::from(name),
       value: value.into(),
       color: None,
@@ -414,6 +425,7 @@ impl BarList {
           color: item.color.unwrap_or(self.color.clone()),
           on_select: handlers,
           disabled: item.disabled,
+          focusable: item.focusable,
           forced: if forced_at == Some(index) { self.forced } else { None },
           recipe: row,
           id: item.id,
@@ -590,6 +602,8 @@ pub struct BarListRow {
   on_select: Vec<Select>,
   /// Whether a row that is pressed takes nothing now.
   pub disabled: bool,
+  /// Whether it takes the focus: `false` where its item was told `focusable(false)`.
+  pub focusable: bool,
   forced: Option<Interaction>,
   recipe: ResolvedRecipe,
   id: Option<Arc<str>>,
@@ -667,6 +681,7 @@ impl BarListRow {
     }
     let handlers = self.on_select.clone();
     let mut button = pressable(&part, self.disabled)
+      .focusable(self.focusable)
       .width(Dimension::Pct(100.0))
       .justify(Justify::Start)
       .align_items(Alignment::Stretch)

@@ -291,15 +291,26 @@ pub struct WindowTab<T> {
   descriptions: Vec<Description>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 /// What a tab says of itself to tooling, under a name.
 type Description = (Arc<str>, Arc<str>);
 
 impl<T> WindowTab<T> {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// A tab of `value`, called `label`.
   pub fn new(value: T, label: &str) -> Self {
     Self {
+      focusable: true,
       value,
       label: Arc::from(label),
       icon: None,
@@ -455,6 +466,7 @@ impl<T> WindowTab<T> {
   /// The tab with its value made another: what an optional strip holds of a tab of `T`.
   fn map<U>(self, change: impl FnOnce(T) -> U) -> WindowTab<U> {
     WindowTab {
+      focusable: true,
       value: change(self.value),
       label: self.label,
       icon: self.icon,
@@ -501,6 +513,8 @@ pub struct WindowTabEntry {
   pub close_button: bool,
   pub closable: bool,
   pub disabled: bool,
+  /// Whether it takes the focus: `false` where its item was told `focusable(false)`.
+  pub focusable: bool,
   pub icon_only: bool,
   /// The tab's own width and most width, over the recipe's.
   pub width: Option<f32>,
@@ -973,6 +987,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> WindowTabs<T> {
           close_button: tab.close_button,
           closable: tab.closable,
           disabled: tab.disabled,
+          focusable: tab.focusable,
           icon_only: tab.icon_only,
           width: tab.width,
           max_width: tab.max_width,
@@ -1763,7 +1778,7 @@ impl WindowTabsView {
     let part = |part: WindowTabsPart| self.tab_part(index, part);
     let disabled = self.disabled || entry.disabled;
     let (select, kept) = (entry.select.clone(), self.kept.clone());
-    let mut tab = tab_stop(pressable(&part(WindowTabsPart::Tab), disabled), self.tab_stop);
+    let mut tab = tab_stop(pressable(&part(WindowTabsPart::Tab), disabled), self.tab_stop).focusable(entry.focusable);
     for (name, value) in &entry.descriptions {
       tab = tab.describe(name.clone(), value.clone());
     }
