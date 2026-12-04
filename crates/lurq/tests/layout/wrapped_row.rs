@@ -1,7 +1,7 @@
 use lurq::{
   app::Tree,
-  components::{Button, Column, Row, Text},
-  layout::{Constraints, Size, quad::QuadContent},
+  components::{Button, Column, Rect, Row, Text},
+  layout::{Constraints, Size, layout_kind::Justify, quad::QuadContent},
   node::dimension::Dimension,
 };
 
@@ -130,4 +130,109 @@ fn wrapped_row_resolves_percentage_max_width_without_forcing_compact_siblings() 
     result.children[1].offset.y, 0.0,
     "the compact action should share the line when it fits"
   );
+}
+
+/// Where each child of `row` starts and ends along the row, laid out in `room` at the most.
+fn spans_in(row: Row, room: f32) -> (f32, Vec<(f32, f32)>) {
+  let mut tree = Tree::new();
+  tree.set_root(row);
+  let result = tree.pass_layout(Constraints::loose(Size::new(room, 720.0))).unwrap();
+  let spans = result
+    .children
+    .iter()
+    .map(|child| (child.offset.x, child.offset.x + child.result.size.width))
+    .collect();
+  (result.size.width, spans)
+}
+
+fn three_of_120() -> Row {
+  Row::new()
+    .wrap()
+    .spacing(0.0)
+    .child(Rect::new(120.0, 20.0))
+    .child(Rect::new(120.0, 20.0))
+    .child(Rect::new(120.0, 20.0))
+}
+
+#[test]
+fn a_wrapping_row_aligns_each_line_to_its_end() {
+  // A row 300 wide: two on its first line, and the third at the end of the second.
+  let (width, spans) = spans_in(three_of_120().width(300.0).justify(Justify::End), 400.0);
+  assert_eq!(width, 300.0);
+  assert_eq!(spans, [(60.0, 180.0), (180.0, 300.0), (180.0, 300.0)]);
+
+  let (_, spans) = spans_in(three_of_120().width(300.0).justify(Justify::Center), 400.0);
+  assert_eq!(spans, [(30.0, 150.0), (150.0, 270.0), (90.0, 210.0)]);
+}
+
+#[test]
+fn a_wrapping_row_as_wide_as_its_longest_line_keeps_every_line_inside_it() {
+  // The row is given 300 and is as wide as its first line: the second line ends where the row does, not at 300.
+  for (justify, last) in [
+    (Justify::Start, (0.0, 120.0)),
+    (Justify::End, (120.0, 240.0)),
+    (Justify::Center, (60.0, 180.0)),
+    (Justify::SpaceAround, (60.0, 180.0)),
+  ] {
+    let (width, spans) = spans_in(three_of_120().justify(justify), 300.0);
+    assert_eq!(width, 240.0, "{justify:?}");
+    assert_eq!(spans[..2], [(0.0, 120.0), (120.0, 240.0)], "{justify:?}");
+    assert_eq!(spans[2], last, "{justify:?}");
+  }
+}
+
+#[test]
+fn a_wrapping_row_with_no_bound_places_its_children_at_finite_offsets() {
+  let (width, spans) = spans_in(three_of_120().justify(Justify::End), f32::INFINITY);
+  assert_eq!(width, 360.0);
+  assert_eq!(spans, [(0.0, 120.0), (120.0, 240.0), (240.0, 360.0)]);
+}
+
+/// A child 50 wide by what it holds, set to grow.
+fn growing() -> Column {
+  Column::new().flex(1.0).child(Rect::new(50.0, 20.0))
+}
+
+#[test]
+fn a_growing_child_of_a_wrapping_row_fills_its_line() {
+  // Beside what it shares its line with.
+  let row = Row::new().wrap().spacing(0.0).width(300.0);
+  let (_, spans) = spans_in(row.child(Rect::new(120.0, 20.0)).child(growing()), 400.0);
+  assert_eq!(spans, [(0.0, 120.0), (120.0, 300.0)]);
+
+  // And alone on the line it wrapped onto: it is its own size when the lines are broken.
+  let row = Row::new().wrap().spacing(0.0).width(300.0);
+  let (_, spans) = spans_in(row.child(Rect::new(280.0, 20.0)).child(growing()), 400.0);
+  assert_eq!(spans, [(0.0, 280.0), (0.0, 300.0)]);
+
+  // Two share what is left by their factors.
+  let row = Row::new().wrap().spacing(0.0).width(300.0);
+  let (_, spans) = spans_in(
+    row
+      .child(Rect::new(100.0, 20.0))
+      .child(growing())
+      .child(Column::new().flex(3.0).child(Rect::new(50.0, 20.0))),
+    400.0,
+  );
+  assert_eq!(spans, [(0.0, 100.0), (100.0, 175.0), (175.0, 300.0)]);
+}
+
+#[test]
+fn a_growing_child_longer_than_its_line_is_as_long_as_the_line() {
+  let row = Row::new().wrap().spacing(0.0).width(200.0);
+  let (_, spans) = spans_in(
+    row
+      .child(Rect::new(120.0, 20.0))
+      .child(Row::new().flex(1.0).child(Text::new(CONTENT))),
+    400.0,
+  );
+  assert_eq!(spans, [(0.0, 120.0), (0.0, 200.0)]);
+}
+
+#[test]
+fn a_growing_child_of_a_wrapping_row_with_no_bound_keeps_its_size() {
+  let row = Row::new().wrap().spacing(0.0);
+  let (width, spans) = spans_in(row.child(Rect::new(120.0, 20.0)).child(growing()), f32::INFINITY);
+  assert_eq!(width, 170.0);
+  assert_eq!(spans, [(0.0, 120.0), (120.0, 170.0)]);
 }
