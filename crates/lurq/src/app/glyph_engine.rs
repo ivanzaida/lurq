@@ -19,6 +19,7 @@ use crate::time::Instant;
 
 mod cap_height;
 mod carets;
+pub(crate) mod direction;
 mod face_weight;
 mod generic_families;
 mod hinted;
@@ -36,6 +37,7 @@ mod span_boxes;
 mod text_cache;
 mod vertical_align;
 use cap_height::GlyphFace;
+use direction::ShapeMarked;
 pub(crate) use face_weight::FaceWeights;
 use letter_spacing::letter_spacing_bits;
 pub(crate) use letter_spacing::with_letter_spacing;
@@ -1609,7 +1611,7 @@ impl GlyphEngine {
     let resolved = self.resolve_family(style);
     let attrs = self.style_attrs(style, &resolved);
     set_buffer_text(&mut buffer, text, attrs, style.text_align);
-    buffer.shape_until_scroll(&mut self.font_system, false);
+    buffer.shape_marked(&mut self.font_system);
 
     let mut cached = Vec::new();
     for run in buffer.layout_runs() {
@@ -1687,7 +1689,7 @@ impl GlyphEngine {
     let swash_transform = swash_transform_from_screen(transform);
     let mut buffer = self.acquire_buffer(&first.style, max_width, wrap);
     self.set_rich_buffer_text(&mut buffer, spans);
-    buffer.shape_until_scroll(&mut self.font_system, false);
+    buffer.shape_marked(&mut self.font_system);
 
     for run in buffer.layout_runs() {
       for glyph in run.glyphs.iter() {
@@ -1859,7 +1861,7 @@ impl GlyphEngine {
       let resolved = self.resolve_family(style);
       let attrs = self.style_attrs(style, &resolved);
       set_buffer_text(buffer, text, attrs, style.text_align);
-      buffer.shape_until_scroll(&mut self.font_system, false);
+      buffer.shape_marked(&mut self.font_system);
     }
 
     let buffer = shaped
@@ -2106,7 +2108,7 @@ impl GlyphEngine {
 
     let mut buffer = self.acquire_buffer(&first.style, max_width, wrap);
     self.set_rich_buffer_text(&mut buffer, spans);
-    buffer.shape_until_scroll(&mut self.font_system, false);
+    buffer.shape_marked(&mut self.font_system);
 
     let mut cached = Vec::new();
     for run in buffer.layout_runs() {
@@ -2425,7 +2427,7 @@ impl GlyphEngine {
         self.layout_plain_paragraph(&mut entry.buffer, index);
         self.update_plain_layout_metadata(&mut entry, index);
       }
-      entry.buffer.shape_until_scroll(&mut self.font_system, false);
+      entry.buffer.shape_marked(&mut self.font_system);
       entry.layout_ready = true;
       entry.refresh_bytes();
       #[cfg(feature = "perf_profile")]
@@ -2474,7 +2476,7 @@ impl GlyphEngine {
     for line in &mut entry.buffer.lines {
       line.set_align(align);
     }
-    entry.buffer.shape_until_scroll(&mut self.font_system, false);
+    entry.buffer.shape_marked(&mut self.font_system);
     #[cfg(feature = "perf_profile")]
     {
       self.profile.plain_paragraph_layout += start.elapsed();
@@ -2595,7 +2597,7 @@ impl GlyphEngine {
         // profiling covers that work.
         let lines = std::mem::take(&mut entry.buffer.lines);
         entry.buffer.set_size(text_buffer_width(max_width), None);
-        entry.buffer.shape_until_scroll(&mut self.font_system, false);
+        entry.buffer.shape_marked(&mut self.font_system);
         entry.buffer.lines = lines;
         let new_width = entry.buffer.size().0;
         for (line, metadata) in entry.buffer.lines.iter_mut().zip(&mut entry.paragraphs) {
@@ -2668,7 +2670,7 @@ impl GlyphEngine {
     }
     #[cfg(feature = "perf_profile")]
     let finalize_start = Instant::now();
-    entry.buffer.shape_until_scroll(&mut self.font_system, false);
+    entry.buffer.shape_marked(&mut self.font_system);
     if !multiline {
       entry.paragraphs = entry
         .buffer
@@ -2714,6 +2716,7 @@ impl GlyphEngine {
   }
 
   fn layout_plain_paragraph(&mut self, buffer: &mut Buffer, index: usize) {
+    direction::mark_line(&mut buffer.lines[index]);
     #[cfg(feature = "perf_profile")]
     {
       let start = Instant::now();
@@ -2868,7 +2871,7 @@ impl GlyphEngine {
 
     #[cfg(feature = "perf_profile")]
     let phase_start = Instant::now();
-    buffer.shape_until_scroll(&mut self.font_system, false);
+    buffer.shape_marked(&mut self.font_system);
     #[cfg(feature = "perf_profile")]
     {
       self.profile.rich_cosmic_shape += phase_start.elapsed();
@@ -2893,7 +2896,9 @@ impl GlyphEngine {
           continue;
         }
         let shift = if shifted {
-          spans.get(glyph.metadata).map_or(0.0, |span| span.style.baseline_shift)
+          spans
+            .get(direction::span_of(glyph.metadata))
+            .map_or(0.0, |span| span.style.baseline_shift)
         } else {
           0.0
         };
@@ -4179,8 +4184,9 @@ mod tests {
 
   use super::{
     AtlasPacker, GLYPH_ATLAS_BYTES_PER_PIXEL, GLYPH_ATLAS_PADDING, GlyphAtlasDirtyRect, GlyphEngine,
-    PLAIN_BUFFER_CACHE_LIMIT, SHORT_TEXT_BYTES, cluster_is_whitespace, coalesce_dirty_rects, glyph_atlas_pixels,
-    glyph_coverage_mask, is_bounded_text_width, render_glyph_image, set_buffer_text, swash_transform_from_screen,
+    PLAIN_BUFFER_CACHE_LIMIT, SHORT_TEXT_BYTES, cluster_is_whitespace, coalesce_dirty_rects, direction::ShapeMarked,
+    glyph_atlas_pixels, glyph_coverage_mask, is_bounded_text_width, render_glyph_image, set_buffer_text,
+    swash_transform_from_screen,
   };
   use crate::{
     layout::{
@@ -4505,7 +4511,7 @@ mod tests {
     let resolved = engine.resolve_family(&style);
     let attrs = engine.style_attrs(&style, &resolved);
     buffer.set_text("key=\"a\"", &attrs, Shaping::Advanced, None);
-    buffer.shape_until_scroll(&mut engine.font_system, false);
+    buffer.shape_marked(&mut engine.font_system);
 
     let y_glyph = buffer
       .layout_runs()
@@ -4551,7 +4557,7 @@ mod tests {
     let resolved = engine.resolve_family(&style);
     let attrs = engine.style_attrs(&style, &resolved);
     buffer.set_text("Hml", &attrs, Shaping::Advanced, None);
-    buffer.shape_until_scroll(&mut engine.font_system, false);
+    buffer.shape_marked(&mut engine.font_system);
 
     let mut compared = 0;
     for run in buffer.layout_runs() {
@@ -4650,7 +4656,7 @@ mod tests {
         let resolved = engine.resolve_family(&style);
         let attrs = engine.style_attrs(&style, &resolved);
         buffer.set_text("2363", &attrs, Shaping::Advanced, None);
-        buffer.shape_until_scroll(&mut engine.font_system, false);
+        buffer.shape_marked(&mut engine.font_system);
 
         let mut glyph_count = 0;
         for run in buffer.layout_runs() {
@@ -4787,7 +4793,7 @@ mod tests {
     let resolved = engine.resolve_family(&style);
     let attrs = engine.style_attrs(&style, &resolved);
     buffer.set_text("Name", &attrs, Shaping::Advanced, None);
-    buffer.shape_until_scroll(&mut engine.font_system, false);
+    buffer.shape_marked(&mut engine.font_system);
 
     for run in buffer.layout_runs() {
       for glyph in run.glyphs {
@@ -4832,7 +4838,7 @@ mod tests {
       Attrs::new().family(Family::Name("lucide")),
       style.text_align,
     );
-    buffer.shape_until_scroll(&mut engine.font_system, false);
+    buffer.shape_marked(&mut engine.font_system);
 
     let glyphs: Vec<_> = buffer.layout_runs().flat_map(|run| run.glyphs).collect();
     assert_eq!(glyphs.len(), 3);
@@ -4888,7 +4894,7 @@ mod tests {
           let family = engine.resolve_family(&style);
           let attrs = Attrs::new().family(Family::Name(&family));
           set_buffer_text(&mut reference, text, attrs, align);
-          reference.shape_until_scroll(&mut engine.font_system, false);
+          reference.shape_marked(&mut engine.font_system);
           let actual = engine.full_text_buffer(text, &style, width, wrap);
           let signature = |buffer: &Buffer| {
             buffer
@@ -4976,7 +4982,7 @@ mod tests {
     let resolved = engine.resolve_family(style);
     let attrs = engine.style_attrs(style, &resolved);
     set_buffer_text(&mut buffer, text, attrs, style.text_align);
-    buffer.shape_until_scroll(&mut engine.font_system, false);
+    buffer.shape_marked(&mut engine.font_system);
     let mut expected = Vec::new();
     for run in buffer.layout_runs() {
       let offset = buffer
@@ -5336,7 +5342,7 @@ mod tests {
     let family = engine.resolve_family(style);
     let attrs = engine.style_attrs(style, &family);
     set_buffer_text(&mut reference, text, attrs, style.text_align);
-    reference.shape_until_scroll(&mut engine.font_system, false);
+    reference.shape_marked(&mut engine.font_system);
     let signature = |buffer: &Buffer| {
       buffer
         .layout_runs()

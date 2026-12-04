@@ -40,6 +40,16 @@ impl Paragraph {
     object_band: Option<(f32, f32)>,
   ) -> Self {
     let mut shape = original.clone();
+    // A glyph of a run that goes right to left says so in its metadata, for the cache of shaped words alone.
+    for glyph in shape
+      .spans
+      .iter_mut()
+      .filter(|span| span.level.is_rtl())
+      .flat_map(|span| &mut span.words)
+      .flat_map(|word| &mut word.glyphs)
+    {
+      glyph.metadata = crate::app::glyph_engine::direction::span_of(glyph.metadata);
+    }
     join_whole(&mut shape, config);
     let mut styles = Vec::new();
     let mut metrics = Vec::new();
