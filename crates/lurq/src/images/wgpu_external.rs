@@ -241,7 +241,10 @@ impl WgpuExternalImageSlot {
 
   fn give(&self, view: wgpu::TextureView, width: u32, height: u32, of: Option<u64>) -> Result<u64, WgpuTextureError> {
     if let Err(error) = sampled_as_color(view.texture()) {
-      tracing::error!("a GpuViewport's slot refused a texture view: {error}");
+      // The app is given the error too, and may give such a view again in every frame.
+      static SAID: crate::core::fault_log::FaultRun = crate::core::fault_log::FaultRun::new();
+      let said = format!("a GpuViewport's slot refused a texture view: {error}");
+      crate::core::fault_log::say_fault!(SAID.begins(&said), error, "{said}");
       return Err(error);
     }
     let mut state = self.state.inner.write();

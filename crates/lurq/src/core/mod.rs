@@ -8,6 +8,7 @@ mod display_words;
 mod editing_words;
 pub mod effect;
 pub mod element_ref;
+pub(crate) mod fault_log;
 mod field_words;
 pub mod guard;
 pub mod id_gen;

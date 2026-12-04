@@ -241,6 +241,9 @@ pub struct Dx12RenderEngine {
   width: u32,
   height: u32,
   render_cadence: Dx12RenderCadence,
+  /// What kept the last frame from being drawn, said in the log once: an engine that cannot make its device or
+  /// draw fails so in every frame.
+  fault: crate::core::fault_log::FaultRun,
   #[cfg(feature = "screenshot")]
   pending_frame_capture: Option<RenderFrameCapture>,
   #[cfg(feature = "perf_profile")]
@@ -268,6 +271,7 @@ impl Dx12RenderEngine {
       width: 800,
       height: 600,
       render_cadence: Dx12RenderCadence::new(Instant::now()),
+      fault: crate::core::fault_log::FaultRun::new(),
       #[cfg(feature = "screenshot")]
       pending_frame_capture: None,
       #[cfg(feature = "perf_profile")]
@@ -445,7 +449,8 @@ impl RenderEngine for Dx12RenderEngine {
       .as_ref()
       .map(|context| context.phase(crate::app::profiler::Phase::RenderInit));
     if let Err(err) = self.ensure_initialized(window) {
-      tracing::error!("failed to initialize native dx12 renderer: {err:?}");
+      let said = format!("failed to initialize native dx12 renderer: {err:?}");
+      crate::core::fault_log::say_fault!(self.fault.begins(&said), error, "{said}");
       return false;
     }
     let _init_dur = profile_elapsed!(_init_start);
@@ -519,13 +524,18 @@ impl RenderEngine for Dx12RenderEngine {
             dxgi_hresult_label(reason)
           );
           state.mark_device_lost();
-        } else if is_error_mod_not_found(&err) {
-          tracing::error!("failed to render native dx12 frame: {err:?}");
-          tracing::error!(
-            "dx12 render failed with ERROR_MOD_NOT_FOUND; check the GPU driver, DirectX runtime, d3dcompiler_47.dll, and optional graphics debug tools"
-          );
         } else {
-          tracing::error!("failed to render native dx12 frame: {err:?}");
+          // The state is dropped and made again for the next frame, which fails the same way.
+          let said = format!("failed to render native dx12 frame: {err:?}");
+          let first = self.fault.begins(&said);
+          crate::core::fault_log::say_fault!(first, error, "{said}");
+          if is_error_mod_not_found(&err) {
+            crate::core::fault_log::say_fault!(
+              first,
+              error,
+              "dx12 render failed with ERROR_MOD_NOT_FOUND; check the GPU driver, DirectX runtime, d3dcompiler_47.dll, and optional graphics debug tools"
+            );
+          }
         }
         self.state = None;
         self.lost = lost;
@@ -543,6 +553,7 @@ impl RenderEngine for Dx12RenderEngine {
         .._render_profile
       };
     }
+    self.fault.ended();
     true
   }
 
