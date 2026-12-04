@@ -1277,3 +1277,24 @@ fn a_choice_or_a_panel_told_so_takes_no_focus() {
     );
   }
 }
+
+#[test]
+fn the_charts_and_the_group_of_buttons() {
+  both_ways(|_, focusable| {
+    ButtonGroup::new([Button::new("Left"), Button::new("Right")])
+      .focusable(focusable)
+      .into()
+  });
+  // A mounted chart's plot is a stop of Tab, and the series of its legend are pressed.
+  both_ways(|ctx, focusable| {
+    BarChart::new(
+      ["a", "b", "c"],
+      [
+        ChartSeries::new("Frame time", [11.8, 13.2, 9.6]),
+        ChartSeries::new("Layout", [3.0, 2.0, 1.0]),
+      ],
+    )
+    .focusable(focusable)
+    .mount(ctx)
+  });
+}
