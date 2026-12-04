@@ -2826,11 +2826,7 @@ impl LayoutEngine {
         ));
       }
       let size_changed = repaired.size != cached.children[index].result.size;
-      if size_changed
-        && (!Self::layout_kind_can_patch_child_size_change(node.layout_kind())
-          || Self::scroll_sized_by_content(node, constraints)
-          || !Self::child_fits_cached_parent(original_offset, repaired.size, cached.size))
-      {
+      if size_changed && !Self::can_patch_child_size_change(node, constraints, child, &cached, index, repaired.size) {
         #[cfg(feature = "perf_profile")]
         self.trace.set_reason("repair-child-resized");
         return Some(self.layout_node_uncached_with_child_overrides(
@@ -2934,17 +2930,38 @@ impl LayoutEngine {
       && offset.y + child_size.height <= parent_size.height + EPSILON
   }
 
-  /// A scroll container under loose constraints takes its content's size, so
-  /// a content size change must re-measure it rather than patch the child in.
-  fn scroll_sized_by_content(node: &Node, constraints: Constraints) -> bool {
-    matches!(node.layout_kind(), LayoutKind::ScrollModifier { .. }) && !constraints_are_tight(constraints)
-  }
-
-  fn layout_kind_can_patch_child_size_change(layout_kind: &LayoutKind) -> bool {
-    matches!(
-      layout_kind,
-      LayoutKind::Stack { .. } | LayoutKind::LogicalModifier | LayoutKind::ScrollModifier { .. }
-    )
+  /// Whether `node` laid out again would be its cached layout with the child at `index` in it at its new `size`:
+  /// the node keeps its own size, and the child stays where it is. A row, a column and a grid place their other
+  /// children around the child, and are laid out again.
+  fn can_patch_child_size_change(
+    node: &Node,
+    constraints: Constraints,
+    child: &Node,
+    cached: &LayoutResult,
+    index: usize,
+    size: Size,
+  ) -> bool {
+    let placed = &cached.children[index];
+    if !Self::child_fits_cached_parent(placed.offset, size, cached.size) {
+      return false;
+    }
+    // Under constraints that leave it one size the node has that size whatever it holds. Under any other a scroll
+    // container and a wrapper are as large as what they hold, and a stack as the largest of its children.
+    let keeps_size = constraints_are_tight(constraints);
+    match node.layout_kind() {
+      LayoutKind::LogicalModifier | LayoutKind::ScrollModifier { .. } => keeps_size,
+      LayoutKind::Stack { align } => {
+        // An absolutely placed child does not size the stack. One laid out only at some sizes of the stack is the
+        // stack's to decide.
+        let sizes_stack = !matches!(child.position(), Position::Absolute { .. });
+        child.drop_outside_bounds().is_none()
+          && (keeps_size || !sizes_stack)
+          // A stack places a child by the child's size, unless it is aligned to the top and the start.
+          && Self::stack_child_offset(child, *align, cached.size, size)
+            == Self::stack_child_offset(child, *align, cached.size, placed.result.size)
+      }
+      _ => false,
+    }
   }
 
   fn has_dirty_stretched_intrinsic_child(node: &Node) -> bool {
@@ -4680,20 +4697,7 @@ impl LayoutEngine {
     }
 
     for (layout, child) in child_layouts.iter_mut().zip(children.iter()) {
-      layout.offset = match child.position() {
-        Position::Absolute { x, y, .. } => Self::apply_relative_position(child, Offset::new(x, y), layout.result.size),
-        _ => {
-          let child_align = child
-            .align_self()
-            .map(|align| align.to_stack_alignment())
-            .unwrap_or(align);
-          Self::apply_relative_position(
-            child,
-            child_align.resolve_offset(size, layout.result.size),
-            layout.result.size,
-          )
-        }
-      };
+      layout.offset = Self::stack_child_offset(child, align, size, layout.result.size);
     }
 
     LayoutResult {
@@ -4705,6 +4709,20 @@ impl LayoutEngine {
       generation: 0,
       sticky_shifts: None,
       reach: crate::layout::layout_result::Reach::UNKNOWN,
+    }
+  }
+
+  /// Where a stack of `size` that aligns its children by `align` puts `child`, laid out at `child_size`.
+  fn stack_child_offset(child: &Node, align: StackAlignment, size: Size, child_size: Size) -> Offset {
+    match child.position() {
+      Position::Absolute { x, y, .. } => Self::apply_relative_position(child, Offset::new(x, y), child_size),
+      _ => {
+        let child_align = child
+          .align_self()
+          .map(|align| align.to_stack_alignment())
+          .unwrap_or(align);
+        Self::apply_relative_position(child, child_align.resolve_offset(size, child_size), child_size)
+      }
     }
   }
 
@@ -6420,6 +6438,110 @@ mod tests {
     let first = &result.children[0];
     let second = &result.children[1];
     assert!(second.offset.x >= first.offset.x + first.result.size.width + 8.0);
+  }
+
+  /// The size of `result` and of all under it, and where each is in its parent.
+  fn geometry(result: &LayoutResult) -> Vec<[f32; 4]> {
+    fn collect(result: &LayoutResult, offset: Offset, into: &mut Vec<[f32; 4]>) {
+      into.push([offset.x, offset.y, result.size.width, result.size.height]);
+      for child in &result.children {
+        collect(&child.result, child.offset, into);
+      }
+    }
+    let mut boxes = Vec::new();
+    collect(result, Offset::default(), &mut boxes);
+    boxes
+  }
+
+  /// Lays `first` out, then what `then` builds in its place, and holds that against the same tree laid out with
+  /// nothing before it.
+  fn assert_rebuilt_as_laid_out_new(constraints: Constraints, build: impl Fn(&str) -> Node, first: &str, then: &str) {
+    let engine = LayoutEngine::new();
+    let mut glyph_engine = GlyphEngine::new();
+    let old = build(first);
+    engine.compute(&mut glyph_engine, &old, constraints, false);
+    let mut new = build(then);
+    new.preserve_runtime_state_from(&old);
+    let rebuilt = engine.compute(&mut glyph_engine, &new, constraints, false);
+
+    let fresh = LayoutEngine::new().compute(&mut GlyphEngine::new(), &build(then), constraints, false);
+    assert_eq!(geometry(&rebuilt), geometry(&fresh), "{first:?} then {then:?}");
+  }
+
+  /// A text in a row: the row keeps its layout cache when the text changes, and is laid out again on its own.
+  fn in_row(text: &str) -> Node {
+    Node::row(0.0, Alignment::Start, vec![Node::text(text)])
+  }
+
+  const SHORT: &str = "1";
+  const LONG: &str = "a value that is much longer";
+
+  /// A stack is as large as the largest of its children: when that one shrinks it would still fit in the stack as
+  /// it was, and the stack is sized again all the same (#317: an input over the text that sizes it).
+  #[test]
+  fn a_stack_follows_the_child_that_sizes_it() {
+    let sized_by_text = |text: &str| {
+      Node::row(
+        0.0,
+        Alignment::Start,
+        vec![
+          Node::stack(
+            StackAlignment::TopStart,
+            vec![
+              in_row(text),
+              Node::stack(StackAlignment::TopStart, vec![]).absolute(
+                0.0,
+                0.0,
+                Dimension::Pct(100.0),
+                Dimension::Pct(100.0),
+              ),
+            ],
+          ),
+          Node::text("tail"),
+        ],
+      )
+    };
+    for constraints in [
+      Constraints::loose(Size::new(400.0, 40.0)),
+      Constraints::loose(Size::new(f32::INFINITY, f32::INFINITY)),
+    ] {
+      assert_rebuilt_as_laid_out_new(constraints, sized_by_text, LONG, SHORT);
+      assert_rebuilt_as_laid_out_new(constraints, sized_by_text, SHORT, LONG);
+    }
+  }
+
+  /// A stack places a child by the child's size: one that changed size in a stack that keeps its own is placed
+  /// again.
+  #[test]
+  fn a_stack_places_the_child_that_changed_size_again() {
+    let constraints = Constraints::tight(Size::new(400.0, 40.0));
+    let centered = |text: &str| Node::stack(StackAlignment::Center, vec![in_row(text)]);
+    assert_rebuilt_as_laid_out_new(constraints, centered, LONG, SHORT);
+    assert_rebuilt_as_laid_out_new(constraints, centered, SHORT, LONG);
+  }
+
+  /// A wrapper with no box of its own is as large as what it holds.
+  #[test]
+  fn a_logical_wrapper_follows_what_it_holds() {
+    let constraints = Constraints::loose(Size::new(400.0, 40.0));
+    let wrapped = |text: &str| {
+      Node::row(
+        0.0,
+        Alignment::Start,
+        vec![Node::logical().child(in_row(text)), Node::text("tail")],
+      )
+    };
+    assert_rebuilt_as_laid_out_new(constraints, wrapped, LONG, SHORT);
+    assert_rebuilt_as_laid_out_new(constraints, wrapped, SHORT, LONG);
+  }
+
+  /// A scroll container with a size of its own keeps it, and its content is as large as it is.
+  #[test]
+  fn a_sized_scroll_container_holds_content_that_changed_size() {
+    let constraints = Constraints::tight(Size::new(400.0, 40.0));
+    let scrolled = |text: &str| scroll_vertical(Node::column(0.0, Alignment::Start, vec![Node::text(text)]));
+    assert_rebuilt_as_laid_out_new(constraints, scrolled, LONG, SHORT);
+    assert_rebuilt_as_laid_out_new(constraints, scrolled, SHORT, LONG);
   }
 
   #[test]
