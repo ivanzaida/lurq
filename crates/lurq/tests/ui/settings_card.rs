@@ -14,8 +14,8 @@ use lurq::{
   layout::{quad::QuadContent, text_style::FontWeight},
   node::{Element, color::Color, dimension::Dimension},
   ui::{
-    Button, Case, Interaction, ListItem, Opacity, SettingsCard, SettingsCardPart, SettingsCardRenderer,
-    SettingsCardState, SettingsCardView, Switch, icons,
+    Button, Case, Interaction, Length, ListItem, ListItemPart, ListItemState, Opacity, SettingsCard, SettingsCardPart,
+    SettingsCardRenderer, SettingsCardState, SettingsCardView, Switch, icons,
   },
 };
 
@@ -693,4 +693,108 @@ fn a_theme_restyles_the_card_and_a_renderer_builds_another_with_the_same_behavio
     stage.bounds("contrast").1 < stage.bounds("theme").1,
     "the rows are over the row"
   );
+}
+
+/// The card of the theme's row in a room `width` wide, in `app`: where its control and its description are.
+fn theme_card_in(app: App, width: f32) -> (Stage, (f32, f32, f32, f32), lurq::layout::quad::Quad) {
+  let mut stage = Stage::in_app(app, move |_| {
+    Column::new()
+      .size(600.0, 400.0)
+      .child(
+        Column::new()
+          .width(width + 16.0)
+          .padding(8.0)
+          .child(SettingsCard::new(theme_row()).id("card")),
+      )
+      .into()
+  });
+  assert_eq!(stage.bounds("card").2, width);
+  let control = stage.bounds("control");
+  let description = stage
+    .text_quad("Choose how lurq looks.")
+    .expect("the description is painted whole");
+  (stage, control, description)
+}
+
+/// An app whose settings give their text `least` beside what is at their end.
+fn app_with_least(least: impl Into<Length>) -> App {
+  let app = App::new();
+  let least = least.into();
+  app.theme().patch_recipe::<ListItem>(move |recipe| {
+    recipe.state(ListItemState::Setting, ListItemPart::Content, move |s| {
+      s.min_width(least)
+    })
+  });
+  app
+}
+
+#[test]
+fn the_least_a_settings_text_is_given_beside_its_control_is_the_recipes() {
+  // 310 leaves the text 128 beside the icon and the control: over lurq's least of 80, so the control is beside it.
+  let (_, control, description) = theme_card_in(App::new(), 310.0);
+  assert!(
+    control.1 < description.y + description.height,
+    "beside the text: {control:?}"
+  );
+
+  // A recipe that gives the text 160 at the least puts the control under it in the same room.
+  let (mut stage, control, description) = theme_card_in(app_with_least(160.0), 310.0);
+  assert!(
+    control.1 >= description.y + description.height,
+    "under the text: {control:?}"
+  );
+  let (x, _, width, _) = stage.bounds("card");
+  assert!((control.0 - x - 14.0).abs() < 0.01, "at the row's start: {control:?}");
+  assert!(description.x + description.width <= x + width - 14.0 + 0.01);
+}
+
+#[test]
+fn a_recipe_keeps_a_settings_text_on_one_line_before_its_control_goes_under_it() {
+  let app = App::new();
+  let one_line = {
+    let case = Case::new()
+      .state(ListItemState::Setting, true)
+      .state(ListItemState::Description, true);
+    let part = app
+      .theme()
+      .resolve::<ListItem>(&case, None)
+      .part(ListItemPart::Description);
+    app
+      .measure_text("Choose how lurq looks.", &part.rest().text.resolve(app.theme()))
+      .width
+  };
+  // The icon and the room after it, the room before the control and the control, and the card's own sides.
+  let beside = 14.0 + 20.0 + 12.0 + one_line + 12.0 + 110.0 + 14.0;
+
+  // A room 10 short of the text on one line beside the control: lurq's recipe breaks the description there.
+  let (_, control, description) = theme_card_in(App::new(), beside - 10.0);
+  assert!(
+    control.1 < description.y + description.height,
+    "beside the text: {control:?}"
+  );
+  assert!(description.height > 20.0, "on two lines: {}", description.height);
+
+  // With no least the text keeps its line, and the control goes under it.
+  let (_, control, description) = theme_card_in(app_with_least(Length::Auto), beside - 10.0);
+  assert!(description.height < 20.0, "on one line: {}", description.height);
+  assert!(
+    control.1 >= description.y + description.height,
+    "under the text: {control:?}"
+  );
+
+  // Where the two fit side by side they stand so, the control at the row's end.
+  let (mut stage, control, description) = theme_card_in(app_with_least(Length::Auto), beside + 10.0);
+  assert!(control.1 < description.y + description.height, "beside: {control:?}");
+  let (x, _, width, _) = stage.bounds("card");
+  assert!((x + width - (control.0 + control.2) - 14.0).abs() < 0.01, "at the end");
+
+  // And a text longer than the row, alone on its line, is broken in the row's width.
+  let (mut stage, control, description) = theme_card_in(app_with_least(Length::Auto), 150.0);
+  let (x, _, width, _) = stage.bounds("card");
+  assert!(description.height > 20.0, "broken: {}", description.height);
+  assert!(
+    description.x + description.width <= x + width - 14.0 + 0.01,
+    "in the card"
+  );
+  assert!(control.1 >= description.y + description.height, "the control under it");
 }

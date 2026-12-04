@@ -43,6 +43,7 @@ mod grid;
 mod image_fit;
 mod letter_spacing;
 mod max_lines;
+mod measure_text;
 mod nested;
 mod nested_rounded_clip;
 mod node_ids;
