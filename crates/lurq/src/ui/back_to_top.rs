@@ -228,6 +228,11 @@ impl BackToTop {
   /// Puts the button where it goes: it shows once the content is scrolled past its threshold, and a press
   /// takes the content to its top.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     ctx.mount::<BackToTopHost>(BackToTopProps { button: self })
   }
 

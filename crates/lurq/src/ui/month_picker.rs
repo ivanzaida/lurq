@@ -831,12 +831,14 @@ pub(crate) use period_methods;
 #[derive(Clone)]
 pub struct MonthPicker<V: FieldValue<YearMonth> = YearMonth> {
   pub(crate) core: Periods<YearMonth, V>,
+  focusable: bool,
 }
 
 impl MonthPicker<YearMonth> {
   /// A picker bound to `value`, which a choice sets.
   pub fn new(value: Signal<YearMonth>) -> Self {
     Self {
+      focusable: true,
       core: Periods::new(value, false),
     }
   }
@@ -844,6 +846,7 @@ impl MonthPicker<YearMonth> {
   /// A picker that shows `value` and tells `on_change` of a choice, which it does not set.
   pub fn controlled(value: YearMonth, on_change: impl Fn(YearMonth) + Send + Sync + 'static) -> Self {
     Self {
+      focusable: true,
       core: Periods::new(Signal::new(value), true),
     }
     .on_change(on_change)
@@ -854,6 +857,7 @@ impl MonthPicker<Option<YearMonth>> {
   /// A picker bound to `value`, which holds no month until one is chosen.
   pub fn optional(value: Signal<Option<YearMonth>>) -> Self {
     Self {
+      focusable: true,
       core: Periods::new(value, false),
     }
   }
@@ -864,6 +868,7 @@ impl MonthPicker<Option<YearMonth>> {
     on_change: impl Fn(Option<YearMonth>) + Send + Sync + 'static,
   ) -> Self {
     Self {
+      focusable: true,
       core: Periods::new(Signal::new(value), true),
     }
     .on_change(on_change)
@@ -879,9 +884,23 @@ impl<V: FieldValue<YearMonth>> MonthPicker<V> {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the picker in `theme`, with the year it shows kept where it has a memory. Converting a picker into an
   /// element does this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let view = self.core.view::<MonthPicker>(theme, YearMonth::current());
     match theme.renderer::<MonthPicker>() {
       Some(renderer) => renderer(view),
@@ -891,6 +910,11 @@ impl<V: FieldValue<YearMonth>> MonthPicker<V> {
 
   /// The picker mounted where it is declared: it keeps the year it shows between renders.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.core.key.clone();
     // Keyed, it keeps its host where what is before it comes and goes.
     let props = PeriodProps { picker: self };

@@ -230,6 +230,7 @@ pub struct DropZone {
   key: Option<Arc<str>>,
   /// What the mounted zone keeps: the drag over it, and the dialog it opens.
   host: Option<Hosted>,
+  focusable: bool,
 }
 
 /// What a mounted taker of files gives its still form: the drag over it, and what opens its dialog.
@@ -262,6 +263,7 @@ impl DropZone {
   /// A zone that takes any number of files of any kind and size.
   pub fn new() -> Self {
     Self {
+      focusable: true,
       takes: Takes {
         multiple: true,
         ..Takes::default()
@@ -446,6 +448,11 @@ impl DropZone {
   /// The zone mounted where it is declared: it shows whether files dragged over it are taken, and a press opens
   /// the system's dialog.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     mount_files(self, ctx)
   }
 
@@ -455,9 +462,23 @@ impl DropZone {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the zone in `theme`. Converting a zone into an element does this in the theme of what is being
   /// rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let over = self.host.as_ref().and_then(|host| host.over.get());
     let icon = shown_icon(self.icon, icons::UPLOAD);
     let case = Case {

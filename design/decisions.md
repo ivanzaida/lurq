@@ -11,6 +11,27 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-03
 
+### A component of the design system is put in the tree, not mounted: `mount(ctx)` goes
+
+- **Question.** 83 components of `lurq::ui` have a `mount(ctx)` beside their conversion into an element. Ten
+  of them declare their component as they are converted (`Element::component`: `Carousel`, `Lightbox`,
+  `CodeBlock`), so `mount` does what `into()` does; 63 are built with no state by `into()` and keep their state
+  only where they are mounted (a calendar its month, a picker whether it is open, a table its rows). Two ways
+  into the tree for one component is what every change has to be made twice for, `focusable` the latest. Ivan,
+  2026-12-04: "let us take the mounts off the components: we have `Element::component`, or the like". Claude
+  asked what becomes of the method, what `into()` gives, and when.
+- **Decision (Ivan, 2026-12-04).**
+  - *`mount(ctx)` stays for one release, deprecated*, a thin alias of what `into()` does, and is removed in the
+    release after. Not the others asked: removed at once, or left as it is with no mark.
+  - *`into()` is always the mounted component*; `build(&theme)` stays the build with no state, for a theme's
+    renderer and for tests. Not the other asked: `build` taken off the public API too.
+  - *After `focusable`*: that work is finished as it is, and this one is a branch over it. Not the others
+    asked: this one first, or both in one branch.
+- **For an app that moves to it.** `.child(Calendar::new(..))` keeps its state where it kept none; an app that
+  wants the build with no state calls `build(&theme)`. `x.mount(ctx)` becomes `x`, and warns until then. In the
+  repository about 1,390 calls are rewritten (the gallery 688, the tests 467, the guide 116, `ui` itself 103).
+- **State.** Decided; not started. It follows `feat/focusable`.
+
 ### Every control of the design system can be told to take no focus: `focusable(false)`
 
 - **Question.** The engine's elements have `.focusable(false)`: the element never takes the focus, by a press,

@@ -352,6 +352,11 @@ impl PathField {
   /// The path field mounted where it is declared: where it [picks](Self::picks), its button opens the system's
   /// dialog, which it keeps from render to render, and what is chosen is set on the signal.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.input.key.clone();
     let props = PathFieldProps { field: Arc::new(self) };
     match key {

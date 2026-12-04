@@ -356,6 +356,11 @@ impl Editable {
   /// whether it is being edited and what is typed, puts the focus in its field as an edit starts, and back on
   /// its reading form as one ends by a key or a button.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.key.clone();
     // Keyed, it keeps its host where what is before it comes and goes.
     let props = EditableProps { editable: self };

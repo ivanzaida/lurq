@@ -180,8 +180,11 @@ impl Element {
   {
     // Props may hold elements, which are sent and not shared: behind a lock, what mounts them is both.
     let props = parking_lot::Mutex::new(props);
+    // It is mounted later, by the render it is found in: in the scope it is declared in now.
+    let unfocusable = crate::node::focus_scope::unfocusable();
     let mount: crate::node::outer_decoration::DeclaredMount =
       std::sync::Arc::new(move |ctx: &mut crate::app::ctx::Ctx, key: Option<&str>| {
+        let _focus = crate::node::focus_scope::remembered(unfocusable);
         let props = props.lock().clone();
         match key {
           Some(key) => ctx.mount_keyed::<C>(key, props),

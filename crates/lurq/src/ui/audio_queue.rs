@@ -224,6 +224,7 @@ pub struct AudioQueue {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl AudioQueue {
@@ -242,6 +243,7 @@ impl AudioQueue {
     on_change: impl Fn(usize) + Send + Sync + 'static,
   ) -> Self {
     Self {
+      focusable: true,
       current,
       on_change: vec![Arc::new(on_change)],
       items: items.into_iter().collect(),
@@ -348,14 +350,33 @@ impl AudioQueue {
 
   /// Puts the queue in the tree of `ctx`'s component: its rows' "more" buttons with their tooltips.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let theme = current_theme();
     Self::render_view(self.view(&theme, Some(ctx)))
+  }
+
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
   }
 
   /// Builds a still picture of the queue in `theme`, for a test or a screenshot: its buttons with no tooltips. An
   /// app gives the queue to its tree (`.child(AudioQueue::new(..))`), where it is a component that mounts those
   /// tooltips, or mounts it ([`AudioQueue::mount`]).
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     Self::render_view(self.view(theme, None))
   }
 

@@ -450,11 +450,13 @@ pub struct AudioPlayer {
   /// Whether its source has not opened yet, and whether it played to its end: what tooling is told.
   said_opening: bool,
   said_ended: bool,
+  focusable: bool,
 }
 
 impl AudioPlayer {
   fn blank(position: f64, duration: f64) -> Self {
     Self {
+      focusable: true,
       variant: AudioPlayerVariant::Full.into(),
       position: Held::new(position),
       on_change_end: Vec::new(),
@@ -971,6 +973,11 @@ impl AudioPlayer {
   /// Puts the player in the tree of `ctx`'s component, in the theme of what is being rendered: its icon buttons
   /// with their tooltips, the speed menu, the mini player's form from its own width and the time over its line.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.key.clone();
     // Keyed, it keeps its host where what is before it comes and goes.
     let props = AudioPlayerProps { player: self };
@@ -980,10 +987,24 @@ impl AudioPlayer {
     }
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds a still picture of the player in `theme`, for a test or a screenshot: no tooltips, no speed menu, a
   /// mini player as wide as it is given. An app gives the player to its tree, or mounts it
   /// ([`AudioPlayer::mount`]).
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     Self::render_view(self.view(theme, None, &Kept::default()))
   }
 
@@ -2222,6 +2243,8 @@ impl Component for AudioPlayerHost {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let player = ctx.props::<AudioPlayerProps>().player.clone();
+    // Put in a tree, it is declared where no scope is: the scope it was told is entered here.
+    let _focus = crate::node::focus_scope::enter(player.focusable);
     #[cfg(feature = "media")]
     let player = playing(player, &self.played, ctx);
     let mini = AudioPlayerVariant::of(player.variant) == AudioPlayerVariant::Mini;

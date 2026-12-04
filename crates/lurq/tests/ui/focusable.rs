@@ -30,14 +30,14 @@ fn focused(stage: &Stage) -> Option<String> {
 fn page(control: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static) -> Stage {
   let mut stage = Stage::new(move |ctx: &mut Ctx| {
     Column::new()
-      .size(400.0, 300.0)
+      .size(600.0, 900.0)
       .spacing(8.0)
       .child(Button::new("Before").id("before"))
       .child(Row::new().id("box").child(control(ctx)))
       .child(Button::new("After").id("after"))
       .into()
   });
-  stage.tree.resize(400, 300);
+  stage.tree.resize(600, 900);
   stage.pass();
   stage
 }
@@ -63,6 +63,7 @@ fn takes_no_focus(stage: &mut Stage) {
         x + width * (column as f32 + 0.5) / 7.0,
         y + height * (row as f32 + 0.5) / 3.0,
       );
+      assert!(at.0 < 600.0 && at.1 < 900.0, "the control is in the window");
       press(stage, at.0, at.1);
       assert_eq!(
         focused(stage).as_deref(),
@@ -296,4 +297,231 @@ fn the_fields_of_parts_and_the_selects() {
       .focusable(focusable)
       .into()
   });
+}
+
+fn day(month: u8, day: u8) -> Date {
+  Date::new(2026, month, day).unwrap()
+}
+
+/// With what the app put in the box's component, a button `inner`: Tab from `before` stops at it, whatever the
+/// component was told of its own focus.
+#[track_caller]
+fn keeps_the_apps(control: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static) {
+  let mut stage = page(control);
+  stage.click("before");
+  for _ in 0..6 {
+    stage.key("Tab");
+    if focused(&stage).as_deref() == Some("inner") {
+      break;
+    }
+  }
+  assert_eq!(
+    focused(&stage).as_deref(),
+    Some("inner"),
+    "what the app put in it takes the focus"
+  );
+  stage.click("before");
+  stage.click("inner");
+  assert_eq!(focused(&stage).as_deref(), Some("inner"), "and a press of it");
+}
+
+fn inner() -> Button {
+  Button::new("Inner").id("inner")
+}
+
+#[test]
+fn the_pickers() {
+  both_ways(|_, focusable| {
+    Calendar::new(Signal::new(Some(day(11, 9))))
+      .today(day(11, 9))
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|ctx, focusable| {
+    Calendar::new(Signal::new(Some(day(11, 9))))
+      .today(day(11, 9))
+      .focusable(focusable)
+      .mount(ctx)
+  });
+  both_ways(|_, focusable| {
+    DatePicker::new(Signal::new(Some(day(11, 9))))
+      .today(day(11, 9))
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|ctx, focusable| {
+    DatePicker::new(Signal::new(Some(day(11, 9))))
+      .today(day(11, 9))
+      .focusable(focusable)
+      .mount(ctx)
+  });
+  both_ways(|_, focusable| {
+    DateRangePicker::new(Signal::new(None))
+      .today(day(11, 9))
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|ctx, focusable| {
+    DateRangePicker::new(Signal::new(None))
+      .today(day(11, 9))
+      .focusable(focusable)
+      .mount(ctx)
+  });
+  let hour = Time::new(14, 2, 0).unwrap();
+  both_ways(move |_, focusable| TimePicker::new(Signal::new(hour)).focusable(focusable).into());
+  both_ways(move |ctx, focusable| TimePicker::new(Signal::new(hour)).focusable(focusable).mount(ctx));
+  let month = lurq::core::YearMonth::new(2026, 12).unwrap();
+  both_ways(move |_, focusable| MonthPicker::new(Signal::new(month)).focusable(focusable).into());
+  both_ways(move |ctx, focusable| MonthPicker::new(Signal::new(month)).focusable(focusable).mount(ctx));
+  both_ways(|_, focusable| YearPicker::new(Signal::new(2026)).focusable(focusable).into());
+  both_ways(|ctx, focusable| YearPicker::new(Signal::new(2026)).focusable(focusable).mount(ctx));
+  let blue = lurq::node::color::Color::from_hex("#2563eb");
+  both_ways(move |_, focusable| ColorPicker::new(Signal::new(blue)).focusable(focusable).into());
+  both_ways(move |_, focusable| {
+    SwatchPicker::new(
+      Signal::new(blue),
+      [
+        Swatch::new(blue),
+        Swatch::new(lurq::node::color::Color::from_hex("#16a34a")),
+      ],
+    )
+    .focusable(focusable)
+    .into()
+  });
+  let tree = || [TreeItem::new("src", "src").item(TreeItem::new("main", "main.rs"))];
+  both_ways(move |_, focusable| Cascader::new(Signal::new("main"), tree()).focusable(focusable).into());
+  both_ways(move |ctx, focusable| {
+    Cascader::new(Signal::new("main"), tree())
+      .focusable(focusable)
+      .mount(ctx)
+  });
+  both_ways(move |_, focusable| TreeSelect::new(Signal::new("main"), tree()).focusable(focusable).into());
+  both_ways(move |ctx, focusable| {
+    TreeSelect::new(Signal::new("main"), tree())
+      .focusable(focusable)
+      .mount(ctx)
+  });
+}
+
+#[test]
+fn the_files_the_media_and_the_rest() {
+  both_ways(|_, focusable| FileUpload::new(Signal::new(Vec::new())).focusable(focusable).into());
+  both_ways(|ctx, focusable| FileUpload::new(Signal::new(Vec::new())).focusable(focusable).mount(ctx));
+  both_ways(|_, focusable| DropZone::new().focusable(focusable).into());
+  both_ways(|ctx, focusable| DropZone::new().focusable(focusable).mount(ctx));
+  both_ways(|_, focusable| {
+    SignaturePad::new(Signal::new(Signature::default()))
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|ctx, focusable| {
+    SignaturePad::new(Signal::new(Signature::default()))
+      .focusable(focusable)
+      .mount(ctx)
+  });
+  both_ways(|_, focusable| SeekBar::new(Signal::new(100.0), 250.0).focusable(focusable).into());
+  both_ways(|ctx, focusable| SeekBar::new(Signal::new(100.0), 250.0).focusable(focusable).mount(ctx));
+  both_ways(|_, focusable| MediaVolume::new(Signal::new(0.5)).focusable(focusable).into());
+  both_ways(|ctx, focusable| MediaVolume::new(Signal::new(0.5)).focusable(focusable).mount(ctx));
+  both_ways(|_, focusable| {
+    CodeBlock::new("fn main() {}")
+      .language("rust")
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|ctx, focusable| {
+    CodeBlock::new("fn main() {}")
+      .language("rust")
+      .focusable(focusable)
+      .mount(ctx)
+  });
+  both_ways(|_, focusable| {
+    Collapsible::new("Done", lurq::components::Text::new("Three tasks"))
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|_, focusable| {
+    ExpandableTile::new("Team", lurq::components::Text::new("Plans"))
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|_, focusable| {
+    StatCard::new("Frames per second", "144")
+      .on_click(|_| {})
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|ctx, focusable| {
+    Toggletip::new("What is it?")
+      .text("It is.")
+      .focusable(focusable)
+      .mount(ctx)
+  });
+  both_ways(|_, focusable| {
+    Splitter::new()
+      .pane(SplitterPane::new(lurq::components::Text::new("a")).length(120.0))
+      .pane(SplitterPane::new(lurq::components::Text::new("b")))
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|ctx, focusable| {
+    Splitter::new()
+      .pane(SplitterPane::new(lurq::components::Text::new("a")).length(120.0))
+      .pane(SplitterPane::new(lurq::components::Text::new("b")))
+      .focusable(focusable)
+      .mount(ctx)
+  });
+  both_ways(|_, focusable| {
+    // A scroll area with a label is a region Tab stops at.
+    ScrollArea::new()
+      .height(60.0)
+      .label("Log")
+      .child(lurq::components::Rect::new(100.0, 400.0))
+      .focusable(focusable)
+      .into()
+  });
+}
+
+#[test]
+fn what_the_app_put_in_a_container_keeps_its_focus() {
+  keeps_the_apps(|_| Collapsible::new("Done", inner()).open(true).focusable(false).into());
+  keeps_the_apps(|_| ExpandableTile::new("Team", inner()).open(true).focusable(false).into());
+  keeps_the_apps(|_| Reveal::new(true, inner()).focusable(false).into());
+  keeps_the_apps(|_| {
+    Splitter::new()
+      .pane(SplitterPane::new(inner()).length(120.0))
+      .pane(SplitterPane::new(lurq::components::Text::new("b")))
+      .focusable(false)
+      .into()
+  });
+  keeps_the_apps(|_| ScrollArea::new().height(60.0).child(inner()).focusable(false).into());
+}
+
+#[test]
+fn the_players() {
+  both_ways(|_, focusable| {
+    MediaTime::new(84.0, Some(250.0))
+      .on_click(|_| {})
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|_, focusable| AudioPlayer::new(Signal::new(0.0), 250.0).focusable(focusable).into());
+  both_ways(|ctx, focusable| {
+    AudioPlayer::new(Signal::new(0.0), 250.0)
+      .focusable(focusable)
+      .mount(ctx)
+  });
+  let tracks = || [AudioQueueItem::new("Night Drive"), AudioQueueItem::new("Paper Boats")];
+  both_ways(move |_, focusable| {
+    AudioQueue::new(Signal::new(Some(0)), tracks())
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(move |ctx, focusable| {
+    AudioQueue::new(Signal::new(Some(0)), tracks())
+      .focusable(focusable)
+      .mount(ctx)
+  });
+  both_ways(|_, focusable| VideoPlayer::new().width(320.0).focusable(focusable).into());
+  both_ways(|ctx, focusable| VideoPlayer::new().width(320.0).focusable(focusable).mount(ctx));
 }

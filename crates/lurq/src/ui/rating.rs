@@ -396,6 +396,11 @@ impl<V: RatingValue> Rating<V> {
   /// Mounts the rating, which keeps where the pointer is: the stars up to the one under it are lit as a press
   /// would set them.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     ctx.mount::<RatingHost>(RatingProps { core: self.core() })
   }
 

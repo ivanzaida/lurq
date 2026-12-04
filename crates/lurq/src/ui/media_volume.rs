@@ -135,12 +135,14 @@ pub struct MediaVolume {
   key: Option<Arc<str>>,
   /// What a mounted control keeps of the pointer and the focus.
   kept: Option<Kept>,
+  focusable: bool,
 }
 
 impl MediaVolume {
   /// A volume control bound to `volume`, from 0 to 1. What a person does sets the signal.
   pub fn new(volume: Signal<f32>) -> Self {
     Self {
+      focusable: true,
       volume: Some(volume),
       controlled: None,
       muted: false,
@@ -301,6 +303,11 @@ impl MediaVolume {
   /// [`build`](Self::build) does, and it keeps whether the pointer is over it, whether the focus is in it and
   /// whether its slider is being dragged, so that a collapsed control shows its slider while any of them is so.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.key.clone();
     // Keyed, it keeps its host where what is before it comes and goes.
     let props = MediaVolumeProps { control: self };
@@ -317,9 +324,23 @@ impl MediaVolume {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds a still picture of the volume control in `theme`, for a test or a screenshot: collapsed, it is the
   /// button alone. An app gives the control to its tree, or mounts it ([`MediaVolume::mount`]).
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     self.build_with(theme, &mut |button| button)
   }
 
@@ -744,6 +765,8 @@ impl Component for MediaVolumeHost {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let MediaVolumeProps { mut control } = ctx.props::<MediaVolumeProps>().clone();
+    // Put in a tree, it is declared where no scope is: the scope it was told is entered here.
+    let _focus = crate::node::focus_scope::enter(control.focusable);
     control.kept = Some(self.kept.clone());
     control.build(&current_theme())
   }

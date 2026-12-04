@@ -1219,6 +1219,11 @@ impl<V: FieldValue<Date>> DateField<V> {
 
   /// The field mounted where it is declared: it keeps what is half typed in its segments between renders.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.core.key.clone();
     // Keyed, it keeps its host where what is before it comes and goes.
     let props = FieldProps { field: self };

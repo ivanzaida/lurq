@@ -271,6 +271,11 @@ impl InfoLabel {
   /// Puts the label where it goes, with its tooltip on it: over the window while the pointer rests on the label
   /// or the keyboard's focus is on its mark. A label with nothing to explain is the label alone.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let label =
       crate::node::focus_scope::focusable_scope(self.focusable, || Self::render_view(self.view(&current_theme())));
     match &self.info {

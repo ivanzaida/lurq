@@ -435,6 +435,11 @@ impl PasswordInput {
   /// [`bind_reveal`](Self::bind_reveal), no [`on_reveal`](Self::on_reveal)), it keeps whether the password is
   /// shown, from render to render, and its button turns it.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.input.key.clone();
     let props = PasswordProps { input: Arc::new(self) };
     match key {

@@ -40,12 +40,14 @@ use crate::{
 #[derive(Clone)]
 pub struct YearPicker<V: FieldValue<i32> = i32> {
   pub(crate) core: Periods<i32, V>,
+  focusable: bool,
 }
 
 impl YearPicker<i32> {
   /// A picker bound to `value`, which a choice sets.
   pub fn new(value: Signal<i32>) -> Self {
     Self {
+      focusable: true,
       core: Periods::new(value, false),
     }
   }
@@ -53,6 +55,7 @@ impl YearPicker<i32> {
   /// A picker that shows `value` and tells `on_change` of a choice, which it does not set.
   pub fn controlled(value: i32, on_change: impl Fn(i32) + Send + Sync + 'static) -> Self {
     Self {
+      focusable: true,
       core: Periods::new(Signal::new(value), true),
     }
     .on_change(on_change)
@@ -63,6 +66,7 @@ impl YearPicker<Option<i32>> {
   /// A picker bound to `value`, which holds no year until one is chosen.
   pub fn optional(value: Signal<Option<i32>>) -> Self {
     Self {
+      focusable: true,
       core: Periods::new(value, false),
     }
   }
@@ -70,6 +74,7 @@ impl YearPicker<Option<i32>> {
   /// A picker that shows `value`, which may be none, and tells `on_change` of a choice, which it does not set.
   pub fn controlled_optional(value: Option<i32>, on_change: impl Fn(Option<i32>) + Send + Sync + 'static) -> Self {
     Self {
+      focusable: true,
       core: Periods::new(Signal::new(value), true),
     }
     .on_change(on_change)
@@ -85,9 +90,23 @@ impl<V: FieldValue<i32>> YearPicker<V> {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the picker in `theme`, with the years it shows kept where it has a memory. Converting a picker into an
   /// element does this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let view = self.core.view::<YearPicker>(theme, Date::today().year());
     match theme.renderer::<YearPicker>() {
       Some(renderer) => renderer(view),
@@ -97,6 +116,11 @@ impl<V: FieldValue<i32>> YearPicker<V> {
 
   /// The picker mounted where it is declared: it keeps the years it shows between renders.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.core.key.clone();
     // Keyed, it keeps its host where what is before it comes and goes.
     let props = PeriodProps { picker: self };

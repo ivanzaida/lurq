@@ -1406,6 +1406,11 @@ impl RichTextEditor {
   /// Puts the editor in the tree of `ctx`'s component, in the theme of what is being rendered: it keeps the
   /// text being edited, what its bar shows of the selection, and the panel of a link.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.key.clone();
     // Keyed, it keeps its host where what is before it comes and goes.
     let props = RichTextEditorProps { editor: self };

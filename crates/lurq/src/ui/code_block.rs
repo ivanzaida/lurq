@@ -244,6 +244,7 @@ pub struct CodeBlock {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 /// What of a block is drawn. A rich text editor draws a block of code that is its own text
@@ -288,6 +289,7 @@ impl CodeBlock {
   /// A block that shows `code`; a newline at its end is not a line of its own.
   pub fn new(code: &str) -> Self {
     Self {
+      focusable: true,
       code: Arc::from(code.strip_suffix('\n').unwrap_or(code)),
       language: None,
       tokenizer: None,
@@ -645,13 +647,32 @@ impl CodeBlock {
   /// Mounted where it is declared: the copy button shows a check, named [`copied_text`](Self::copied_text), for
   /// [`CODE_BLOCK_COPIED_FOR`] after it copied, and a long block follows its scrolling with the lines in view.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     ctx.mount::<CodeBlockHost>(CodeBlockProps(Arc::new(self)))
+  }
+
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
   }
 
   /// Builds the still form in `theme`: it copies, and does not show that it did; a long block of a greatest height
   /// shows its first lines alone and does not follow its scrolling. Converting it into an element does this in the
   /// theme of what is being rendered, and mounts a long block of a greatest height as [`mount`](Self::mount) does.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     self.build_with(theme, None)
   }
 
@@ -873,15 +894,18 @@ impl CodeBlock {
 
 impl From<CodeBlock> for Element {
   fn from(block: CodeBlock) -> Self {
-    if block.windowed(true) || block.fold_at().is_some() {
-      let key = block.key.clone();
-      let props = CodeBlockProps(Arc::new(block));
-      return match key {
-        Some(key) => Element::component_keyed::<CodeBlockHost>(key, props),
-        None => Element::component::<CodeBlockHost>(props),
-      };
-    }
-    block.build(&current_theme())
+    let focusable = block.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || {
+      if block.windowed(true) || block.fold_at().is_some() {
+        let key = block.key.clone();
+        let props = CodeBlockProps(Arc::new(block));
+        return match key {
+          Some(key) => Element::component_keyed::<CodeBlockHost>(key, props),
+          None => Element::component::<CodeBlockHost>(props),
+        };
+      }
+      block.build(&current_theme())
+    })
   }
 }
 

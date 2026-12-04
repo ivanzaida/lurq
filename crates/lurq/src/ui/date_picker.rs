@@ -1045,6 +1045,7 @@ impl<V: Picked> PickerView<V> {
 #[derive(Clone)]
 pub struct DatePicker {
   pub(crate) core: Picker<Date>,
+  focusable: bool,
 }
 
 /// The builder methods a date picker and a date range picker share.
@@ -1338,6 +1339,7 @@ impl DatePicker {
   /// A picker bound to `value`: it shows the signal's date, and what is typed or chosen is set on it.
   pub fn new(value: Signal<Option<Date>>) -> Self {
     Self {
+      focusable: true,
       core: Picker::new(value),
     }
   }
@@ -1359,15 +1361,34 @@ impl DatePicker {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the picker in `theme`, with nothing kept but what the app gives it. Converting a picker into an element
   /// does this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     self.core.build(theme)
   }
 
   /// The picker mounted where it is declared: it keeps whether its calendar is open, the field it opens under and the
   /// month the calendar shows, and writes dates as the app says (`App::set_date_locale`).
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     mount_picker(ctx, self.core)
   }
 }

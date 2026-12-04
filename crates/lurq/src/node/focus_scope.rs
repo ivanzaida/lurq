@@ -4,14 +4,17 @@
 //! A component builds its nodes inside [`focusable_scope`]. Where it was told `focusable(false)`, every node made
 //! in the scope starts as `focusable(false)` is on it: none of them takes the focus, by a press, by Tab or by a
 //! request, and a press anywhere on the component leaves the focus where it was. A panel the component opens (a
-//! select's list, a date picker's calendar) is built in the scope too.
+//! select's list, a date picker's calendar) is built in the scope too. A node of it that is told it takes the focus
+//! (`focusable(true)`) takes none all the same.
 //!
 //! What the app handed the component as an element was built before the scope, and is as the app made it. What the
 //! app builds when the component calls it (a cell of a table, the row of a list) is called inside [`app_scope`],
 //! which is outside every scope.
 //!
-//! The scope is of the thread that builds, and of the build alone: what a component builds later (the rows of a
-//! virtual list, a component it mounts) enters the scope again where it is built.
+//! The scope is of the thread that builds, and of the build alone. A component mounted in a scope (`Ctx::mount`,
+//! `Element::component`) remembers it, and renders in it whenever it renders, by itself too: a control's mounted
+//! host takes no focus as the control it is the host of was told. What else a component builds later (the rows
+//! of a virtual list, from a closure it kept) enters the scope again where it is built.
 
 use std::cell::Cell;
 
@@ -52,6 +55,20 @@ pub(crate) fn enter(focusable: bool) -> impl Drop {
   Restore(before)
 }
 
+/// Whether what is built now is in a scope that takes no focus: what a component mounted now remembers.
+pub(crate) fn unfocusable() -> bool {
+  UNFOCUSABLE.get()
+}
+
+/// Puts the build in the scope a mounted component remembered, or outside every scope, until what it gives is
+/// dropped: its render is in the scope it was mounted in, whatever is being built around it now.
+#[must_use = "the scope ends where this is dropped"]
+pub(crate) fn remembered(unfocusable: bool) -> impl Drop {
+  let before = UNFOCUSABLE.get();
+  UNFOCUSABLE.set(unfocusable);
+  Restore(before)
+}
+
 /// Runs `build`, what the app builds, outside every scope: its nodes are as the app makes them.
 pub(crate) fn app_scope<T>(build: impl FnOnce() -> T) -> T {
   let _restore = Restore(UNFOCUSABLE.get());
@@ -84,5 +101,15 @@ mod tests {
       assert_eq!(default_focusable(), Some(false));
     }
     assert_eq!(default_focusable(), None);
+    {
+      let _scope = enter(false);
+      let _own = remembered(false);
+      assert!(!unfocusable());
+    }
+    {
+      let _own = remembered(true);
+      assert!(unfocusable());
+    }
+    assert!(!unfocusable());
   }
 }

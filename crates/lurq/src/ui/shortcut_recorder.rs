@@ -429,6 +429,11 @@ impl<V: ShortcutValue> ShortcutRecorder<V> {
 
   /// Mounts it, which keeps whether it records, the modifiers held, and a combination it refused.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     ctx.mount::<RecorderHost>(RecorderProps { core: self.core() })
   }
 

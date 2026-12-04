@@ -273,6 +273,11 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> SegmentedControl<T> {
   /// Puts the control in the tree of `ctx`'s component, in the theme of what is being rendered: it keeps where its
   /// segments were laid out, and its thumb slides from the chosen one to the one chosen next.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.key.clone();
     // Keyed, it keeps its host where what is before it comes and goes.
     let props = SegmentedProps { control: self };
