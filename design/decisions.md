@@ -9,6 +9,30 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-04
+
+### A component measures text, and a setting's text takes its least width from the recipe (issue #322)
+
+- **Question.** A component could not learn how wide a string is at a text style (`measure_text` was the glyph
+  engine's own), so a row that puts a value beside its words or under them could only count characters. And a
+  setting's text (`ListItemView::setting_text`) was given a least width of 80 after the recipe, so no recipe could
+  keep the text on one line before what is at the row's end goes under it. The issue asked for either of the two.
+  Claude asked which.
+- **Decision (Ivan, 2026-12-04).** Both: `App::measure_text(text, &TextStyle) -> Size`, from the shaping the
+  layout uses; and the least width of a setting's text is the recipe's, 80 by default, where a recipe can say "the
+  text's width on one line" in its place. Not the others asked: only the one or only the other.
+- **State.** In work on `fix/issues-290-321-323`.
+
+### A link's tooltip is shown in an editor that takes changes too (what was left of issue #290)
+
+- **Question.** Of #290 the room before *New tab*, More's tooltip and a link's cursor were built in #292, and a
+  link's look by its target in #295, in both editors. What was left: a link's tooltip
+  (`MarkdownLinkPresentation::tooltip`) is the link's node's, and an editor that takes changes has no such node.
+  Claude asked whether to build it, to close the issue without it, or to file it apart.
+- **Decision (Ivan, 2026-12-04).** Build it now: the pointer over a link of an editor that takes changes shows the
+  presentation's tooltip after the usual wait. The cursor stays the text's, and a press places the caret as before.
+- **State.** In work on `fix/issues-290-321-323`.
+
 ## 2026-12-03
 
 ### A component of the design system is put in the tree, not mounted: `mount(ctx)` goes
