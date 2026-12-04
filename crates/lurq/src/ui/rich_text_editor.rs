@@ -905,12 +905,16 @@ impl RichTextEditor {
   /// editor that takes changes too, and [`text`](MarkdownLinkPresentation::text) draws the words as the text
   /// around them, with nothing to press. In an editor that takes no change, where a link is followed by a plain
   /// press, the rest of it holds as well: the hovered and focused looks (the words' color and a fill behind
-  /// them), the focus ring, the [`tooltip`](MarkdownLinkPresentation::tooltip) (of a mounted editor), the
-  /// [`cursor`](MarkdownLinkPresentation::cursor), and
+  /// them), the focus ring, the [`cursor`](MarkdownLinkPresentation::cursor), and
   /// [`pointer_only`](MarkdownLinkPresentation::pointer_only), which takes the link out of the stops of Tab. What
   /// a presentation leaves unsaid of those is the theme's Markdown's (`link_hovered`, `link_focused`,
   /// `link_focus_ring`, `link_radius`). Trailing runs are not drawn: an editor's text is its value. An
   /// underline is in the words' color in every state.
+  ///
+  /// The [`tooltip`](MarkdownLinkPresentation::tooltip) is shown by a mounted editor that is not disabled,
+  /// whether it takes changes or not, once the pointer has rested on the link for the theme's delay. In an editor
+  /// that takes changes the link is otherwise a word like the others: the cursor over it is the text's, and a
+  /// press places the caret.
   ///
   /// ```
   /// use lurq::{
@@ -2460,7 +2464,8 @@ impl RichTextEditorView {
 
   /// How the box shows and follows its links: each in the look the app gives its target, and, where the editor
   /// takes no change, followed by a plain press as a document's are. The tooltips of the links are kept for
-  /// [`link_tooltips`](Self::link_tooltips), which shows them.
+  /// [`link_tooltips`](Self::link_tooltips), which shows them: in an editor that takes changes too, where a link
+  /// with a tooltip is under the pointer as a link, and under a press as any other word.
   fn links(&self) -> InputLinks {
     let theme = self.theme();
     self.kept.link_tooltips.lock().clear();
@@ -2476,10 +2481,12 @@ impl RichTextEditorView {
       on_activate: None,
       on_follow: None,
       theme: Arc::new(markdown),
+      // A disabled editor shows no tooltip: nothing of it answers the pointer.
       tooltips: self
         .kept
         .link_hover
         .clone()
+        .filter(|_| !self.disabled)
         .map(|hover| (hover, self.kept.link_tooltips.clone())),
     }
   }

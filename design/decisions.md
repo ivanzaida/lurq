@@ -21,7 +21,12 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 - **Decision (Ivan, 2026-12-04).** Both: `App::measure_text(text, &TextStyle) -> Size`, from the shaping the
   layout uses; and the least width of a setting's text is the recipe's, 80 by default, where a recipe can say "the
   text's width on one line" in its place. Not the others asked: only the one or only the other.
-- **State.** In work on `fix/issues-290-321-323`.
+- **How it is said.** The least is the `min_width` of `ListItemPart::Content` in the `Setting` state: 80 in lurq's
+  recipe and where a recipe says none, and `Length::Auto` for the text's width on one line. The text is then its
+  own size when the row's lines are broken, which #323 gave a growing child with no basis; alone on its line and
+  longer than the row, it is broken in the row's width. `App::measure_text` is given a text's own style (a role
+  of the theme, or a part's type resolved) and measures at the weights the theme's bold text draws.
+- **State.** Built on `fix/issues-290-321-323`.
 
 ### A link's tooltip is shown in an editor that takes changes too (what was left of issue #290)
 
@@ -31,7 +36,11 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   Claude asked whether to build it, to close the issue without it, or to file it apart.
 - **Decision (Ivan, 2026-12-04).** Build it now: the pointer over a link of an editor that takes changes shows the
   presentation's tooltip after the usual wait. The cursor stays the text's, and a press places the caret as before.
-- **State.** In work on `fix/issues-290-321-323`.
+- **How it is built.** A link with a tooltip is a node of such an input too, for the pointer alone
+  (`InlineLink::pressed` is false): the input places it on the link's words as they are now, it has no look under
+  the pointer and is no stop of Tab, and a press on it is the input's. A disabled editor shows no tooltip. A link
+  without a tooltip has no node there, as before.
+- **State.** Built on `fix/issues-290-321-323`.
 
 ## 2026-12-03
 

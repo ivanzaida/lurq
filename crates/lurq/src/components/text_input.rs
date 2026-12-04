@@ -717,84 +717,93 @@ impl TextInput {
           *count - 1
         };
         // Words that draw nothing are nothing to press.
-        let pressed = links.follow && !presentation.as_text && !words.trim().is_empty();
-        let child = pressed.then(|| {
+        let drawn = !presentation.as_text && !words.trim().is_empty();
+        let pressed = links.follow && drawn;
+        // In an input that takes changes a link that has a tooltip is a node too, for the pointer alone: it shows
+        // the tooltip, and a press on it is the input's, which places its caret there.
+        let hinted = !links.follow && drawn && presentation.tooltip.is_some() && links.tooltips.is_some();
+        let child = (pressed || hinted).then(|| {
           let at = node.children().len();
           let inline = InlineLink {
             label: range.clone(),
             trailing,
             target: reach,
-            look: look.clone(),
+            // The looks under the pointer and with the focus are of a link that is followed.
+            look: if pressed { look.clone() } else { Default::default() },
+            pressed,
           };
-          let mut child = Node::inline_link(inline, words)
-            .cursor(presentation.cursor.unwrap_or(CursorIcon::Pointer))
-            .key(format!("link:{target}:{occurrence}"));
-          child = if presentation.pointer_only {
-            child.focusable(false)
-          } else {
-            child.tab_index(0)
-          };
-          if let Some((_, open)) = summary {
-            NodeUpdate::describe(&mut child, "a11y_role".into(), "button".into());
-            NodeUpdate::describe(
-              &mut child,
-              "a11y_expanded".into(),
-              if open { "true" } else { "false" }.into(),
-            );
-          }
-          let activate = EventHandler::new({
-            let (state, aside, link, range) = (state.clone(), links.on_open_aside.clone(), link.clone(), range.clone());
-            let (told, follow) = (links.on_activate.clone(), links.on_follow.clone());
-            move |event: &MouseEvent| {
-              // A summary turns its block, and is no link to follow.
-              if let Some((ordinal, _)) = summary {
-                if event.button == MouseButton::Left {
-                  state.turn_summary(ordinal);
-                  event.stop_propagation();
-                }
-                return;
-              }
-              if let Some(told) = &told {
-                told(&link, event);
-              }
-              // Asked for beside what is open: a middle press, or a press or Enter with the platform's key or Shift.
-              let beside = event.button == MouseButton::Middle || crate::ui::shared::command_held(event) || event.shift;
-              if let Some(aside) = aside.as_ref().filter(|_| beside) {
-                event.prevent_default();
-                event.stop_propagation();
-                aside(&link, event);
-                return;
-              }
-              if event.button != MouseButton::Left {
-                return;
-              }
-              match &follow {
-                Some(follow) => follow(&link),
-                None => state.follow_link(&super::LinkClick {
-                  target: link.destination.clone(),
-                  range: range.clone(),
-                }),
-              }
-              // The press is the link's: what is around the input is not told of it.
-              event.stop_propagation();
+          let mut child = Node::inline_link(inline, words).key(format!("link:{target}:{occurrence}"));
+          if pressed {
+            child = child.cursor(presentation.cursor.unwrap_or(CursorIcon::Pointer));
+            child = if presentation.pointer_only {
+              child.focusable(false)
+            } else {
+              child.tab_index(0)
+            };
+            if let Some((_, open)) = summary {
+              NodeUpdate::describe(&mut child, "a11y_role".into(), "button".into());
+              NodeUpdate::describe(
+                &mut child,
+                "a11y_expanded".into(),
+                if open { "true" } else { "false" }.into(),
+              );
             }
-          });
-          child = child
-            .on_click(activate.clone())
-            .on_mouse_down(|event: MouseEvent| {
-              // A middle press on a link starts its middle click, not a drag of what the link is in.
-              if event.button == MouseButton::Middle {
-                event.prevent_default();
+            let activate = EventHandler::new({
+              let (state, aside, link, range) =
+                (state.clone(), links.on_open_aside.clone(), link.clone(), range.clone());
+              let (told, follow) = (links.on_activate.clone(), links.on_follow.clone());
+              move |event: &MouseEvent| {
+                // A summary turns its block, and is no link to follow.
+                if let Some((ordinal, _)) = summary {
+                  if event.button == MouseButton::Left {
+                    state.turn_summary(ordinal);
+                    event.stop_propagation();
+                  }
+                  return;
+                }
+                if let Some(told) = &told {
+                  told(&link, event);
+                }
+                // Asked for beside what is open: a middle press, or a press or Enter with the platform's key or Shift.
+                let beside =
+                  event.button == MouseButton::Middle || crate::ui::shared::command_held(event) || event.shift;
+                if let Some(aside) = aside.as_ref().filter(|_| beside) {
+                  event.prevent_default();
+                  event.stop_propagation();
+                  aside(&link, event);
+                  return;
+                }
+                if event.button != MouseButton::Left {
+                  return;
+                }
+                match &follow {
+                  Some(follow) => follow(&link),
+                  None => state.follow_link(&super::LinkClick {
+                    target: link.destination.clone(),
+                    range: range.clone(),
+                  }),
+                }
+                // The press is the link's: what is around the input is not told of it.
+                event.stop_propagation();
               }
-            })
-            .on_mouse_click(MouseButton::Middle, activate);
-          // Its look under the pointer and with the focus is the input's to draw again.
-          let (entered, left, focused, blurred) = (state.clone(), state.clone(), state.clone(), state.clone());
-          child = child
-            .on_mouse_enter(move || entered.link_state_changed())
-            .on_mouse_leave(move || left.link_state_changed())
-            .on_focus(move || focused.link_state_changed())
-            .on_blur(move || blurred.link_state_changed());
+            });
+            child = child
+              .on_click(activate.clone())
+              .on_mouse_down(|event: MouseEvent| {
+                // A middle press on a link starts its middle click, not a drag of what the link is in.
+                if event.button == MouseButton::Middle {
+                  event.prevent_default();
+                }
+              })
+              .on_mouse_click(MouseButton::Middle, activate);
+            // Its look under the pointer and with the focus is the input's to draw again.
+            let (entered, left, focused, blurred) = (state.clone(), state.clone(), state.clone(), state.clone());
+            child = child
+              .on_mouse_enter(move || entered.link_state_changed())
+              .on_mouse_leave(move || left.link_state_changed())
+              .on_focus(move || focused.link_state_changed())
+              .on_blur(move || blurred.link_state_changed());
+          }
           if let (Some(text), Some((hover, tooltips))) = (presentation.tooltip.clone(), &links.tooltips) {
             let key = TooltipKey::new(target.clone(), occurrence);
             let anchor = hover.anchor(&key);

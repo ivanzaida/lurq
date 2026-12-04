@@ -37,6 +37,10 @@ pub(crate) struct InlineLink {
   /// invisible marks between them.
   pub(crate) target: Range<usize>,
   pub(crate) look: Arc<InlineLinkLook>,
+  /// Whether a press on the link is the link's. Where it is not, the node only knows that the pointer is over
+  /// it, for its tooltip: a link of an input that takes changes, where a press places the caret as it does on any
+  /// other word.
+  pub(crate) pressed: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
