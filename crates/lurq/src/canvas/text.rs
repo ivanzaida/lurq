@@ -3,6 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use cosmic_text::{Attrs, Buffer, FontSystem, Metrics, Shaping, SwashContent, Wrap};
 use tiny_skia::{Pixmap, PixmapPaint};
 
+use crate::app::glyph_engine::direction::ShapeMarked;
 #[cfg(feature = "perf_profile")]
 use crate::app::profiler::canvas_text::{self as profile, Stage, Timer};
 
@@ -260,7 +261,7 @@ impl CanvasTextEngine {
     let attrs = with_letter_spacing(attrs, font.letter_spacing, font.size);
     let text = text.replace(['\n', '\r', '\t'], " ");
     buffer.set_text(&text, &attrs, Shaping::Advanced, None);
-    buffer.shape_until_scroll(&mut self.fonts, false);
+    buffer.shape_marked(&mut self.fonts);
     #[cfg(feature = "perf_profile")]
     drop(_buffer);
     #[cfg(feature = "perf_profile")]

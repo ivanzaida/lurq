@@ -169,7 +169,7 @@ fn push_run_boxes(
     .map_or(0, |index| index + 1);
   let run_start = boxes.len();
   for glyph in &run.glyphs[..end] {
-    let span = u32::try_from(glyph.metadata).unwrap_or(u32::MAX);
+    let span = u32::try_from(super::direction::span_of(glyph.metadata)).unwrap_or(u32::MAX);
     if let Some(last) = boxes[run_start..].last_mut()
       && last.span == span
     {

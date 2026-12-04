@@ -13959,12 +13959,17 @@ fn collect_form_data(node: &Node, data: &mut crate::node::FormData) {
 /// Whether a press on `hits` (innermost first) blurs the focused element:
 /// only when neither a focusable nor a `focusable(false)` node is hit.
 /// Whether what is under the pointer first is a node an input holds over its text: a child of the nearest text
-/// input under the pointer, which takes the press in the input's place.
+/// input under the pointer, which takes the press in the input's place. A link that only shows its tooltip takes
+/// none: the press is the input's.
 fn pressed_inside_input(hits: &[(&Node, crate::app::hit_test::HitRect)]) -> bool {
   let Some((first, _)) = hits.first() else {
     return false;
   };
   if matches!(first.node_kind(), NodeKind::TextInput { .. }) {
+    return false;
+  }
+  #[cfg(feature = "markdown")]
+  if matches!(first.node_kind(), NodeKind::InlineLink { link } if !link.pressed) {
     return false;
   }
   hits

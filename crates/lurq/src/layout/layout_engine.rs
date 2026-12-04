@@ -4440,8 +4440,9 @@ impl LayoutEngine {
       // Keep natural children intrinsic, but resolve percentage frames
       // against the finite content constraints, as in the non-wrap path.
       // The container's min cross-constraint must not stretch wrapped items.
-      // A growing child with a basis is its basis long when the lines are broken, and grows into what is left of
-      // its line after: an input after the tags of a box, which keeps a least room on their line.
+      // A growing child with a basis is its basis long when the lines are broken, and one without is its own size;
+      // either grows into what is left of its line after: an input after the tags of a box, which keeps a least
+      // room on their line.
       let c = match wrap_basis(child) {
         Some(basis) => main_tight(constraints, basis, vertical),
         None => Self::non_flex_child_constraints(child, constraints, vertical),
@@ -4452,35 +4453,39 @@ impl LayoutEngine {
       });
     }
 
+    // The lines are broken, grown and stretched first: the row is as long as its longest line, and each line is
+    // placed in the row as it then is.
+    struct WrapLine {
+      start: usize,
+      end: usize,
+      /// Where the line starts across the row, and how much of it the line takes.
+      cross_start: f32,
+      cross: f32,
+    }
+    let mut lines: Vec<WrapLine> = Vec::new();
     let mut cross_cursor = 0.0_f32;
     let mut max_main_used = 0.0_f32;
     let mut line_start = 0;
 
     while line_start < child_layouts.len() {
       let line_end = wrap_line_end(&child_layouts, line_start, spacing, max_main, vertical);
-      let room = if vertical {
-        max_main.min(constraints.max_height)
-      } else {
-        max_main.min(constraints.max_width)
-      };
       let used = child_layouts[line_start..line_end]
         .iter()
         .map(|layout| main_size(&layout.result, vertical))
         .sum::<f32>()
         + spacing * (line_end - line_start).saturating_sub(1) as f32;
-      let grow_total: f32 = children[line_start..line_end]
-        .iter()
-        .filter(|child| wrap_basis(child).is_some())
-        .filter_map(|child| child.state_flex().map(|params| params.grow))
-        .sum();
-      if room.is_finite() && room > used && grow_total > 0.0 {
+      // A growing child takes its share of the room its line has left, over what it was when the lines were broken:
+      // its basis, or its own size without one. A line it is alone on and longer than is all it gets, as the room
+      // of a row of one line is.
+      let grow_total: f32 = children[line_start..line_end].iter().filter_map(wrap_grow).sum();
+      if max_main.is_finite() && grow_total > 0.0 && (max_main > used || line_end - line_start == 1) {
         for index in line_start..line_end {
           let child = &children[index];
-          let (Some(basis), Some(params)) = (wrap_basis(child), child.state_flex()) else {
+          let Some(grow) = wrap_grow(child) else {
             continue;
           };
-          let grown = basis + (room - used) * params.grow / grow_total;
-          let c = main_tight(constraints, grown, vertical);
+          let grown = main_size(&child_layouts[index].result, vertical) + (max_main - used) * grow / grow_total;
+          let c = main_tight(constraints, grown.max(0.0), vertical);
           child_layouts[index].result = self.layout_child_node(glyph_engine, child_overrides, index, child, c);
         }
       }
@@ -4516,11 +4521,38 @@ impl LayoutEngine {
       let line_main_total = children_main + spacing * (line.len() as f32 - 1.0).max(0.0);
       max_main_used = max_main_used.max(line_main_total);
 
-      let container_main = if vertical {
-        max_main.min(constraints.max_height)
-      } else {
-        max_main.min(constraints.max_width)
-      };
+      lines.push(WrapLine {
+        start: line_start,
+        end: line_end,
+        cross_start: cross_cursor,
+        cross: line_cross,
+      });
+      cross_cursor += line_cross + spacing;
+      line_start = line_end;
+    }
+
+    let total_cross = (cross_cursor - spacing).max(0.0);
+    let size = if vertical {
+      constraints.constrain(Size::new(total_cross, max_main_used))
+    } else {
+      constraints.constrain(Size::new(max_main_used, total_cross))
+    };
+
+    // Each line is justified in the row's own box, as the line of a row that does not wrap is: in the room the row
+    // was given, a line shorter than the longest was put past the row's end.
+    let container_main = if vertical { size.height } else { size.width };
+    for WrapLine {
+      start,
+      end,
+      cross_start,
+      cross: line_cross,
+    } in lines
+    {
+      let line = &mut child_layouts[start..end];
+      let children_main: f32 = line
+        .iter()
+        .map(|layout| main_size(&layout.result, vertical))
+        .sum::<f32>();
       let free_space = (container_main - children_main).max(0.0);
       let n = line.len() as f32;
       let (leading, gap) = match justify {
@@ -4552,26 +4584,16 @@ impl LayoutEngine {
         } else {
           layout.result.size.height
         };
-        let cross_offset = align.cross_offset(line_cross, child_cross) + cross_cursor;
+        let cross_offset = align.cross_offset(line_cross, child_cross) + cross_start;
         let offset = if vertical {
           Offset::new(cross_offset, main_cursor)
         } else {
           Offset::new(main_cursor, cross_offset)
         };
-        layout.offset = Self::apply_relative_position(&children[line_start + j], offset, layout.result.size);
+        layout.offset = Self::apply_relative_position(&children[start + j], offset, layout.result.size);
         main_cursor += child_main + if j < (n as usize - 1) { gap } else { 0.0 };
       }
-
-      cross_cursor += line_cross + spacing;
-      line_start = line_end;
     }
-
-    let total_cross = (cross_cursor - spacing).max(0.0);
-    let size = if vertical {
-      constraints.constrain(Size::new(total_cross, max_main_used))
-    } else {
-      constraints.constrain(Size::new(max_main_used, total_cross))
-    };
 
     LayoutResult {
       size,
@@ -5305,15 +5327,18 @@ impl LayoutEngine {
   }
 }
 
-/// Where the wrapped line starting at child `start` ends: a line takes at least
-/// one child, and then every child that still fits on it.
-/// The basis of a child of a wrapping row or column that grows into what is left of its line: one with a grow factor
-/// and a basis. A child without a basis keeps its own size.
+/// The basis of a child of a wrapping row or column that grows into what is left of its line: what it is long when
+/// the lines are broken. A growing child without one is its own size then.
 fn wrap_basis(child: &Node) -> Option<f32> {
   child
     .state_flex()
     .filter(|params| params.grow > 0.0)
     .and_then(|params| params.basis)
+}
+
+/// The grow factor of a child of a wrapping row or column that grows into what is left of its line.
+fn wrap_grow(child: &Node) -> Option<f32> {
+  child.state_flex().map(|params| params.grow).filter(|grow| *grow > 0.0)
 }
 
 /// `constraints` with the main axis held at `main`.
@@ -5335,6 +5360,8 @@ fn main_tight(constraints: Constraints, main: f32, vertical: bool) -> Constraint
   }
 }
 
+/// Where the wrapped line starting at child `start` ends: a line takes at least
+/// one child, and then every child that still fits on it.
 fn wrap_line_end(child_layouts: &[ChildLayout], start: usize, spacing: f32, max_main: f32, vertical: bool) -> usize {
   let mut line_main = main_size(&child_layouts[start].result, vertical);
   for (index, layout) in child_layouts.iter().enumerate().skip(start + 1) {

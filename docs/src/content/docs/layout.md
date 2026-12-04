@@ -168,6 +168,26 @@ Row layout is the horizontal equivalent of column layout.
 
 `.spacing(...)` accepts either a plain pixel value or a `SpacingSize` from the active theme.
 
+A row told to `.wrap()` breaks its children onto more lines where they do not fit its width (a column, onto more
+columns). Each line is justified by itself in the row's own box, as `justify-content` places the lines of a wrapping
+flex container: with `.justify(Justify::End)` every line ends where the row does. A row with no width of its own is as
+wide as its longest line.
+
+```rust
+// 300 wide, three of 120: two on the first line, from 60 to 300, and the third under them from 180 to 300.
+lurq::components::Row::new()
+  .wrap()
+  .width(300.0)
+  .justify(Justify::End)
+  .child(lurq::components::Rect::new(120.0, 20.0))
+  .child(lurq::components::Rect::new(120.0, 20.0))
+  .child(lurq::components::Rect::new(120.0, 20.0))
+```
+
+A child with `.flex(factor)` is its own size when the lines are broken (its basis, where `.flex_full` gives it one), and
+then takes the room its line has left, by its factor among the growing children of that line. Alone on a line it is
+longer than, it is as long as the line: a text that grows is broken in the row's width.
+
 ### Stack
 
 `lurq::components::Stack::new()` overlays children. Later children paint on top of earlier children.
@@ -1138,6 +1158,19 @@ lurq::components::Text::styled("hello", TextStyle {
   font_size: 18.0,
   ..TextStyle::default()
 })
+```
+
+A component that decides by a width before it is laid out (a value beside its words where the two fit, under them
+where they do not) asks the app: `App::measure_text(text, &style)` is the size the layout gives a `Text` of that style
+that does not wrap, in logical pixels, from the same shaping. A count of characters is no width. The style is a role of
+the theme (`theme.typography_style(..)`) or the type of a recipe's part (`part.rest().text.resolve(theme)`).
+
+```rust
+fn render(&self, ctx: &mut Ctx) -> Element {
+  let style = ctx.theme().default_text_style();
+  let value = ctx.app_ref().measure_text(&self.value, &style).width;
+  // ...beside the words while `value` and they fit the room the component knows of.
+}
 ```
 
 ### Line Limit

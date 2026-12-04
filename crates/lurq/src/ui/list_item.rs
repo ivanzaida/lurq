@@ -37,7 +37,10 @@ pub enum ListItemPart {
   Leading,
   /// The icon before the text, where the row has one: its side and its color.
   Icon,
-  /// The title over the description, as wide as the room the row leaves them.
+  /// The title over the description, as wide as the room the row leaves them. Its `min_width` in the
+  /// [`Setting`](ListItemState::Setting) state is the least a setting's text is given beside what is at the row's
+  /// end, before that goes under the text: 80 in lurq's recipe, and [`Length::Auto`] for the text's own width on
+  /// one line, so that nothing of the text is broken or cut while what is at the end has a line to go to.
   Content,
   /// What the row says.
   Title,
@@ -110,7 +113,8 @@ pub enum ListItemState {
   /// The row is in a contained list: rows that touch, in a box.
   Contained,
   /// The row is a setting, in a [`SettingsCard`](super::SettingsCard): its title and its description, with the
-  /// control that sets it at its end.
+  /// control that sets it at its end. In a room too narrow for its text beside the control, the control goes
+  /// under the text: how narrow is the `min_width` of [`ListItemPart::Content`].
   Setting,
 }
 
@@ -717,8 +721,8 @@ pub struct ListItemView {
   tab_stop: bool,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
-  /// Whether the row is a setting: its text gives way only down to [`SETTING_TEXT_LEAST`], and then what is at
-  /// its end goes under it.
+  /// Whether the row is a setting: its text gives way only down to its least
+  /// ([`Self::setting_text_least`]), and then what is at its end goes under it.
   setting: bool,
   /// Whether the root wraps what it holds onto a second line: a setting with something at its end.
   wraps: bool,
@@ -741,9 +745,10 @@ impl SettingText for Row {
   }
 }
 
-/// The least a setting's title and description are given beside what is at the row's end. In a narrower room
-/// (a card in a window as narrow as a phone) the row is two lines: the icon and the text, and under them the
-/// control, so that no description is broken in the middle of its words. A wide room never reaches it.
+/// The least a setting's title and description are given beside what is at the row's end, where the row's recipe
+/// says none (`ListItemPart::Content`'s `min_width` in the `Setting` state; lurq's own says this). In a narrower
+/// room (a card in a window as narrow as a phone) the row is two lines: the icon and the text, and under them
+/// the control, so that no description is broken in the middle of its words. A wide room never reaches it.
 const SETTING_TEXT_LEAST: f32 = 80.0;
 
 impl ListItemView {
@@ -922,6 +927,11 @@ impl ListItemView {
       .min_width(Dimension::Px(0.0))
       .part(&self.part(ListItemPart::Content))
       .child(line);
+    if self.setting {
+      // The part's least width is the least of a setting's text beside what is at the row's end, given to the
+      // text where it has such an end (`setting_text`), and not a width of this column's.
+      content = content.min_width(Dimension::Px(0.0));
+    }
     for subtitle in &self.subtitles {
       content = content.child(
         self
@@ -1113,13 +1123,30 @@ impl ListItemView {
 
   /// A setting's text with something at its end is as wide as the room the end leaves it, down to its least; under
   /// that the end wraps. In a wrapping row a growing child is its basis long when the lines are broken, so the least
-  /// is the basis.
+  /// is the basis. With no least it is its own width on one line then, and what is at the end goes under it as soon
+  /// as the two do not fit side by side; alone on its line, a text longer than the row is broken in the row's width.
   fn setting_text<T: SettingText>(&mut self, text: T, ends: bool) -> T {
     if !(self.setting && ends) {
       return text;
     }
     self.wraps = true;
-    text.least(SETTING_TEXT_LEAST)
+    match self.setting_text_least() {
+      Some(least) => text.least(least),
+      None => text,
+    }
+  }
+
+  /// The least a setting's text is given beside what is at the row's end: the `min_width` of
+  /// [`ListItemPart::Content`] in the row's recipe, 80 where it says none. `None` where the recipe says
+  /// [`Length::Auto`], or a width that is no number of pixels: the text keeps its own width on one line.
+  fn setting_text_least(&self) -> Option<f32> {
+    match self.part(ListItemPart::Content).rest().min_width {
+      None => Some(SETTING_TEXT_LEAST),
+      Some(length) => match length.resolve(self.theme()) {
+        Some(Dimension::Px(least)) => Some(least),
+        _ => None,
+      },
+    }
   }
 
   /// How the default renderer builds a row: what is before the text, the text, and what is after it, side by side.
@@ -1303,6 +1330,8 @@ impl Themed for ListItem {
       .state(Setting, Title, |s| s.font_size(13.0).weight(FontWeight::Medium))
       .state(Setting, Description, |s| s.font_size(12.0))
       .state(Setting, Icon, |s| s.square(20.0).foreground(Foreground))
+      // The least its text is given beside what is at its end: in a narrower room the end goes under the text.
+      .state(Setting, Content, |s| s.min_width(SETTING_TEXT_LEAST))
       .state(Setting, Trailing, |s| s.gap(12.0))
       .state(Setting, Chevron, |s| s.square(IconSize::Md))
       // Under a setting, 14 in from its sides as its line is, and 12 above its bottom.

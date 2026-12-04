@@ -522,6 +522,76 @@ fn a_link_under_the_pointer_takes_its_hovered_look_and_shows_its_tooltip() {
   assert_eq!(reader.heard(), ["follow /deleted-page", "around"]);
 }
 
+/// What was left of issue #290: in an editor that takes changes a link is a word like the others, and still shows
+/// the tooltip its target has.
+#[test]
+fn a_link_of_an_editor_that_takes_changes_shows_its_tooltip_and_is_pressed_as_a_word() {
+  let mut reader = Reader::telling(PRESENTED, |editor, told| {
+    editor
+      .link_presentation(presented)
+      .highlights([TextHighlight::new(0..4, MARK), TextHighlight::new(9..13, MARK)])
+      .on_link_click(move |target| told.lock().unwrap().push(format!("follow {target}")))
+  });
+  let text = reader.value.get().text;
+  assert_eq!((&text[0..4], &text[9..13]), ("here", "gone"));
+  let fills = reader.filled(MARK);
+  let middle = |fill: &Quad| (fill.x + fill.width / 2.0, fill.y + fill.height / 2.0);
+  let (here, gone) = (middle(&fills[0]), middle(&fills[1]));
+  let rest = |reader: &mut Reader, at: (f32, f32)| {
+    reader.stage.tree.mouse_move(at.0, at.1);
+    reader.stage.pass();
+    // The pointer has rested there for the theme's delay.
+    reader
+      .stage
+      .tree
+      .tick_timers_at(std::time::Instant::now() + std::time::Duration::from_secs(2));
+    reader.stage.pass();
+  };
+
+  // A link with no tooltip: nothing of it answers the pointer.
+  rest(&mut reader, here);
+  assert_eq!(reader.ink("here"), ThemePalette::light().get(PaletteColor::Primary));
+  assert!(reader.filled(BEHIND).is_empty(), "no look under the pointer");
+  assert_eq!(reader.stage.tree.cursor(), CursorIcon::Text);
+  assert!(!reader.stage.paints("This page was deleted"));
+
+  // The link that goes nowhere shows why, under the text's cursor and in the look it had.
+  rest(&mut reader, gone);
+  assert!(reader.stage.paints("This page was deleted"), "its tooltip says why");
+  assert_eq!(
+    reader.stage.tree.cursor(),
+    CursorIcon::Text,
+    "the cursor stays the text's"
+  );
+  assert_eq!(reader.ink("gone"), MUTED);
+
+  // A press on it places the caret in its words and follows nothing.
+  reader.click(gone);
+  let (caret, anchor) = reader.selection();
+  assert!((10..=12).contains(&caret), "the caret is in the link: {caret}");
+  assert_eq!(anchor, None);
+  assert!(
+    reader.heard().iter().all(|told| !told.starts_with("follow")),
+    "{:?}",
+    reader.heard()
+  );
+
+  // Away from it the tooltip goes.
+  rest(&mut reader, here);
+  assert!(!reader.stage.paints("This page was deleted"));
+
+  // A disabled editor shows none.
+  let mut disabled = Reader::new(PRESENTED, |editor| {
+    editor
+      .disabled(true)
+      .link_presentation(presented)
+      .highlights([TextHighlight::new(9..13, MARK)])
+  });
+  let gone = middle(&disabled.filled(MARK)[0]);
+  rest(&mut disabled, gone);
+  assert!(!disabled.stage.paints("This page was deleted"));
+}
+
 /// The box of the edge of the block of code drawn in the element `within`: an empty rectangle with an edge and
 /// round corners, narrower than what it is in.
 fn code_frame(stage: &mut Stage, within: &str) -> (f32, f32, f32, f32) {

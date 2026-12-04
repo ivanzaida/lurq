@@ -619,6 +619,33 @@ impl App {
     }
   }
 
+  /// How large `text` is in `style`, in logical pixels: the size the layout gives a `Text` of that style that
+  /// does not wrap, from the same shaping and the same fonts. For a component that decides by a width before it
+  /// is laid out: a value beside its words where the two fit, and under them where they do not. A count of
+  /// characters is no width: a full-width letter is as wide as two Latin ones.
+  ///
+  /// The style is a text's own: a role of the theme ([`Theme::typography_style`]), or the type of a recipe's part
+  /// (`part.rest().text.resolve(theme)`). A line break in `text` starts a line; the width is the longest line's,
+  /// and the height all of them. The theme's bold text (`Theme::bold_text`) is measured as it is drawn. In a
+  /// component, the app is `ctx.app_ref()`.
+  ///
+  /// ```
+  /// use lurq::app::App;
+  ///
+  /// let app = App::new();
+  /// let style = app.theme().default_text_style();
+  /// let value = app.measure_text("Home", &style);
+  /// let longer = app.measure_text("Home, and every folder under it", &style);
+  /// assert!(value.width > 0.0 && longer.width > value.width);
+  /// assert_eq!(value.height, longer.height);
+  /// ```
+  pub fn measure_text(&self, text: &str, style: &crate::layout::text_style::TextStyle) -> crate::layout::Size {
+    let mut engine = self.shared.glyph_engine.lock();
+    // As a pass sets it, so the size is of the weights the text is drawn at.
+    engine.set_bold_text(self.shared.theme.bold_text());
+    engine.measure_text(text, style, f32::MAX)
+  }
+
   /// The app's loader: what reads the sources of its pictures, and of anything else the app loads through it.
   /// It holds the resource root and what the network may do.
   ///

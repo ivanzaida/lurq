@@ -99,7 +99,7 @@ router = []
 # Queries: `lurq::query` and `#[query]`, shared reads that are kept and invalidated by type.
 query = []
 # Markdown: parsing it and the components that show and edit it (`ui::Markdown`, `ui::RichTextEditor`).
-markdown = ["dep:pulldown-cmark", "dep:unicode-bidi", "dep:unicode-linebreak"]
+markdown = ["dep:pulldown-cmark", "dep:unicode-linebreak"]
 # Addresses on the network, for everything that loads: the client and its TLS. A file, bytes and a resource of
 # the app are loaded by every build.
 http = ["dep:ureq"]
@@ -154,8 +154,9 @@ paste = "1"
 png = { version = "0.18", optional = true }
 pollster = { version = "0.4", optional = true }
 pulldown-cmark = { version = "0.13.4", default-features = false, optional = true }
-# The bidi classes and line breaks cosmic-text already uses, for Markdown links.
-unicode-bidi = { version = "0.3.18", optional = true }
+# The bidi levels cosmic-text shapes by, for the direction of a run (`glyph_engine::direction`) and for Markdown
+# links; and the line breaks it already uses, for Markdown links.
+unicode-bidi = "0.3.18"
 unicode-linebreak = { version = "0.1.5", optional = true }
 # Grapheme boundaries inside a ligature, as cosmic-text splits them.
 unicode-segmentation = "1.12"
