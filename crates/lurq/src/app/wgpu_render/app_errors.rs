@@ -71,9 +71,12 @@ impl Untold {
   }
 }
 
-/// Says in the log what the app's call did wrong.
+/// Says in the log what the app's call did wrong. An app that fails in every frame fails the same way: what
+/// was said last is said again at DEBUG, and another error at ERROR.
 pub(super) fn log(error: &WgpuAppError) {
-  tracing::error!("a wgpu call of the app failed, which ends nothing: {error}");
+  static SAID: crate::core::fault_log::FaultRun = crate::core::fault_log::FaultRun::new();
+  let said = format!("a wgpu call of the app failed, which ends nothing: {error}");
+  crate::core::fault_log::say_fault!(SAID.begins(&said), error, "{said}");
 }
 
 /// Runs `call`, an extension's, as the app's, in scopes of every kind of error, and gives what it caught. In a

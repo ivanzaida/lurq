@@ -115,6 +115,37 @@ dropped). When a decision is replaced, the old entry stays and says what replace
     decision here replaces that: it is lit.
 - **State.** Built on `fix/issue-315`.
 
+### What lurq writes to the app's log: a fault once at its level, the rest at DEBUG
+
+- **Question.** Ivan asked for the log to be looked through, so that lurq does not fill an app's console. Of
+  lurq's 96 lines outside its tests, eight places wrote without end: two at INFO for every future, stream or
+  query that ended (`Tree::tick_futures`; Orchester's filter is `info,lurq=warn` because of them), two at WARN
+  for what is no fault (a virtualized list given other items; a scrollbar's drag that found its list again
+  after the list built its rows anew), and the rest at WARN or ERROR for a fault that is the same in every
+  frame or layout (a dx12 renderer that cannot make its device or draw, more layer textures than a frame
+  holds, a wgpu call of the app's that fails, a `GpuViewport`'s slot given a view it refuses, a hole in a
+  virtualized list's rows, a layout left stale, an element ref given a second live canvas, an id that several
+  elements have). Ivan asked whether all of it could go to DEBUG.
+- **Decision (Ivan, 2026-12-03).** Not all of it, as Claude split it ("Як ти розділив"):
+  - *What is no fault is at DEBUG*: the two lines of `tick_futures`, "items changed in place", "scrollbar drag
+    target rebound", and the second line of a hole ("recent builds").
+  - *A fault is said once at its own level, and at DEBUG while it repeats.* The first line of a run is at WARN
+    or ERROR as before; the lines after it are at DEBUG until the fault is gone and comes again (a frame drawn,
+    a layout with no hole, a canvas bound), or, where a place never learns that it is gone (the app's wgpu
+    errors, a refused view), until another fault comes. Not the other way asked, everything at DEBUG: under
+    `lurq=warn` a window left empty by dx12 would leave no line at all, and Orchester makes its error reports
+    of ERROR lines.
+  - *Nothing is written past `tracing`*: `biometry`'s `eprintln!` is an ERROR line.
+- **How the rest is built** (no choice of what an app meets was in it). `core::fault_log` has the two things a
+  place needs: `say_fault!(first, level, ..)` and `FaultRun`, which keeps what a place said last. A place that
+  already knows its run (the list's `last_hole`, the layout's pass) keeps it itself.
+- **Left as it is.** The targets outside `lurq` (`video::watch::lurq`, `video::timeline`, `layout-profile`), which
+  a filter of `lurq=..` does not reach, and the prefixes that repeat a target in the line (`[lurq:reactivity]`,
+  `[lurq/router]`): nothing was decided of them.
+- **For an app that moves to it.** One that watched for these lines at WARN or INFO (a test that counts them by
+  level) reads them at DEBUG: `RUST_LOG=lurq::vlist=debug`, `lurq::reactivity=debug`, `lurq::scroll=debug`.
+- **State.** Built on `fix/log-noise` (#316).
+
 ### A text input that takes the focus moves no scroll, unless it is set to (issue #313)
 
 - **Question.** A text input taller than the viewport of the scroll round it, with a title above it, is focused
