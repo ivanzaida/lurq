@@ -129,11 +129,13 @@ pub struct Gallery<K = usize> {
   rules: Recipe,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl<K: Clone> Clone for Gallery<K> {
   fn clone(&self) -> Self {
     Self {
+      focusable: true,
       items: self.items.clone(),
       columns: self.columns,
       least: self.least,
@@ -162,6 +164,15 @@ impl<K: Clone> Clone for Gallery<K> {
 }
 
 impl Gallery<usize> {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// A gallery of `pictures`, each told from the others by its place.
   pub fn new(pictures: impl IntoIterator<Item = Picture>) -> Self {
     Self::keyed(pictures.into_iter().enumerate())
@@ -186,6 +197,7 @@ impl<K: GalleryKey> Gallery<K> {
   /// A gallery of pictures, each with the key the app tells it by: what is chosen is a list of those keys.
   pub fn keyed(items: impl IntoIterator<Item = (K, Picture)>) -> Self {
     Self {
+      focusable: true,
       items: items.into_iter().collect(),
       columns: 4,
       least: GALLERY_LEAST_PICTURE,
@@ -369,6 +381,11 @@ impl<K: GalleryKey> Gallery<K> {
   /// The gallery mounted in `ctx`: what converting it into an element does once the render that returns it
   /// has returned.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.key.clone();
     let props = GalleryProps(self);
     match key {
@@ -381,12 +398,15 @@ impl<K: GalleryKey> Gallery<K> {
 /// A gallery in a tree is its component, declared: the component that renders the tree mounts it.
 impl<K: GalleryKey> From<Gallery<K>> for Element {
   fn from(gallery: Gallery<K>) -> Self {
-    let key = gallery.key.clone();
-    let props = GalleryProps(gallery);
-    match key {
-      Some(key) => Element::component_keyed::<GalleryHost<K>>(key, props),
-      None => Element::component::<GalleryHost<K>>(props),
-    }
+    let focusable = gallery.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || {
+      let key = gallery.key.clone();
+      let props = GalleryProps(gallery);
+      match key {
+        Some(key) => Element::component_keyed::<GalleryHost<K>>(key, props),
+        None => Element::component::<GalleryHost<K>>(props),
+      }
+    })
   }
 }
 

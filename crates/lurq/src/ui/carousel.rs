@@ -144,12 +144,23 @@ pub struct Carousel {
   rules: Recipe,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl Carousel {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// A carousel of `slides`, at the first.
   pub fn new(slides: impl IntoIterator<Item = impl Into<Element>>) -> Self {
     Self {
+      focusable: true,
       slides: slides.into_iter().map(Into::into).collect(),
       index: None,
       controlled: None,
@@ -315,6 +326,11 @@ impl Carousel {
   /// The carousel mounted in `ctx`: what converting it into an element does once the render that returns it
   /// has returned.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.key.clone();
     let props = CarouselProps(self);
     match key {
@@ -338,12 +354,15 @@ impl Carousel {
 /// A carousel in a tree is its component, declared: the component that renders the tree mounts it.
 impl From<Carousel> for Element {
   fn from(carousel: Carousel) -> Self {
-    let key = carousel.key.clone();
-    let props = CarouselProps(carousel);
-    match key {
-      Some(key) => Element::component_keyed::<CarouselHost>(key, props),
-      None => Element::component::<CarouselHost>(props),
-    }
+    let focusable = carousel.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || {
+      let key = carousel.key.clone();
+      let props = CarouselProps(carousel);
+      match key {
+        Some(key) => Element::component_keyed::<CarouselHost>(key, props),
+        None => Element::component::<CarouselHost>(props),
+      }
+    })
   }
 }
 

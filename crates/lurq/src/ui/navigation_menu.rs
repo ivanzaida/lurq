@@ -449,6 +449,7 @@ pub struct NavigationMenu {
   pub(crate) forced: Option<Interaction>,
   pub(crate) id: Option<Arc<str>>,
   pub(crate) key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl Default for NavigationMenu {
@@ -458,9 +459,19 @@ impl Default for NavigationMenu {
 }
 
 impl NavigationMenu {
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// A menu with no items, its panels closed.
   pub fn new() -> Self {
     Self {
+      focusable: true,
       label: super::current_locale().navigation.main.clone(),
       more_label: super::current_locale().common.more.clone(),
       items: Vec::new(),
@@ -592,6 +603,11 @@ impl NavigationMenu {
 
   /// Puts the menu where it goes, with the timers of its delays.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     ctx.mount::<NavigationMenuHost>(NavigationMenuProps { menu: self })
   }
 
@@ -607,9 +623,12 @@ impl NavigationMenu {
 /// [`NavigationMenu::mount`] is what an app puts in its window.
 impl From<NavigationMenu> for Element {
   fn from(menu: NavigationMenu) -> Self {
-    let own = Signal::new(None);
-    let shared = Arc::new(Shared::new());
-    build(&menu, &shared, &own, None, None, None)
+    let focusable = menu.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || {
+      let own = Signal::new(None);
+      let shared = Arc::new(Shared::new());
+      build(&menu, &shared, &own, None, None, None)
+    })
   }
 }
 

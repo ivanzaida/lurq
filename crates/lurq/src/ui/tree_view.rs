@@ -392,6 +392,7 @@ pub struct TreeView<T: 'static, M: RowSelection<T> = OneSelected> {
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
   _selection: PhantomData<fn() -> M>,
+  focusable: bool,
 }
 
 impl<T: Clone + PartialEq + Send + Sync + 'static> TreeView<T, OneSelected> {
@@ -455,6 +456,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> TreeView<T, ManySelected> {
 impl<T: Clone + PartialEq + Send + Sync + 'static, M: RowSelection<T>> TreeView<T, M> {
   fn of(items: impl IntoIterator<Item = TreeItem<T>>) -> Self {
     Self {
+      focusable: true,
       items: items.into_iter().collect(),
       open: Vec::new(),
       toggle: None,
@@ -646,9 +648,23 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, M: RowSelection<T>> TreeView<
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the tree in `theme`. Converting a tree into an element does this in the theme of what is being
   /// rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let (view, ..) = self.view(theme, None, None);
     match theme.renderer::<TreeView<T>>() {
       Some(renderer) => renderer(view),
@@ -1994,6 +2010,11 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, M: RowSelection<T>> TreeView<
   /// # }
   /// ```
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     ctx.mount::<TreeViewHost<T, M>>(TreeViewHostProps { tree: self })
   }
 }

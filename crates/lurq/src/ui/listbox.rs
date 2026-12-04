@@ -201,6 +201,7 @@ pub struct Listbox<T, V: ?Sized = T> {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl<T: Clone + PartialEq + Send + Sync + 'static> Listbox<T, T> {
@@ -294,6 +295,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Listbox<
     tell: Tell<T, V>,
   ) -> Self {
     Self {
+      focusable: true,
       options: options.into_iter().map(Into::into).collect(),
       chosen,
       write,
@@ -420,9 +422,23 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Listbox<
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the listbox in `theme`. Converting a listbox into an element does this in the theme of what is being
   /// rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let view = self.view(theme);
     match theme.renderer::<Self>() {
       Some(renderer) => renderer(view),
@@ -1057,6 +1073,11 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Listbox<
   /// # }
   /// ```
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     ctx.mount::<ListboxHost<T, V>>(ListboxHostProps { listbox: self })
   }
 }

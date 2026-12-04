@@ -529,6 +529,7 @@ pub struct Sidebar {
   rules: Recipe,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl Default for Sidebar {
@@ -541,6 +542,7 @@ impl Sidebar {
   /// A sidebar with nothing in it, open beside the page.
   pub fn new() -> Self {
     Self {
+      focusable: true,
       label: super::current_locale().navigation.sidebar.clone(),
       header: None,
       header_collapsed: None,
@@ -680,16 +682,35 @@ impl Sidebar {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the sidebar in `theme` as it is at rest, its nested lists as they start, with no tooltips on the rail
   /// and nothing kept from one build to the next: for a gallery, a test, or a window of its own. Converting a
   /// sidebar into an element does this in the theme of what is being rendered. [`Sidebar::mount`] is what an app
   /// puts in its window.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     build_sidebar(&self, theme, &SidebarHost::detached(), None, None)
   }
 
   /// Puts the sidebar where it goes: beside the page, or over it on a narrow window.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     ctx.mount::<SidebarHost>(SidebarProps { sidebar: self })
   }
 }
@@ -1609,12 +1630,14 @@ pub struct SidebarHeading {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl SidebarHeading {
   /// A heading of `title`.
   pub fn new(title: &str) -> Self {
     Self {
+      focusable: true,
       title: Arc::from(title),
       description: None,
       icon: None,
@@ -1722,9 +1745,23 @@ impl SidebarHeading {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the heading in `theme`, in the sidebar's recipe. Converting a heading into an element does this in the
   /// theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let pressed = !self.on_click.is_empty() || self.anchor.is_some();
     let case = Case {
       variant: Some(self.variant),
@@ -1843,12 +1880,14 @@ pub struct SidebarTrigger {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl SidebarTrigger {
   /// A button that turns `collapsed`, the sidebar's.
   pub fn new(collapsed: Signal<bool>) -> Self {
     Self {
+      focusable: true,
       collapsed,
       open: None,
       narrow: None,
@@ -1916,8 +1955,22 @@ impl SidebarTrigger {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the button in `theme`.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let narrow = self.narrow.unwrap_or_else(window_is_narrow);
     let (label, turned) = match (&self.open, narrow) {
       (Some(open), true) => (

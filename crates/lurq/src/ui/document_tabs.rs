@@ -294,6 +294,7 @@ pub struct DocumentTabs<T = (), V: ?Sized = T> {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl<T: Clone + PartialEq + Send + Sync + 'static> DocumentTabs<T, T> {
@@ -370,6 +371,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Document
     tell: fn(&T, &[Handler<V>]),
   ) -> Self {
     Self {
+      focusable: true,
       tabs: tabs.into_iter().map(Into::into).collect(),
       selected,
       write,
@@ -645,6 +647,11 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Document
   /// Puts the tabs in the tree of `ctx`'s component, in the theme of what is being rendered: they keep which tabs
   /// did not fit and the menu of them, a tab being dragged, and each tab's context menu.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let mut tabs = self.prepare();
     let key = tabs.key.take();
     // Keyed, it keeps its host where what is before it comes and goes.
@@ -655,9 +662,23 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Document
     }
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the tabs in `theme`, with nothing kept: every tab in the bar, whether it fits or not, with no drag and
   /// no context menu. Converting tabs into an element does this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     self.prepare().build(theme, None)
   }
 }

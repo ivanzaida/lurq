@@ -280,12 +280,14 @@ pub struct Alert {
   on_close: Vec<Arc<dyn Fn() + Send + Sync>>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl Alert {
   /// An alert that says `title`.
   pub fn new(title: &str) -> Self {
     Self {
+      focusable: true,
       title: Arc::from(title),
       description: None,
       variant: AlertVariant::Neutral.into(),
@@ -464,9 +466,23 @@ impl Alert {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the alert in `theme`. Converting an alert into an element does
   /// this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     // A variant a theme adds has the neutral one's icon and role.
     let tone = AlertVariant::named(self.variant).unwrap_or_default();
     let case = Case {
@@ -690,8 +706,7 @@ impl AlertView {
   /// title or its description.
   pub fn render(mut self) -> Element {
     let root = if self.compact {
-      let rest =
-        self.description.is_some() || !self.body.is_empty() || !self.actions.is_empty() || self.note.is_some();
+      let rest = self.description.is_some() || !self.body.is_empty() || !self.actions.is_empty() || self.note.is_some();
       let mut root = Column::new()
         .align_items(Alignment::Stretch)
         .part(&self.part(AlertPart::Root))

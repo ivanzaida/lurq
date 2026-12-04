@@ -212,12 +212,14 @@ pub struct ListItem {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl ListItem {
   /// A row that says `title`, with nothing before or after it.
   pub fn new(title: &str) -> Self {
     Self {
+      focusable: true,
       title: Arc::from(title),
       title_pending: false,
       title_tooltip_when_cut: false,
@@ -519,8 +521,22 @@ impl ListItem {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the row in `theme`. Converting a row into an element does this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let pressable = !self.on_click.is_empty() || !self.on_open_aside.is_empty() || self.href.is_some();
     let case = Case {
       variant: None,
@@ -1384,6 +1400,7 @@ pub struct List {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl Default for List {
@@ -1396,6 +1413,7 @@ impl List {
   /// A list with no rows yet.
   pub fn new() -> Self {
     Self {
+      focusable: true,
       items: Vec::new(),
       title: None,
       action: None,
@@ -1508,9 +1526,23 @@ impl List {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the list in `theme`. Converting a list into an element does this in the theme of what is being
   /// rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     let separators = self.separators.unwrap_or(self.contained);
     let case = Case {
       variant: None,

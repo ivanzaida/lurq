@@ -153,6 +153,7 @@ pub struct ColumnView<T: 'static = ()> {
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+  focusable: bool,
 }
 
 impl<T: Clone + PartialEq + Send + Sync + 'static> ColumnView<T> {
@@ -183,6 +184,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> ColumnView<T> {
 
   fn of(items: impl IntoIterator<Item = TreeItem<T>>) -> Self {
     Self {
+      focusable: true,
       items: items.into_iter().collect(),
       path: Vec::new(),
       write: None,
@@ -297,15 +299,34 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> ColumnView<T> {
     self
   }
 
+  /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
+  /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
+  /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
+  /// on, as a toolbar's over an editor.
+  pub fn focusable(mut self, focusable: bool) -> Self {
+    self.focusable = focusable;
+    self
+  }
+
   /// Builds the view in `theme`, with nothing kept. Converting a view into an element does this in the theme of
   /// what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+  }
+
+  fn build_focusable(self, theme: &Theme) -> Element {
     self.build_with(theme, None)
   }
 
   /// The view mounted where it is declared: it keeps where its columns are scrolled to, starts at the end of its
   /// path, and brings the last column into sight when the path grows.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
     let key = self.key.clone();
     let props = ColumnViewProps { view: self };
     match key {

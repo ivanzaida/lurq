@@ -118,9 +118,10 @@ impl WindowTabsView {
   }
 
   /// The list of every open tab, under the More button (under the tabs where none is hidden and the button is not
-  /// laid out), or under what the app told it to stand clear of, while it is open. The focus goes into it as it opens and back to the button as it closes; Escape empties the search field,
-  /// and closes the list where it is empty; a press outside closes it. While it has the focus it hears keys before
-  /// the rest of the window, which does not hear those it takes.
+  /// laid out), or under what the app told it to stand clear of, while it is open. The focus goes into it as it opens
+  /// and back to the button as it closes; Escape empties the search field, and closes the list where it is empty; a
+  /// press outside closes it. While it has the focus it hears keys before the rest of the window, which does not hear
+  /// those it takes.
   pub(super) fn all_tabs(&self) -> Element {
     let query = self.kept.query.get();
     let listed: Arc<[usize]> = self.listed(&query).into();
@@ -417,7 +418,12 @@ impl WindowTabsView {
   /// What the keys do on the row of the tab at `index`, the `at`th of `listed`, while it has the focus: Ctrl+W
   /// (Cmd+W) closes its tab and the focus goes on to the next row, or the one before at the end; Up on the first
   /// row goes back to the search field.
-  fn item_keys(&self, index: usize, at: usize, listed: &Arc<[usize]>) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
+  fn item_keys(
+    &self,
+    index: usize,
+    at: usize,
+    listed: &Arc<[usize]>,
+  ) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
     let (kept, listed) = (self.kept.clone(), listed.clone());
     let close = self.closable(index).then(|| self.tabs[index].close.clone());
     let (searched, count) = (self.searched(), self.tabs.len());

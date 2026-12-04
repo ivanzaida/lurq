@@ -909,7 +909,7 @@ impl VideoPlayer {
 
   /// Where its chapters start, in seconds: the seek bar is cut there.
   pub fn preview(mut self, preview: impl Fn(f64) -> Element + Send + Sync + 'static) -> Self {
-    self.preview = Some(Arc::new(preview));
+    self.preview = Some(Arc::new(move |at| crate::node::focus_scope::app_scope(|| preview(at))));
     self
   }
 

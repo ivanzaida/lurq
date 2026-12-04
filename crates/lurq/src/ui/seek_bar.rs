@@ -296,7 +296,7 @@ impl SeekBar {
   /// What shows the moment under the pointer, given its time in seconds: a frame of the video, shown in a frame of
   /// 128 by 72 over the time. Shown by a mounted bar.
   pub fn preview(mut self, preview: impl Fn(f64) -> Element + Send + Sync + 'static) -> Self {
-    self.preview = Some(Arc::new(preview));
+    self.preview = Some(Arc::new(move |at| crate::node::focus_scope::app_scope(|| preview(at))));
     self
   }
 

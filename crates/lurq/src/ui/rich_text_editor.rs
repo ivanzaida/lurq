@@ -988,7 +988,9 @@ impl RichTextEditor {
   /// # }
   /// ```
   pub fn picture(mut self, element: impl Fn(&InlineObject) -> Element + Send + Sync + 'static) -> Self {
-    self.picture = Some(Arc::new(element));
+    self.picture = Some(Arc::new(move |object: &InlineObject| {
+      crate::node::focus_scope::app_scope(|| element(object))
+    }));
     self
   }
 

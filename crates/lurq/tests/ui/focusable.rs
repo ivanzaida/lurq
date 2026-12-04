@@ -9,7 +9,7 @@ use std::sync::{
 
 use lurq::{
   app::{Accelerator, ctx::Ctx, events::MouseButton},
-  components::{Column, Row},
+  components::{Column, Row, SelectOption},
   core::{Date, Signal, Time},
   layout::layout_kind::ScrollState,
   node::Element,
@@ -33,7 +33,8 @@ fn page(control: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static) -> Stage 
       .size(600.0, 900.0)
       .spacing(8.0)
       .child(Button::new("Before").id("before"))
-      .child(Row::new().id("box").child(control(ctx)))
+      // The control's root is `it`: a press in its box is a press on the control, not on a margin round it.
+      .child(Row::new().child(Row::new().id("box").child(control(ctx).id("it"))))
       .child(Button::new("After").id("after"))
       .into()
   });
@@ -53,9 +54,16 @@ fn press(stage: &mut Stage, x: f32, y: f32) {
 /// press, and Tab goes to `after`, past everything between them.
 #[track_caller]
 fn takes_no_focus(stage: &mut Stage) {
+  sweeps_with_no_focus(stage, false);
+}
+
+/// [`takes_no_focus`]; where `floats`, for a bar with room round it that the pointer goes through, a press that
+/// lands in that room and drops the focus is no press of the bar.
+#[track_caller]
+fn sweeps_with_no_focus(stage: &mut Stage, floats: bool) {
   stage.click("before");
   assert_eq!(focused(stage).as_deref(), Some("before"));
-  let (x, y, width, height) = stage.bounds("box");
+  let (x, y, width, height) = stage.bounds("it");
   assert!(width > 0.0 && height > 0.0, "the control is laid out");
   for row in 0..3 {
     for column in 0..7 {
@@ -65,6 +73,13 @@ fn takes_no_focus(stage: &mut Stage) {
       );
       assert!(at.0 < 600.0 && at.1 < 900.0, "the control is in the window");
       press(stage, at.0, at.1);
+      // A press before this one may have made the control smaller (a tab closed): a press that is no longer on
+      // it is a press of the page.
+      let (now_x, now_y, now_width, now_height) = stage.bounds("it");
+      let off = at.0 < now_x || at.0 > now_x + now_width || at.1 < now_y || at.1 > now_y + now_height;
+      if (floats || off) && focused(stage).is_none() {
+        stage.click("before");
+      }
       assert_eq!(
         focused(stage).as_deref(),
         Some("before"),
@@ -116,13 +131,13 @@ fn a_button_told_so_takes_no_focus_and_is_still_pressed() {
   takes_no_focus(&mut stage);
   assert_eq!(pressed.load(Ordering::SeqCst), 21, "every press was the button's");
   // A request for it is ignored.
-  stage.tree.get_element_by_id_mut("bold").expect("the button").focus();
+  stage.tree.get_element_by_id_mut("it").expect("the button").focus();
   assert_eq!(focused(&stage).as_deref(), Some("after"));
 
   // One not told so takes it, as before.
-  let mut stage = page(|_| Button::new("Bold").id("bold").into());
-  stage.click("bold");
-  assert_eq!(focused(&stage).as_deref(), Some("bold"));
+  let mut stage = page(|_| Button::new("Bold").into());
+  stage.click("it");
+  assert_eq!(focused(&stage).as_deref(), Some("it"));
 }
 
 #[test]
@@ -524,4 +539,369 @@ fn the_players() {
   });
   both_ways(|_, focusable| VideoPlayer::new().width(320.0).focusable(focusable).into());
   both_ways(|ctx, focusable| VideoPlayer::new().width(320.0).focusable(focusable).mount(ctx));
+}
+
+fn options() -> Vec<SelectOption<u32>> {
+  (0..4u32).map(|i| SelectOption::new(i, format!("Option {i}"))).collect()
+}
+
+fn tree() -> Vec<TreeItem<&'static str>> {
+  vec![
+    TreeItem::new("src", "src").item(TreeItem::new("main", "main.rs")),
+    TreeItem::new("docs", "docs"),
+  ]
+}
+
+#[derive(Clone, PartialEq)]
+struct File {
+  name: String,
+}
+
+fn files() -> Vec<File> {
+  ["a.rs", "b.rs", "c.rs"]
+    .into_iter()
+    .map(|name| File { name: name.to_owned() })
+    .collect()
+}
+
+fn columns() -> Vec<TableColumn<File>> {
+  vec![
+    TableColumn::new("name", "Name")
+      .text(|row: &File| row.name.clone())
+      .sortable(true),
+  ]
+}
+
+#[test]
+fn the_components_of_items() {
+  both_ways(|_, focusable| {
+    Accordion::multiple(
+      Signal::new(vec![0]),
+      [
+        AccordionItem::text(0, "First", "One"),
+        AccordionItem::text(1, "Second", "Two"),
+      ],
+    )
+    .focusable(focusable)
+    .into()
+  });
+  both_ways(|_, focusable| {
+    Breadcrumb::new(
+      ["Home", "Projects", "lurq"]
+        .into_iter()
+        .map(|label| BreadcrumbStep::new(label).on_select(|| {})),
+    )
+    .focusable(focusable)
+    .into()
+  });
+  both_ways(|_, focusable| {
+    Tabs::new(Signal::new(0), [Tab::new(0, "All"), Tab::new(1, "Open")])
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|ctx, focusable| {
+    Tabs::new(Signal::new(0), [Tab::new(0, "All"), Tab::new(1, "Open")])
+      .focusable(focusable)
+      .mount(ctx)
+  });
+  both_ways(|_, focusable| {
+    DocumentTabs::new(
+      Signal::new("a"),
+      [DocumentTab::new("a", "a.rs"), DocumentTab::new("b", "b.rs")],
+    )
+    .focusable(focusable)
+    .into()
+  });
+  both_ways(|ctx, focusable| {
+    DocumentTabs::new(
+      Signal::new("a"),
+      [DocumentTab::new("a", "a.rs"), DocumentTab::new("b", "b.rs")],
+    )
+    .focusable(focusable)
+    .mount(ctx)
+  });
+  both_ways(|_, focusable| {
+    WindowTabs::new(Signal::new(1_u8), [(1_u8, "Project"), (2, "Notes")])
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|ctx, focusable| {
+    WindowTabs::new(Signal::new(1_u8), [(1_u8, "Project"), (2, "Notes")])
+      .focusable(focusable)
+      .mount(ctx)
+  });
+  both_ways(|_, focusable| TreeView::new(Signal::new(None), tree()).focusable(focusable).into());
+  both_ways(|ctx, focusable| {
+    TreeView::new(Signal::new(None), tree())
+      .style(TreeViewPart::Root, |s| s.width(220.0).height(200.0))
+      .focusable(focusable)
+      .mount(ctx)
+  });
+  both_ways(|_, focusable| Listbox::new(Signal::new(0u32), options()).focusable(focusable).into());
+  both_ways(|ctx, focusable| {
+    Listbox::new(Signal::new(0u32), options())
+      .focusable(focusable)
+      .mount(ctx)
+  });
+  both_ways(|_, focusable| ListItem::new("Inbox").on_click(|_| {}).focusable(focusable).into());
+  both_ways(|_, focusable| {
+    ColumnView::new(Signal::new(Vec::new()), tree())
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|_, focusable| Pagination::new(Signal::new(2), 9).focusable(focusable).into());
+  both_ways(|ctx, focusable| Pagination::new(Signal::new(2), 9).focusable(focusable).mount(ctx));
+  both_ways(|_, focusable| {
+    Steps::new(Signal::new(1), ["Plan", "Build", "Ship"])
+      .pressable(true)
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|_, focusable| {
+    Transfer::new(Signal::new(vec![1u32]), options())
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|_, focusable| {
+    SortableList::new([SortableItem::new(0, "First"), SortableItem::new(1, "Second")])
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|_, focusable| {
+    Carousel::new([lurq::components::Text::new("One"), lurq::components::Text::new("Two")])
+      .focusable(focusable)
+      .into()
+  });
+}
+
+#[test]
+fn the_tables_and_the_bars() {
+  both_ways(|_, focusable| Table::new(columns(), files()).focusable(focusable).into());
+  both_ways(|ctx, focusable| {
+    Table::new(columns(), files())
+      .height(200.0)
+      .focusable(focusable)
+      .mount(ctx)
+  });
+  both_ways(|_, focusable| {
+    DataGrid::new(columns(), files())
+      .row_key(|row: &File| row.name.clone())
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|_, focusable| {
+    StatusBar::new()
+      .leading([StatusItem::new("main").on_select(|| {})])
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|_, focusable| {
+    PropertyGrid::new()
+      .category(PropertyCategory::new("Appearance").property(Property::text("Name", text("a"))))
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|_, focusable| {
+    Notification::new("Build done")
+      .on_close(|| {})
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|_, focusable| Toast::new("Saved").on_close(|| {}).focusable(focusable).into());
+  both_ways(|_, focusable| Alert::new("Update").on_close(|| {}).focusable(focusable).into());
+  both_ways(|_, focusable| Banner::new("New version").on_close(|| {}).focusable(focusable).into());
+  both_ways(|_, focusable| {
+    SettingsCard::new(ListItem::new("Folder"))
+      .item(ListItem::new("Open at login"))
+      .focusable(focusable)
+      .into()
+  });
+}
+
+#[test]
+fn what_the_app_put_in_a_component_of_items_keeps_its_focus() {
+  keeps_the_apps(|_| {
+    Accordion::multiple(Signal::new(vec![0]), [AccordionItem::new(0, "First", inner())])
+      .focusable(false)
+      .into()
+  });
+  keeps_the_apps(|_| Carousel::new([Element::from(inner())]).focusable(false).into());
+  keeps_the_apps(|_| Alert::new("Update").action(inner()).focusable(false).into());
+  keeps_the_apps(|_| Notification::new("Build done").action(inner()).focusable(false).into());
+}
+
+/// A find bar is drawn over the edge of the room it is given: it is pressed where its field's text is.
+#[test]
+fn a_find_bar_told_so_takes_no_focus() {
+  for mounted in [false, true] {
+    let build = move |ctx: &mut Ctx, focusable: bool| {
+      let bar = FindBar::new(text("needle")).focusable(focusable);
+      if mounted { bar.mount(ctx) } else { bar.into() }
+    };
+    takes_the_focus(&mut page(move |ctx| build(ctx, true)));
+    let mut stage = page(move |ctx| build(ctx, false));
+    stage.click("before");
+    let quad = stage.text_quad("needle").expect("the query is painted");
+    press(&mut stage, quad.x + quad.width / 2.0, quad.y + quad.height / 2.0);
+    assert_eq!(focused(&stage).as_deref(), Some("before"), "a press of the field");
+    stage.key("Tab");
+    assert_eq!(focused(&stage).as_deref(), Some("after"), "Tab stopped in the bar");
+  }
+}
+
+fn picture() -> Picture {
+  Picture::new(lurq::images::ImageData::from_rgba(vec![120; 4 * 4 * 4], 4, 4))
+}
+
+#[test]
+fn the_navigation_and_the_bars_of_commands() {
+  both_ways(|_, focusable| {
+    Menubar::new(Signal::new(None))
+      .menu(MenubarMenu::new("File", [MenuEntry::from(MenuItem::new("New"))]))
+      .menu(MenubarMenu::new("Edit", [MenuEntry::from(MenuItem::new("Undo"))]))
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|_, focusable| {
+    NavigationMenu::new()
+      .item(NavItem::new("Docs").on_select(|| {}))
+      .item(NavItem::new("Blog").on_select(|| {}))
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|ctx, focusable| {
+    NavigationMenu::new()
+      .item(NavItem::new("Docs").on_select(|| {}))
+      .item(NavItem::new("Blog").on_select(|| {}))
+      .focusable(focusable)
+      .mount(ctx)
+  });
+  both_ways(|_, focusable| {
+    // The brand is an element the navbar is given: it says of itself whether it takes the focus.
+    Navbar::new()
+      .brand(NavbarBrand::new("lurq").on_select(|| {}).focusable(focusable))
+      .item(NavItem::new("Docs").on_select(|| {}))
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|_, focusable| SidebarTrigger::new(Signal::new(false)).focusable(focusable).into());
+  both_ways(|_, focusable| {
+    // In a window this narrow a sidebar is a drawer, closed: here it is told it stands in the page.
+    Sidebar::new()
+      .narrow(false)
+      .group(
+        SidebarGroup::new("Project")
+          .item(SidebarItem::new("Overview").on_select(|| {}))
+          .item(SidebarItem::new("Inbox").on_select(|| {})),
+      )
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|_, focusable| {
+    TableOfContents::new([
+      TableOfContentsEntry::new("Intro", &lurq::core::ElementRef::new()),
+      TableOfContentsEntry::new("Use", &lurq::core::ElementRef::new()),
+    ])
+    .focusable(focusable)
+    .into()
+  });
+  both_ways(|_, focusable| {
+    Timeline::new([
+      TimelineItem::new("Released").on_select(|| {}),
+      TimelineItem::new("Planned").on_select(|| {}),
+    ])
+    .focusable(focusable)
+    .into()
+  });
+  both_ways(|_, focusable| {
+    BarList::new([
+      BarListItem::new("text", 9.2).on_select(|| {}),
+      BarListItem::new("mesh", 7.0).on_select(|| {}),
+    ])
+    .focusable(focusable)
+    .into()
+  });
+  both_ways(|_, focusable| {
+    Toolbar::new()
+      .item(Toggle::new("Bold").icon(icons::BOLD).icon_only(true))
+      .item(Button::new("Clear"))
+      .focusable(focusable)
+      .into()
+  });
+  both_ways(|ctx, focusable| {
+    Toolbar::new()
+      .item(Toggle::new("Bold").icon(icons::BOLD).icon_only(true))
+      .item(Button::new("Clear"))
+      .focusable(focusable)
+      .mount(ctx)
+  });
+  // An action bar floats over its page with room round it the pointer goes through.
+  takes_the_focus(&mut page(|_| ActionBar::new(2).action(Button::new("Move")).into()));
+  sweeps_with_no_focus(
+    &mut page(|_| ActionBar::new(2).action(Button::new("Move")).focusable(false).into()),
+    true,
+  );
+  both_ways(|_, focusable| {
+    CommandBar::new(
+      Signal::new(0),
+      [CommandBarTab::new(0, "Home"), CommandBarTab::new(1, "Insert")],
+    )
+    .focusable(focusable)
+    .into()
+  });
+  both_ways(|ctx, focusable| {
+    CommandBar::new(
+      Signal::new(0),
+      [CommandBarTab::new(0, "Home"), CommandBarTab::new(1, "Insert")],
+    )
+    .focusable(focusable)
+    .mount(ctx)
+  });
+  both_ways(|_, focusable| {
+    EventCalendar::new(
+      Signal::new(Some(day(11, 9))),
+      [CalendarEvent::new("standup", day(11, 9), "Standup")],
+    )
+    .today(day(11, 9))
+    .focusable(focusable)
+    .into()
+  });
+  both_ways(|_, focusable| picture().on_click(|_| {}).focusable(focusable).into());
+  both_ways(|_, focusable| Gallery::new([picture(), picture()]).focusable(focusable).into());
+  both_ways(|ctx, focusable| {
+    DockLayout::new(
+      Signal::new(DockState::new(DockNode::row([
+        DockNode::group(["a", "b"]),
+        DockNode::group(["c"]),
+      ]))),
+      [
+        DockPanel::new("a", "A").child(lurq::components::Text::new("a")),
+        DockPanel::new("b", "B").child(lurq::components::Text::new("b")),
+        DockPanel::new("c", "C").child(lurq::components::Text::new("c")),
+      ],
+    )
+    .focusable(focusable)
+    .mount(ctx)
+  });
+}
+
+#[test]
+fn what_the_app_put_in_a_bar_or_a_dock_keeps_its_focus() {
+  keeps_the_apps(|_| Toolbar::new().item(Element::from(inner())).focusable(false).into());
+  keeps_the_apps(|ctx| {
+    DockLayout::new(
+      Signal::new(DockState::new(DockNode::group(["a"]))),
+      [DockPanel::new("a", "A").child(inner())],
+    )
+    .focusable(false)
+    .mount(ctx)
+  });
+  keeps_the_apps(|_| {
+    Tabs::new(
+      Signal::new(0),
+      [Tab::new(0, "All").panel(|| inner().into()), Tab::new(1, "Open")],
+    )
+    .focusable(false)
+    .into()
+  });
 }
