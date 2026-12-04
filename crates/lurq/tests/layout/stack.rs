@@ -257,3 +257,55 @@ fn an_absolute_child_in_percent_of_a_bounded_stack_is_a_share_of_its_bounds_as_b
   let layer = &result.children[1].result.size;
   assert_eq!((layer.width, layer.height), (400.0, 500.0));
 }
+
+/// A stack as wide as the text in it, under an absolutely placed layer that fills it: an input drawn over the text
+/// that sizes it, so that the input is as wide as its value.
+fn sized_by_text(text: &str) -> lurq::components::Row {
+  use lurq::node::dimension::Dimension;
+  lurq::components::Row::new()
+    .child(
+      lurq::components::Stack::new()
+        .child(lurq::components::Row::new().child(lurq::components::Text::new(text)))
+        .child(lurq::components::Stack::new().absolute(0.0, 0.0, Dimension::Pct(100.0), Dimension::Pct(100.0))),
+    )
+    .child(lurq::components::Rect::new(10.0, 10.0))
+}
+
+/// The widths of the stack, of the text's row and of the layer over it, and where what follows the stack starts.
+fn sized_by_text_widths(tree: &mut Tree) -> [f32; 4] {
+  let result = tree
+    .pass_layout(Constraints::loose(Size::new(f32::INFINITY, f32::INFINITY)))
+    .unwrap();
+  let stack = &result.children[0].result;
+  [
+    stack.size.width,
+    stack.children[0].result.size.width,
+    stack.children[1].result.size.width,
+    result.children[1].offset.x,
+  ]
+}
+
+#[test]
+fn a_stack_sized_by_a_text_follows_the_text_when_only_the_text_changes() {
+  const SHORT: &str = "1";
+  const LONG: &str = "a value that is much longer";
+  for (first, then) in [(LONG, SHORT), (SHORT, LONG)] {
+    let mut tree = rt();
+    tree.set_root(sized_by_text(first));
+    let [before, ..] = sized_by_text_widths(&mut tree);
+    // The same elements at the same places, with another string in the text.
+    tree.set_root(sized_by_text(then));
+    let rebuilt = sized_by_text_widths(&mut tree);
+
+    let mut fresh = rt();
+    fresh.set_root(sized_by_text(then));
+    assert_eq!(rebuilt, sized_by_text_widths(&mut fresh), "{first:?} then {then:?}");
+    let [stack, text, layer, _] = rebuilt;
+    assert_ne!(stack, before, "the stack is measured again");
+    assert_eq!(
+      [stack, layer],
+      [text, text],
+      "the stack and the layer over it are as wide as the text"
+    );
+  }
+}
