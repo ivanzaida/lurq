@@ -276,12 +276,34 @@ impl From<serde_json::Error> for LoadJsonError {
   }
 }
 
-fn interpolate(value: &str, args: &[(String, String)]) -> Arc<str> {
-  let mut value = value.to_owned();
-  for (key, replacement) in args {
-    value = value.replace(&format!("{{{{{key}}}}}"), replacement);
+/// `template` with each `{{name}}` that names an argument replaced by the argument's value, in one pass over the
+/// template: a value is put in as it is, and what it holds is never read as a placeholder. A `{{name}}` that names
+/// no argument stays as it is written, and of two arguments of one name the first is the one used.
+fn interpolate(template: &str, args: &[(String, String)]) -> Arc<str> {
+  let mut filled = String::with_capacity(template.len());
+  let mut rest = template;
+  while let Some(open) = rest.find("{{") {
+    let after = &rest[open + 2..];
+    let value = after.find("}}").and_then(|close| {
+      let name = &after[..close];
+      let (_, value) = args.iter().find(|(key, _)| key == name)?;
+      Some((value, close))
+    });
+    match value {
+      Some((value, close)) => {
+        filled.push_str(&rest[..open]);
+        filled.push_str(value);
+        rest = &after[close + 2..];
+      }
+      // Not a placeholder of an argument: its first brace is text, and the next may open one (`{{{name}}`).
+      None => {
+        filled.push_str(&rest[..open + 1]);
+        rest = &rest[open + 1..];
+      }
+    }
   }
-  Arc::from(value)
+  filled.push_str(rest);
+  Arc::from(filled)
 }
 
 #[cfg(test)]
@@ -314,6 +336,34 @@ mod tests {
     i18n.add_resource("en", "translation", "hello", "Hello, {{name}}");
 
     assert_eq!(&*i18n.t_args("hello", [("name", "Ada")]), "Hello, Ada");
+  }
+
+  #[test]
+  fn a_value_that_holds_a_placeholder_is_not_filled() {
+    let i18n = I18n::new();
+    i18n.add_resource("en", "translation", "title", "{{a}} · {{b}}");
+
+    assert_eq!(&*i18n.t_args("title", [("a", "{{b}}"), ("b", "x")]), "{{b}} · x");
+    // The order the arguments are given in changes nothing.
+    assert_eq!(&*i18n.t_args("title", [("b", "x"), ("a", "{{b}}")]), "{{b}} · x");
+    // A value that names its own placeholder is put in once.
+    assert_eq!(&*i18n.t_args("title", [("a", "{{a}}"), ("b", "x")]), "{{a}} · x");
+  }
+
+  #[test]
+  fn a_placeholder_of_no_argument_stays_as_it_is_written() {
+    let i18n = I18n::new();
+    i18n.add_resource("en", "translation", "line", "{{a}} {{missing}} {{{a}} {{a");
+
+    assert_eq!(&*i18n.t_args("line", [("a", "1")]), "1 {{missing}} {1 {{a");
+  }
+
+  #[test]
+  fn a_placeholder_written_twice_is_filled_twice() {
+    let i18n = I18n::new();
+    i18n.add_resource("en", "translation", "twice", "{{name}}, {{name}}!");
+
+    assert_eq!(&*i18n.t_args("twice", [("name", "Ada")]), "Ada, Ada!");
   }
 
   #[cfg(feature = "serde")]
