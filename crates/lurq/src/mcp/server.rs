@@ -274,7 +274,7 @@ impl ServerHandler for McpService {
           )
         } else {
           format!(
-            "{name} timed out waiting for the app; the event loop may be blocked. A call the app had not              started is dropped and does not run later."
+            "{name} timed out waiting for the app; the event loop may be blocked. A call the app had not started is dropped and does not run later."
           )
         };
         Ok(result_to_response(Err(message)))
