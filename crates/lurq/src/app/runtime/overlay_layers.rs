@@ -52,6 +52,8 @@ pub(super) struct OverlayLayers {
   pub(super) tab_traps: Vec<OwnedElementRef>,
   /// The nodes that declare the modals built that take the focus (`Modal::takes_focus`).
   pub(super) focus_modals: Vec<NodeId>,
+  /// The open selects with an option whose tooltip waits to show, and when it shows.
+  pub(super) option_tips: Vec<(crate::node::select_state::WeakSelectState, crate::time::Instant)>,
 }
 
 impl OverlayLayers {

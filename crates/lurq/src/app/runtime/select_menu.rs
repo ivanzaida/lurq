@@ -8,33 +8,51 @@ use crate::{
   app::{
     ctx::{CollisionStrategy, Placement},
     events::{MouseButton, MouseEvent},
+    theme::Theme,
   },
   core::ElementRect,
   layout::{Alignment, Size, layout_kind::Justify, layout_result::LayoutResult},
   node::{
-    EventHandler, Node, NodeUpdate, SelectAdornmentState, SelectCheckmarkPosition, SelectPartStyle, SelectStyle,
-    SpacingValue, Style, SyntheticNodeRole,
+    EventHandler, HitTestBehavior, Node, NodeUpdate, SelectAdornmentState, SelectCheckmarkPosition, SelectPartStyle,
+    SelectStyle, SpacingValue, Style, SyntheticNodeRole,
     border::ThemedBorderRadius,
     dimension::Dimension,
     node_kind::{NodeKind, SelectState, TextOverflow},
     radius_value::RadiusValue,
+    select_state::OptionTip,
     select_style::SelectOptionState,
   },
   time::Instant,
 };
 
+/// How near the end of its box's side the arrow of an option's tooltip goes: clear of the box's corner.
+const TIP_ARROW_INSET: f32 = 10.0;
+
 /// Minimum option row height when the option part sets none.
 const SELECT_OPTION_ROW_HEIGHT: f32 = 34.0;
 
+/// The layers of an open select: its list, and the tooltip of one of its options beside it.
+pub(super) struct SelectLayers {
+  pub(super) menu: Node,
+  /// The tooltip of the option the pointer rests on or the keys highlighted, once its wait is over.
+  pub(super) tip: Option<Node>,
+  /// When that tooltip shows, while it waits: the list is built again then.
+  pub(super) tip_at: Option<Instant>,
+}
+
 /// Builds the menu of an open select below (or, without room, above) the
 /// trigger at `bounds`. `measure` lays the menu out so its real height places
-/// it and the option the state asks to reveal is scrolled into view.
+/// it and the option the state asks to reveal is scrolled into view. `now` is
+/// the clock of the pass, which an option's tooltip counts its wait on, and
+/// `theme` the theme of the subtree the select is in, where that has one.
 pub(super) fn build_select_menu(
   state: &SelectState,
   bounds: ElementRect,
   viewport: Size,
+  now: Instant,
+  theme: Option<&Theme>,
   measure: &mut dyn FnMut(&Node) -> LayoutResult,
-) -> Node {
+) -> SelectLayers {
   let style = state.style();
   let labels = state.labels();
   // A group's separator and label are rows of their own: where each option's row is among them.
@@ -128,7 +146,92 @@ pub(super) fn build_select_menu(
   if let Some(exit) = &motion.exit {
     NodeUpdate::exit_animation(&mut menu, exit.clone());
   }
-  menu.absolute_positioned(x, y, Some(Dimension::Px(width)), None)
+  let (tip, tip_at) = match state.option_tip(now, crate::ui::TOOLTIP_DELAY) {
+    OptionTip::None => (None, None),
+    OptionTip::Waits(at) => (None, Some(at)),
+    OptionTip::Shown(index, text) => {
+      // The row as the list shows it: where it is in what scrolls, less how far that is scrolled.
+      let list_top = measured.children.first().map_or(0.0, |list| list.offset.y);
+      let scrolled = state.menu_scroll().scroll_y();
+      let row = positions
+        .get(index)
+        .and_then(|row| option_extent(&measured, *row))
+        .map(|(start, end)| (y + list_top + start - scrolled, y + list_top + end - scrolled))
+        // A row scrolled out of the list has no tooltip beside it.
+        .filter(|(top, bottom)| *bottom > y && *top < y + overlay_size.height);
+      let tip = row.map(|(top, bottom)| {
+        let theme = theme
+          .cloned()
+          .or_else(|| style.theme.clone())
+          .unwrap_or_else(crate::ui::theme::current_theme);
+        let beside = ElementRect {
+          x,
+          y: top,
+          relative_x: x,
+          relative_y: top,
+          width,
+          height: bottom - top,
+        };
+        option_tip(&text, beside, viewport, &theme, measure)
+      });
+      (tip, None)
+    }
+  };
+  SelectLayers {
+    menu: menu.absolute_positioned(x, y, Some(Dimension::Px(width)), None),
+    tip,
+    tip_at,
+  }
+}
+
+/// The tooltip of an option, beside the list and level with the option's row: `beside` is the list's box across
+/// and the row's box down. At the list's end side, or at its start side where there is no room; moved along the
+/// list's side to stay in the window, its arrow still on the row.
+fn option_tip(
+  text: &str,
+  beside: ElementRect,
+  viewport: Size,
+  theme: &Theme,
+  measure: &mut dyn FnMut(&Node) -> LayoutResult,
+) -> Node {
+  let tooltip = |text: &str, placement: Placement| crate::ui::Tooltip::new(text).placement(placement);
+  let boxed =
+    |placement: Placement, multiline: bool, aim: f32| tooltip(text, placement).boxed(theme, multiline, aim).into_node();
+  // A text that wraps is taller than one line of it: the box is then the one of a text of several lines.
+  let one_line = measure(&tooltip("x", Placement::Right).boxed(theme, false, 0.0).into_node())
+    .size
+    .height;
+  let mut tip = boxed(Placement::Right, false, 0.0);
+  let mut size = measure(&tip).size;
+  let multiline = size.height > one_line + 0.5;
+  if multiline {
+    tip = boxed(Placement::Right, true, 0.0);
+    size = measure(&tip).size;
+  }
+  let placement = resolve_overlay_collision(
+    Placement::Right,
+    beside,
+    size,
+    viewport,
+    0.0,
+    0.0,
+    CollisionStrategy::FlipThenClamp,
+  );
+  let (x, y) = overlay_position(beside, size, placement, 0.0, 0.0);
+  let (x, y) = clamp_overlay_position(x, y, size, viewport);
+  // How far the row's middle is from the box's, where the box was moved to stay in the window: the arrow goes
+  // there, and no further than the box reaches.
+  let reach = (size.height / 2.0 - TIP_ARROW_INSET).max(0.0);
+  let aim = (beside.y + beside.height / 2.0 - (y + size.height / 2.0)).clamp(-reach, reach);
+  if placement != Placement::Right || aim != 0.0 {
+    tip = boxed(placement, multiline, aim);
+  }
+  // It takes no pointer: what it covers is pointed at through it, and the pointer does not leave the option for it.
+  let mut tip = tip
+    .hit_test(HitTestBehavior::None)
+    .absolute_positioned(x, y, None, None);
+  tip.set_tag_name("SelectOptionTooltip");
+  tip
 }
 
 /// The vertical extent of the menu's row `index` in its scroll content.
@@ -218,7 +321,8 @@ fn option_row(
     (element, hint) => element.or(hint),
   };
   let slots = [leading, trailing];
-  let content = option_content(&part, style, label, state.detail(index), slots, !probe, measure);
+  let text = part.label_node(label, state.option_type(index).as_ref());
+  let content = option_content(&part, style, text, state.detail(index), slots, !probe, measure);
   let multiple = state.multiple();
   // A slot keeps the labels in line where the mark is before them. After them, in a single-select, only the chosen
   // row needs it: the others' labels may run to the row's end.
@@ -248,6 +352,14 @@ fn option_row(
   NodeUpdate::describe(&mut row, Arc::from("a11y_role"), Arc::from("option"));
   NodeUpdate::describe(&mut row, Arc::from("a11y_name"), Arc::from(label));
   NodeUpdate::describe(&mut row, Arc::from("a11y_selected"), yes_no(option.selected));
+  // An option that says more in a tooltip is described by it to what reads the tree, and shows it beside the
+  // list while the pointer rests on it: one that cannot be chosen too.
+  if let Some(tooltip) = state.tooltip(index) {
+    NodeUpdate::describe(&mut row, Arc::from("a11y_description"), tooltip);
+    let (came, left) = (state.clone(), state.clone());
+    NodeUpdate::on_mouse_enter(&mut row, move || came.point_at(index));
+    NodeUpdate::on_mouse_leave(&mut row, move || left.point_away(index));
+  }
   if option.disabled {
     NodeUpdate::describe(&mut row, Arc::from("a11y_disabled"), yes_no(true));
     return row;
@@ -283,7 +395,8 @@ fn option_row(
 fn option_content(
   part: &SelectPartStyle,
   style: &SelectStyle,
-  label: &str,
+  // The label's text, in the type of the row or of the option's own.
+  label: Node,
   detail: Option<Arc<str>>,
   [leading, trailing]: [Option<Node>; 2],
   // Whether the text takes the room of its row; a row measured for its natural width does not grow.
@@ -298,7 +411,7 @@ fn option_content(
       .text_overflow(TextOverflow::Elipsis)
       .min_width(0.0)
   };
-  let label = line(part.text_node(label));
+  let label = line(label);
   let detail = detail.map(|detail| {
     let mut detail_part = part.clone();
     detail_part.merge_from(&style.option_detail);

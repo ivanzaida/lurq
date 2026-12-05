@@ -698,3 +698,99 @@ fn a_rule_of_the_label_while_the_button_is_under_the_pointer_paints_the_label() 
   stage.pass();
   assert_ne!(stage.text("Save").0, ink, "the pointer gone, the label is as it was");
 }
+
+/// How many times the text `content` is painted whole.
+fn said(stage: &Stage, content: &str) -> usize {
+  use lurq::layout::quad::QuadContent;
+  stage
+    .quads()
+    .into_iter()
+    .filter(|quad| matches!(&quad.content, QuadContent::Text { text, .. } if text == content))
+    .count()
+}
+
+#[test]
+fn a_button_says_its_whole_label_in_a_tooltip_while_the_label_is_cut() {
+  use std::time::Duration;
+
+  use lurq::core::ElementRef;
+  const LABEL: &str = "Open the folder of the project";
+  let label = ElementRef::new();
+  let held = label.clone();
+  let mut stage = Stage::new(move |_| {
+    Column::new()
+      .padding(24.0)
+      .spacing(16.0)
+      .child(
+        Button::new(LABEL)
+          .id("cut")
+          .style(ButtonPart::Root, |s| s.width(120.0))
+          .tooltip_when_cut(true)
+          .label_ref(held.clone()),
+      )
+      .child(Button::new("Whole").id("whole").tooltip_when_cut(true))
+      .child(
+        Button::new(LABEL)
+          .id("silent")
+          .style(ButtonPart::Root, |s| s.width(120.0)),
+      )
+      .into()
+  });
+  assert_eq!(stage.bounds("cut").2, 120.0);
+  assert!(label.text_cut(), "the app's ref says the label is cut");
+  assert!(stage.cut_text_quad(LABEL).is_some(), "the label is painted, cut");
+  assert_eq!(said(&stage, LABEL), 0, "nothing says it whole at rest");
+
+  stage.own_timers();
+  stage.hover("whole");
+  stage.tick_timers(Duration::from_secs(2));
+  stage.pass();
+  assert_eq!(said(&stage, "Whole"), 1, "no tooltip over a label that fits");
+
+  stage.hover("silent");
+  stage.tick_timers(Duration::from_secs(4));
+  stage.pass();
+  assert_eq!(said(&stage, LABEL), 0, "a button not told to says nothing");
+
+  stage.hover("cut");
+  stage.tick_timers(Duration::from_secs(6));
+  stage.pass();
+  assert_eq!(said(&stage, LABEL), 1, "its tooltip says it whole");
+}
+
+#[test]
+fn a_ref_to_a_buttons_label_says_whether_it_is_cut_and_a_tooltip_of_its_own_is_the_only_one() {
+  use std::time::Duration;
+
+  use lurq::{core::ElementRef, ui::Tooltip};
+  const LABEL: &str = "Open the folder of the project";
+  let (cut, whole) = (ElementRef::new(), ElementRef::new());
+  let (held_cut, held_whole) = (cut.clone(), whole.clone());
+  let mut stage = Stage::new(move |ctx| {
+    Column::new()
+      .padding(24.0)
+      .spacing(16.0)
+      .child(
+        // A tooltip of the app's own on the label's ref: the keys while the label is whole, the label while cut.
+        Button::new(LABEL)
+          .id("cut")
+          .style(ButtonPart::Root, |s| s.width(120.0))
+          .label_ref(held_cut.clone())
+          .tooltip_when_cut(true)
+          .tooltip(Tooltip::new(LABEL).when_cut(&held_cut).hint("Ctrl+O"))
+          .mount(ctx),
+      )
+      .child(Button::new(LABEL).id("whole").label_ref(held_whole.clone()))
+      .into()
+  });
+  assert!(cut.text_cut());
+  assert!(!whole.text_cut(), "a label with room enough is whole");
+
+  stage.own_timers();
+  stage.hover("cut");
+  stage.tick_timers(Duration::from_secs(2));
+  stage.pass();
+  // The label of the second button, and the one tooltip: not the button's own beside the app's.
+  assert_eq!(said(&stage, LABEL), 2);
+  assert_eq!(said(&stage, "Ctrl+O"), 0);
+}

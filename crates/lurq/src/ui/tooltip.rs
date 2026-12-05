@@ -557,6 +557,15 @@ impl Tooltip {
     }
   }
 
+  /// The tooltip's box as it shows with no host, on the side its placement says, in `theme`: its text wrapped or
+  /// not, and its arrow `aim` along the box's edge from its middle. What the engine hangs beside an option of a
+  /// select's list, which no component holds.
+  pub(crate) fn boxed(&self, theme: &Theme, multiline: bool, aim: f32) -> Element {
+    let mut view = self.view(theme, side_of(self.placement), multiline);
+    view.aim = aim;
+    Self::render_view(view)
+  }
+
   /// Builds the tooltip's box as it shows, anchored to nothing, in `theme`.
   /// Converting a tooltip into an element does this in the theme of what is
   /// being rendered.

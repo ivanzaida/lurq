@@ -13,7 +13,10 @@ use std::{
 use crate::{
   app::ctx::OutsidePress,
   layout::layout_kind::ScrollState,
-  node::{SelectAdornmentState, SelectStyle, node_kind::TextInputState, select_icon::SelectAdornment},
+  node::{
+    SelectAdornmentState, SelectStyle, node_kind::TextInputState, select_icon::SelectAdornment,
+    select_style::OptionType,
+  },
   time::Instant,
 };
 
@@ -37,6 +40,10 @@ struct SelectInner {
   hints: Vec<Option<Arc<str>>>,
   /// The label of the group each option starts, where it starts one.
   groups: Vec<Option<Arc<str>>>,
+  /// The type each option's label is drawn in over its row's, where the option has one of its own.
+  types: Vec<Option<OptionType>>,
+  /// What each option says in a tooltip beside the open list, where it has one.
+  tooltips: Vec<Option<Arc<str>>>,
   disabled: Vec<bool>,
   /// The builders of the elements before and after each option's label.
   leading: Vec<Option<SelectAdornment>>,
@@ -72,6 +79,28 @@ struct SelectInner {
   /// Something was typed in a combobox: the next options it is given are what was typed filters, and the first of
   /// them that can be chosen is highlighted.
   highlight_first: bool,
+  /// The option whose tooltip waits to show, or shows: the one the pointer is on, or the one the keys last
+  /// highlighted, whichever came last.
+  tip: Option<Tip>,
+}
+
+/// The option whose tooltip waits to show, or shows.
+#[derive(Clone, Copy)]
+struct Tip {
+  index: usize,
+  /// The clock of the pass that first built the list with it: its tooltip shows a tooltip's delay after. `None`
+  /// until that pass.
+  since: Option<Instant>,
+}
+
+/// What the open list shows of an option's tooltip in a pass.
+pub(crate) enum OptionTip {
+  /// No option whose tooltip is to show, or one that has none.
+  None,
+  /// The tooltip shows at this moment of the pass's clock: the list is built again then.
+  Waits(Instant),
+  /// The tooltip of the option at this index shows, and says this.
+  Shown(usize, Arc<str>),
 }
 
 /// A select that does not keep it alive: what a combobox's text input holds of the select it is in.
@@ -142,6 +171,21 @@ impl SelectInner {
     current
   }
 
+  fn has_tooltip(&self, index: usize) -> bool {
+    self.tooltips.get(index).is_some_and(Option::is_some)
+  }
+
+  /// The option whose tooltip is to show becomes `index`, or none. Whether the list is to be built again for it:
+  /// a tooltip goes, or one starts its wait.
+  fn tip_to(&mut self, index: Option<usize>) -> bool {
+    let before = self.tip.map(|tip| tip.index);
+    if before == index {
+      return false;
+    }
+    self.tip = index.map(|index| Tip { index, since: None });
+    before.into_iter().chain(index).any(|index| self.has_tooltip(index))
+  }
+
   fn open_menu(&mut self, highlighted: Option<usize>) {
     // A select that is read only shows its value and opens no list.
     if self.read_only {
@@ -149,6 +193,8 @@ impl SelectInner {
     }
     self.open = true;
     self.highlighted = highlighted;
+    // Opened by the keys with an option highlighted: its tooltip waits, as after an arrow key.
+    self.tip = highlighted.map(|index| Tip { index, since: None });
     self.menu_scroll = ScrollState::new();
     self.reveal = highlighted.or_else(|| self.selected.first().copied());
     self.type_ahead.clear();
@@ -163,6 +209,8 @@ impl SelectState {
         details: Vec::new(),
         hints: Vec::new(),
         groups: Vec::new(),
+        types: Vec::new(),
+        tooltips: Vec::new(),
         disabled: Vec::new(),
         leading: Vec::new(),
         trailing: Vec::new(),
@@ -184,6 +232,7 @@ impl SelectState {
         type_ahead: String::new(),
         type_ahead_at: None,
         highlight_first: false,
+        tip: None,
       })),
       layout_dirty: Arc::new(AtomicBool::new(false)),
       layout_subscribers: Arc::default(),
@@ -202,6 +251,14 @@ impl SelectState {
     let mut inner = self.inner.lock().unwrap();
     inner.hints = hints;
     inner.groups = groups;
+  }
+
+  pub(crate) fn set_types(&self, types: Vec<Option<OptionType>>) {
+    self.inner.lock().unwrap().types = types;
+  }
+
+  pub(crate) fn set_tooltips(&self, tooltips: Vec<Option<Arc<str>>>) {
+    self.inner.lock().unwrap().tooltips = tooltips;
   }
 
   pub(crate) fn set_disabled(&self, disabled: Vec<bool>) {
@@ -336,6 +393,61 @@ impl SelectState {
     self.inner.lock().unwrap().hints.get(index).cloned().flatten()
   }
 
+  /// The type option `index` has of its own, if it has one.
+  pub(crate) fn option_type(&self, index: usize) -> Option<OptionType> {
+    self.inner.lock().unwrap().types.get(index).cloned().flatten()
+  }
+
+  /// What option `index` says in a tooltip, if it has one.
+  pub(crate) fn tooltip(&self, index: usize) -> Option<Arc<str>> {
+    self.inner.lock().unwrap().tooltips.get(index).cloned().flatten()
+  }
+
+  /// The pointer came onto option `index` of the open list: its tooltip waits to show.
+  pub(crate) fn point_at(&self, index: usize) {
+    let again = self.inner.lock().unwrap().tip_to(Some(index));
+    if again {
+      self.mark_layout_dirty();
+    }
+  }
+
+  /// The pointer left option `index`: its tooltip goes, unless the keys moved to another option since.
+  pub(crate) fn point_away(&self, index: usize) {
+    let mut inner = self.inner.lock().unwrap();
+    let again = inner.tip.is_some_and(|tip| tip.index == index) && inner.tip_to(None);
+    drop(inner);
+    if again {
+      self.mark_layout_dirty();
+    }
+  }
+
+  /// What the list built at `now` shows of an option's tooltip, which shows `delay` after the first pass that met
+  /// the option under the pointer or highlighted by the keys.
+  pub(crate) fn option_tip(&self, now: Instant, delay: Duration) -> OptionTip {
+    let mut inner = self.inner.lock().unwrap();
+    let Some(tip) = inner.tip else {
+      return OptionTip::None;
+    };
+    let Some(text) = inner.tooltips.get(tip.index).cloned().flatten() else {
+      return OptionTip::None;
+    };
+    let since = tip.since.unwrap_or(now);
+    inner.tip = Some(Tip {
+      since: Some(since),
+      ..tip
+    });
+    if now.saturating_duration_since(since) >= delay {
+      OptionTip::Shown(tip.index, text)
+    } else {
+      OptionTip::Waits(since + delay)
+    }
+  }
+
+  /// The wait of an option's tooltip ran out: the list is built again, with the tooltip.
+  pub(crate) fn show_option_tip(&self) {
+    self.mark_layout_dirty();
+  }
+
   /// The label of the group option `index` starts, if it starts one.
   pub(crate) fn group(&self, index: usize) -> Option<Arc<str>> {
     self.inner.lock().unwrap().groups.get(index).cloned().flatten()
@@ -417,6 +529,7 @@ impl SelectState {
     } else {
       inner.open = false;
       inner.highlighted = None;
+      inner.tip = None;
       inner.reveal = None;
       inner.type_ahead.clear();
     }
@@ -521,6 +634,8 @@ impl SelectState {
     }
     inner.highlighted = next;
     inner.reveal = next;
+    // The tooltip of the option the keys came to waits to show; the one of the option they left goes.
+    inner.tip_to(next);
     self.mark_layout_dirty();
   }
 
@@ -584,6 +699,10 @@ impl SelectState {
       .highlighted
       .filter(|index| inner.is_enabled(*index) && inner.labels.get(*index) == old_inner.labels.get(*index));
     inner.highlighted = highlighted;
+    // A tooltip is an option's too: it goes on waiting or showing only while its row still shows that option.
+    inner.tip = old_inner
+      .tip
+      .filter(|tip| inner.open && inner.labels.get(tip.index) == old_inner.labels.get(tip.index));
     inner.menu_scroll = old_inner.menu_scroll.clone();
     inner.reveal = old_inner.reveal;
     inner.type_ahead = old_inner.type_ahead.clone();

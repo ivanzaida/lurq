@@ -195,11 +195,17 @@ pub(crate) fn opens_aside(button: components::Button, handlers: &[EventHandler<M
 /// what holds it is narrower than it and is cut with an ellipsis: the label
 /// of a button, which keeps its padding and its icon in a room too small.
 pub(crate) fn one_line(part: &ResolvedPart, text: &str) -> Element {
-  Row::new()
-    .flex_shrink(1.0)
-    .min_width(0.0)
-    .child(part.text(text).nowrap().text_overflow(TextOverflow::Elipsis).part(part))
-    .into()
+  one_line_as(part, text, None)
+}
+
+/// [`one_line`], its text referred to by `text_ref` where one is given: what says whether the last layout cut it
+/// ([`ElementRef::text_cut`](crate::core::ElementRef::text_cut)).
+pub(crate) fn one_line_as(part: &ResolvedPart, text: &str, text_ref: Option<&crate::core::ElementRef>) -> Element {
+  let mut line = part.text(text).nowrap().text_overflow(TextOverflow::Elipsis).part(part);
+  if let Some(text_ref) = text_ref {
+    line = line.ref_element(text_ref.clone());
+  }
+  Row::new().flex_shrink(1.0).min_width(0.0).child(line).into()
 }
 
 /// The label of a checkbox, a radio or a switch in the style of its `part`: on one line, or, where it wraps

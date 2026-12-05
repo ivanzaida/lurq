@@ -773,7 +773,17 @@ impl ResolvedPart {
   /// role's color, or, where the role names none, in the foreground of what it
   /// is in.
   pub fn text(&self, content: &str) -> Text {
-    let rest = self.rest();
+    self.text_over(content, None)
+  }
+
+  /// [`text`](Self::text) with `own` laid over the part's type, as a rule over the part would lay it: what an
+  /// option that has a type of its own says in ([`SelectOption::typography`](crate::components::SelectOption),
+  /// `font_family`). The color is the part's.
+  pub(crate) fn text_over(&self, content: &str, own: Option<&super::TextPatch>) -> Text {
+    let mut rest = self.rest();
+    if let Some(own) = own {
+      rest.text.merge(own);
+    }
     let mut style = rest.text.resolve(self.theme());
     if !self.sets_foreground(&rest) {
       return Text::styled(content, style);

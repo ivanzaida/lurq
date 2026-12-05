@@ -192,7 +192,7 @@ pub(crate) fn builtin_tools(router: bool) -> Vec<RegisteredTool> {
     },
     RegisteredTool {
       name: "lurq_find_by_class".into(),
-      description: "Look up every element carrying an HTML-like class (set with the `.class(...)`                     builder) in the live tree, in tree order, and return fresh actionable refs."
+      description: "Look up every element carrying an HTML-like class (set with the `.class(...)` builder) in the live tree, in tree order, and return fresh actionable refs."
         .into(),
       scope: Scope::Observe,
       read_only: true,
@@ -343,7 +343,7 @@ pub(crate) fn builtin_tools(router: bool) -> Vec<RegisteredTool> {
     },
     RegisteredTool {
       name: "lurq_touch".into(),
-      description: "Play a gesture of fingers on a window, through the same path a touch screen's fingers take:                     the fingers' own events (on_touch_*), the pointer the first stands for (a tap clicks, a drag                     scrolls with momentum or drags), and the gestures (on_tap, on_long_press, on_pan, on_swipe,                     on_edge_pan, on_pinch, on_rotate, three fingers' undo/redo/copy/paste and editing menu). The                     gesture is played at once on a clock of its own, at the speed it says; what it leaves moving goes                     on in real time. Gestures: tap (`fingers` 1-5, `count` 1-3), double_tap, long_press                     (`duration_ms`, default 700), pan (`dx`/`dy` logical px, or `direction` and `distance`; rests                     before it lifts, no momentum), swipe (`direction`, `distance` default 200, `speed` px/s default                     1200, `fingers`), edge_pan (`edge` left/right/top/bottom, `distance`, `speed`; starts at the edge                     across from `x`/`y`, or its middle), pinch (`scale`, `distance` = start radius, `angle`), rotate                     (`angle` degrees, clockwise), zoom (one finger: a tap, then held and dragged; `scale`),                     three_finger_swipe (`direction` left undoes, right redoes), three_finger_pinch (`scale` below 1                     copies, above 1 pastes; a paste reads no clipboard). A three-finger tap is tap with fingers 3. `lift: false` leaves the fingers down at the end, for a screenshot; gesture `lift` lifts them.                     Target a `ref` or `x`/`y` in screenshot pixels. The app's pointer becomes coarse."
+      description: "Play a gesture of fingers on a window, through the same path a touch screen's fingers take: the fingers' own events (on_touch_*), the pointer the first stands for (a tap clicks, a drag scrolls with momentum or drags), and the gestures (on_tap, on_long_press, on_pan, on_swipe, on_edge_pan, on_pinch, on_rotate, three fingers' undo/redo/copy/paste and editing menu). The gesture is played at once on a clock of its own, at the speed it says; what it leaves moving goes on in real time. Gestures: tap (`fingers` 1-5, `count` 1-3), double_tap, long_press (`duration_ms`, default 700), pan (`dx`/`dy` logical px, or `direction` and `distance`; rests before it lifts, no momentum), swipe (`direction`, `distance` default 200, `speed` px/s default                     1200, `fingers`), edge_pan (`edge` left/right/top/bottom, `distance`, `speed`; starts at the edge across from `x`/`y`, or its middle), pinch (`scale`, `distance` = start radius, `angle`), rotate (`angle` degrees, clockwise), zoom (one finger: a tap, then held and dragged; `scale`), three_finger_swipe (`direction` left undoes, right redoes), three_finger_pinch (`scale` below 1                     copies, above 1 pastes; a paste reads no clipboard). A three-finger tap is tap with fingers 3. `lift: false` leaves the fingers down at the end, for a screenshot; gesture `lift` lifts them. Target a `ref` or `x`/`y` in screenshot pixels. The app's pointer becomes coarse."
         .into(),
       scope: Scope::Interact,
       read_only: false,
@@ -374,7 +374,7 @@ pub(crate) fn builtin_tools(router: bool) -> Vec<RegisteredTool> {
     },
     RegisteredTool {
       name: "lurq_pointer".into(),
-      description: "Read or set what the person points with: `fine` (a mouse, a trackpad, a pen) or `coarse` (a                     finger). Components with a touch form (the lightbox's phone viewer, the picture's phone form,                     the video player's touch form) take it while the pointer is coarse. With no arguments it                     answers the pointer, whether it is pinned and whether input moves it. `pointer` sets it, pinned                     unless `pin` is false (a pin keeps the next mouse move, an agent's too, from making it fine);                     `follow` turns following input on (which lets go of a pin) or off."
+      description: "Read or set what the person points with: `fine` (a mouse, a trackpad, a pen) or `coarse` (a finger). Components with a touch form (the lightbox's phone viewer, the picture's phone form, the video player's touch form) take it while the pointer is coarse. With no arguments it answers the pointer, whether it is pinned and whether input moves it. `pointer` sets it, pinned unless `pin` is false (a pin keeps the next mouse move, an agent's too, from making it fine); `follow` turns following input on (which lets go of a pin) or off."
         .into(),
       scope: Scope::Interact,
       read_only: false,
