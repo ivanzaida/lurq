@@ -783,3 +783,50 @@ fn an_option_with_a_type_of_its_own_is_drawn_in_it() {
   assert_eq!(stage.text("Metal"), (ink, caption.font_size));
   stage.pass();
 }
+
+#[test]
+fn an_option_with_a_tooltip_says_it_beside_itself() {
+  use std::time::Duration;
+
+  // Short enough to stand whole beside a list of 220 in the stage's window of 400.
+  const SAYS: &str = "Direct3D 12";
+  let chosen = Signal::new("wgpu");
+  let mut stage = Stage::new(move |_| {
+    let options = [
+      SelectOption::new("wgpu", "wgpu"),
+      SelectOption::new("dx12", "DirectX 12").tooltip(SAYS),
+    ];
+    // As large as the stage's window: a layer outside the root's box is not painted whole.
+    Column::new()
+      .size(400.0, 300.0)
+      .padding(8.0)
+      .child(Listbox::new(chosen.clone(), options).id("box"))
+      .into()
+  });
+  let says = |stage: &Stage| {
+    stage
+      .quads()
+      .iter()
+      .any(|quad| matches!(&quad.content, QuadContent::Text { text, .. } if text.starts_with("Direct3D 12")))
+  };
+  assert!(!says(&stage), "nothing says it at rest");
+
+  stage.own_timers();
+  stage.hover("box-0");
+  stage.tick_timers(Duration::from_secs(2));
+  stage.pass();
+  assert!(!says(&stage), "an option with no tooltip says none");
+
+  stage.hover("box-1");
+  stage.tick_timers(Duration::from_secs(4));
+  stage.pass();
+  assert!(says(&stage), "its tooltip says it");
+  // Beside the option, at its end: over no other option.
+  let said = stage
+    .quads()
+    .into_iter()
+    .find(|quad| matches!(&quad.content, QuadContent::Text { text, .. } if text.starts_with("Direct3D 12")))
+    .unwrap();
+  let (x, _, width, _) = stage.bounds("box-1");
+  assert!(said.x >= x + width, "{} against {}", said.x, x + width);
+}

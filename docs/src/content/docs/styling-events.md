@@ -1765,6 +1765,10 @@ Select::new(plan.clone())
 
 A disabled option cannot be chosen by pointer or keyboard, never takes the hover or keyboard highlight, and is skipped by arrow keys, `Home`/`End` and type-ahead.
 
+`tooltip(text)` gives an option a tooltip: the whole of a label the list cuts with an ellipsis, or more than the label says. It stands beside the open list, level with the option, at the list's end side or at its start side where there is no room, so it covers no other option. It shows after a tooltip's usual wait while the pointer rests on the option, and after the arrow keys, `Home`, `End` or a letter typed put the highlight on it; a disabled option shows it under the pointer alone.
+
+`typography(role)` and `font_family(family)` draw one option's label in a typography role or a font family of its own, in the list and in the closed field while the option is the selected one: a sentence in prose among identifiers drawn in the mono family says `font_family(FontFamily::Sans)`. The color and the row stay the select's.
+
 `leading(element)` draws an element before the label and `trailing(element)` one after it, at the row's end: a brand mark, a status dot, a badge. An option can have both:
 
 ```rust

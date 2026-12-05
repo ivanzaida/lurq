@@ -31,7 +31,14 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   - *The pointer and the keys show it*: the pointer resting on the option, and the highlight the arrow keys put
     on it, each after a tooltip's usual wait (`TOOLTIP_DELAY`). An option that cannot be chosen shows it under
     the pointer alone, since the keys do not come to it. Not the other asked: the pointer alone.
-- **State.** In work on `fix/issues-325-327`.
+- **How it is built.** The list of a `Select`, a `Combobox` and a `MultiSelect` is the engine's, built by the
+  pass and held by no component, so the tooltip is the engine's too: the select's state knows the option the
+  pointer is on or the keys last highlighted, the pass that first builds the list with it starts its wait, and
+  the pass after the wait builds the tooltip as a layer of its own beside the list, in the look of `ui::Tooltip`
+  (`Tooltip::boxed`). It takes no pointer. A `Listbox`, which draws its options itself, and a `Transfer` through
+  it, put a `Tooltip` placed at the option's end on the option. The description of the MCP tool
+  `lurq_find_by_class`, which the issue named beside, lost its run of spaces, and so did three more strings.
+- **State.** Built on `fix/issues-325-327`.
 
 ### An option of a select can have a font family and a typography role of its own (issue #326)
 
@@ -43,7 +50,10 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   `SelectOption::font_family(FontFamily)` and `SelectOption::typography(TypographyStyle)`. The color, the row's
   size and the states stay the recipe's. Not the others asked: a whole part's text style
   (`SelectOption::text(|s| ..)`), or the family alone.
-- **State.** In work on `fix/issues-325-327`.
+- **How it is built.** The engine's list and its default trigger draw the label in the option's type over the
+  part's, read from the theme the select's style was resolved in; a `Listbox` and a `Transfer` lay it over the
+  label part's. A role sets what a role of a part's style sets, and a family is over the role's.
+- **State.** Built on `fix/issues-325-327`.
 
 ## 2026-12-04
 

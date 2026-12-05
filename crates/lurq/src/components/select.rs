@@ -47,6 +47,7 @@ pub struct SelectOption<T> {
   group: Option<Arc<str>>,
   typography: Option<TypographyStyle>,
   family: Option<FontFamily>,
+  tooltip: Option<Arc<str>>,
   disabled: bool,
 }
 
@@ -62,6 +63,7 @@ impl<T> SelectOption<T> {
       group: None,
       typography: None,
       family: None,
+      tooltip: None,
       disabled: false,
     }
   }
@@ -171,6 +173,25 @@ impl<T> SelectOption<T> {
     self
   }
 
+  /// What the option says in a tooltip: its whole label where the list cuts it with an ellipsis, or more than
+  /// its label says. The tooltip stands beside the open list, level with the option, at the list's end side or
+  /// at its start side where there is no room, and covers no other option. It shows after a tooltip's usual wait
+  /// while the pointer rests on the option, and after the arrow keys, Home, End or a letter typed put the
+  /// highlight on it; an option that cannot be chosen shows it under the pointer alone. Tooling reads it as what
+  /// describes the option. An empty text is no tooltip.
+  ///
+  /// ```
+  /// use lurq::components::SelectOption;
+  ///
+  /// let path = "packages/renderer/src/passes/shadow_cascade.rs";
+  /// let option = SelectOption::new(path, path).tooltip(path);
+  /// ```
+  pub fn tooltip(mut self, text: impl Into<Arc<str>>) -> Self {
+    let text = text.into();
+    self.tooltip = (!text.is_empty()).then_some(text);
+    self
+  }
+
   pub fn disabled(mut self, disabled: bool) -> Self {
     self.disabled = disabled;
     self
@@ -188,6 +209,7 @@ impl<T> SelectOption<T> {
       group: self.group,
       typography: self.typography,
       family: self.family,
+      tooltip: self.tooltip,
       disabled: self.disabled,
     }
   }
@@ -227,6 +249,11 @@ impl<T> SelectOption<T> {
       family: self.family.clone(),
       ..crate::ui::TextPatch::default()
     })
+  }
+
+  /// What it says in a tooltip, for a list that draws its options itself.
+  pub(crate) fn tooltip_text(&self) -> Option<&Arc<str>> {
+    self.tooltip.as_ref()
   }
 
   /// Its second line, for a list that draws its options itself: a listbox.
@@ -446,13 +473,24 @@ where
     self
   }
 
-  fn finalize(self) -> Node {
+  fn finalize(mut self) -> Node {
+    // What an option has of its own, a type or a tooltip, is drawn in the theme the style's parts were resolved
+    // in, or, with a style no recipe gave, in the theme of what is being rendered here.
+    let own =
+      |option: &SelectOption<T>| option.typography.is_some() || option.family.is_some() || option.tooltip.is_some();
+    if self.style.theme.is_none() && self.options.iter().any(own) {
+      self.style.theme = Some(crate::ui::theme::current_theme());
+    }
     let labels: Vec<Arc<str>> = self.options.iter().map(|option| option.label.clone()).collect();
     let details: Vec<Option<Arc<str>>> = self.options.iter().map(|option| option.detail.clone()).collect();
     let disabled: Vec<bool> = self.options.iter().map(|option| option.disabled).collect();
     let hints: Vec<Option<Arc<str>>> = self.options.iter().map(|option| option.hint.clone()).collect();
     let groups: Vec<Option<Arc<str>>> = self.options.iter().map(|option| option.group.clone()).collect();
-    // An option's own type is read from the theme the style's parts were resolved in, or the one being rendered.
+    let tooltips: Vec<Option<Arc<str>>> = if self.options.iter().any(|option| option.tooltip.is_some()) {
+      self.options.iter().map(|option| option.tooltip.clone()).collect()
+    } else {
+      Vec::new()
+    };
     let types: Vec<Option<OptionType>> = if self
       .options
       .iter()
@@ -577,6 +615,7 @@ where
       .select_options_meta(details, disabled)
       .select_option_extras(hints, groups)
       .select_option_types(types)
+      .select_option_tooltips(tooltips)
       .select_option_adornments(leading, trailing)
       .select_selected(selected)
       .select_multiple(multiple)

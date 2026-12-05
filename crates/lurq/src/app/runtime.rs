@@ -1010,6 +1010,9 @@ pub struct Tree {
   glass_tones: std::collections::HashMap<u64, GlassToneState>,
   /// When a glass on its way from one look to the other is painted next.
   glass_tone_change_at: Option<Instant>,
+  /// The open selects with an option whose tooltip waits to show, and when it shows: their list is built again
+  /// then.
+  select_option_tips: Vec<(crate::node::select_state::WeakSelectState, Instant)>,
   /// Whether the frame painted last had a glass in it.
   has_glass: bool,
   opacity_groups: Vec<crate::layout::opacity_layer::OpacityGroup>,
@@ -1506,6 +1509,7 @@ impl Tree {
       glass_light: crate::layout::glass::DEFAULT_GLASS_LIGHT,
       glass_tones: std::collections::HashMap::new(),
       glass_tone_change_at: None,
+      select_option_tips: Vec::new(),
       has_glass: false,
       opacity_groups: Vec::new(),
       cached_render_list: None,
@@ -1783,6 +1787,23 @@ impl Tree {
       self.cached_render_list = None;
       self.needs_redraw = true;
     }
+  }
+
+  /// Has the list of each select whose option's tooltip is due built again, with the tooltip.
+  fn tick_select_option_tips(&mut self) {
+    if self.select_option_tips.is_empty() {
+      return;
+    }
+    let now = self.now();
+    self.select_option_tips.retain(|(select, at)| {
+      if now < *at {
+        return true;
+      }
+      if let Some(select) = select.upgrade() {
+        select.show_option_tip();
+      }
+      false
+    });
   }
 
   /// Remembers when the bars the frame painted next change, and wakes the shell then.
@@ -3162,6 +3183,7 @@ impl Tree {
       crate::app::profile_support::frame_section!("setup:scrollbar_change");
       self.tick_scrollbar_change();
       self.tick_glass_tones();
+      self.tick_select_option_tips();
     }
     {
       crate::app::profile_support::frame_section!("setup:frame_callbacks");
@@ -8705,6 +8727,7 @@ impl Tree {
       &self.layout_engine,
       constraints,
       theme_changed,
+      now,
       &mut layers,
       #[cfg(feature = "perf_profile")]
       &mut self.profiling,
@@ -8761,6 +8784,7 @@ impl Tree {
           &self.layout_engine,
           constraints,
           theme_changed,
+          now,
           &mut layers,
           #[cfg(feature = "perf_profile")]
           &mut self.profiling,
@@ -8792,6 +8816,12 @@ impl Tree {
       overlay_index += 1;
     }
 
+    // The tooltips of selects' options that wait: the shell is woken when the first is due, and the pass then has
+    // its list built again.
+    self.select_option_tips = std::mem::take(&mut layers.option_tips);
+    for at in self.select_option_tips.iter().map(|(_, at)| *at).collect::<Vec<_>>() {
+      self.request_redraw_at(at);
+    }
     self.built_focus_modals = std::mem::take(&mut layers.focus_modals);
     self.forget_closed_modals();
     // A layer that came back while it left goes on entering from where its exit had got to, and what had the focus
@@ -9601,6 +9631,8 @@ fn build_overlays_from_layout_index(
   layout_engine: &LayoutEngine,
   constraints: Constraints,
   theme_changed: bool,
+  // The clock of the pass: what the tooltip of a select's option counts its wait on.
+  now: Instant,
   layers: &mut OverlayLayers,
   #[cfg(feature = "perf_profile")] profiling: &mut crate::app::profiler::producer::WindowProfiler,
 ) -> Vec<Node> {
@@ -9642,7 +9674,8 @@ fn build_overlays_from_layout_index(
             },
           )
         };
-        let mut menu = select_menu::build_select_menu(&state, bounds, viewport, &mut measure);
+        let select_menu::SelectLayers { mut menu, tip, tip_at } =
+          select_menu::build_select_menu(&state, bounds, viewport, now, theme.as_deref(), &mut measure);
         // The menu of a select in a subtree with a theme of its own is laid out and painted with it.
         if let Some(theme) = theme.as_deref() {
           menu.set_theme_scope(theme);
@@ -9653,6 +9686,27 @@ fn build_overlays_from_layout_index(
         layers.takes_focus.push(false);
         layers.origins.push(origin);
         layers.placings.push(None);
+        // An option's tooltip waits: the list is built again when its wait is over.
+        if let Some(at) = tip_at {
+          layers.option_tips.push((state.downgrade(), at));
+        }
+        // An option's tooltip is a layer of its own over the list, which clips what it holds. It is known by a
+        // key of its own and declared by no node, so that it is never taken for the list it stands beside.
+        if let Some(mut tip) = tip {
+          if let Some(theme) = theme.as_deref() {
+            tip.set_theme_scope(theme);
+          }
+          let key = match (reuse_key.as_deref(), origin) {
+            (Some(key), _) => format!("{key}:option-tooltip"),
+            (None, origin) => format!("select-option-tooltip:{origin:?}"),
+          };
+          tip.set_component_key(Some(&key));
+          overlays.push(tip);
+          layers.anchors.push(None);
+          layers.takes_focus.push(false);
+          layers.origins.push(None);
+          layers.placings.push(None);
+        }
       }
       OverlayLayoutRecord::Overlay {
         reuse_key,

@@ -546,6 +546,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Listbox<
         ListboxOption {
           label: Arc::from(option.label()),
           label_type: option.text_patch(),
+          tooltip: option.tooltip_text().cloned(),
           group: option.starts_group().map(Arc::from),
           detail: option.detail_text().cloned(),
           hint: option.hint_text().cloned(),
@@ -758,6 +759,8 @@ pub struct ListboxOption {
   pub recipe: ResolvedRecipe,
   /// The type the option's label is drawn in over the label part's, where the option has one of its own.
   label_type: Option<super::TextPatch>,
+  /// What the option says in a tooltip beside it, where it has one ([`SelectOption::tooltip`]).
+  tooltip: Option<Arc<str>>,
   forced: Option<Interaction>,
   pick: Option<Arc<dyn Fn(Pick) + Send + Sync>>,
   select_all: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -936,7 +939,13 @@ impl ListboxOption {
     if let Some(check) = self.check() {
       option = option.child(check);
     }
-    option.into()
+    match self.tooltip.take() {
+      // Beside the option, as a select's list shows it: over no other option.
+      Some(text) => super::Tooltip::new(&text)
+        .placement(crate::app::ctx::Placement::Right)
+        .declared(option),
+      None => option.into(),
+    }
   }
 }
 

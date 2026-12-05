@@ -819,3 +819,204 @@ fn an_option_with_a_typography_role_of_its_own_is_drawn_in_it_and_keeps_the_rows
     [(stage.app.theme().mono_family().to_string(), caption.font_size)]
   );
 }
+
+/// Two long paths that differ at their end, each said whole in its tooltip, and a short one with none.
+const SHADOW: &str = "packages/renderer/src/passes/shadow_cascade.rs";
+const SHADOW_SAYS: &str = "The cascade pass: packages/renderer/src/passes/shadow_cascade.rs";
+const BLUR: &str = "packages/renderer/src/passes/shadow_blur.rs";
+const BLUR_SAYS: &str = "The blur pass, which is off";
+const SHORT: &str = "main.rs";
+
+/// A select of files at `at` across the window, 200 wide, whose long options have tooltips; the blur pass cannot
+/// be chosen.
+fn files(value: &Signal<String>, at: f32) -> Stage {
+  let value = value.clone();
+  Stage::new(move |_| {
+    let options = [
+      SelectOption::new(SHORT.to_owned(), SHORT),
+      SelectOption::new(SHADOW.to_owned(), SHADOW).tooltip(SHADOW_SAYS),
+      SelectOption::new(BLUR.to_owned(), BLUR)
+        .tooltip(BLUR_SAYS)
+        .disabled(true),
+    ];
+    window()
+      .padding_left(at)
+      .padding_top(8.0)
+      .child(
+        Select::new(value.clone(), options)
+          .style(SelectPart::Trigger, |s| s.width(200.0))
+          .id("select"),
+      )
+      .into()
+  })
+}
+
+/// The `nth` text painted that starts with `start`, whole or cut with an ellipsis.
+fn text_starting(stage: &Stage, start: &str, nth: usize) -> Quad {
+  stage
+    .quads()
+    .into_iter()
+    .filter(|quad| matches!(&quad.content, QuadContent::Text { text, .. } if text.starts_with(start)))
+    .nth(nth)
+    .unwrap_or_else(|| panic!("no text {nth} starting with {start:?} is painted"))
+}
+
+/// The label of the open list's long option `nth`, the cascade pass's or the blur pass's: cut alike, they are
+/// told apart by their order.
+fn long_option(stage: &Stage, nth: usize) -> Quad {
+  text_starting(stage, "packages/", nth)
+}
+
+/// Moves the pointer onto the text `quad` of an option, and paints two frames: the pointer is on the option in
+/// the first, and the list is built with it there in the second, which its tooltip counts its wait from.
+fn point_at(stage: &mut Stage, quad: Quad) {
+  stage.tree.mouse_move(quad.x + 4.0, quad.y + quad.height / 2.0);
+  stage.frame();
+  stage.frame();
+}
+
+#[test]
+fn an_options_tooltip_shows_beside_the_list_once_the_pointer_has_rested_on_the_option() {
+  use std::time::Duration;
+
+  let value = Signal::new(SHORT.to_owned());
+  let mut stage = files(&value, 8.0);
+  stage.click("select");
+  let says = |stage: &Stage, start: &str| {
+    stage
+      .quads()
+      .iter()
+      .any(|quad| matches!(&quad.content, QuadContent::Text { text, .. } if text.starts_with(start)))
+  };
+  let texts = |quad: &Quad| match &quad.content {
+    QuadContent::Text { text, .. } => text.clone(),
+    _ => String::new(),
+  };
+  let (cascade, blur) = (long_option(&stage, 0), long_option(&stage, 1));
+  assert!(texts(&cascade).ends_with('…'), "the long label is cut in the list");
+  assert_eq!(
+    texts(&cascade),
+    texts(&blur),
+    "two labels that differ at their end look the same"
+  );
+
+  point_at(&mut stage, cascade);
+  stage.pass_after(Duration::from_millis(300));
+  assert!(!says(&stage, "The cascade pass"), "not before a tooltip's wait is over");
+
+  stage.pass_after(Duration::from_millis(600));
+  // The tooltip's text wraps in its box: however it is painted, it starts as what it was given does.
+  let said = text_starting(&stage, "The cascade pass", 0);
+  // Beside the list, at its end side: clear of the list, which is as wide as its trigger.
+  let (x, _, width, _) = stage.bounds("select");
+  assert!(
+    said.x >= x + width,
+    "at the list's end side: {} against {}",
+    said.x,
+    x + width
+  );
+  // Level with its option.
+  let row = long_option(&stage, 0);
+  let (middle, level) = (said.y + said.height / 2.0, row.y + row.height / 2.0);
+  assert!(
+    (middle - level).abs() < 12.0,
+    "level with the option: {middle} against {level}"
+  );
+
+  // The pointer on an option with no tooltip: the tooltip goes, and none comes.
+  // The trigger says the short one too: the option of the list is the second.
+  let short = text_starting(&stage, SHORT, 1);
+  point_at(&mut stage, short);
+  stage.pass_after(Duration::from_millis(600));
+  assert!(!says(&stage, "The cascade pass"));
+
+  // An option that cannot be chosen says its tooltip under the pointer.
+  let blur = long_option(&stage, 1);
+  point_at(&mut stage, blur);
+  stage.pass_after(Duration::from_millis(600));
+  assert!(says(&stage, "The blur pass"), "a disabled option's tooltip");
+
+  // The list closed, nothing of it is left.
+  stage.key("Escape");
+  assert!(!says(&stage, "The blur pass"));
+  assert_eq!(value.get(), SHORT, "nothing was chosen");
+}
+
+#[test]
+fn the_keys_show_the_tooltip_of_the_option_they_highlight() {
+  use std::time::Duration;
+
+  let says = |stage: &Stage, start: &str| {
+    stage
+      .quads()
+      .iter()
+      .any(|quad| matches!(&quad.content, QuadContent::Text { text, .. } if text.starts_with(start)))
+  };
+  let value = Signal::new(SHORT.to_owned());
+  let mut stage = files(&value, 8.0);
+  stage.key("Tab");
+  assert_eq!(focused(&stage).as_deref(), Some("select"));
+  // Opened by the keys on the chosen option, which has no tooltip.
+  stage
+    .tree
+    .key_down("ArrowDown".to_owned(), "ArrowDown".to_owned(), false, false, false);
+  stage.frame();
+  stage.pass_after(Duration::from_millis(600));
+  assert!(!says(&stage, "The cascade pass"));
+
+  // Down to the long one: its tooltip waits, then shows.
+  stage
+    .tree
+    .key_down("ArrowDown".to_owned(), "ArrowDown".to_owned(), false, false, false);
+  stage.frame();
+  stage.frame();
+  assert!(!says(&stage, "The cascade pass"), "not before a tooltip's wait is over");
+  stage.pass_after(Duration::from_millis(600));
+  assert!(says(&stage, "The cascade pass"), "the highlighted option's tooltip");
+
+  // The keys do not come to an option that cannot be chosen: its tooltip is the pointer's alone.
+  stage
+    .tree
+    .key_down("ArrowDown".to_owned(), "ArrowDown".to_owned(), false, false, false);
+  stage.frame();
+  stage.pass_after(Duration::from_millis(600));
+  assert!(!says(&stage, "The blur pass"));
+
+  // Back up to the short one: the tooltip goes.
+  stage
+    .tree
+    .key_down("ArrowUp".to_owned(), "ArrowUp".to_owned(), false, false, false);
+  stage.frame();
+  stage.pass_after(Duration::from_millis(600));
+  assert!(!says(&stage, "The cascade pass"));
+}
+
+#[test]
+fn an_options_tooltip_goes_to_the_lists_start_side_where_its_end_side_has_no_room() {
+  use std::time::Duration;
+
+  let value = Signal::new(SHORT.to_owned());
+  // A window 400 wide: a list from 196 to 396 leaves no room after it, and room before it.
+  let mut stage = files(&value, 196.0);
+  stage.tree.resize(400, 300);
+  stage.pass();
+  stage.click("select");
+  let cascade = long_option(&stage, 0);
+  point_at(&mut stage, cascade);
+  stage.pass_after(Duration::from_millis(600));
+  let said = text_starting(&stage, "The cascade pass", 0);
+  let (x, ..) = stage.bounds("select");
+  assert!(
+    said.x + said.width <= x,
+    "at the list's start side: {} against {x}",
+    said.x + said.width
+  );
+  assert!(said.x >= 0.0, "in the window");
+  // Level with its option there too.
+  let row = long_option(&stage, 0);
+  let (middle, level) = (said.y + said.height / 2.0, row.y + row.height / 2.0);
+  assert!(
+    (middle - level).abs() < 12.0,
+    "level with the option: {middle} against {level}"
+  );
+}
