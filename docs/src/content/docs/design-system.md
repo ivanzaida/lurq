@@ -420,6 +420,8 @@ Button::new("Saving…").loading(saving.get());
 | `id(id)`, `key(key)`, `submit(bool)` | Its id and key; with the `form` feature, the button that submits the form it is in |
 | `ref_element(element)`, `focuses(&ElementRef)` | The ref of its element, which an app focuses or measures; and what a press of it gives the focus to, in place of taking it itself: the text a button of an editor's bar works on |
 | `mount(ctx)`, `tooltip(Tooltip)` | The button with its [tooltip](#tooltip), kept in `ctx`: an icon-only button with a label has its label as its tooltip, as a [toolbar](#toolbar) gives the icons in it; `tooltip(..)` gives it one of the app's in place of that (the keys of a shortcut, another side, a tooltip for a button with words). A button with neither is built as it is. In a toolbar the button is given as it is, and the toolbar puts its tooltip on it |
+| `tooltip_when_cut(bool)` | The whole label in a tooltip that shows only while the last layout cut it (`Tooltip::when_cut`): a button narrower than its label, whose label ends in an ellipsis. Not on a button that is its icon alone, nor on one given a `tooltip` of its own. Off unless told |
+| `label_ref(ElementRef)` | Refers to the label's text once it is laid out: `text_cut()` says whether it is cut, for a tooltip of the app's own (`Tooltip::when_cut(&label)`, with a `hint` while it is whole). `tooltip_when_cut` reads it where it is given. It is the text the default label draws |
 
 | Size | Height | Padding | Label | Icon |
 | --- | --- | --- | --- | --- |

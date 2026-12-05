@@ -212,6 +212,8 @@ pub struct Button {
   element_ref: Option<crate::core::ElementRef>,
   focuses: Option<crate::core::ElementRef>,
   tooltip: Option<Box<super::Tooltip>>,
+  tooltip_when_cut: bool,
+  label_ref: Option<crate::core::ElementRef>,
   #[cfg(feature = "form")]
   submit: bool,
 }
@@ -248,6 +250,8 @@ impl Button {
       element_ref: None,
       focuses: None,
       tooltip: None,
+      tooltip_when_cut: false,
+      label_ref: None,
       #[cfg(feature = "form")]
       submit: false,
     }
@@ -465,6 +469,40 @@ impl Button {
     self
   }
 
+  /// Whether the whole label is said in a tooltip while it is cut, as [`Tooltip::when_cut`](super::Tooltip::when_cut)
+  /// says: a button narrower than its label, whose label ends in an ellipsis. It shows only while the last layout
+  /// cut the label, and not on a button that is its icon alone or that was given a [`tooltip`](Self::tooltip) of
+  /// its own. Off unless told.
+  ///
+  /// ```
+  /// use lurq::ui::Button;
+  ///
+  /// let open = Button::new("Open the folder of the project").tooltip_when_cut(true);
+  /// ```
+  pub fn tooltip_when_cut(mut self, tooltip: bool) -> Self {
+    self.tooltip_when_cut = tooltip;
+    self
+  }
+
+  /// Refers to the label's text once it is laid out: whether the last layout cut it
+  /// ([`ElementRef::text_cut`](crate::core::ElementRef::text_cut)), for a tooltip of the app's own
+  /// (`Tooltip::when_cut(&label)`, with a hint while it is whole). [`tooltip_when_cut`](Self::tooltip_when_cut)
+  /// reads it too where it is given. It is the text the default label draws: a theme's renderer of the label
+  /// builds its own.
+  ///
+  /// ```
+  /// use lurq::{core::ElementRef, ui::{Button, Tooltip}};
+  ///
+  /// let label = ElementRef::new();
+  /// let button = Button::new("Open the folder of the project")
+  ///   .label_ref(label.clone())
+  ///   .tooltip(Tooltip::new("Open the folder of the project").when_cut(&label).hint("Ctrl+O"));
+  /// ```
+  pub fn label_ref(mut self, label: crate::core::ElementRef) -> Self {
+    self.label_ref = Some(label);
+    self
+  }
+
   /// The button with its tooltip, which a tooltip keeps between renders in `ctx`: the one
   /// [`tooltip`](Self::tooltip) gave it, or, for a button that is its icon alone, its label, as a
   /// [`Toolbar`](super::Toolbar) gives the icons in it. A button with neither is built as it is. Inside a toolbar
@@ -476,7 +514,11 @@ impl Button {
       .map(|tooltip| *tooltip)
       .or_else(|| (self.icon_only && !self.label.is_empty()).then(|| super::Tooltip::new(&self.label)));
     match tooltip {
-      Some(tooltip) => tooltip.mount(ctx, self),
+      Some(tooltip) => {
+        // A tooltip of its own is the one the button has: not the label's as well.
+        self.tooltip_when_cut = false;
+        tooltip.mount(ctx, self)
+      }
       None => self.into(),
     }
   }
@@ -543,7 +585,18 @@ impl Button {
     let recipe = theme
       .resolve::<Button>(&case, Some(&self.rules))
       .owned_by(self.id.as_ref());
+    // The whole label in a tooltip while it is cut: of a label that is drawn, and not beside a tooltip of its own.
+    let says_cut = self.tooltip_when_cut && self.tooltip.is_none() && !self.icon_only && !self.label.is_empty();
+    let label_ref = match self.label_ref {
+      Some(label) => Some(label),
+      None => says_cut.then(crate::core::ElementRef::new),
+    };
+    let cut = label_ref
+      .clone()
+      .filter(|_| says_cut)
+      .map(|label| (self.label.clone(), label));
     let view = ButtonView {
+      label_ref,
       label: self.label,
       description: self.description,
       variant: self.variant,
@@ -573,10 +626,14 @@ impl Button {
       #[cfg(feature = "form")]
       submit: self.submit,
     };
-    crate::node::focus_scope::focusable_scope(focusable, || match theme.renderer::<Button>() {
+    let button = crate::node::focus_scope::focusable_scope(focusable, || match theme.renderer::<Button>() {
       Some(renderer) => renderer(view),
       None => view.render(),
-    })
+    });
+    match cut {
+      Some((label, text)) => super::Tooltip::new(&label).when_cut(&text).declared(button),
+      None => button,
+    }
   }
 }
 
@@ -625,6 +682,8 @@ pub struct ButtonView {
   key: Option<Arc<str>>,
   element_ref: Option<crate::core::ElementRef>,
   focuses: Option<crate::core::ElementRef>,
+  /// What refers to the label's text: whether the last layout cut it.
+  label_ref: Option<crate::core::ElementRef>,
   #[cfg(feature = "form")]
   submit: bool,
 }
@@ -723,7 +782,7 @@ impl ButtonView {
     }
     // Where the button is narrower than its label, the label gives way and is cut: the padding and the icon stay.
     let part = self.part(ButtonPart::Label);
-    super::shared::one_line(&part, &self.label)
+    super::shared::one_line_as(&part, &self.label, self.label_ref.as_ref())
   }
 
   /// An icon of the theme's set as this button draws one: in the style of
