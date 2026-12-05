@@ -9,6 +9,42 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-05
+
+### An option says more in a tooltip of its own, and a button's cut label can be said whole (issue #327)
+
+- **Question.** An option of a `Select` whose label is longer than the list is cut with an ellipsis, and nothing
+  says it whole: two long labels that differ at their end look the same. The issue asked for either a tooltip
+  per option (the caller's, or one shown by itself while the label is cut) or a way to know that a label is cut;
+  and said the same of `Button`, whose label gives no ref. Claude asked which, for each.
+- **Decision (Ivan, 2026-12-05).**
+  - *An option: the caller gives the tooltip*, `SelectOption::tooltip(text)`, shown for that option whether its
+    label is cut or not. Not the others asked: one shown by itself while the label is cut, turned on on the
+    select or always; or both.
+  - *A button: a ref and a switch*, as a badge has them (`word_ref`, `tooltip_when_cut`):
+    `Button::label_ref(ElementRef)` for a tooltip of the app's own, and `Button::tooltip_when_cut(true)`, which
+    says the whole label by itself while it is cut. Not the other asked: the ref alone.
+- **Decision (Ivan, 2026-12-06), of the option's tooltip.**
+  - *It stands beside the list*, level with the option's row: at the list's end side, or at its start side
+    where there is no room. It covers no other option. Not the other asked: over the row, as a tooltip stands
+    over what it describes by default.
+  - *The pointer and the keys show it*: the pointer resting on the option, and the highlight the arrow keys put
+    on it, each after a tooltip's usual wait (`TOOLTIP_DELAY`). An option that cannot be chosen shows it under
+    the pointer alone, since the keys do not come to it. Not the other asked: the pointer alone.
+- **State.** In work on `fix/issues-325-327`.
+
+### An option of a select can have a font family and a typography role of its own (issue #326)
+
+- **Question.** The options of a `Select` all draw their label in the one text style of the select's recipe: a
+  sentence in prose among code identifiers is drawn in the mono family too. The issue asked for a text style
+  per option, for its label in the list and in the trigger while it is the chosen one. Claude asked how an
+  option says it.
+- **Decision (Ivan, 2026-12-05).** Two narrow setters, named as a part's style names them:
+  `SelectOption::font_family(FontFamily)` and `SelectOption::typography(TypographyStyle)`. The color, the row's
+  size and the states stay the recipe's. Not the others asked: a whole part's text style
+  (`SelectOption::text(|s| ..)`), or the family alone.
+- **State.** In work on `fix/issues-325-327`.
+
 ## 2026-12-04
 
 ### A component measures text, and a setting's text takes its least width from the recipe (issue #322)
