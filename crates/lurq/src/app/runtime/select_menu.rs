@@ -218,7 +218,8 @@ fn option_row(
     (element, hint) => element.or(hint),
   };
   let slots = [leading, trailing];
-  let content = option_content(&part, style, label, state.detail(index), slots, !probe, measure);
+  let text = part.label_node(label, state.option_type(index).as_ref());
+  let content = option_content(&part, style, text, state.detail(index), slots, !probe, measure);
   let multiple = state.multiple();
   // A slot keeps the labels in line where the mark is before them. After them, in a single-select, only the chosen
   // row needs it: the others' labels may run to the row's end.
@@ -283,7 +284,8 @@ fn option_row(
 fn option_content(
   part: &SelectPartStyle,
   style: &SelectStyle,
-  label: &str,
+  // The label's text, in the type of the row or of the option's own.
+  label: Node,
   detail: Option<Arc<str>>,
   [leading, trailing]: [Option<Node>; 2],
   // Whether the text takes the room of its row; a row measured for its natural width does not grow.
@@ -298,7 +300,7 @@ fn option_content(
       .text_overflow(TextOverflow::Elipsis)
       .min_width(0.0)
   };
-  let label = line(part.text_node(label));
+  let label = line(label);
   let detail = detail.map(|detail| {
     let mut detail_part = part.clone();
     detail_part.merge_from(&style.option_detail);

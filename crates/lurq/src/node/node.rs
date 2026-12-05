@@ -3353,6 +3353,14 @@ impl Node {
     self
   }
 
+  /// The type each option's label is drawn in over its row's, where the option has one of its own.
+  pub(crate) fn select_option_types(self, types: Vec<Option<crate::node::select_style::OptionType>>) -> Self {
+    if let Some(state) = self.select_state() {
+      state.set_types(types);
+    }
+    self
+  }
+
   pub(crate) fn select_option_adornments(
     self,
     leading: Vec<Option<crate::node::select_icon::SelectAdornment>>,

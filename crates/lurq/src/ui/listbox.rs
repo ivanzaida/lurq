@@ -545,6 +545,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Listbox<
         });
         ListboxOption {
           label: Arc::from(option.label()),
+          label_type: option.text_patch(),
           group: option.starts_group().map(Arc::from),
           detail: option.detail_text().cloned(),
           hint: option.hint_text().cloned(),
@@ -755,6 +756,8 @@ pub struct ListboxOption {
   pub checkbox: Option<ResolvedRecipe>,
   /// The style of each part of this option, in its case.
   pub recipe: ResolvedRecipe,
+  /// The type the option's label is drawn in over the label part's, where the option has one of its own.
+  label_type: Option<super::TextPatch>,
   forced: Option<Interaction>,
   pick: Option<Arc<dyn Fn(Pick) + Send + Sync>>,
   select_all: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -855,7 +858,12 @@ impl ListboxOption {
         .width(fill)
         .min_width(Dimension::Px(0.0))
         .part(&label)
-        .child(label.text(&self.label).nowrap().text_overflow(TextOverflow::Elipsis)),
+        .child(
+          label
+            .text_over(&self.label, self.label_type.as_ref())
+            .nowrap()
+            .text_overflow(TextOverflow::Elipsis),
+        ),
     );
     if let Some(detail) = &self.detail {
       let part = self.part(ListboxPart::Detail);

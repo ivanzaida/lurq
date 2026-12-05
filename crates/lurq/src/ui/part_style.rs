@@ -135,7 +135,7 @@ pub struct TextPatch {
 }
 
 impl TextPatch {
-  fn merge(&mut self, over: &Self) {
+  pub(crate) fn merge(&mut self, over: &Self) {
     // A role sets every field: what an earlier patch set singly is under it.
     if over.role.is_some() {
       *self = Self {

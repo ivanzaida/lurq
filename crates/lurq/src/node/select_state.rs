@@ -13,7 +13,10 @@ use std::{
 use crate::{
   app::ctx::OutsidePress,
   layout::layout_kind::ScrollState,
-  node::{SelectAdornmentState, SelectStyle, node_kind::TextInputState, select_icon::SelectAdornment},
+  node::{
+    SelectAdornmentState, SelectStyle, node_kind::TextInputState, select_icon::SelectAdornment,
+    select_style::OptionType,
+  },
   time::Instant,
 };
 
@@ -37,6 +40,8 @@ struct SelectInner {
   hints: Vec<Option<Arc<str>>>,
   /// The label of the group each option starts, where it starts one.
   groups: Vec<Option<Arc<str>>>,
+  /// The type each option's label is drawn in over its row's, where the option has one of its own.
+  types: Vec<Option<OptionType>>,
   disabled: Vec<bool>,
   /// The builders of the elements before and after each option's label.
   leading: Vec<Option<SelectAdornment>>,
@@ -163,6 +168,7 @@ impl SelectState {
         details: Vec::new(),
         hints: Vec::new(),
         groups: Vec::new(),
+        types: Vec::new(),
         disabled: Vec::new(),
         leading: Vec::new(),
         trailing: Vec::new(),
@@ -202,6 +208,10 @@ impl SelectState {
     let mut inner = self.inner.lock().unwrap();
     inner.hints = hints;
     inner.groups = groups;
+  }
+
+  pub(crate) fn set_types(&self, types: Vec<Option<OptionType>>) {
+    self.inner.lock().unwrap().types = types;
   }
 
   pub(crate) fn set_disabled(&self, disabled: Vec<bool>) {
@@ -334,6 +344,11 @@ impl SelectState {
 
   pub(crate) fn hint(&self, index: usize) -> Option<Arc<str>> {
     self.inner.lock().unwrap().hints.get(index).cloned().flatten()
+  }
+
+  /// The type option `index` has of its own, if it has one.
+  pub(crate) fn option_type(&self, index: usize) -> Option<OptionType> {
+    self.inner.lock().unwrap().types.get(index).cloned().flatten()
   }
 
   /// The label of the group option `index` starts, if it starts one.

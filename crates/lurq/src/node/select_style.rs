@@ -1,5 +1,5 @@
 use crate::{
-  app::theme::{BorderSize, PaletteColor, RadiusSize, TypographyStyle},
+  app::theme::{BorderSize, PaletteColor, RadiusSize, Theme, TypographyStyle},
   layout::{scrollbar::ScrollBarStyle, text_style::TextStyle},
   node::{
     BackgroundColor, BoxShadowValue, Node, SpacingValue, TextColor,
@@ -182,10 +182,63 @@ impl SelectPartStyle {
       (None, Some(style)) => Node::text_styled(content, style.clone()),
       (None, None) => Node::text(content),
     };
-    match &self.text_color {
-      Some(color) => node.text_color(color.clone()),
-      None => node,
+    self.inked(node)
+  }
+
+  /// A text node for an option's label in this part, the option's row or the trigger that shows it chosen: in the
+  /// part's text style, with the option's own type over it where it has one. The color is the part's either way.
+  pub(crate) fn label_node(&self, label: &str, own: Option<&OptionType>) -> Node {
+    match own {
+      Some(own) => self.inked(Node::text_styled(label, own.over(self))),
+      None => self.text_node(label),
     }
+  }
+
+  /// `text` in this part's text color, where it has one.
+  fn inked(&self, text: Node) -> Node {
+    match &self.text_color {
+      Some(color) => text.text_color(color.clone()),
+      None => text,
+    }
+  }
+}
+
+/// The type an option's label is drawn in over the type of the part it is in: a typography role, a font family, or
+/// both (`SelectOption::typography`, `SelectOption::font_family`), read from the theme the select is built in when
+/// the label is drawn.
+#[derive(Clone)]
+pub(crate) struct OptionType {
+  pub(crate) theme: Theme,
+  pub(crate) role: Option<TypographyStyle>,
+  pub(crate) family: Option<crate::ui::FontFamily>,
+}
+
+impl OptionType {
+  /// The text style of a label in `part` with the option's own type over it. A role sets what a role of a part's
+  /// style sets (the family, the size, the weight, the slant, the line's height and the spacing of the letters);
+  /// the family is over the role's. The rest is the part's: its color, its alignment.
+  pub(crate) fn over(&self, part: &SelectPartStyle) -> TextStyle {
+    let mut style = match (part.typography, part.text.as_ref()) {
+      (Some(role), _) => self.theme.typography_style(role),
+      (None, Some(style)) => style.clone(),
+      (None, None) => self.theme.default_text_style(),
+    };
+    if let Some(role) = self.role {
+      let role = self.theme.typography_style(role);
+      style.font_family = role.font_family;
+      style.font_size = role.font_size;
+      style.weight = role.weight;
+      style.style = role.style;
+      style.line_height = role.line_height;
+      style.letter_spacing = role.letter_spacing;
+    }
+    match &self.family {
+      Some(crate::ui::FontFamily::Sans) => style.font_family = self.theme.sans_family(),
+      Some(crate::ui::FontFamily::Mono) => style.font_family = self.theme.mono_family(),
+      Some(crate::ui::FontFamily::Named(name)) => style.font_family = name.clone(),
+      None => {}
+    }
+    style
   }
 }
 
@@ -267,6 +320,9 @@ pub struct SelectStyleParts {
   /// What the list plays as it opens and as it closes where it opened under its trigger, and where it opened over
   /// it: the panel's `enter` and `exit` with the side state on (`ui::SelectPart::Panel`).
   pub(crate) menu_motion: [SelectMenuMotion; 2],
+  /// The theme the parts were resolved in, where a recipe gave them: what an option's own type is read from. With
+  /// none, it is the theme of what is being rendered where the select is built.
+  pub(crate) theme: Option<Theme>,
 }
 
 /// What a select's list plays as it opens and as it closes, on one side of its trigger.
@@ -490,6 +546,7 @@ impl SelectStyle {
       max_menu_height: 240.0,
       menu_gap: 4.0,
       menu_motion: Default::default(),
+      theme: None,
     }))
   }
 

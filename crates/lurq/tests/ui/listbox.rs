@@ -14,7 +14,7 @@ use lurq::{
   core::Signal,
   layout::{quad::QuadContent, text_style::FontWeight},
   node::color::Color,
-  ui::{Button, Choice, Interaction, Listbox, ListboxPart, ListboxRenderer, ListboxView},
+  ui::{Button, Choice, FontFamily, Interaction, Listbox, ListboxPart, ListboxRenderer, ListboxView},
 };
 
 use super::stage::Stage;
@@ -752,4 +752,34 @@ fn with_checkboxes_a_press_checks_one_and_shift_adds_a_range() {
   stage.click("box-4");
   assert_eq!(chosen.get(), ["dx12", "metal", "wgpu"]);
   assert_eq!(told.lock().unwrap().len(), 3);
+}
+
+#[test]
+fn an_option_with_a_type_of_its_own_is_drawn_in_it() {
+  use lurq::app::theme::TypographyStyle;
+
+  let chosen = Signal::new("wgpu");
+  let mut stage = Stage::new(move |_| {
+    let options = [
+      SelectOption::new("wgpu", "wgpu"),
+      SelectOption::new("dx12", "DirectX 12").font_family(FontFamily::Mono),
+      SelectOption::new("metal", "Metal").typography(TypographyStyle::Caption),
+    ];
+    Column::new()
+      .padding(8.0)
+      .child(Listbox::new(chosen.clone(), options).id("box"))
+      .into()
+  });
+  let theme = stage.app.theme().clone();
+  let caption = theme.typography_style(TypographyStyle::Caption);
+  let (ink, size) = stage.text("wgpu");
+
+  assert_eq!(stage.font_of("wgpu"), theme.sans_family().to_string());
+  // A family of its own, at the size of the others.
+  assert_eq!(stage.font_of("DirectX 12"), theme.mono_family().to_string());
+  assert_eq!(stage.text("DirectX 12"), (ink, size));
+  // A role of its own: its size, in the color of the others.
+  assert_ne!(caption.font_size, size);
+  assert_eq!(stage.text("Metal"), (ink, caption.font_size));
+  stage.pass();
 }

@@ -14,7 +14,10 @@ use lurq::{
   core::Signal,
   layout::quad::{Quad, QuadContent},
   node::{SelectIcon, color::Color},
-  ui::{Case, Interaction, Opacity, Select, SelectPart, SelectRenderer, SelectSize, SelectState, SelectView, icons},
+  ui::{
+    Case, FontFamily, Interaction, Opacity, Select, SelectPart, SelectRenderer, SelectSize, SelectState, SelectView,
+    icons,
+  },
 };
 
 use super::stage::Stage;
@@ -711,4 +714,108 @@ fn an_option_is_highlighted_under_the_pointer_by_degrees() {
   );
   stage.pass();
   assert_eq!(fill(&stage), Some(highlight.a()));
+}
+
+/// The family and the size of every text `content` painted, in the order they are painted.
+fn types_of(stage: &Stage, content: &str) -> Vec<(String, f32)> {
+  stage
+    .quads()
+    .iter()
+    .filter_map(|quad| match &quad.content {
+      QuadContent::Text { text, style, .. } if text == content => {
+        Some((style.font_family.to_string(), style.font_size))
+      }
+      _ => None,
+    })
+    .collect()
+}
+
+/// A select of fonts drawn in the mono family, whose first option is a sentence in prose, as `prose` makes it.
+fn fonts(
+  value: &Signal<String>,
+  prose: impl Fn(SelectOption<String>) -> SelectOption<String> + Send + Sync + 'static,
+) -> Stage {
+  let value = value.clone();
+  Stage::new(move |_| {
+    let options = [
+      prose(SelectOption::new(String::new(), "The default of the parent")),
+      SelectOption::new("fira-code".to_owned(), "fira-code"),
+    ];
+    window()
+      .padding(8.0)
+      .child(
+        Select::new(value.clone(), options)
+          .style(SelectPart::Trigger, |s| s.font_family(FontFamily::Mono))
+          .style(SelectPart::Item, |s| s.font_family(FontFamily::Mono))
+          .id("select"),
+      )
+      .into()
+  })
+}
+
+#[test]
+fn an_option_with_a_family_of_its_own_is_drawn_in_it_in_the_list_and_in_the_trigger() {
+  const PROSE: &str = "The default of the parent";
+  let value = Signal::new(String::new());
+  let mut stage = fonts(&value, |option| option.font_family(FontFamily::Sans));
+  let (sans, mono) = (
+    stage.app.theme().sans_family().to_string(),
+    stage.app.theme().mono_family().to_string(),
+  );
+  assert_ne!(sans, mono, "the theme's two families");
+
+  // Chosen, it is what the trigger says: in its own family, at the trigger's size.
+  assert_eq!(types_of(&stage, PROSE), [(sans.clone(), 14.0)]);
+
+  stage.click("select");
+  assert_eq!(
+    types_of(&stage, PROSE),
+    [(sans.clone(), 14.0), (sans.clone(), 14.0)],
+    "the trigger and the option of the open list"
+  );
+  assert_eq!(
+    stage.font_of("fira-code"),
+    mono,
+    "an option with no family of its own keeps the select's"
+  );
+
+  // Another one chosen: the trigger says it in the select's family.
+  value.set("fira-code".to_owned());
+  stage.pass();
+  assert_eq!(stage.font_of("fira-code"), mono);
+}
+
+#[test]
+fn an_option_with_a_typography_role_of_its_own_is_drawn_in_it_and_keeps_the_rows_color() {
+  use lurq::app::theme::TypographyStyle;
+
+  const PROSE: &str = "The default of the parent";
+  let value = Signal::new("fira-code".to_owned());
+  let mut stage = fonts(&value, |option| option.typography(TypographyStyle::Caption));
+  let caption = stage.app.theme().typography_style(TypographyStyle::Caption);
+  let body = stage.app.theme().typography_style(TypographyStyle::Body);
+  assert_ne!(caption.font_size, body.font_size, "the two roles differ in size");
+
+  stage.click("select");
+  // The role sets the family and the size at once: the caption's, not the mono the select's items are in.
+  assert_eq!(
+    types_of(&stage, PROSE),
+    [(caption.font_family.to_string(), caption.font_size)]
+  );
+  let (ink, _) = stage.text(PROSE);
+  let (plain, size) = stage.text("fira-code");
+  assert_eq!(ink, plain, "the color stays the row's");
+  assert_eq!(size, body.font_size, "the other option keeps the item's size");
+
+  // A family over the role is the family the label is in, at the role's size.
+  let mut stage = fonts(&value, |option| {
+    option
+      .typography(TypographyStyle::Caption)
+      .font_family(FontFamily::Mono)
+  });
+  stage.click("select");
+  assert_eq!(
+    types_of(&stage, PROSE),
+    [(stage.app.theme().mono_family().to_string(), caption.font_size)]
+  );
 }

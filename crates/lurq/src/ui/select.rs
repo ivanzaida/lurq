@@ -628,6 +628,8 @@ pub(crate) fn engine_style(
   // back, and a build without optimizations keeps a copy of it on the stack for each, some 450 KB of stack here,
   // which overflowed the main thread's where a select is drawn deep in a page (a table's filter row).
   let mut style = SelectStyle::unstyled();
+  // What an option's own type is read from: a role or a family of this theme.
+  style.theme = Some(theme.clone());
   // What the trigger and an option change with, as a node of the recipe's does: the engine draws them.
   style.trigger_transitions = rest
     .transitions
