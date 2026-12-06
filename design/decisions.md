@@ -9,6 +9,57 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-06
+
+### How a line's children give way: by size, the next orders before a drop, and a floor of the content or N (issues #329, #330, #331)
+
+- **Question.** Three issues of one app about a single-line `Row` that overflows. #329: children of one shrink
+  order shared the overflow by their shrink factors alone, so a short child beside a very long one was squeezed
+  to nothing (and, apart from that, a child that grows gave way as a child of an earlier order did, and took
+  the whole overflow of its own order: faults, fixed whatever was decided). #330: a child with
+  `shrink_drop_below(size)` dropped as soon as its own order could not take the overflow, before the next order
+  shrank at all, as its docs said; the app expected it to stand at `size` while the next order gives way. #331:
+  no child could say "down to N, or my own width where that is less". Claude asked each.
+- **Decision (Ivan, 2026-12-06).**
+  - *The children of one order share the overflow by factor times size, as CSS does*: a long child gives more
+    than a short one. Not the others asked: by factor alone as before, or by size only where a line says so.
+    It changes how lines already written give way where children of one order have different sizes.
+  - *A child with `shrink_drop_below` stands at its size while the next orders give way*, and drops only when
+    the whole line, every order at its floor, still does not fit. Not the other asked: as documented, dropped
+    before the next order shrinks. `ShrinkLimit::Drop` is as it was.
+  - *`ShrinkLimit::ContentOr(N)`*: the floor is the lesser of the child's own size and N. Not the others
+    asked: a setter of its own, or nothing new beside `App::measure_text`. `ShrinkLimit` holds a number now,
+    so it is `PartialEq` and no longer `Eq`.
+- **State.** In work on `fix/issues-328-336`.
+
+### What the MCP tools say of a long text and take as a window's size (issues #332, #333)
+
+- **Question.** `lurq_read_tree` cut every string at 80 characters with no mark, so a whole label read as a cut
+  one. `lurq_resize` took physical pixels and called them "screenshot pixels": at a scale of 1.5 a window asked
+  to be 720 by 480 was 480 by 320 in the layout's units. Claude asked what each does.
+- **Decision (Ivan, 2026-12-06).**
+  - *`lurq_read_tree` still cuts at 80, and marks the cut*: a cut string ends in an ellipsis and says how many
+    characters were left out. `lurq_inspect` gives the whole. Not the others asked: every string whole, or a
+    limit the call sets.
+  - *`lurq_resize` takes logical pixels*, the units of the layout and of an element's bounds. Not the others
+    asked: physical pixels said plainly, or a `unit` argument. It breaks a call that passed physical pixels
+    at a scale other than 1.
+- **State.** In work on `fix/issues-328-336`.
+
+### A field's description beside its action, and an alert's long action (issues #335, #336)
+
+- **Question.** A `Field`'s description or error with a `description_action` wrapped in the room the action
+  left: a long error in a narrow field stood in a column of a word or two a line. An `Alert`'s action kept its
+  whole width, so a long one squeezed the alert's words the same way. Claude asked what each does.
+- **Decision (Ivan, 2026-12-06).**
+  - *A field: both.* By default the words wrap across the field's width and the action comes after their last
+    line; a setter keeps the words on one line, cut with an ellipsis, the action after them. Not the others
+    asked: the setter alone, or the wrapping alone.
+  - *An alert: the action gives way.* It shrinks, its label cut with an ellipsis, and the words keep at least
+    half of the alert's width. Not the others asked: the alert putting the action under its words by itself,
+    or that and the cut too.
+- **State.** In work on `fix/issues-328-336`.
+
 ## 2026-12-05
 
 ### An option says more in a tooltip of its own, and a button's cut label can be said whole (issue #327)
