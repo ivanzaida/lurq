@@ -4491,11 +4491,9 @@ impl LayoutEngine {
 
     // The children the lines are made of, by their place among all of them: a child placed over the row
     // (`.absolute_position(x, y)`) is in no line, and is laid out once the row's size is known.
-    let flow: Vec<usize> = (0..children.len())
-      .filter(|index| !placed_over_line(&children[*index]))
-      .collect();
+    let flow = LineFlow::of(children);
     let mut child_layouts: Vec<ChildLayout> = Vec::with_capacity(flow.len());
-    for &index in &flow {
+    for index in (0..flow.len()).map(|placed| flow.at(placed)) {
       let child = &children[index];
       // Keep natural children intrinsic, but resolve percentage frames
       // against the finite content constraints, as in the non-wrap path.
@@ -4537,13 +4535,12 @@ impl LayoutEngine {
       // A growing child takes its share of the room its line has left, over what it was when the lines were broken:
       // its basis, or its own size without one. A line it is alone on and longer than is all it gets, as the room
       // of a row of one line is.
-      let grow_total: f32 = flow[line_start..line_end]
-        .iter()
-        .filter_map(|index| wrap_grow(&children[*index]))
+      let grow_total: f32 = (line_start..line_end)
+        .filter_map(|placed| wrap_grow(&children[flow.at(placed)]))
         .sum();
       if max_main.is_finite() && grow_total > 0.0 && (max_main > used || line_end - line_start == 1) {
         for placed in line_start..line_end {
-          let index = flow[placed];
+          let index = flow.at(placed);
           let child = &children[index];
           let Some(grow) = wrap_grow(child) else {
             continue;
@@ -4572,7 +4569,7 @@ impl LayoutEngine {
           if child_cross >= line_cross {
             continue;
           }
-          let index = flow[line_start + j];
+          let index = flow.at(line_start + j);
           let c = Self::stretch_constraints(&children[index], constraints, r.size, line_cross, vertical);
           layout.result = self.layout_child_node(glyph_engine, child_overrides, index, &children[index], c);
         }
@@ -4654,14 +4651,14 @@ impl LayoutEngine {
         } else {
           Offset::new(main_cursor, cross_offset)
         };
-        layout.offset = Self::apply_relative_position(&children[flow[start + j]], offset, layout.result.size);
+        layout.offset = Self::apply_relative_position(&children[flow.at(start + j)], offset, layout.result.size);
         main_cursor += child_main + if j < (n as usize - 1) { gap } else { 0.0 };
       }
     }
 
     // Every child has its place in the result: those of the lines as they were laid out, and those placed over
     // the row, which are laid out in its size.
-    let child_layouts = if flow.len() == children.len() {
+    let child_layouts = if flow.is_whole() {
       child_layouts
     } else {
       let mut all: Vec<ChildLayout> = Vec::with_capacity(children.len());
@@ -5893,6 +5890,50 @@ fn rect_intersects_clip(x: f32, y: f32, width: f32, height: f32, clip: ClipRect)
     && x + width > clip.x
     && y < clip.y + clip.height
     && y + height > clip.y
+}
+
+/// The children of a wrapping row or column that its lines are made of, by their place among all of them: a
+/// child placed over it (`.absolute_position(x, y)`) is in none. Where every child is in a line, as nearly
+/// always, it is every child, and allocates nothing.
+struct LineFlow {
+  /// The places of the children in a line, where some child is not.
+  lined: Option<Vec<usize>>,
+  len: usize,
+}
+
+impl LineFlow {
+  fn of(children: &[Node]) -> Self {
+    if !children.iter().any(placed_over_line) {
+      return Self {
+        lined: None,
+        len: children.len(),
+      };
+    }
+    let lined: Vec<usize> = (0..children.len())
+      .filter(|index| !placed_over_line(&children[*index]))
+      .collect();
+    Self {
+      len: lined.len(),
+      lined: Some(lined),
+    }
+  }
+
+  fn len(&self) -> usize {
+    self.len
+  }
+
+  /// Whether every child is in a line.
+  fn is_whole(&self) -> bool {
+    self.lined.is_none()
+  }
+
+  /// The place among all the children of the `placed`th child of the lines.
+  fn at(&self, placed: usize) -> usize {
+    match &self.lined {
+      Some(lined) => lined[placed],
+      None => placed,
+    }
+  }
 }
 
 #[cfg(test)]
