@@ -11,6 +11,35 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-06
 
+### Two-step give-way, a strip that keeps its selected tab, overlays under the title bar, and what is cut (issues #343–#349)
+
+- **Question.** After #329 shared an order's shortfall by size, a `Tabs`' note no longer gave way first (#343). A
+  title bar's leading button and a tab strip need a child to give way twice, and a strip to keep its selected tab
+  whole while a neighbour can still give way (#344, #345). A tooltip above an anchor just under a `WindowChrome`'s
+  bar is drawn under the bar (#349). A cut text says nothing of how wide it drew (#346), a `Field`'s description cut
+  on one line can be read nowhere (#347), and `lurq_interact`'s points are in screenshot pixels while
+  `lurq_resize` now takes logical ones (#348).
+- **Decision (Ivan asked for the fixes, 2026-12-06; Claude chose the forms).**
+  - #343: the end of a `Tabs`' line (note, the app's element) is in shrink order -1, down to its content
+    (`ShrinkLimit::Content`), ahead of the tabs in order 0.
+  - #344: `.shrink_then(order, limit)` on any line child: a second (order, limit) pair, taken once every child of
+    the orders up to `order` is at its floor. An `order` not after the child's own is one step to the lower floor;
+    it does nothing on a child that drops.
+  - #345: `WindowTabs::min_selected_whole(bool)`, off unless told: the strip of the list modes is no less than its
+    content (`ShrinkLimit::Content` down its lines), with the selected tab at its most (`ContentOr(most)`). Not a
+    `ShrinkLimit` by a named part, which would be a new kind of limit for one component.
+  - #346: `ElementRef::text_drawn_width()`, the issue's first option; the box is not shrunk to the ellipsis'
+    end, which would change every line with a cut text.
+  - #347: `Field::description_tooltip_when_cut`, **on** by default (the issue asks for it as the default; a cut
+    description can be read nowhere else), and `Field::description_ref`. A description of two parts whose second
+    must stay whole gives the second as a `description_action`.
+  - #348: `lurq_interact`'s points stay screenshot pixels by default, the unit of every bound `lurq_read_tree` and
+    `lurq_inspect` report (the issue took those bounds for logical; they are not); `unit: "logical"` takes the
+    unit `lurq_resize` takes. The descriptions say both.
+  - #349: every overlay placed by its anchor keeps clear of `WindowHandle::title_bar_inset` at the top and flips
+    by the window less what it keeps clear of; one in the chrome's own layer has the whole window, as before.
+- **State.** In work on `fix/issues-343-349`.
+
 ### A select's chosen value, cut, said whole; an option's tooltip only while its label is cut (issue #338)
 
 - **Question.** `ui::Select` cut its chosen value with an ellipsis and gave the app no way to say it whole: no ref
