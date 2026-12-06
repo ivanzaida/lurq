@@ -295,6 +295,14 @@ impl Node {
     self.padding(Padding::new().right(val.into()))
   }
 
+  pub fn padding_start(self, val: impl Into<SpacingValue>) -> Self {
+    self.padding(Padding::new().start(val.into()))
+  }
+
+  pub fn padding_end(self, val: impl Into<SpacingValue>) -> Self {
+    self.padding(Padding::new().end(val.into()))
+  }
+
   pub fn padding_top(self, val: impl Into<SpacingValue>) -> Self {
     self.padding(Padding::new().top(val.into()))
   }

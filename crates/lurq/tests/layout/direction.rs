@@ -491,3 +491,83 @@ fn a_child_that_grows_by_itself_grows_away_from_the_start() {
   wide.set(false);
   assert_eq!(edges(&mut tree), (WIDTH - 30.0, WIDTH));
 }
+
+#[test]
+fn a_padding_by_start_and_end_follows_the_direction() {
+  let row = |direction| {
+    laid_out(
+      direction,
+      Row::with(0.0, Alignment::Start, [Rect::new(40.0, 20.0)])
+        .width(WIDTH)
+        .padding_start(30.0)
+        .padding_end(10.0),
+    )
+  };
+  let (ltr, rtl) = (row(Direction::Ltr), row(Direction::Rtl));
+  assert_eq!(ltr[1].0, 30.0, "left to right the start is the left");
+  assert_eq!(rtl[1].0 + rtl[1].2, WIDTH - 30.0, "right to left it is the right");
+  // What is left for the child is the row less both: a child that takes it all ends 10 from the row's end.
+  let filled = |direction| {
+    laid_out(
+      direction,
+      Row::new()
+        .width(WIDTH)
+        .padding_start(30.0)
+        .padding_end(10.0)
+        .child(Column::new().height(20.0).flex(1.0)),
+    )
+  };
+  assert_eq!(filled(Direction::Ltr)[1], (30.0, 0.0, WIDTH - 40.0, 20.0));
+  assert_eq!(filled(Direction::Rtl)[1], (10.0, 0.0, WIDTH - 40.0, 20.0));
+}
+
+#[test]
+fn a_padding_by_start_stands_in_place_of_the_side_it_is() {
+  let row = |direction| {
+    laid_out(
+      direction,
+      Row::with(0.0, Alignment::Start, [Rect::new(40.0, 20.0)])
+        .width(WIDTH)
+        .padding_horizontal(6.0)
+        .padding_start(24.0),
+    )
+  };
+  assert_eq!(row(Direction::Ltr)[1].0, 24.0);
+  let rtl = row(Direction::Rtl);
+  assert_eq!(rtl[1].0 + rtl[1].2, WIDTH - 24.0);
+}
+
+#[test]
+fn a_tree_padded_by_start_and_end_is_the_mirror_of_itself() {
+  assert_mirrors("paddings by start and end", || {
+    Column::new()
+      .width(280.0)
+      .padding_start(20.0)
+      .padding_end(4.0)
+      .spacing(6.0)
+      .child(
+        Row::with(4.0, Alignment::Center, three())
+          .padding_start(12.0)
+          .padding_end(2.0),
+      )
+      .child(
+        Stack::with(StackAlignment::CenterStart, [Rect::new(50.0, 20.0)])
+          .width(160.0)
+          .height(40.0)
+          .padding_end(30.0),
+      )
+  });
+}
+
+#[test]
+fn a_part_held_left_to_right_has_its_start_at_the_left() {
+  // The padding is the held row's own, and the row's direction is the one it says.
+  let boxes = laid_out(
+    Direction::Rtl,
+    Row::with(0.0, Alignment::Start, [Rect::new(40.0, 20.0)])
+      .width(200.0)
+      .padding_start(30.0)
+      .direction(Direction::Ltr),
+  );
+  assert_eq!(boxes[1].0 - boxes[0].0, 30.0);
+}

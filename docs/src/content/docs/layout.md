@@ -497,6 +497,14 @@ Every container lays its children out from its start, which is its right edge in
 - **A `Grid`** has its first column at the right, and justifies an item from its cell's right. The cells of a row of
   shared columns (a table's) follow the same order.
 
+**A padding by start and end** is on the side the line starts or ends at: `.padding_start(16.0)` is the left
+padding left to right and the right one right to left, and `.padding_end(..)` the other. Given, it stands in place of
+`padding_left` or `padding_right` on that side, so `.padding_horizontal(8.0).padding_start(16.0)` is 16 at the start
+and 8 at the end. A state's `Style` has both, and so has `Padding` (`Padding::new().start(16.0)`, the fields `start`
+and `end`). A side given by its name after one by start or end takes its place as left to right reads them
+(`padding_left` that of the start, `padding_right` that of the end): `.padding_start(10.0).padding_left(26.0)` is a
+left padding of 26, as it was before a padding had a start.
+
 A tree that names nothing by a side is, right to left, the mirror of itself left to right, box by box.
 
 ### What does not
@@ -510,8 +518,8 @@ right, and lays what is in it out from the left.
 :::caution
 Not turned yet, each in its own step: where a scroll container starts and which side its bar is on, where a popup
 stands beside its anchor (`Placement::*Start`), which way an arrow key steps, a text's own alignment, and the
-components of `lurq::ui` that place by a side. A padding, a line and a corner have no name by start and end yet:
-`padding_left` is the left in `Rtl` too.
+components of `lurq::ui` that place by a side. A line and a corner have no name by start and end yet: `border_left`
+and a corner's `top_left` are the left in `Rtl` too.
 :::
 
 ## Flex

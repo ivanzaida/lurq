@@ -3302,6 +3302,9 @@ impl LayoutEngine {
       .unwrap_or(0);
 
     self.last_recalculated.set(true);
+    // Said before anything of the node is laid out: what asks the node for its direction on the way (a padding
+    // by start and end) is told this one.
+    node.layout_cache.lay_out_in(self.direction.get());
     #[cfg(test)]
     crate::core::layout_dirty::LAYOUTS.with(|layouts| layouts.set(layouts.get() + 1));
     #[cfg(feature = "perf_profile")]
@@ -3310,7 +3313,6 @@ impl LayoutEngine {
     Self::apply_runtime_rect(node, &mut result);
     self.prepare_layout_result_tree(node, &mut result, false, None);
     let result = Arc::new(result);
-    node.layout_cache.lay_out_in(self.direction.get());
     node.layout_cache.store_shared(constraints, result.clone());
     #[cfg(feature = "perf_profile")]
     {
@@ -3346,7 +3348,8 @@ impl LayoutEngine {
     child_overrides: Option<&[Option<ChildLayoutOverride>]>,
   ) -> LayoutResult {
     let frame = node.effective_frame(FrameConstraints::default());
-    let padding = node.effective_padding(&Padding::default());
+    // A padding by start and end is one of a side from here on, in the direction the node is laid out in.
+    let padding = node.padding_by_side(self.direction.get());
     let frame_is_flat = frame != FrameConstraints::default();
     let padding_is_flat = padding != Padding::default() || self.text_input_scrollbar_lane(node) > 0.0;
 
@@ -4905,7 +4908,9 @@ impl LayoutEngine {
   /// layout counts it: inside it is the box the content is laid out and
   /// painted in.
   pub(crate) fn resolved_padding_for_size(&self, node: &Node, size: Size) -> ResolvedPadding {
-    let padding = node.effective_padding(&Padding::default());
+    // Asked while the node is laid out and long after (a paint, a press): its direction is the one its layouts
+    // are kept in, which the layout says as it begins.
+    let padding = node.padding_by_side(node.layout_cache.laid_out_in());
     let scrollbar_lane = self.text_input_scrollbar_lane(node);
     if padding == Padding::default() && scrollbar_lane == 0.0 {
       return ResolvedPadding::default();

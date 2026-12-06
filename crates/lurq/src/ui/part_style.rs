@@ -826,10 +826,10 @@ impl PartStyle {
       NodeUpdate::padding_bottom(node, *padding);
     }
     if let Some(padding) = &self.padding_start {
-      NodeUpdate::padding_left(node, *padding);
+      NodeUpdate::padding_start(node, *padding);
     }
     if let Some(padding) = &self.padding_end {
-      NodeUpdate::padding_right(node, *padding);
+      NodeUpdate::padding_end(node, *padding);
     }
     if let Some(gap) = &self.gap {
       NodeUpdate::spacing(node, *gap);

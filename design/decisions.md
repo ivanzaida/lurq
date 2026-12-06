@@ -59,8 +59,28 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   `from_left`): a row's cursor, a column's alignment, a stack's, a grid's columns, a table's tracks. A child's own
   offset and a place put outright are added after, so they stay physical. A tree that names nothing by a side is
   the mirror of itself, which `tests/layout/direction.rs` checks box by box.
-- **State.** The carrier and the containers are built on `feat/rtl`. Not turned yet: scroll, popups, keys and
-  gestures, text, names by start and end for a padding, a line and a corner, and `lurq::ui`.
+- **Asked by Claude as the engine's next steps began, and decided by Ivan, 2026-12-06:**
+  - *A padding by start and end is two more fields of `Padding`*, `start` and `end`, beside `left`, `top`, `right`
+    and `bottom`. Not the other asked: `Padding` as it is, with the two kept apart on a node and in a state's
+    style, which breaks nothing and runs a second way through everything a padding goes through. It breaks a
+    `Padding` written as a literal of all four fields with no `..Default::default()`.
+    *Asked again the same day, with what it costs, and kept.* `Padding` grows from 48 to 72 bytes, over its budget
+    in `size_budget.rs`, and `Node` by the same 24; the smallest stack the debug regression test passes on
+    (`scripts/stack-depth-probe.py`) went from 272 KiB to 336 KiB of 1 MiB, all of it the wider padding (the
+    carrier and the containers left it at 272). Not the other asked then: two flags on the node, a padding of 48
+    bytes that breaks nothing, where `padding_left` and `padding_start` share a slot. The budget is 72.
+    *Chosen by Claude with it:* a side given by its name after one by start or end takes its place as left to
+    right reads them (`padding_left` that of the start, `padding_right` that of the end). The components of
+    `lurq::ui` give a part its padding by start and end and some then put a room over it with `padding_left`
+    (an input's icon): left to right they are laid out as they were, and each is turned in its own step.
+  - *A vertical scrollbar is at the left right to left*, at the end of a line as it is at the right left to
+    right, and its gutter is cut from the left. Not the other asked: at the right in any direction.
+  - *A scroll's `scroll_x` is from the start*: 0 is the content's right edge right to left, and it grows toward
+    the end. `scroll_to_left` and `scroll_to_right` stay by the side, and `scroll_to_start` and `scroll_to_end`
+    are added. What `on_scroll` tells is what the device sent, as before (Orchester reads its deltas). Not the
+    other asked: 0 the left edge in any direction, with a right-to-left container scrolled to its end when shown.
+- **State.** The carrier, the containers and a padding by start and end are built on `feat/rtl`. Not turned yet:
+  scroll, popups, keys and gestures, text, a line and a corner by start and end, and `lurq::ui`.
 
 ### A select's chosen value, cut, said whole; an option's tooltip only while its label is cut (issue #338)
 

@@ -596,6 +596,8 @@ pub(crate) trait NodeUpdate {
   fn max_size(&mut self, width: impl Into<Dimension>, height: impl Into<Dimension>);
   fn padding_left(&mut self, val: impl Into<SpacingValue>);
   fn padding_right(&mut self, val: impl Into<SpacingValue>);
+  fn padding_start(&mut self, val: impl Into<SpacingValue>);
+  fn padding_end(&mut self, val: impl Into<SpacingValue>);
   fn padding_top(&mut self, val: impl Into<SpacingValue>);
   fn padding_bottom(&mut self, val: impl Into<SpacingValue>);
   fn padding_horizontal(&mut self, val: impl Into<SpacingValue>);
@@ -1580,6 +1582,14 @@ impl NodeUpdate for Node {
 
   fn padding_right(&mut self, val: impl Into<SpacingValue>) {
     NodeUpdate::padding(self, Padding::new().right(val.into()));
+  }
+
+  fn padding_start(&mut self, val: impl Into<SpacingValue>) {
+    NodeUpdate::padding(self, Padding::new().start(val.into()));
+  }
+
+  fn padding_end(&mut self, val: impl Into<SpacingValue>) {
+    NodeUpdate::padding(self, Padding::new().end(val.into()));
   }
 
   fn padding_top(&mut self, val: impl Into<SpacingValue>) {
@@ -6434,6 +6444,13 @@ impl Node {
     let mut padding = self.padding;
     padding.merge_from(base);
     self.state_styles.layout_padding(&self.style_state).unwrap_or(padding)
+  }
+
+  /// The node's padding by its four sides in `direction`: what it is given by start and end is on the side that
+  /// is there. Out of line, as the layout's recursion asks for it at every level.
+  #[inline(never)]
+  pub(crate) fn padding_by_side(&self, direction: crate::layout::Direction) -> Padding {
+    self.effective_padding(&Padding::default()).in_direction(direction)
   }
 
   pub(crate) fn state_flex(&self) -> Option<FlexParams> {
