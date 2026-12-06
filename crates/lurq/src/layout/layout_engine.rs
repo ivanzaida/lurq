@@ -77,7 +77,10 @@ mod theme_scope;
 mod track_layout;
 mod typeset_text;
 
-use flex_shrink::{DroppedRoom, FlexShrinkLine, FreeRoom, LineOverflow, main_size, occupies_line};
+use flex_shrink::{
+  DroppedRoom, FlexShrinkLine, FreeRoom, GROWN_TOLERANCE, LineOverflow, give_way_factor, grows_and_gives_way,
+  main_size, occupies_line, others_give_way,
+};
 pub(crate) use selection_layout::painted_max_width;
 pub(crate) use text_layout_output::TextLayoutOutput;
 use text_layout_output::{TextInputOutput, TextOutput};
@@ -3909,7 +3912,7 @@ impl LayoutEngine {
         let flex_params = child.state_flex();
         if let Some(params) = flex_params {
           grow_total += params.grow;
-          shrink_total += params.shrink;
+          shrink_total += give_way_factor(child);
         }
         if flex_params.is_some_and(|params| params.grow != 0.0 || params.basis.is_some()) {
           self.awaiting_room.clone()
@@ -4019,6 +4022,18 @@ impl LayoutEngine {
       } else {
         basis_size
       };
+      // A growing child that gives way by the line's rules is not squeezed into the room the others leave before
+      // any of them gives way: where that room is less than its own size, it is its own size, and what the line
+      // is then short of is shared by the rules, by order and by size, among all that give way, it among them.
+      if grows_and_gives_way(child) && others_give_way(children, i) {
+        let own = Self::non_flex_child_constraints(child, constraints, vertical);
+        let natural = self.layout_child_node(glyph_engine, child_overrides, i, child, own);
+        if main_size(&natural, vertical) > flex_size + GROWN_TOLERANCE {
+          overflow.add_granted(&natural, flex_size);
+          child_layouts[i].result = natural;
+          continue;
+        }
+      }
       let child_constraints = if vertical {
         Constraints {
           min_width: 0.0,
@@ -4256,6 +4271,8 @@ impl LayoutEngine {
           .is_some_and(|child| Self::has_percent_main_length(child, vertical)))
   }
 
+  /// The constraints of a child of a line that is sized on its own: no bound on the line's axis, the line's own
+  /// across it.
   fn non_flex_child_constraints(child: &Node, constraints: Constraints, vertical: bool) -> Constraints {
     let bounds_percent_main = Self::has_percent_main_frame(child, vertical);
     // A single-line ellipsized Text needs the row's finite width during its

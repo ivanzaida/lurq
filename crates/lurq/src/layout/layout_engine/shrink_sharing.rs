@@ -1,7 +1,10 @@
 //! Sharing one order's part of a line's overflow among its shrinking
-//! children: in proportion to their factors, each clamped at its floor, and in
-//! whole pixels for a line that uses give-way rules (see
-//! [`super::shrink_distribution`]).
+//! children: in proportion to their factors times their sizes, as flex items
+//! shrink on the web, each clamped at its floor, and in whole pixels for a
+//! line that uses give-way rules (see [`super::shrink_distribution`]). A long
+//! child gives more than a short one of the same factor: each loses the same
+//! part of its size, so a short one beside a very long one is not squeezed to
+//! nothing.
 
 use std::iter;
 
@@ -10,6 +13,12 @@ use super::shrink_distribution::{ShrinkItem, ShrinkOutcome};
 /// Float noise allowed when cumulative shares are cut to whole pixels, so a
 /// share of exactly n pixels computed as n - ε still counts as n.
 const PIXEL_TOLERANCE: f32 = 1e-3;
+
+/// What an item's share of its order's overflow is in proportion to: its
+/// factor times its size before shrinking.
+fn weight(item: ShrinkItem) -> f32 {
+  item.factor * item.natural.max(0.0)
+}
 
 /// Shares `overflow` among the `shrinking` items of one order and returns
 /// what they could not absorb (0 unless all of them reached their floor).
@@ -21,7 +30,7 @@ pub(super) fn share_within_order(
   outcomes: &mut [ShrinkOutcome],
 ) -> f32 {
   let mut remaining_overflow = overflow;
-  let mut remaining_shrink: f32 = shrinking.iter().map(|&index| items[index].factor).sum();
+  let mut remaining_shrink: f32 = weight_sum(items, shrinking);
   let mut frozen = vec![false; shrinking.len()];
   clamp_at_floors(
     items,
@@ -40,7 +49,7 @@ pub(super) fn share_within_order(
   }
   let shares: Vec<f32> = active
     .iter()
-    .map(|&index| remaining_overflow * (items[index].factor / remaining_shrink))
+    .map(|&index| remaining_overflow * (weight(items[index]) / remaining_shrink))
     .collect();
   let amounts = if whole_pixels {
     whole_pixel_amounts(items, &active, &shares, remaining_overflow)
@@ -65,13 +74,13 @@ fn clamp_at_floors(
 ) {
   loop {
     if *remaining_shrink <= 0.0 {
-      // Subtracting frozen factors can lose a small factor to float
+      // Subtracting frozen weights can lose a small weight to float
       // rounding; share by what the unfrozen items really have left.
       let unfrozen: Vec<usize> = (0..shrinking.len())
         .filter(|&slot| !frozen[slot])
         .map(|slot| shrinking[slot])
         .collect();
-      *remaining_shrink = factor_sum(items, &unfrozen);
+      *remaining_shrink = weight_sum(items, &unfrozen);
       if *remaining_shrink <= 0.0 {
         return;
       }
@@ -82,12 +91,12 @@ fn clamp_at_floors(
         continue;
       }
       let item = items[index];
-      let shrink_amount = *remaining_overflow * (item.factor / *remaining_shrink);
+      let shrink_amount = *remaining_overflow * (weight(item) / *remaining_shrink);
       let new_main = (item.natural - shrink_amount).max(item.floor);
       if new_main > item.natural - shrink_amount {
         frozen[slot] = true;
         *remaining_overflow -= item.natural - new_main;
-        *remaining_shrink -= item.factor;
+        *remaining_shrink -= weight(item);
         any_clamped = true;
         outcomes[index] = ShrinkOutcome::Resize(new_main);
       }
@@ -98,13 +107,13 @@ fn clamp_at_floors(
   }
 }
 
-fn factor_sum(items: &[ShrinkItem], indices: &[usize]) -> f32 {
-  indices.iter().map(|&index| items[index].factor).sum()
+fn weight_sum(items: &[ShrinkItem], indices: &[usize]) -> f32 {
+  indices.iter().map(|&index| weight(items[index])).sum()
 }
 
 /// Turns the `shares` of the `active` items (summing to `total`) into whole
 /// pixels by cumulative rounding: walking the items with the carrier (the
-/// largest factor, the first of equal ones) last, each loses the whole pixels
+/// largest weight, the first of equal ones) last, each loses the whole pixels
 /// its running total crosses, and the carrier takes the rest, at least its own
 /// share. A small change of `total` changes any item by at most a pixel.
 /// What exceeds an item's room above its floor goes to the others' room:
@@ -113,7 +122,7 @@ fn factor_sum(items: &[ShrinkItem], indices: &[usize]) -> f32 {
 /// it.
 fn whole_pixel_amounts(items: &[ShrinkItem], active: &[usize], shares: &[f32], total: f32) -> Vec<f32> {
   let carrier = (0..active.len()).fold(0, |best, slot| {
-    if items[active[slot]].factor > items[active[best]].factor {
+    if weight(items[active[slot]]) > weight(items[active[best]]) {
       slot
     } else {
       best

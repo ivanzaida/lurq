@@ -102,6 +102,39 @@ impl LineOverflow {
   }
 }
 
+/// How far the room a growing child is granted may be under its own size
+/// before the child counts as squeezed: float noise.
+pub(super) const GROWN_TOLERANCE: f32 = 0.01;
+
+/// Whether `child` grows and also gives way by its line's rules: it has no
+/// basis to grow from, and a shrink factor, or an order, a limit or a size it
+/// drops below. A child that only grows (`.flex(1.0)`) takes the room the
+/// others leave, as before.
+pub(super) fn grows_and_gives_way(child: &Node) -> bool {
+  child.state_flex().is_some_and(|params| {
+    params.grow > 0.0 && params.basis.is_none() && (params.shrink > 0.0 || child.shrink_rule() != ShrinkRule::default())
+  })
+}
+
+/// The factor `child` gives way by: its shrink factor, or, for a growing
+/// child that gives way by the rules with none ([`grows_and_gives_way`]), its
+/// grow factor.
+pub(super) fn give_way_factor(child: &Node) -> f32 {
+  match child.state_flex() {
+    Some(params) if params.shrink > 0.0 => params.shrink,
+    Some(params) if grows_and_gives_way(child) => params.grow,
+    _ => 0.0,
+  }
+}
+
+/// Whether a child of the line other than the one at `index` gives way.
+pub(super) fn others_give_way(children: &[Node], index: usize) -> bool {
+  children
+    .iter()
+    .enumerate()
+    .any(|(other, child)| other != index && !child.is_overlay_declaration() && give_way_factor(child) > 0.0)
+}
+
 /// Whether a child takes up space in its flex line: overlay declarations and
 /// children the shrink step dropped do not, and get no spacing either.
 pub(super) fn occupies_line(child: &Node, result: &LayoutResult) -> bool {
@@ -123,7 +156,7 @@ impl LayoutEngine {
       !child.is_overlay_declaration()
         && child.layout_cache.is_dirty()
         // A drop marker is laid out at zero size while the line drops nothing: that too is the line's choice.
-        && (child.state_flex().is_some_and(|params| params.shrink > 0.0) || child.shrink_rule().marker)
+        && (give_way_factor(child) > 0.0 || child.shrink_rule().marker)
         && child.layout_cache.constraints().is_some_and(|constraints| {
           if vertical {
             constraints.min_height == constraints.max_height
@@ -345,7 +378,7 @@ impl LayoutEngine {
       if child.is_overlay_declaration() {
         continue;
       }
-      let factor = child.state_flex().map_or(0.0, |params| params.shrink);
+      let factor = give_way_factor(child);
       if factor <= 0.0 {
         continue;
       }

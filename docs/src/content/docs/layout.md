@@ -50,7 +50,7 @@ Common modifiers:
 | `.flex(factor)`                                                         | Participate in row/column flex distribution                            |
 | `.flex_shrink(factor)`                                                  | Give up main-axis space when a row/column overflows                    |
 | `.shrink_order(order)` / `.shrink_limit(ShrinkLimit)`                   | When and how far a shrinking child gives way                           |
-| `.shrink_drop_below(size)`                                              | Shrink a child down to `size`, then drop it                            |
+| `.shrink_drop_below(size)`                                              | Shrink a child down to `size`, then drop it when the line has no room  |
 | `.drop_marker(bool)`                                                    | Lay a child out only while another child of its line is dropped        |
 | `.drop_outside(SizeBounds)`                                             | Lay a child of a stack out only while the stack is within a range of sizes |
 
@@ -487,7 +487,9 @@ so, and scrolls past their least.
 ### Shrink
 
 `.flex_shrink(factor)` (or `.flex_full(grow, shrink, basis)`) lets a child give up main-axis space when the children
-overflow the row or column. The overflow is split by shrink factor, never below a child's `min_width`/`min_height`.
+overflow the row or column. The overflow is split by shrink factor times size, as flex items shrink on the web, never
+below a child's `min_width`/`min_height`: of two children with one factor each loses the same part of its size, so a
+long one gives more than a short one, and a short label beside a very long one is not squeezed to nothing.
 Each shrunk child is then laid out again with its shrunk size as a tight constraint, so its content matches the box it
 got: a shrunk scroll container reports the shrunk viewport and scrolls to its last row, and a shrunk column distributes
 its own flex children inside the smaller height.
@@ -506,9 +508,17 @@ The scroll area takes its content height while that fits, and the space between 
 
 By default every shrinking child gives way at once. `.shrink_order(order)` makes them give way in turn: the children
 with the lowest order absorb the overflow, down to their limit, before any child of the next order shrinks at all.
-Children of one order share their part by shrink factor, as above. The order is an `i32` and defaults to 0, so a child
-without one gives way before children with a positive order. Both modifiers apply only to a child with a `flex_shrink`
-factor in a single-line `Row` or `Column`.
+Children of one order share their part by shrink factor times size, as above. The order is an `i32` and defaults to
+0, so a child without one gives way before children with a positive order. Both modifiers apply only to a child with a
+`flex_shrink` factor in a single-line `Row` or `Column`, and to a growing child that has an order or a limit.
+
+A child that only grows (`.flex(1.0)`) takes the room the others leave: where they leave none, it has none, before any
+of them gives way. A growing child with no basis that gives way by these rules, one with a shrink factor
+(`.flex_full(1.0, 1.0, None)`) or with an order or a limit (`.flex(1.0).shrink_order(1)`), is not squeezed first:
+where the room it is left is less than its own size, it is its own size, and what the line is then short of is shared
+by the rules among all that give way, it among them. A label of an earlier order is cut before a growing one of a later
+order is, and a growing row shares the overflow of its order with the shrinking child beside it. With no shrink factor
+of its own it gives way by its grow factor.
 
 `.shrink_limit(ShrinkLimit)` sets how far a child gives way:
 
@@ -518,6 +528,7 @@ factor in a single-line `Row` or `Column`.
 | `Content`     | Down to its content minimum, never below an explicit `min_width`/`min_height`                         |
 | `Drop`        | Not at all: it keeps its natural size, or is dropped (zero size, no spacing, not drawn and not hit)   |
 | `ContentFirst`| Down to its content minimum while its order can take the overflow, then below it to its `min_width`, the last first |
+| `ContentOr(n)`| Down to `n`, or not at all where its own size is less than `n`: a name of 120 keeps 120, a name of 400 gives way down to 200 with `ContentOr(200.0)`, where `min_width(200.0)` would widen the first. Never below an explicit `min_width`/`min_height` |
 
 The content minimum of a `Row` in a row (or a `Column` in a column) is its padding and spacing, the natural size of
 every child that does not shrink, and the limit of every child that does (a droppable child counts as gone). The
@@ -563,27 +574,28 @@ whatever their orders. To let a label trim before a time drops, make them separa
 way, the time in a later order than the label. An ellipsizing text with `Drop` and a shrink factor is
 measured at its full width, so it drops rather than ellipsizes.
 
-`.shrink_drop_below(size)` combines both: the child first shrinks like its limit, but no further than `size`, and when
-its order still cannot absorb the overflow with every shrinking child at its floor, it drops (as with `Drop`) before
-the next order shrinks at all. A child already narrower than `size` drops without shrinking; a negative or NaN `size`
-counts as 0. Within one order, children with `Drop` are dropped first, then those with `shrink_drop_below`, each last
-first, and either kind counts as gone in an ancestor's content minimum. With `ShrinkLimit::Drop` the size has no
-effect. What a dropped child leaves beyond the overflow goes to the line's growing children, by their factors: a
-`Spacer` with `flex(1.0)` before a button keeps the button at the end of the line as children before it drop.
+`.shrink_drop_below(size)` combines both: the child first shrinks like its limit, but no further than `size`. It
+stands at `size` while the later orders give way, and drops (as with `Drop`) only when the line does not fit with
+every order at its floor. While it stands, nothing that comes after it gives way whole: the later orders only trim. A
+child already narrower than `size` drops without shrinking; a negative or NaN `size` counts as 0. Within one order,
+children with `Drop` are dropped first, then those with `shrink_drop_below`, each last first, and either kind counts
+as gone in an ancestor's content minimum. With `ShrinkLimit::Drop` the size has no effect. What a dropped child leaves
+beyond the overflow goes to the line's growing children, by their factors: a `Spacer` with `flex(1.0)` before a button
+keeps the button at the end of the line as children before it drop.
 
 ```rust
-// The request words trim to 100 px, then drop so the count stays whole.
+// The request words trim to 100 px and stand there while the count gives way; they drop when it has no more to give.
 Row::new()
   .child(label("Designer asks to use pencil").flex_shrink(1.0).shrink_order(1).shrink_drop_below(100.0))
   .child(label("1 approval waiting").flex_shrink(1.0).shrink_order(2))
 ```
 
 A line that uses orders or limits also shares in whole pixels: within one order every child loses a whole number of
-pixels except the one with the largest shrink factor, which takes the fraction. A sliver of overflow therefore
+pixels except the one with the largest shrink factor times size, which takes the fraction. A sliver of overflow therefore
 truncates one label instead of putting a stray ellipsis on several, and as the line narrows each child gives up a
 pixel at a time. If that child reaches its floor, the fraction it cannot take goes to a child that already loses a
 pixel or more, and only when there is none to one that loses nothing. A line without orders or limits shares exactly by
-factor.
+factor times size.
 
 Use orders, not factors, to say which child gives way first: shares are computed in `f32`, so keep the factors within
 one order of similar magnitude (a factor thousands of times smaller than its neighbours' is lost in their sum).

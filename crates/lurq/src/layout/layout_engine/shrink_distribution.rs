@@ -8,8 +8,13 @@
 //! below a size (`.shrink_drop_below`), then those that collapse (a child
 //! whose own line holds droppable children keeps its natural size until it
 //! collapses: its line then drops all of them, as this line decides, and it
-//! shrinks on from what is left). What is left is shared in proportion to the
-//! shrink factors (see [`super::shrink_sharing`]).
+//! shrinks on from what is left). A child that drops below a size stands at
+//! that size while the later orders can still take the overflow above their
+//! floors: it drops only when the line, every order at its floor, does not
+//! fit. While it stands, nothing that comes after it in the sequence gives way
+//! whole: the later orders only trim, which is enough. What is left is shared
+//! in proportion to the shrink factors times the sizes (see
+//! [`super::shrink_sharing`]).
 //!
 //! Because the sequence is fixed and each step frees at least the room it
 //! takes away, the steps only accumulate as the line narrows: nothing that
@@ -134,6 +139,8 @@ fn give_way_in_order(items: &[ShrinkItem], space: LineSpace, settled: &[Fate]) -
     occupied: space.occupied,
     gap: space.gap,
     capacity: 0.0,
+    later: 0.0,
+    held: false,
   };
   for index in 0..items.len() {
     match fates[index] {
@@ -160,6 +167,12 @@ fn give_way_in_order(items: &[ShrinkItem], space: LineSpace, settled: &[Fate]) -
     let members: Vec<usize> = (0..items.len())
       .filter(|&index| fates[index] != Fate::Dropped && items[index].order == order)
       .collect();
+    // What the later orders can still take above their floors: a child of this order that drops below a size
+    // stands at it until that is not enough either.
+    step.later = (0..items.len())
+      .filter(|&index| fates[index] != Fate::Dropped && items[index].order > order && !items[index].droppable)
+      .map(|index| (shrinking_items[index].natural - shrinking_items[index].floor).max(0.0))
+      .sum();
     let shrinking = give_way_whole(items, &members, &mut shrinking_items, &mut fates, &mut step);
     if step.overflow <= 0.0 {
       break;
@@ -198,6 +211,11 @@ fn give_way_whole(
     members.iter().copied().partition(|&index| !items[index].droppable);
   let room = |item: ShrinkItem| item.natural - item.floor;
   step.capacity = shrinking.iter().map(|&index| room(shrinking_items[index])).sum();
+  // A child of an earlier order stands at the size it drops below: it comes before all of this order in the
+  // sequence, so nothing here gives way whole. What is left is within what the orders can trim.
+  if step.held {
+    return shrinking;
+  }
   for &index in droppable.iter().rev() {
     if !step.needs_more() {
       return shrinking;
@@ -211,7 +229,10 @@ fn give_way_whole(
     .filter(|&index| items[index].drops_at_floor)
     .collect();
   for &index in below.iter().rev() {
-    if !step.needs_more() {
+    // It stands at its size while the line, the later orders at their floors too, can take the overflow. What
+    // collapses comes after it in the sequence, so nothing of this order collapses while it stands.
+    if !step.needs_more_than_the_line() {
+      step.held = true;
       return shrinking;
     }
     step.remove(items[index].natural);
@@ -244,6 +265,10 @@ struct GiveWayStep {
   gap: f32,
   /// What the order's shrinking children can still absorb above their floors.
   capacity: f32,
+  /// What the shrinking children of the later orders can absorb above theirs.
+  later: f32,
+  /// A child stands at the size it drops below: nothing after it in the sequence gives way whole.
+  held: bool,
 }
 
 impl GiveWayStep {
@@ -251,6 +276,13 @@ impl GiveWayStep {
   /// absorb.
   fn needs_more(&self) -> bool {
     self.overflow > self.capacity + DROP_TOLERANCE
+  }
+
+  /// Whether the overflow exceeds what the shrinking children of the order
+  /// and of every later one can absorb: the line does not fit with all of
+  /// them at their floors.
+  fn needs_more_than_the_line(&self) -> bool {
+    self.overflow > self.capacity + self.later + DROP_TOLERANCE
   }
 
   /// Takes a child of main size `natural` out of the line, with its spacing.

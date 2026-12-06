@@ -499,8 +499,11 @@ macro_rules! impl_into_node {
       /// overflows, the children with the lowest order give way first, down
       /// to their [`ShrinkLimit`](crate::layout::layout_kind::ShrinkLimit),
       /// before any child of the next order shrinks at all. Children of one
-      /// order share their part of the overflow by shrink factor, in whole
-      /// pixels except for the child with the largest factor.
+      /// order share their part of the overflow by shrink factor times size,
+      /// as flex items shrink on the web, in whole pixels except for the
+      /// child that gives most. A growing child with no basis that has an
+      /// order gives way by it too, from its own size, by its grow factor
+      /// where it has no shrink factor.
       pub fn shrink_order(mut self, order: i32) -> Self {
         self.update_node(|node| $crate::node::NodeUpdate::shrink_order(node, order));
         self
@@ -508,7 +511,8 @@ macro_rules! impl_into_node {
 
       /// How far a shrinking child (one with a `flex_shrink` factor) of a
       /// single-line `Row`/`Column` gives way: down to its minimum size (the
-      /// default), down to its content, or not at all and then dropped. See
+      /// default), down to its content, down to a size or its own where that
+      /// is less, or not at all and then dropped. See
       /// [`ShrinkLimit`](crate::layout::layout_kind::ShrinkLimit).
       pub fn shrink_limit(mut self, limit: $crate::layout::layout_kind::ShrinkLimit) -> Self {
         self.update_node(|node| $crate::node::NodeUpdate::shrink_limit(node, limit));
@@ -518,10 +522,11 @@ macro_rules! impl_into_node {
       /// Lets a shrinking child (one with a `flex_shrink` factor) of a
       /// single-line `Row`/`Column` give way in two steps: it first shrinks
       /// like its [`ShrinkLimit`](crate::layout::layout_kind::ShrinkLimit),
-      /// but no further than `size` on the main axis, and when its order
-      /// still cannot absorb the overflow with every shrinking child at its
-      /// floor, it drops like `ShrinkLimit::Drop` before the next order
-      /// shrinks. A child narrower than `size` drops without shrinking. A
+      /// but no further than `size` on the main axis. It stands at `size`
+      /// while the later orders give way, and drops like `ShrinkLimit::Drop`
+      /// only when the line does not fit with every order at its floor.
+      /// While it stands, nothing after it gives way whole: the later orders
+      /// only trim. A child narrower than `size` drops without shrinking. A
       /// negative or NaN `size` counts as 0.
       pub fn shrink_drop_below(mut self, size: f32) -> Self {
         self.update_node(|node| $crate::node::NodeUpdate::shrink_drop_below(node, size));
