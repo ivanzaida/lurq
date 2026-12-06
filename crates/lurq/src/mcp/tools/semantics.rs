@@ -165,12 +165,16 @@ pub(super) fn node_value_summary(node: &Node) -> Option<String> {
   }
 }
 
+/// `text`, or its first `max` characters where it is longer, marked as cut: an ellipsis and how many characters
+/// were left out, `"Alexandra von Hab… (+5 chars)"`. The count says the cut where the ellipsis does not: a text
+/// that runs right to left after a direction mark shows its ellipsis elsewhere. `lurq_inspect` gives the whole.
 pub(super) fn truncate_text(text: &str, max: usize) -> String {
-  if text.chars().count() <= max {
+  let length = text.chars().count();
+  if length <= max {
     return text.to_owned();
   }
   let cut: String = text.chars().take(max).collect();
-  format!("{cut}…")
+  format!("{cut}… (+{} chars)", length - max)
 }
 
 pub(super) fn inspection_attrs(node: &Node) -> Vec<(String, String)> {

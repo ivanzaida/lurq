@@ -600,7 +600,7 @@ fn long_item_labels_and_values_are_truncated_like_element_text() {
     serde_json::json!({}),
   ));
   let line = text.lines().find(|line| line.contains("item:long")).unwrap();
-  let shown = format!("{}…", "x".repeat(80));
+  let shown = format!("{}… (+230 chars)", "x".repeat(80));
   assert!(line.contains(&format!(" {shown:?} ")), "{line}");
   assert!(line.ends_with(&format!("{{value={shown:?}}}")), "{line}");
   assert!(line.chars().count() < 260, "{line}");
@@ -612,7 +612,7 @@ fn long_item_labels_and_values_are_truncated_like_element_text() {
     .unwrap();
   let ref_line = format_ref_line(record);
   assert!(
-    ref_line.contains(&format!("name={:?}", format!("{}…", "x".repeat(60)))),
+    ref_line.contains(&format!("name={:?}", format!("{}… (+250 chars)", "x".repeat(60)))),
     "{ref_line}"
   );
   assert!(ref_line.chars().count() < 260, "{ref_line}");

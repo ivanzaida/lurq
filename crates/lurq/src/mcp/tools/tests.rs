@@ -598,3 +598,32 @@ fn lurq_pointer_reads_and_pins_what_the_person_points_with() {
     .is_err()
   );
 }
+
+// Issue #332: a text cut in the tree says so, with how much was left out, and is whole where it fits.
+#[test]
+fn a_text_cut_in_the_tree_says_how_many_characters_were_left_out() {
+  use crate::components::{Column, Text};
+  const LONG: &str =
+    "Alexandra Konstantinopoulou-Wolfe Maria-Theresa \u{202E}nehcsnaH\u{200B} von Habsburg and her many names after";
+  let mut tree = Tree::new();
+  let mut app = App::new();
+  let state = state();
+  tree.set_root(
+    Column::new()
+      .child(Text::new(LONG).id("long"))
+      .child(Text::new("Short and whole").id("short")),
+  );
+  let text = output_text(call(
+    &mut tree,
+    &mut app,
+    &state,
+    "lurq_read_tree",
+    serde_json::json!({"filter": "all"}),
+  ));
+  let left_out = LONG.chars().count() - 80;
+  let cut: String = LONG.chars().take(80).collect();
+  let shown = format!("{cut}… (+{left_out} chars)");
+  assert!(text.contains(&format!("{shown:?}")), "{text}");
+  assert!(text.contains("\"Short and whole\""), "{text}");
+  assert!(!text.contains("whole… "), "{text}");
+}
