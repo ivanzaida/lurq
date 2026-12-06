@@ -1,6 +1,7 @@
 //! Give-way order (`shrink_order`) and limits (`ShrinkLimit`) of shrinking
 //! children in single-line Rows and Columns.
 
+mod by_size;
 mod cache;
 mod content_first;
 mod content_limit;

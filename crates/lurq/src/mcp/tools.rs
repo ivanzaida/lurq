@@ -8,7 +8,11 @@ mod abandoned_tests;
 #[cfg(test)]
 mod attachments_tests;
 mod canvas_items;
+#[cfg(test)]
+mod drawn_bounds_tests;
 pub(crate) mod file_dialogs;
+#[cfg(test)]
+mod finger_wait_tests;
 mod held;
 #[cfg(test)]
 mod held_tests;
@@ -38,10 +42,6 @@ mod touch_tests;
 mod wait;
 #[cfg(test)]
 mod wheel_tests;
-#[cfg(test)]
-mod drawn_bounds_tests;
-#[cfg(test)]
-mod finger_wait_tests;
 mod windows;
 #[cfg(test)]
 mod windows_tests;

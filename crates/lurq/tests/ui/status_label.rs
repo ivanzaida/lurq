@@ -113,7 +113,11 @@ fn a_cut_status_label_says_its_whole_words_in_a_tooltip_while_they_are_cut() {
             .word_ref(held.clone()),
         ),
       )
-      .child(Row::new().width(400.0).child(StatusLabel::new("Done").id("whole").tooltip_when_cut(true)))
+      .child(
+        Row::new()
+          .width(400.0)
+          .child(StatusLabel::new("Done").id("whole").tooltip_when_cut(true)),
+      )
       .into()
   });
   assert!(words.text_cut(), "the app's ref says the words are cut");

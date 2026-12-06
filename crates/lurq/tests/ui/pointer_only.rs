@@ -436,9 +436,12 @@ fn enter_asked_for_aside_on_a_submit_button_submits_nothing() {
     let (submit, aside) = (submit.clone(), aside.clone());
     Form::element(
       FormProps::new(FormHandle::new(FormOptions::new()).on_submit(move |_| submit())),
-      Column::new()
-        .size(400.0, 300.0)
-        .child(Button::new("Send").id("send").submit(true).on_open_aside(move |_| aside())),
+      Column::new().size(400.0, 300.0).child(
+        Button::new("Send")
+          .id("send")
+          .submit(true)
+          .on_open_aside(move |_| aside()),
+      ),
     )
   });
   stage.tree.get_element_by_id_mut("send").unwrap().focus();

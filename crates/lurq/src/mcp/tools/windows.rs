@@ -129,6 +129,8 @@ pub(super) fn windows_tool(tree: &Tree, state: &McpState) -> McpToolResult {
     "full_screen": main_info.is_full_screen,
     "width": main_info.resolved_width.round(),
     "height": main_info.resolved_height.round(),
+    "logical_width": main_info.logical_size().width.round(),
+    "logical_height": main_info.logical_size().height.round(),
     "scale_factor": main_info.scale_factor,
     "held": held.report("main"),
   }));
@@ -150,6 +152,8 @@ pub(super) fn windows_tool(tree: &Tree, state: &McpState) -> McpToolResult {
       "full_screen": info.is_full_screen,
       "width": info.resolved_width.round(),
       "height": info.resolved_height.round(),
+      "logical_width": info.logical_size().width.round(),
+      "logical_height": info.logical_size().height.round(),
       "scale_factor": info.scale_factor,
       "held": held.report(&id),
     }));
@@ -175,13 +179,18 @@ pub(super) fn resize_tool(tree: &mut Tree, state: &McpState, args: &serde_json::
       return;
     }
   };
+  // The call asks in logical pixels, the units of the layout and of an element's bounds; the window is resized in
+  // physical ones.
+  let scale = target.window().info().scale_factor.max(f32::EPSILON);
+  let physical = |logical: u32| ((logical as f32 * scale).round() as u32).max(1);
+  let (width, height) = (physical(width), physical(height));
   // Shared, so that the window can tell when the call has timed out and drop the report.
   let reply = Arc::new(Mutex::new(Some(reply)));
   let waiting = reply.clone();
   let report = ResizeReport::new(
     move |outcome| {
       if let Some(reply) = reply.lock().take() {
-        let _ = reply.send(resize_reply(&window, outcome));
+        let _ = reply.send(resize_reply(&window, scale, outcome));
       }
     },
     move || waiting.lock().as_ref().is_none_or(McpReply::is_closed),
@@ -203,15 +212,22 @@ fn requested_size(args: &serde_json::Value) -> Result<(u32, u32), String> {
   Ok((dimension("width")?, dimension("height")?))
 }
 
-pub(super) fn resize_reply(window: &str, outcome: Option<ResizeOutcome>) -> McpToolResult {
+/// The answer to a resize, its sizes in logical pixels at the window's `scale`, as the call asked.
+pub(super) fn resize_reply(window: &str, scale: f32, outcome: Option<ResizeOutcome>) -> McpToolResult {
   let Some(outcome) = outcome else {
     return Err(format!(
       "window {window:?} has no native window to resize (not shown yet, closed, or a headless tree)"
     ));
   };
-  let (width, height) = outcome.size;
+  let logical = |(width, height): (u32, u32)| {
+    (
+      (width as f32 / scale).round() as u32,
+      (height as f32 / scale).round() as u32,
+    )
+  };
+  let (width, height) = logical(outcome.size);
   if outcome.size != outcome.requested {
-    let (requested_width, requested_height) = outcome.requested;
+    let (requested_width, requested_height) = logical(outcome.requested);
     let reason = if outcome.remaining.any() {
       format!(
         "it is still {}: the platform did not leave that mode, or has not finished leaving it (macOS animates \

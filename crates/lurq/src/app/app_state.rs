@@ -241,10 +241,11 @@ impl App {
   }
 
   /// Where every copy of the app writes, in place of the system's clipboard: a copy shortcut in a field, a code
-  /// block's copy button, a table's copy, [`WindowHandle::copy_to_clipboard`](crate::app::window::WindowHandle::copy_to_clipboard),
-  /// in every window of the app. A copy says it was written by what `writer` answers. A QA copy of an app or a
-  /// gallery gives a clipboard of its own here, so that it never touches the person's. `None` goes back to the
-  /// system's clipboard (feature `clipboard`; nothing without it). A test's writer on its tree
+  /// block's copy button, a table's copy,
+  /// [`WindowHandle::copy_to_clipboard`](crate::app::window::WindowHandle::copy_to_clipboard), in every window of the
+  /// app. A copy says it was written by what `writer` answers. A QA copy of an app or a gallery gives a clipboard of
+  /// its own here, so that it never touches the person's. `None` goes back to the system's clipboard (feature
+  /// `clipboard`; nothing without it). A test's writer on its tree
   /// ([`Tree::set_clipboard_writer`](crate::app::Tree::set_clipboard_writer)) stays over this one.
   ///
   /// ```

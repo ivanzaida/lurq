@@ -4,7 +4,7 @@
 
 use super::{
   LayoutEngine,
-  flex_shrink::main_size,
+  flex_shrink::{main_size, takes_no_room},
   shrink_distribution::{Collapse, ShrinkItem},
 };
 use crate::{
@@ -24,6 +24,7 @@ impl LayoutEngine {
       ShrinkLimit::Content | ShrinkLimit::ContentFirst => child
         .min_main_size(vertical)
         .max(self.content_min_main(child, result, vertical)),
+      ShrinkLimit::ContentOr(size) => child.min_main_size(vertical).max(content_or(size, natural)),
     };
     let droppable = rule.limit == ShrinkLimit::Drop;
     // `.shrink_drop_below(size)`: shrink no further than `size`, then drop.
@@ -79,7 +80,7 @@ impl LayoutEngine {
     let mut total = 0.0;
     let mut counted = 0usize;
     for (child, layout) in node.children().iter().zip(&result.children) {
-      if child.is_overlay_declaration() {
+      if takes_no_room(child) {
         continue;
       }
       let child_main = main_size(&layout.result, vertical);
@@ -126,7 +127,7 @@ impl LayoutEngine {
         .children()
         .iter()
         .zip(&result.children)
-        .filter(|(child, _)| !child.is_overlay_declaration())
+        .filter(|(child, _)| !takes_no_room(child))
         .map(|(child, layout)| {
           let child_main = main_size(&layout.result, vertical);
           match child.explicit_min_main_size(vertical) {
@@ -154,7 +155,7 @@ impl LayoutEngine {
     let mut total = 0.0;
     let mut counted = 0usize;
     for (child, layout) in node.children().iter().zip(&result.children) {
-      if child.is_overlay_declaration() {
+      if takes_no_room(child) {
         continue;
       }
       let child_main = main_size(&layout.result, vertical);
@@ -170,11 +171,19 @@ impl LayoutEngine {
             .min_main_size(vertical)
             .max(self.content_min_main(child, &layout.result, vertical))
         }
+        ShrinkLimit::ContentOr(size) => child.min_main_size(vertical).max(content_or(size, child_main)),
       };
       counted += 1;
     }
     total + spacing * (counted as f32 - 1.0).max(0.0)
   }
+}
+
+/// The floor of [`ShrinkLimit::ContentOr`]: `size`, or the child's own main
+/// size `natural` where that is less. A negative or NaN `size` counts as 0.
+fn content_or(size: f32, natural: f32) -> f32 {
+  let size = if size.is_nan() { 0.0 } else { size.max(0.0) };
+  size.min(natural)
 }
 
 /// Whether the line of `node` (a Row in a row, a Column in a column, or one
@@ -193,7 +202,7 @@ fn holds_droppable(node: &Node, vertical: bool) -> bool {
   }
   node.children().iter().any(|child| {
     let rule = child.shrink_rule();
-    !child.is_overlay_declaration()
+    !takes_no_room(child)
       && child.state_flex().is_some_and(|params| params.shrink > 0.0)
       && (rule.limit == ShrinkLimit::Drop || rule.drop_below.is_some() || holds_droppable(child, vertical))
   })

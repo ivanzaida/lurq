@@ -337,7 +337,9 @@ impl WindowChrome {
   }
 
   /// What the app puts at the start of the bar, after the icon (after the lights on macOS): a menubar, as an
-  /// editor has its menus there; a button. A press there is the element's: it does not drag the window.
+  /// editor has its menus there; a button. A press there is the element's: it does not drag the window. It gives
+  /// way when the bar is short of room as its own flex settings say (`flex_shrink`, a least width, a give-way
+  /// order): with none, it keeps its width.
   pub fn leading(mut self, element: impl Into<Element>) -> Self {
     self.leading = Some(element.into());
     self
@@ -878,12 +880,25 @@ impl WindowChromeView {
   }
 
   /// An element of the app's in the bar, whose presses are its own: they do not drag the window.
+  ///
+  /// The row a press stops at gives way in the bar as the element says it does: with its flex factors, its least
+  /// width and its give-way order and limit, so an element that shrinks shrinks there too.
   fn own(element: Element) -> Element {
-    Row::new()
+    let flex = element.node.state_flex();
+    let rule = element.node.shrink_rule();
+    let min_width = element.node.state_frame().and_then(|frame| frame.min_width);
+    let mut row = Row::new()
       .align_items(Alignment::Center)
-      .on_mouse_down(|event: MouseEvent| event.stop_propagation())
-      .child(element)
-      .into()
+      .on_mouse_down(|event: MouseEvent| event.stop_propagation());
+    if let Some(flex) = flex {
+      row = row.flex_full(flex.grow, flex.shrink, flex.basis);
+    }
+    if let Some(min_width) = min_width {
+      row = row.min_width(min_width);
+    }
+    let mut own: Element = row.child(element).into();
+    own.node.shrink_rule = rule;
+    own
   }
 
   /// What the app put at the start of the bar.

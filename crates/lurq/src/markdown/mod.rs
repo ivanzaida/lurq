@@ -13,6 +13,6 @@ pub(crate) use bidi::{
   paragraph_breaks_as_line_feeds, paragraph_breaks_as_spaces,
 };
 pub use bidi::{is_bidi_control, isolate_bidi, strip_bidi_controls};
-pub use parse::{MarkdownOptions, parse_markdown, parse_markdown_with};
 pub(crate) use parse::{Definition, Place, Ranged, hard_breaks, parse_markdown_ranged};
+pub use parse::{MarkdownOptions, parse_markdown, parse_markdown_with};
 pub(crate) use rich_text::markdown_html_text;

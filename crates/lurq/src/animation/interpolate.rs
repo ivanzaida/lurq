@@ -415,7 +415,10 @@ pub(crate) fn read_target(
   // A select's trigger is drawn by the engine from its own style: its fill and its edge are those of the trigger as
   // it is now, under the pointer, focused, open.
   if let crate::node::node_kind::NodeKind::Select { state } = node.node_kind()
-    && matches!(prop, AnimatableProperty::BackgroundColor | AnimatableProperty::BorderColor)
+    && matches!(
+      prop,
+      AnimatableProperty::BackgroundColor | AnimatableProperty::BorderColor
+    )
   {
     let focused = node.style_state.is_focus_visible() || state.input_focused();
     let trigger = state

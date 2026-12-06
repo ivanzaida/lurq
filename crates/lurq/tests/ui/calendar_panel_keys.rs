@@ -66,10 +66,18 @@ fn the_panel_reads_the_keys_while_the_focus_stays_in_the_field() {
   stage.click("field");
   press_key(&mut stage, "ArrowRight", false);
   press_key(&mut stage, "ArrowDown", false);
-  assert_eq!(focused(&stage).as_deref(), Some("field"), "the focus stays in the field");
+  assert_eq!(
+    focused(&stage).as_deref(),
+    Some("field"),
+    "the focus stays in the field"
+  );
   assert_eq!(value.get(), Some(day(11, 12)), "the keys only move the day they are on");
   press_key(&mut stage, "Enter", false);
-  assert_eq!(value.get(), Some(day(11, 20)), "a day, then a week, and Enter chooses it");
+  assert_eq!(
+    value.get(),
+    Some(day(11, 20)),
+    "a day, then a week, and Enter chooses it"
+  );
   assert_eq!(*chosen.lock().unwrap(), [day(11, 20)], "and tells on_choose");
 
   press_key(&mut stage, "PageDown", false);
@@ -85,11 +93,19 @@ fn enter_on_the_chosen_day_tells_on_choose_again_and_a_day_takes_no_focus() {
   let mut stage = field_and_calendar(&value, &chosen);
   stage.click("field");
   press_key(&mut stage, "Enter", false);
-  assert_eq!(*chosen.lock().unwrap(), [day(11, 12)], "what is chosen already is told too");
+  assert_eq!(
+    *chosen.lock().unwrap(),
+    [day(11, 12)],
+    "what is chosen already is told too"
+  );
 
   stage.click(&cell(11, 3));
   assert_eq!(value.get(), Some(day(11, 3)), "a press chooses as before");
-  assert_eq!(focused(&stage).as_deref(), Some("field"), "and leaves the focus where it was");
+  assert_eq!(
+    focused(&stage).as_deref(),
+    Some("field"),
+    "and leaves the focus where it was"
+  );
   press_key(&mut stage, "ArrowRight", false);
   press_key(&mut stage, "Enter", false);
   assert_eq!(value.get(), Some(day(11, 4)), "the keys went to what was chosen");
@@ -130,7 +146,11 @@ fn tooling_reads_the_day_the_keys_are_on() {
       .get_element_by_id_mut(id)
       .and_then(|element| element.description(name))
   };
-  assert_eq!(said(&mut stage, "cal", "cursor").as_deref(), Some("2026-11-12"), "the chosen day to begin with");
+  assert_eq!(
+    said(&mut stage, "cal", "cursor").as_deref(),
+    Some("2026-11-12"),
+    "the chosen day to begin with"
+  );
   assert_eq!(said(&mut stage, &cell(11, 12), "cursor").as_deref(), Some("true"));
   press_key(&mut stage, "ArrowLeft", false);
   assert_eq!(said(&mut stage, "cal", "cursor").as_deref(), Some("2026-11-11"));
@@ -162,10 +182,7 @@ fn the_month_first_and_both_buttons_at_the_end() {
   let (header_x, _, header_width, _) = stage.bounds("cal-header");
   assert!((title_x - header_x).abs() < 0.5, "the month at the heading's start");
   assert!(previous_x >= title_x + title_width, "the buttons after it");
-  assert!(
-    (next_x - (previous_x + previous_width) - 4.0).abs() < 0.5,
-    "4 apart"
-  );
+  assert!((next_x - (previous_x + previous_width) - 4.0).abs() < 0.5, "4 apart");
   assert!(
     (next_x + next_width - (header_x + header_width)).abs() < 0.5,
     "at the heading's end"

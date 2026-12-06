@@ -274,6 +274,7 @@ pub struct Field {
   control_end: bool,
   below: Vec<Element>,
   description_actions: Vec<Element>,
+  description_wraps: bool,
   states: Vec<Name>,
   rules: Recipe,
   id: Option<Arc<str>>,
@@ -291,6 +292,7 @@ impl Field {
       control_end: false,
       below: Vec::new(),
       description_actions: Vec::new(),
+      description_wraps: true,
       fluid_control: control.has_fluid_form(),
       label: Arc::from(label),
       control: Box::new(move |field: &InField, ctx: Option<&mut Ctx>| match ctx {
@@ -346,7 +348,9 @@ impl Field {
 
   /// An element of the app's on the description's line, after its words and those given before, the
   /// `Description` part's gap (6) apart: an action the hint offers. It stands after the error too,
-  /// which is said in the description's place. A field with no description and no error draws none.
+  /// which is said in the description's place. A field with no description and no error draws none. A long
+  /// description goes on to the next lines across the field's width and the element follows its last line, or it
+  /// stays on one line, cut: see [`description_wraps`](Self::description_wraps).
   ///
   /// ```
   /// use lurq::{core::Signal, ui::{Field, Input, Link}};
@@ -358,6 +362,24 @@ impl Field {
   /// ```
   pub fn description_action(mut self, element: impl Into<Element>) -> Self {
     self.description_actions.push(element.into());
+    self
+  }
+
+  /// Whether the description (or the error) beside its [`description_action`](Self::description_action)s goes on
+  /// to the next lines across the field's width, the actions after its last line (the default), or stays on one
+  /// line cut with an ellipsis where the field runs out, the actions after it. A description with no action
+  /// always wraps across the field.
+  ///
+  /// ```
+  /// use lurq::{core::Signal, ui::{Field, Input, Link}};
+  ///
+  /// let key = Field::new("Key", Input::new(Signal::new("KON".to_owned())))
+  ///   .error("Taken by Customer onboarding analytics ·")
+  ///   .description_action(Link::new("Use KON2").on_click(|_| {}))
+  ///   .description_wraps(false);
+  /// ```
+  pub fn description_wraps(mut self, wraps: bool) -> Self {
+    self.description_wraps = wraps;
     self
   }
 
@@ -574,6 +596,7 @@ impl Field {
       control_end: self.control_end && !fluid,
       below: self.below,
       description_actions: self.description_actions,
+      description_wraps: self.description_wraps,
       recipe: theme
         .resolve::<Field>(&case, Some(&self.rules))
         .owned_by(self.id.as_ref()),
@@ -623,6 +646,9 @@ pub struct FieldView {
   pub below: Vec<Element>,
   /// What the app put on the description's line, after its words.
   pub description_actions: Vec<Element>,
+  /// Whether the description beside its actions goes on to the next lines, the actions after its last line, or
+  /// stays on one line cut with an ellipsis: see [`Field::description_wraps`].
+  pub description_wraps: bool,
   /// The style of each part of this field.
   pub recipe: ResolvedRecipe,
   id: Option<Arc<str>>,
@@ -676,20 +702,10 @@ impl FieldView {
     let description = self.description.as_ref()?;
     let part = self.part(FieldPart::Description);
     if !self.description_actions.is_empty() {
-      // The words as long as they are, and the app's elements after them on their line.
-      let mut row = Row::new().align_items(Alignment::Center).part(&part);
-      if let Some(name) = self.error_icon {
-        row = row.child(
-          Row::new()
-            .flex_shrink(0.0)
-            .child(glyph(&self.part(FieldPart::Icon), name, false)),
-        );
-      }
-      return Some(
-        row
-          .child(part.text(description).flex_shrink(1.0).min_width(Dimension::Px(0.0)))
-          .with_children(self.description_actions.iter().cloned()),
-      );
+      return Some(match self.description_wraps {
+        true => self.description_flow(description),
+        false => self.description_line(description),
+      });
     }
     let Some(name) = self.error_icon else {
       return Some(
@@ -715,6 +731,69 @@ impl FieldView {
             .min_width(Dimension::Px(0.0)),
         ),
     )
+  }
+
+  /// The icon before the description where the field is invalid and was given one, kept at its size.
+  fn description_icon(&self) -> Option<Row> {
+    let name = self.error_icon?;
+    Some(
+      Row::new()
+        .flex_shrink(0.0)
+        .child(glyph(&self.part(FieldPart::Icon), name, false)),
+    )
+  }
+
+  /// The description on one line, cut with an ellipsis where the field runs out, and the app's elements after it.
+  fn description_line(&self, description: &str) -> Row {
+    let part = self.part(FieldPart::Description);
+    Row::new()
+      .align_items(Alignment::Center)
+      .part(&part)
+      .with_children(self.description_icon())
+      .child(super::shared::one_line(&part, description))
+      .with_children(
+        self
+          .description_actions
+          .iter()
+          .map(|action| Row::new().flex_shrink(0.0).child(action.clone())),
+      )
+  }
+
+  /// The description going on to the next lines across the field's width, and the app's elements after its last
+  /// line, as a link after the words of a sentence. Its words are laid out one after another and wrap where the
+  /// line is full; the icon stays with the first word and the elements with the last, the part's gap apart.
+  fn description_flow(&self, description: &str) -> Row {
+    let part = self.part(FieldPart::Description);
+    let gap = part.rest().gap.unwrap_or_default();
+    let words: Vec<&str> = description.split_inclusive(' ').collect();
+    let last = words.len().saturating_sub(1);
+    let mut flow = Row::new()
+      .wrap()
+      .align_items(Alignment::Center)
+      .width(Dimension::Pct(100.0));
+    for (index, word) in words.iter().enumerate() {
+      let text = part.text(if index == last { word.trim_end() } else { word });
+      let icon = if index == 0 { self.description_icon() } else { None };
+      if icon.is_none() && index != last {
+        flow = flow.child(text);
+        continue;
+      }
+      let mut group = Row::new()
+        .align_items(Alignment::Center)
+        .spacing(gap)
+        .with_children(icon)
+        .child(text);
+      if index == last {
+        group = group.with_children(
+          self
+            .description_actions
+            .iter()
+            .map(|action| Row::new().flex_shrink(0.0).child(action.clone())),
+        );
+      }
+      flow = flow.child(group);
+    }
+    Row::new().part(&part).child(flow)
   }
 
   /// What the app put under the description, one under another in the style of its part: `None` where it put

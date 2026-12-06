@@ -393,6 +393,21 @@ impl Component for InputPage {
             .warning(true),
         )
         .child(
+          // A long error goes on to the next lines across the field, the action after its last line.
+          Field::new("Key", showing("KON").full_width(true))
+            .error("Taken by Customer onboarding analytics and reporting pipeline for the enterprise tier ·")
+            .error_icon(icons::ALERT_CIRCLE)
+            .description_action(Link::new("Use KON2")),
+        )
+        .child(
+          // Or stays on one line, cut where the field runs out, the action after it.
+          Field::new("Key", showing("KON").full_width(true))
+            .error("Taken by Customer onboarding analytics and reporting pipeline for the enterprise tier ·")
+            .error_icon(icons::ALERT_CIRCLE)
+            .description_action(Link::new("Use KON2"))
+            .description_wraps(false),
+        )
+        .child(
           Field::new("Username", showing("ivanzaida").full_width(true))
             .description("This name is available.")
             .valid(true),

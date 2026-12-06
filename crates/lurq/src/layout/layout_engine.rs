@@ -77,7 +77,10 @@ mod theme_scope;
 mod track_layout;
 mod typeset_text;
 
-use flex_shrink::{DroppedRoom, FlexShrinkLine, FreeRoom, LineOverflow, main_size, occupies_line};
+use flex_shrink::{
+  DroppedRoom, FlexShrinkLine, FreeRoom, GROWN_TOLERANCE, LineOverflow, give_way_factor, grows_and_gives_way,
+  main_size, occupies_line, others_give_way, placed_over_line, takes_no_room,
+};
 pub(crate) use selection_layout::painted_max_width;
 pub(crate) use text_layout_output::TextLayoutOutput;
 use text_layout_output::{TextInputOutput, TextOutput};
@@ -3878,7 +3881,7 @@ impl LayoutEngine {
       );
     }
 
-    let layout_child_count = children.iter().filter(|child| !child.is_overlay_declaration()).count();
+    let layout_child_count = children.iter().filter(|child| !takes_no_room(child)).count();
     let total_spacing = spacing * (layout_child_count as f32 - 1.0).max(0.0);
     let max_main = if vertical {
       constraints.max_height
@@ -3894,7 +3897,9 @@ impl LayoutEngine {
     let mut child_layouts: Vec<ChildLayout> = Vec::with_capacity(children.len());
 
     for child in children {
-      let result = if child.is_overlay_declaration() {
+      // What takes no room in the line: an overlay's declaration, and a child placed over the line, which is laid
+      // out once the line's size is known.
+      let result = if takes_no_room(child) {
         Arc::new(LayoutResult {
           size: Size::default(),
           children: Vec::new(),
@@ -3909,7 +3914,7 @@ impl LayoutEngine {
         let flex_params = child.state_flex();
         if let Some(params) = flex_params {
           grow_total += params.grow;
-          shrink_total += params.shrink;
+          shrink_total += give_way_factor(child);
         }
         if flex_params.is_some_and(|params| params.grow != 0.0 || params.basis.is_some()) {
           self.awaiting_room.clone()
@@ -3950,7 +3955,7 @@ impl LayoutEngine {
     let marker_room = children
       .iter()
       .zip(&child_layouts)
-      .find(|(child, _)| !child.is_overlay_declaration() && child.shrink_rule().marker)
+      .find(|(child, _)| !takes_no_room(child) && child.shrink_rule().marker)
       .filter(|(_, layout)| !Arc::ptr_eq(&layout.result, &self.awaiting_room))
       .map(|(_, layout)| {
         let gap = if layout_child_count > 1 { spacing } else { 0.0 };
@@ -4019,6 +4024,18 @@ impl LayoutEngine {
       } else {
         basis_size
       };
+      // A growing child that gives way by the line's rules is not squeezed into the room the others leave before
+      // any of them gives way: where that room is less than its own size, it is its own size, and what the line
+      // is then short of is shared by the rules, by order and by size, among all that give way, it among them.
+      if grows_and_gives_way(child) && others_give_way(children, i) {
+        let own = Self::non_flex_child_constraints(child, constraints, vertical);
+        let natural = self.layout_child_node(glyph_engine, child_overrides, i, child, own);
+        if main_size(&natural, vertical) > flex_size + GROWN_TOLERANCE {
+          overflow.add_granted(&natural, flex_size);
+          child_layouts[i].result = natural;
+          continue;
+        }
+      }
       let child_constraints = if vertical {
         Constraints {
           min_width: 0.0,
@@ -4056,7 +4073,7 @@ impl LayoutEngine {
       let spare = least_main - used;
       if spare > 0.0 {
         for (i, child) in children.iter().enumerate() {
-          if child.is_overlay_declaration() {
+          if takes_no_room(child) {
             continue;
           }
           let Some(params) = child.state_flex().filter(|params| params.grow > 0.0) else {
@@ -4138,7 +4155,7 @@ impl LayoutEngine {
         let Some(params) = child.state_flex().filter(|params| params.grow > 0.0) else {
           continue;
         };
-        if child.is_overlay_declaration() || !occupies_line(child, &child_layouts[i].result) {
+        if !occupies_line(child, &child_layouts[i].result) {
           continue;
         }
         let size = main_size(&child_layouts[i].result, vertical) + left * (params.grow / grow_total);
@@ -4199,6 +4216,7 @@ impl LayoutEngine {
     }
 
     self.position_flex_line(children, &mut child_layouts, &size, spacing, align, justify, vertical);
+    self.place_over_line(glyph_engine, children, &mut child_layouts, size, child_overrides);
 
     LayoutResult {
       size,
@@ -4209,6 +4227,40 @@ impl LayoutEngine {
       generation: 0,
       sticky_shifts: None,
       reach: crate::layout::layout_result::Reach::UNKNOWN,
+    }
+  }
+
+  /// Lays out the children of a line that are placed over it (`.absolute_position(x, y)`): out of the line's
+  /// flow, sized against the line as it came out, and put at their own place in it, as a stack and a grid place
+  /// theirs. They take no room and no spacing, and what follows them stands where it would without them.
+  fn place_over_line(
+    &self,
+    glyph_engine: &mut GlyphEngine,
+    children: &[Node],
+    child_layouts: &mut [ChildLayout],
+    size: Size,
+    child_overrides: Option<&[Option<ChildLayoutOverride>]>,
+  ) {
+    let laid_out = Constraints::loose(size);
+    for (index, child) in children.iter().enumerate() {
+      if !placed_over_line(child) {
+        continue;
+      }
+      let Position::Absolute { x, y, width, height } = child.position() else {
+        continue;
+      };
+      let positioned = Self::absolute_child_constraints(child, laid_out);
+      let mut result = self.layout_child_node(glyph_engine, child_overrides, index, child, positioned);
+      if let Some(width) = width.and_then(|width| Self::resolve_dimension(width, size.width)) {
+        Arc::make_mut(&mut result).size.width = width;
+      }
+      if let Some(height) = height.and_then(|height| Self::resolve_dimension(height, size.height)) {
+        Arc::make_mut(&mut result).size.height = height;
+      }
+      child_layouts[index] = ChildLayout {
+        offset: Self::apply_relative_position(child, Offset::new(x, y), result.size),
+        result,
+      };
     }
   }
 
@@ -4256,6 +4308,8 @@ impl LayoutEngine {
           .is_some_and(|child| Self::has_percent_main_length(child, vertical)))
   }
 
+  /// The constraints of a child of a line that is sized on its own: no bound on the line's axis, the line's own
+  /// across it.
   fn non_flex_child_constraints(child: &Node, constraints: Constraints, vertical: bool) -> Constraints {
     let bounds_percent_main = Self::has_percent_main_frame(child, vertical);
     // A single-line ellipsized Text needs the row's finite width during its
@@ -4435,8 +4489,12 @@ impl LayoutEngine {
       constraints.max_width
     };
 
-    let mut child_layouts: Vec<ChildLayout> = Vec::with_capacity(children.len());
-    for (index, child) in children.iter().enumerate() {
+    // The children the lines are made of, by their place among all of them: a child placed over the row
+    // (`.absolute_position(x, y)`) is in no line, and is laid out once the row's size is known.
+    let flow = LineFlow::of(children);
+    let mut child_layouts: Vec<ChildLayout> = Vec::with_capacity(flow.len());
+    for index in (0..flow.len()).map(|placed| flow.at(placed)) {
+      let child = &children[index];
       // Keep natural children intrinsic, but resolve percentage frames
       // against the finite content constraints, as in the non-wrap path.
       // The container's min cross-constraint must not stretch wrapped items.
@@ -4477,16 +4535,19 @@ impl LayoutEngine {
       // A growing child takes its share of the room its line has left, over what it was when the lines were broken:
       // its basis, or its own size without one. A line it is alone on and longer than is all it gets, as the room
       // of a row of one line is.
-      let grow_total: f32 = children[line_start..line_end].iter().filter_map(wrap_grow).sum();
+      let grow_total: f32 = (line_start..line_end)
+        .filter_map(|placed| wrap_grow(&children[flow.at(placed)]))
+        .sum();
       if max_main.is_finite() && grow_total > 0.0 && (max_main > used || line_end - line_start == 1) {
-        for index in line_start..line_end {
+        for placed in line_start..line_end {
+          let index = flow.at(placed);
           let child = &children[index];
           let Some(grow) = wrap_grow(child) else {
             continue;
           };
-          let grown = main_size(&child_layouts[index].result, vertical) + (max_main - used) * grow / grow_total;
+          let grown = main_size(&child_layouts[placed].result, vertical) + (max_main - used) * grow / grow_total;
           let c = main_tight(constraints, grown.max(0.0), vertical);
-          child_layouts[index].result = self.layout_child_node(glyph_engine, child_overrides, index, child, c);
+          child_layouts[placed].result = self.layout_child_node(glyph_engine, child_overrides, index, child, c);
         }
       }
       let line = &mut child_layouts[line_start..line_end];
@@ -4508,7 +4569,7 @@ impl LayoutEngine {
           if child_cross >= line_cross {
             continue;
           }
-          let index = line_start + j;
+          let index = flow.at(line_start + j);
           let c = Self::stretch_constraints(&children[index], constraints, r.size, line_cross, vertical);
           layout.result = self.layout_child_node(glyph_engine, child_overrides, index, &children[index], c);
         }
@@ -4590,10 +4651,30 @@ impl LayoutEngine {
         } else {
           Offset::new(main_cursor, cross_offset)
         };
-        layout.offset = Self::apply_relative_position(&children[start + j], offset, layout.result.size);
+        layout.offset = Self::apply_relative_position(&children[flow.at(start + j)], offset, layout.result.size);
         main_cursor += child_main + if j < (n as usize - 1) { gap } else { 0.0 };
       }
     }
+
+    // Every child has its place in the result: those of the lines as they were laid out, and those placed over
+    // the row, which are laid out in its size.
+    let child_layouts = if flow.is_whole() {
+      child_layouts
+    } else {
+      let mut all: Vec<ChildLayout> = Vec::with_capacity(children.len());
+      let mut lined = child_layouts.into_iter();
+      for child in children {
+        all.push(match placed_over_line(child) {
+          true => ChildLayout {
+            offset: Offset::default(),
+            result: Self::unplaced_child(),
+          },
+          false => lined.next().expect("a child of the lines was laid out"),
+        });
+      }
+      self.place_over_line(glyph_engine, children, &mut all, size, child_overrides);
+      all
+    };
 
     LayoutResult {
       size,
@@ -5809,6 +5890,50 @@ fn rect_intersects_clip(x: f32, y: f32, width: f32, height: f32, clip: ClipRect)
     && x + width > clip.x
     && y < clip.y + clip.height
     && y + height > clip.y
+}
+
+/// The children of a wrapping row or column that its lines are made of, by their place among all of them: a
+/// child placed over it (`.absolute_position(x, y)`) is in none. Where every child is in a line, as nearly
+/// always, it is every child, and allocates nothing.
+struct LineFlow {
+  /// The places of the children in a line, where some child is not.
+  lined: Option<Vec<usize>>,
+  len: usize,
+}
+
+impl LineFlow {
+  fn of(children: &[Node]) -> Self {
+    if !children.iter().any(placed_over_line) {
+      return Self {
+        lined: None,
+        len: children.len(),
+      };
+    }
+    let lined: Vec<usize> = (0..children.len())
+      .filter(|index| !placed_over_line(&children[*index]))
+      .collect();
+    Self {
+      len: lined.len(),
+      lined: Some(lined),
+    }
+  }
+
+  fn len(&self) -> usize {
+    self.len
+  }
+
+  /// Whether every child is in a line.
+  fn is_whole(&self) -> bool {
+    self.lined.is_none()
+  }
+
+  /// The place among all the children of the `placed`th child of the lines.
+  fn at(&self, placed: usize) -> usize {
+    match &self.lined {
+      Some(lined) => lined[placed],
+      None => placed,
+    }
+  }
 }
 
 #[cfg(test)]

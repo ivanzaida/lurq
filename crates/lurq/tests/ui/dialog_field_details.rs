@@ -267,7 +267,9 @@ fn a_field_puts_an_action_on_its_descriptions_line_after_its_words() {
       )
       .into()
   });
-  let words = stage.text_quad("Taken by Kontur ·").expect("the words");
+  // The words wrap across the field, each laid out by itself: the action is after the last.
+  assert!(stage.paints("Taken "), "the first word");
+  let words = stage.text_quad("·").expect("the last word");
   let (link_x, link_y, _, link_height) = stage.bounds("use");
   assert!(
     (link_x - (words.x + words.width) - 6.0).abs() < 0.5,
@@ -281,4 +283,69 @@ fn a_field_puts_an_action_on_its_descriptions_line_after_its_words() {
   );
   stage.click("use");
   assert_eq!(count(&pressed), 1, "and it is pressed");
+}
+
+// Issue #335: a long error beside its action wraps across the field's width, the action after its last line; or
+// stays on one line, cut, the action after it.
+const TAKEN: &str = "Taken by Customer onboarding analytics and reporting pipeline for the enterprise tier ·";
+
+fn taken(wraps: bool) -> Stage {
+  use lurq::ui::Link;
+  stage(move |_| {
+    Column::new()
+      .size(400.0, 300.0)
+      .padding(8.0)
+      .child(
+        Column::new().width(200.0).child(
+          Field::new("Key", Input::new(Signal::new("KON".to_owned())))
+            .error(TAKEN)
+            .error_icon(icons::ALERT_CIRCLE)
+            .description_action(Link::new("Use KON2").on_click(|_| {}).id("use"))
+            .description_wraps(wraps)
+            .id("key"),
+        ),
+      )
+      .into()
+  })
+}
+
+#[test]
+fn a_long_error_wraps_across_the_field_and_its_action_follows_the_last_line() {
+  let mut stage = taken(true);
+  let (field_x, _, field_width, _) = stage.bounds("key");
+  let first = stage.text_quad("Taken ").expect("the first word");
+  let next = stage.text_quad("analytics ").expect("a word of the second line");
+  assert!(next.y > first.y, "the words go on to the next lines");
+  assert!(
+    (next.x - field_x).abs() < 0.5,
+    "a later line starts at the field's start"
+  );
+  let full = stage.text_quad("onboarding ").expect("the first line's last word");
+  assert!(
+    full.y == first.y && full.x + full.width > field_x + field_width * 0.9,
+    "the first line is as wide as the field, not a column beside the action"
+  );
+  let last = stage.text_quad("·").expect("the last word");
+  let (use_x, use_y, use_width, use_height) = stage.bounds("use");
+  assert!(use_x >= last.x + last.width, "the action after the last word");
+  assert!(
+    (use_y + use_height / 2.0 - (last.y + last.height / 2.0)).abs() < 2.0,
+    "on the last line"
+  );
+  assert!(use_x + use_width <= field_x + field_width + 0.5, "in the field");
+}
+
+#[test]
+fn a_long_error_on_one_line_is_cut_and_its_action_follows() {
+  let mut stage = taken(false);
+  let (field_x, _, field_width, _) = stage.bounds("key");
+  let words = stage.cut_text_quad(TAKEN).expect("the words, cut");
+  assert!(!stage.paints(TAKEN), "not whole");
+  let (use_x, use_y, use_width, use_height) = stage.bounds("use");
+  assert!(use_x >= words.x + words.width - 0.5, "the action after the words");
+  assert!(
+    (use_y + use_height / 2.0 - (words.y + words.height / 2.0)).abs() < 2.0,
+    "on their line"
+  );
+  assert!(use_x + use_width <= field_x + field_width + 0.5, "in the field");
 }

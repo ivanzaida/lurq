@@ -403,8 +403,16 @@ fn a_badge_that_truncates_cuts_its_word_where_it_has_less_room() {
     Column::new()
       .padding(24.0)
       .spacing(16.0)
-      .child(Row::new().width(80.0).child(Badge::new(WORD).id("cut").icon(lurq::ui::icons::CHECK).truncate(true)))
-      .child(Row::new().width(400.0).child(Badge::new("Whole").id("whole").truncate(true)))
+      .child(
+        Row::new()
+          .width(80.0)
+          .child(Badge::new(WORD).id("cut").icon(lurq::ui::icons::CHECK).truncate(true)),
+      )
+      .child(
+        Row::new()
+          .width(400.0)
+          .child(Badge::new("Whole").id("whole").truncate(true)),
+      )
       .child(Row::new().width(80.0).child(Badge::new("Kept wide").id("kept")))
       .into()
   });
@@ -417,7 +425,10 @@ fn a_badge_that_truncates_cuts_its_word_where_it_has_less_room() {
   );
   assert!(stage.paints("Whole"), "a word with room enough is whole");
   assert!(stage.bounds("kept").2 > 0.0);
-  assert!(stage.paints("Kept wide"), "a badge that does not truncate keeps its word");
+  assert!(
+    stage.paints("Kept wide"),
+    "a badge that does not truncate keeps its word"
+  );
   #[cfg(any(feature = "mcp", feature = "devtools"))]
   assert_eq!(
     stage
@@ -441,11 +452,19 @@ fn a_cut_badge_says_its_whole_word_in_a_tooltip_while_it_is_cut() {
       .padding(24.0)
       .spacing(16.0)
       .child(
-        Row::new()
-          .width(80.0)
-          .child(Badge::new(WORD).id("cut").truncate(true).tooltip_when_cut(true).word_ref(held.clone())),
+        Row::new().width(80.0).child(
+          Badge::new(WORD)
+            .id("cut")
+            .truncate(true)
+            .tooltip_when_cut(true)
+            .word_ref(held.clone()),
+        ),
       )
-      .child(Row::new().width(400.0).child(Badge::new("Whole").id("whole").truncate(true).tooltip_when_cut(true)))
+      .child(
+        Row::new()
+          .width(400.0)
+          .child(Badge::new("Whole").id("whole").truncate(true).tooltip_when_cut(true)),
+      )
       .into()
   });
   assert!(word.text_cut(), "the app's ref says the word is cut");

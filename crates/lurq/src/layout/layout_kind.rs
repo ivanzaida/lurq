@@ -1569,7 +1569,7 @@ impl Default for FlexParams {
 /// How far a shrinking child of a single-line `Row`/`Column` gives way when
 /// the line overflows. Set with `.shrink_limit(...)`; it applies only to a
 /// child with a `flex_shrink` factor.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum ShrinkLimit {
   /// Shrink down to the child's `min_width`/`min_height` (0 without one).
   #[default]
@@ -1593,6 +1593,21 @@ pub enum ShrinkLimit {
   /// collapsed line: what in it has this limit gives way below its content
   /// too. Steps whose descriptions wrap before any title is cut.
   ContentFirst,
+  /// Shrink down to this main size, or keep the child's own size where that
+  /// is less: a name of 120 keeps 120 and a name of 400 gives way down to
+  /// 200 with `ContentOr(200.0)`, where `min_width(200.0)` would widen the
+  /// first. Never below an explicit `min_width`/`min_height`. A negative or
+  /// NaN size counts as 0.
+  ///
+  /// ```
+  /// use lurq::{components::Text, layout::layout_kind::ShrinkLimit};
+  ///
+  /// let name = Text::new("A name that gives way")
+  ///   .nowrap()
+  ///   .flex_shrink(1.0)
+  ///   .shrink_limit(ShrinkLimit::ContentOr(200.0));
+  /// ```
+  ContentOr(f32),
   /// Keep the natural size or drop out of the line: a dropped child is laid
   /// out at zero size, takes no spacing, and is neither drawn nor hit.
   /// Nothing inside it is a Tab stop or takes focus, focus inside it is

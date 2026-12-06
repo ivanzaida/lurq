@@ -517,7 +517,10 @@ impl NavigationWords {
         more_tabs: "Más pestañas".into(),
         hidden_tabs: Plural::two("{count} pestaña oculta", "{count} pestañas ocultas"),
         open_tabs: "Pestañas abiertas".into(),
-        search_tabs: Plural::two("Buscar en {count} pestaña abierta", "Buscar en {count} pestañas abiertas"),
+        search_tabs: Plural::two(
+          "Buscar en {count} pestaña abierta",
+          "Buscar en {count} pestañas abiertas",
+        ),
         no_tab_matches: "Ninguna pestaña abierta coincide con «{query}»".into(),
         not_in_strip: "No está en la barra de pestañas".into(),
         scroll_back: "Desplazar atrás".into(),

@@ -1,9 +1,10 @@
 //! A transition runs while a video plays. The shell then draws the window at the video's pace: it calls a pass for
-//! each frame of the video and of the timeline as they come, and each pass comes with no redraw asked for. Each such pass steps the transition all the same, as a pass the timeline asked for does: a sidebar
-//! that collapses beside a playing video moves at the display's pace. Such passes once drew the list the window
-//! kept, where the transition was when something else last laid the window out, and the sidebar moved only when
-//! the player's own clock rendered it again, four times a second. Once the transition is over, the video's frames
-//! are drawn from the kept list again, with no layout.
+//! each frame of the video and of the timeline as they come, and each pass comes with no redraw asked for. Each such
+//! pass steps the transition all the same, as a pass the timeline asked for does: a sidebar that collapses beside a
+//! playing video moves at the display's pace. Such passes once drew the list the window kept, where the transition was
+//! when something else last laid the window out, and the sidebar moved only when the player's own clock rendered it
+//! again, four times a second. Once the transition is over, the video's frames are drawn from the kept list again, with
+//! no layout.
 
 use std::{
   sync::{Arc, Mutex},

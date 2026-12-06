@@ -974,7 +974,8 @@ fn a_label_is_what_a_message_is_called_to_tooling() {
 }
 
 /// Words long enough to take several lines of an alert 300 wide.
-const LONG: &str = "The token this project signs in with expires in three days, and a run that starts after that fails.";
+const LONG: &str =
+  "The token this project signs in with expires in three days, and a run that starts after that fails.";
 
 #[test]
 fn an_alert_aligned_to_the_top_has_its_icon_and_actions_on_its_first_line() {
@@ -1001,7 +1002,11 @@ fn an_alert_aligned_to_the_top_has_its_icon_and_actions_on_its_first_line() {
   );
   let (_, y, ..) = stage.bounds("top");
   let (_, rotate_y, ..) = stage.bounds("top-rotate");
-  assert!((rotate_y - y - 16.0).abs() < 0.5, "the action at the top: {}", rotate_y - y);
+  assert!(
+    (rotate_y - y - 16.0).abs() < 0.5,
+    "the action at the top: {}",
+    rotate_y - y
+  );
   let (_, icon_y, ..) = stage.bounds("top-icon");
   assert!((icon_y - y - 16.0).abs() < 2.0, "the icon at the top too");
 }
@@ -1034,7 +1039,10 @@ fn a_note_comes_after_the_actions() {
   assert!((note_x - title.x).abs() < 0.5, "at the words' start");
   let (_, note_y, ..) = stage.bounds("end-note");
   let (_, description_y, _, description_height) = stage.bounds("end-description");
-  assert!(note_y >= description_y + description_height, "under the words where the actions are at the end");
+  assert!(
+    note_y >= description_y + description_height,
+    "under the words where the actions are at the end"
+  );
   assert_eq!(
     stage.text("Nothing is lost.").0,
     light(PaletteColor::MutedForeground),
@@ -1047,7 +1055,11 @@ fn an_untitled_alert_draws_no_title() {
   let mut stage = Stage::new(|_| {
     Column::new()
       .width(300.0)
-      .child(Alert::untitled().description("The token expires in 3 days.").id("alert"))
+      .child(
+        Alert::untitled()
+          .description("The token expires in 3 days.")
+          .id("alert"),
+      )
       .into()
   });
   assert!(!stage.ids().contains(&"alert-title".to_owned()), "no title part");
@@ -1062,7 +1074,11 @@ fn an_untitled_alert_is_called_by_its_description() {
   let mut stage = Stage::new(|_| {
     Column::new()
       .width(300.0)
-      .child(Alert::untitled().description("The token expires in 3 days.").id("alert"))
+      .child(
+        Alert::untitled()
+          .description("The token expires in 3 days.")
+          .id("alert"),
+      )
       .into()
   });
   let name = stage
@@ -1092,13 +1108,94 @@ fn a_compact_alert_has_its_icon_beside_the_title_alone_and_its_actions_at_the_en
   let (icon_x, icon_y, ..) = stage.bounds("alert-icon");
   let title = stage.text_quad("Not synced").unwrap();
   let (description_x, description_y, ..) = stage.bounds("alert-description");
-  assert!(title.y - y < 20.0 && (icon_y - y - 16.0).abs() < 2.0, "the icon and the title on the first line");
+  assert!(
+    title.y - y < 20.0 && (icon_y - y - 16.0).abs() < 2.0,
+    "the icon and the title on the first line"
+  );
   assert!(title.x > icon_x + 16.0, "the title beside the icon");
-  assert!((description_x - icon_x).abs() < 0.5, "the words under them from the icon's start: {description_x} {x}");
-  assert!(description_y > title.y + title.height - 1.0, "the words under the title");
+  assert!(
+    (description_x - icon_x).abs() < 0.5,
+    "the words under them from the icon's start: {description_x} {x}"
+  );
+  assert!(
+    description_y > title.y + title.height - 1.0,
+    "the words under the title"
+  );
   let (push_x, push_y, push_width, push_height) = stage.bounds("push");
-  assert!((x + width - 16.0 - (push_x + push_width)).abs() < 0.5, "the action at the far end");
+  assert!(
+    (x + width - 16.0 - (push_x + push_width)).abs() < 0.5,
+    "the action at the far end"
+  );
   assert!(push_y > description_y, "under the words");
-  assert!((y + height - 16.0 - (push_y + push_height)).abs() < 0.5, "and the box holds it");
+  assert!(
+    (y + height - 16.0 - (push_y + push_height)).abs() < 0.5,
+    "and the box holds it"
+  );
   assert!(stage.ids().contains(&"alert-head".to_owned()));
+}
+
+// Issue #336: a long action beside the words gives way, its label cut, and takes at most half of the alert.
+#[test]
+fn a_long_action_gives_way_and_the_words_keep_half_of_the_alert() {
+  const LABEL: &str = "Open Customer onboarding analytics and reporting pipeline for the enterprise tier";
+  let mut stage = Stage::new(|_| {
+    Column::new()
+      .width(560.0)
+      .child(
+        Alert::new("Already there: Customer onboarding analytics and reporting pipeline")
+          .action(Button::new(LABEL).size(ButtonSize::Sm).id("action"))
+          .id("alert"),
+      )
+      .into()
+  });
+  let (alert_x, _, alert_width, _) = stage.bounds("alert");
+  let (action_x, _, action_width, _) = stage.bounds("action");
+  assert!(
+    action_x + action_width <= alert_x + alert_width + 0.5,
+    "the action stays in the alert"
+  );
+  let title = stage
+    .quads()
+    .into_iter()
+    .find_map(|quad| match &quad.content {
+      QuadContent::Text { text, .. } if text.starts_with("Already") => Some(quad.x),
+      _ => None,
+    })
+    .expect("the title is painted");
+  assert!(
+    action_width <= alert_width / 2.0 + 0.5,
+    "the action takes at most half of the alert: {action_width}"
+  );
+  // The other half is the icon's and the words': 16 of padding, the icon of 16 and 12 of gap before them.
+  assert!(
+    action_x - title >= alert_width / 2.0 - 60.0,
+    "the words keep the rest of the half: they have {}",
+    action_x - title
+  );
+  let label = stage
+    .quads()
+    .into_iter()
+    .find_map(|quad| match &quad.content {
+      QuadContent::Text { text, .. } if text.starts_with("Open Customer") => Some(text.to_string()),
+      _ => None,
+    })
+    .expect("the action's label");
+  assert!(label.ends_with('…'), "the label is cut: {label:?}");
+}
+
+#[test]
+fn a_short_action_keeps_its_width_beside_the_words() {
+  let mut stage = Stage::new(|_| {
+    Column::new()
+      .width(560.0)
+      .child(
+        Alert::new("Update available")
+          .action(Button::new("Install").size(ButtonSize::Sm).id("action"))
+          .id("alert"),
+      )
+      .into()
+  });
+  let label = stage.text_quad("Install").expect("the whole label");
+  let (_, _, action_width, _) = stage.bounds("action");
+  assert!(action_width >= label.width, "{action_width} {}", label.width);
 }

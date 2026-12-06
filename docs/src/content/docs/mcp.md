@@ -199,6 +199,9 @@ window: main (800x600 @1.5x)
 - TextInput [ref_68] value="Ada" @384,350 152x47
 ```
 
+A text or a value longer than 80 characters is cut there, and says it: `"…von Hab… (+5 chars)"` ends in an ellipsis and
+counts what was left out. `lurq_inspect` gives it whole.
+
 Refs are the preferred targeting mechanism: a ref carries its window, and ref-based actions re-resolve the element's live bounds at execution time, so a ref stays valid across scrolling. Each `inspect` or `read_tree` of a window replaces that window's refs (numbering is monotonic, so a stale ref errors with a re-read hint instead of silently aliasing a new element). Refs minted by `lurq_find_by_id` / `lurq_find_by_class` are appended and leave existing refs valid.
 
 The typical agent loop:
@@ -328,7 +331,7 @@ opener.open_with(
 
 `lurq_windows` reports each window's `minimized`, `maximized` and `full_screen` state. `width` and `height` are the client area, so a minimized window reports a sliver on Windows (237x39 on one Windows 11 machine), not the size it comes back at.
 
-`lurq_resize` takes the client size in screenshot pixels. A minimized, maximized or full-screen window cannot take an exact size (Windows ignores the size of a minimized window, and the other modes keep their own frame), so the tool first restores it to a normal window: resizing is also how an agent restores a minimized window. (An app's `WindowHandle::resize` restores only a minimized window, leaving a maximized or full-screen one in its mode.) The tool answers once the shell has applied the resize, with the size the window took and the modes it left:
+`lurq_resize` takes the client size in logical pixels, the units of the layout and of an element's bounds: at a scale of 1.5, `{"width":720,"height":480}` makes a window 1080 by 720 screenshot pixels. `lurq_windows` says both: `width` and `height` in screenshot pixels, `logical_width` and `logical_height` as `lurq_resize` takes them. A minimized, maximized or full-screen window cannot take an exact size (Windows ignores the size of a minimized window, and the other modes keep their own frame), so the tool first restores it to a normal window: resizing is also how an agent restores a minimized window. (An app's `WindowHandle::resize` restores only a minimized window, leaving a maximized or full-screen one in its mode.) The tool answers once the shell has applied the resize, with the size the window took, in logical pixels, and the modes it left:
 
 ```text
 lurq_resize {"width":1440,"height":1020}

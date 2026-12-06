@@ -41,14 +41,9 @@ fn scene(log: &Log, presses: &Arc<AtomicUsize>) -> Element {
           }
         })
         .on_key_up(move |event: KeyboardEvent| panel_up.lock().unwrap().push(("panel up", event.key.clone())))
-        .child(
-          Button::new("Inside")
-            .id("inside")
-            .tab_index(0)
-            .on_click(move |_| {
-              presses.fetch_add(1, Ordering::SeqCst);
-            }),
-        ),
+        .child(Button::new("Inside").id("inside").tab_index(0).on_click(move |_| {
+          presses.fetch_add(1, Ordering::SeqCst);
+        })),
     )
     .into()
 }
@@ -99,5 +94,9 @@ fn the_panel_with_the_focus_hears_a_key_before_the_page_and_keeps_what_it_stops(
     owned(&[("panel", "Enter"), ("panel up", "Enter"), ("page up", "Enter")]),
     "the Enter the panel stops is not the page's"
   );
-  assert_eq!(presses.load(Ordering::SeqCst), 1, "and still presses the focused button");
+  assert_eq!(
+    presses.load(Ordering::SeqCst),
+    1,
+    "and still presses the focused button"
+  );
 }

@@ -56,7 +56,12 @@ fn field_with_menu(open: Signal<bool>, text: Signal<String>, log: Log, forward: 
     let menu = Menu::new(open.clone(), field.clone())
       .keeps_focus(&keys)
       .item(MenuItem::new("Cut").id("cut").on_select(told(&log, "cut")))
-      .item(MenuItem::new("Copy").id("copy").disabled(true).on_select(told(&log, "copy")))
+      .item(
+        MenuItem::new("Copy")
+          .id("copy")
+          .disabled(true)
+          .on_select(told(&log, "copy")),
+      )
       .item(
         MenuItem::new("Paste")
           .id("paste")
@@ -108,10 +113,18 @@ fn a_menu_that_keeps_the_focus_leaves_it_in_the_field_and_its_keys_move_the_acti
   stage.pass();
   assert!(stage.paints("Cut"));
   assert_eq!(focused(&stage).as_deref(), Some("field"), "the panel takes no focus");
-  assert_eq!(highlighted(&mut stage, &ITEMS), ["cut"], "the first item is the active one");
+  assert_eq!(
+    highlighted(&mut stage, &ITEMS),
+    ["cut"],
+    "the first item is the active one"
+  );
 
   stage.key("ArrowDown");
-  assert_eq!(highlighted(&mut stage, &ITEMS), ["paste"], "Down passes the disabled item by");
+  assert_eq!(
+    highlighted(&mut stage, &ITEMS),
+    ["paste"],
+    "Down passes the disabled item by"
+  );
   stage.key("ArrowDown");
   assert_eq!(highlighted(&mut stage, &ITEMS), ["cut"], "and goes round");
   stage.key("ArrowUp");
@@ -128,10 +141,18 @@ fn a_menu_that_keeps_the_focus_leaves_it_in_the_field_and_its_keys_move_the_acti
 
   open.set(true);
   stage.pass();
-  assert_eq!(highlighted(&mut stage, &ITEMS), ["cut"], "it opens again at the first item");
+  assert_eq!(
+    highlighted(&mut stage, &ITEMS),
+    ["cut"],
+    "it opens again at the first item"
+  );
   stage.key("Escape");
   assert!(!open.get(), "Escape closes it");
-  assert_eq!(focused(&stage).as_deref(), Some("field"), "and leaves the focus in the field");
+  assert_eq!(
+    focused(&stage).as_deref(),
+    Some("field"),
+    "and leaves the focus in the field"
+  );
 }
 
 #[test]
@@ -144,7 +165,11 @@ fn the_pointer_makes_an_item_the_active_one_and_a_press_of_it_keeps_the_focus_in
   stage.hover("paste");
   stage.tree.mouse_move(390.0, 290.0);
   stage.pass();
-  assert_eq!(highlighted(&mut stage, &ITEMS), ["paste"], "the item the pointer came onto stays active");
+  assert_eq!(
+    highlighted(&mut stage, &ITEMS),
+    ["paste"],
+    "the item the pointer came onto stays active"
+  );
 
   stage.click("cut");
   assert_eq!(said(&log), ["cut"]);
@@ -251,11 +276,19 @@ fn an_item_asked_for_aside_calls_its_handler_alone_and_closes_its_menu() {
   stage.pass();
   stage.key("Home");
   command_enter(&mut stage, false);
-  assert_eq!(said(&log), ["aside", "aside", "aside"], "and Enter with it on the focused item");
+  assert_eq!(
+    said(&log),
+    ["aside", "aside", "aside"],
+    "and Enter with it on the focused item"
+  );
   assert!(!open.get());
 
   open.set(true);
   stage.pass();
   stage.click("report");
-  assert_eq!(said(&log), ["aside", "aside", "aside", "select"], "a plain press chooses it");
+  assert_eq!(
+    said(&log),
+    ["aside", "aside", "aside", "select"],
+    "a plain press chooses it"
+  );
 }

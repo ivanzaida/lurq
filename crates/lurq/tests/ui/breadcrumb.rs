@@ -934,10 +934,19 @@ fn cut_trail() -> Breadcrumb {
 
 #[test]
 fn a_link_is_cut_at_its_most_width_and_said_whole_in_a_tooltip_while_cut() {
-  let mut stage = Stage::new(|ctx| Column::new().size(400.0, 300.0).padding(40.0).child(cut_trail().mount(ctx)).into());
+  let mut stage = Stage::new(|ctx| {
+    Column::new()
+      .size(400.0, 300.0)
+      .padding(40.0)
+      .child(cut_trail().mount(ctx))
+      .into()
+  });
   let (_, _, long_width, _) = stage.bounds("long");
   assert!(long_width <= 120.0 + 0.5, "the link at its most width: {long_width}");
-  assert!(stage.cut_text_quad(LONG_NAME).is_some(), "its name cut with an ellipsis");
+  assert!(
+    stage.cut_text_quad(LONG_NAME).is_some(),
+    "its name cut with an ellipsis"
+  );
   assert!(!stage.paints(LONG_NAME), "nothing says it whole at rest");
   assert!(stage.paints("Runs"), "a short name is whole");
   stage.own_timers();
@@ -949,7 +958,13 @@ fn a_link_is_cut_at_its_most_width_and_said_whole_in_a_tooltip_while_cut() {
 
 #[test]
 fn a_link_that_fits_shows_no_tooltip() {
-  let mut stage = Stage::new(|ctx| Column::new().size(400.0, 300.0).padding(40.0).child(cut_trail().mount(ctx)).into());
+  let mut stage = Stage::new(|ctx| {
+    Column::new()
+      .size(400.0, 300.0)
+      .padding(40.0)
+      .child(cut_trail().mount(ctx))
+      .into()
+  });
   let said = |stage: &Stage| {
     stage
       .quads()
@@ -965,7 +980,10 @@ fn a_link_that_fits_shows_no_tooltip() {
   stage.hover("long");
   stage.tick_timers(Duration::from_secs(4));
   stage.pass();
-  assert!(stage.paints(LONG_NAME), "the tooltip of a cut one shows in the same stage");
+  assert!(
+    stage.paints(LONG_NAME),
+    "the tooltip of a cut one shows in the same stage"
+  );
 }
 
 #[test]
@@ -986,7 +1004,10 @@ fn links_keep_their_room_and_the_page_gives_way() {
       .into()
   });
   let (_, _, long_width, _) = stage.bounds("long");
-  assert!((long_width - 120.0).abs() < 0.5, "the link keeps its room: {long_width}");
+  assert!(
+    (long_width - 120.0).abs() < 0.5,
+    "the link keeps its room: {long_width}"
+  );
   let (page_x, _, page_width, _) = stage.bounds("page");
   assert!(page_x + page_width <= 200.5, "the page gives way inside the row");
 }
@@ -1000,20 +1021,33 @@ fn cut_page(ctx: &mut lurq::app::ctx::Ctx, mounted: bool) -> Element {
     BreadcrumbStep::new(LONG_PAGE).id("page"),
   ]);
   let trail = if mounted { trail.mount(ctx) } else { trail.into() };
-  Column::new().size(400.0, 300.0).padding(40.0).child(Row::new().width(200.0).child(trail)).into()
+  Column::new()
+    .size(400.0, 300.0)
+    .padding(40.0)
+    .child(Row::new().width(200.0).child(trail))
+    .into()
 }
 
 #[test]
 fn the_page_cut_where_the_row_is_short_says_itself_whole_in_a_tooltip() {
   for mounted in [true, false] {
     let mut stage = Stage::new(move |ctx| cut_page(ctx, mounted));
-    assert!(stage.cut_text_quad(LONG_PAGE).is_some(), "the page's name is cut (mounted: {mounted})");
-    assert!(!stage.paints(LONG_PAGE), "nothing says it whole at rest (mounted: {mounted})");
+    assert!(
+      stage.cut_text_quad(LONG_PAGE).is_some(),
+      "the page's name is cut (mounted: {mounted})"
+    );
+    assert!(
+      !stage.paints(LONG_PAGE),
+      "nothing says it whole at rest (mounted: {mounted})"
+    );
     stage.own_timers();
     stage.hover("page");
     stage.tick_timers(Duration::from_secs(2));
     stage.pass();
-    assert!(stage.paints(LONG_PAGE), "its tooltip says it whole (mounted: {mounted})");
+    assert!(
+      stage.paints(LONG_PAGE),
+      "its tooltip says it whole (mounted: {mounted})"
+    );
   }
 }
 
@@ -1057,7 +1091,10 @@ fn the_separators_are_named_by_the_part_ids_rule_from_the_second() {
   ] {
     assert!(ids.iter().any(|held| held == id), "{id} in {ids:?}");
   }
-  assert!(!ids.iter().any(|held| held == "trail-separator-1"), "no -separator-1: {ids:?}");
+  assert!(
+    !ids.iter().any(|held| held == "trail-separator-1"),
+    "no -separator-1: {ids:?}"
+  );
 }
 
 /// What tooling is told of the element `id` under `name`.
@@ -1122,7 +1159,11 @@ fn a_step_that_is_no_link_is_plain_text_that_nothing_follows_and_tab_passes() {
   assert!(followed.lock().unwrap().is_empty(), "nothing follows it");
   stage.key("Tab");
   stage.key("Enter");
-  assert_eq!(*followed.lock().unwrap(), ["/settings"], "Tab stops first at the link after it");
+  assert_eq!(
+    *followed.lock().unwrap(),
+    ["/settings"],
+    "Tab stops first at the link after it"
+  );
 }
 
 #[test]
@@ -1193,7 +1234,11 @@ fn a_last_link_longer_than_its_room_gives_way_and_says_itself_whole() {
   let (tasks, key, way) = (stage.bounds("tasks"), stage.bounds("key"), stage.bounds("way"));
   assert!(tasks.2 > 30.0, "the step before it keeps its room");
   assert!(key.0 + key.2 <= way.0 + 200.0 + 0.5, "the last link is cut to the row");
-  assert!(stage.cut_text_quad("A task whose key is far too long for the row").is_some());
+  assert!(
+    stage
+      .cut_text_quad("A task whose key is far too long for the row")
+      .is_some()
+  );
 }
 
 #[cfg(any(feature = "devtools", feature = "mcp"))]

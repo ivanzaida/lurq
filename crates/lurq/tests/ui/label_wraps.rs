@@ -30,8 +30,14 @@ fn stage(make: impl Fn(&str, &str) -> Element + Send + Sync + 'static) -> Stage 
 fn wraps_beside_first_line(stage: &mut Stage, id: &str, mark: &str) {
   let (label_x, label_y, label_width, label_height) = stage.bounds(&format!("{id}-label"));
   let (_, short_y, _, short_height) = stage.bounds("short-label");
-  assert!(label_height >= short_height * 2.0, "{id}: more lines ({label_height} by {short_height})");
-  assert!(label_x + label_width <= 200.5, "{id}: within the width given ({label_x} + {label_width})");
+  assert!(
+    label_height >= short_height * 2.0,
+    "{id}: more lines ({label_height} by {short_height})"
+  );
+  assert!(
+    label_x + label_width <= 200.5,
+    "{id}: within the width given ({label_x} + {label_width})"
+  );
   let (_, mark_y, _, mark_height) = stage.bounds(mark);
   let line_middle = label_y + short_height / 2.0;
   assert!(
@@ -44,7 +50,10 @@ fn wraps_beside_first_line(stage: &mut Stage, id: &str, mark: &str) {
     "{id}: a short label's mark on its line"
   );
   let (short_label_x, _, short_label_width, _) = stage.bounds("short-label");
-  assert!(short_label_x + short_label_width < 150.0, "a short label leaves the control narrow");
+  assert!(
+    short_label_x + short_label_width < 150.0,
+    "a short label leaves the control narrow"
+  );
 }
 
 #[test]
@@ -88,4 +97,3 @@ fn a_label_stays_on_one_line_unless_told() {
   let (_, _, _, short_height) = stage.bounds("short-label");
   assert_eq!(long_height, short_height, "one line");
 }
-

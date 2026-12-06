@@ -39,8 +39,16 @@ fn a_parts_foreground_colors_its_text_over_the_color_of_its_role() {
       .child(Badge::new("Role's").style(BadgePart::Label, |s| s.typography(TypographyStyle::Caption)))
       .into()
   });
-  assert_eq!(stage.text("Ours").0, light(PaletteColor::Primary), "the part's foreground");
-  assert_eq!(stage.text("Role's").0, ROLE, "the role's color where the part sets none");
+  assert_eq!(
+    stage.text("Ours").0,
+    light(PaletteColor::Primary),
+    "the part's foreground"
+  );
+  assert_eq!(
+    stage.text("Role's").0,
+    ROLE,
+    "the role's color where the part sets none"
+  );
 }
 
 #[test]

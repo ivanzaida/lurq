@@ -339,7 +339,9 @@ impl Alert {
   /// there: a button, a link. An alert has several, the least first and the
   /// main one last, at its end before the close control, or under its words
   /// where it is [`stacked`](Self::stacked). A second call adds, and does not
-  /// take the place of the first.
+  /// take the place of the first. Beside the words the actions take at most
+  /// half of the alert: a button whose label is longer cuts it with an
+  /// ellipsis, and the words keep the rest.
   pub fn action(mut self, action: impl Into<Element>) -> Self {
     self.actions.push(action.into());
     self
@@ -665,7 +667,12 @@ impl AlertView {
     let row = match (self.actions_under(), self.actions_end) {
       (true, true) => row.width(Dimension::Pct(100.0)).wrap().justify(Justify::End),
       (true, false) => row.width(Dimension::Pct(100.0)).wrap(),
-      (false, _) => row,
+      // Beside the words they take at most half of the alert, which the words keep: a button in them that wants
+      // more cuts its label, and one that wants less keeps its width.
+      (false, _) => row
+        .flex_shrink(1.0)
+        .min_width(Dimension::Px(0.0))
+        .max_width(Dimension::Pct(50.0)),
     };
     Some(
       row

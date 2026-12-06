@@ -348,3 +348,33 @@ fn a_bar_with_tabs_is_as_high_as_its_recipe_says() {
     stage.bounds("content")
   );
 }
+
+// Issue #328: the app's leading element gives way in the bar as its own shrink settings say.
+#[test]
+fn a_leading_element_that_shrinks_gives_way_when_the_bar_is_short_of_room() {
+  let mut stage = stage(|| {
+    let leading = lurq::components::Row::new()
+      .flex_shrink(1.0)
+      .min_width(0.0)
+      .child(Rect::new(400.0, 24.0).flex_shrink(1.0).min_width(0.0).id("leading"));
+    WindowChrome::new()
+      .platform(WindowPlatform::Windows)
+      .leading(leading)
+      .tabs(WindowTabs::controlled(0, [(0, "blur.rs"), (1, "theme.rs")], |_| {}))
+  });
+  let (_, _, width, _) = stage.bounds("leading");
+  assert!(width < 400.0, "the leading element shrinks in a bar 560 wide: {width}");
+  let (close_x, _, close_width, _) = stage.bounds("bar-close");
+  assert!(close_x + close_width <= 560.0 + 0.5, "the controls stay in the bar");
+}
+
+#[test]
+fn a_leading_element_that_does_not_shrink_keeps_its_width() {
+  let mut stage = stage(|| {
+    WindowChrome::new()
+      .platform(WindowPlatform::Windows)
+      .leading(Rect::new(120.0, 24.0).id("leading"))
+      .tabs(WindowTabs::controlled(0, [(0, "blur.rs"), (1, "theme.rs")], |_| {}))
+  });
+  assert_eq!(stage.bounds("leading").2, 120.0);
+}

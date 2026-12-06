@@ -125,6 +125,7 @@ fn resize_that_leaves_the_window_minimized_is_an_error_with_its_real_size() {
 fn resize_reports_a_size_the_platform_limited() {
   let reply = resize_reply(
     "main",
+    1.0,
     Some(ResizeOutcome {
       requested: (100, 100),
       size: (640, 480),
@@ -207,4 +208,36 @@ fn a_resize_call_that_timed_out_leaves_no_report_behind() {
     serde_json::json!({"width": 1024, "height": 600}),
   ));
   assert_eq!(tree.window().pending_resize_reports(), 0);
+}
+
+// Issue #333: the call's size is in logical pixels, the layout's, and so is the answer.
+#[test]
+fn resize_takes_and_answers_logical_pixels_at_the_window_scale() {
+  let mut tree = shown_tree();
+  tree.window().set_scale_factor(1.5);
+  let native = SimulatedWindow::new((1440, 1020), WindowModes::default());
+
+  let reply = json(resize(
+    &mut tree,
+    &native,
+    serde_json::json!({"width": 720, "height": 480}),
+  ));
+
+  assert_eq!(native.calls(), ["request_inner_size(1080x720)"]);
+  assert_eq!((&reply["width"], &reply["height"]), (&720.into(), &480.into()));
+}
+
+#[test]
+fn a_limited_size_is_reported_in_logical_pixels() {
+  let reply = resize_reply(
+    "main",
+    1.5,
+    Some(ResizeOutcome {
+      requested: (150, 150),
+      size: (960, 720),
+      left: WindowModes::default(),
+      remaining: WindowModes::default(),
+    }),
+  );
+  assert!(error(reply).contains("is 640x480, not the requested 100x100"));
 }

@@ -215,10 +215,20 @@ fn a_row_s_subtitle_stands_between_its_title_and_its_description_and_a_detail_af
   let (_, description_y, _, description_height) = stage.bounds("r-description");
   let (_, link_y, ..) = stage.bounds("link");
   assert!(path_y >= title_y + title_height, "the subtitle under the title");
-  assert!(description_y >= path_y + path_height, "the description under the subtitle");
-  assert!(link_y >= description_y + description_height, "the detail under the description");
+  assert!(
+    description_y >= path_y + path_height,
+    "the description under the subtitle"
+  );
+  assert!(
+    link_y >= description_y + description_height,
+    "the detail under the description"
+  );
   stage.click("path");
-  assert_eq!((count(&paths), count(&rows)), (1, 0), "a press of the subtitle is its own");
+  assert_eq!(
+    (count(&paths), count(&rows)),
+    (1, 0),
+    "a press of the subtitle is its own"
+  );
 }
 
 #[test]
@@ -399,12 +409,7 @@ fn a_button_tells_the_app_it_took_the_focus() {
           .width(160.0)
           .tab_index(0),
       )
-      .child(
-        Button::new("Answer")
-          .id("answer")
-          .icon(icons::CHECK)
-          .on_focus(focus),
-      )
+      .child(Button::new("Answer").id("answer").icon(icons::CHECK).on_focus(focus))
       .into()
   });
   stage.click("field");

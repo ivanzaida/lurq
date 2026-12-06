@@ -142,7 +142,11 @@ fn whether_the_list_is_open_is_the_apps_signal_and_a_persons_changes_are_told() 
   stage.key("Escape");
   assert!(!open.get());
   assert!(!shown(&mut stage, "t0-item"));
-  assert_eq!(*heard.opened.lock().unwrap(), [true, false], "a person opened it and closed it");
+  assert_eq!(
+    *heard.opened.lock().unwrap(),
+    [true, false],
+    "a person opened it and closed it"
+  );
 
   open.set(true);
   stage.pass();
@@ -225,8 +229,14 @@ fn the_list_stands_under_the_title_bar_inside_the_window_and_no_lower_than_its_i
     };
     assert!(close_to(y, top), "4 under the bar or the button: {y} {top} {under_bar}");
     assert!(x < more_x, "moved in from the window's end");
-    assert!(close_to(x + width, 800.0 - 12.0), "12 inside the window's end: {x} {width}");
-    assert!(close_to(y + height, window - 12.0), "12 above its bottom: {y} {height} {window}");
+    assert!(
+      close_to(x + width, 800.0 - 12.0),
+      "12 inside the window's end: {x} {width}"
+    );
+    assert!(
+      close_to(y + height, window - 12.0),
+      "12 above its bottom: {y} {height} {window}"
+    );
   }
 }
 
@@ -264,7 +274,10 @@ fn the_open_list_keeps_the_selected_tabs_row_in_view_and_then_the_first_match() 
   stage.tree.text_input_replace(0..0, "page 2");
   stage.pass();
   stage.pass();
-  assert!(in_view(&mut stage, "t25-item"), "the selected tab matches, and stays in view");
+  assert!(
+    in_view(&mut stage, "t25-item"),
+    "the selected tab matches, and stays in view"
+  );
   stage.tree.text_input_replace(0..6, "page 1");
   stage.pass();
   stage.pass();
@@ -298,7 +311,10 @@ fn with_no_tab_hidden_the_list_opens_under_the_tabs_by_the_apps_signal_and_the_s
   let mut host = Host::new(3, 790.0);
   host.strip = |strip| strip.list_shortcut(true);
   let (mut stage, value) = hosted(host, open.clone(), ElementRef::new(), &heard);
-  assert!(!shown(&mut stage, "strip-more"), "every tab in the strip: no More button");
+  assert!(
+    !shown(&mut stage, "strip-more"),
+    "every tab in the strip: no More button"
+  );
   open.set(true);
   stage.pass();
   stage.pass();
@@ -308,7 +324,10 @@ fn with_no_tab_hidden_the_list_opens_under_the_tabs_by_the_apps_signal_and_the_s
   let (list_x, list_y, list_width, list_height) = stage.bounds("strip-list");
   let (x, y, width, _) = stage.bounds("strip-panel");
   assert!(close_to(y, list_y + list_height + 4.0), "4 under the tabs: {y}");
-  assert!(close_to(x + width, list_x + list_width), "its end at the tabs' end: {x} {width}");
+  assert!(
+    close_to(x + width, list_x + list_width),
+    "its end at the tabs' end: {x} {width}"
+  );
   stage.click("t2-item");
   assert_eq!(value.get(), 2, "a choice selects its tab");
   assert!(!open.get(), "and closes it");
