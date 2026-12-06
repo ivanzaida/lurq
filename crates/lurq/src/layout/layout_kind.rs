@@ -1618,7 +1618,7 @@ pub enum ShrinkLimit {
 }
 
 /// When and how far a shrinking flex child gives way: a node's
-/// `.shrink_order(...)`, `.shrink_limit(...)` and `.shrink_drop_below(...)`;
+/// `.shrink_order(...)`, `.shrink_limit(...)`, `.shrink_then(...)` and `.shrink_drop_below(...)`;
 /// and whether a child stands for what its line dropped (`.drop_marker(...)`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct ShrinkRule {
@@ -1627,6 +1627,9 @@ pub(crate) struct ShrinkRule {
   /// Shrink no further than this main size, then drop (see
   /// `.shrink_drop_below`).
   pub(crate) drop_below: Option<f32>,
+  /// A second step: after every child of the orders up to this one is at its floor, it gives way on down to this
+  /// limit (see `.shrink_then`).
+  pub(crate) then: Option<(i32, ShrinkLimit)>,
   /// Takes room only while another child of the line is dropped (see
   /// `.drop_marker`).
   pub(crate) marker: bool,

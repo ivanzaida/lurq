@@ -5,7 +5,7 @@
 use super::{
   LayoutEngine,
   flex_shrink::{main_size, takes_no_room},
-  shrink_distribution::{Collapse, ShrinkItem},
+  shrink_distribution::{Collapse, ShrinkItem, ThenStep},
 };
 use crate::{
   layout::{
@@ -19,13 +19,7 @@ impl LayoutEngine {
   pub(super) fn shrink_item(&self, child: &Node, result: &LayoutResult, factor: f32, vertical: bool) -> ShrinkItem {
     let rule = child.shrink_rule();
     let natural = main_size(result, vertical);
-    let floor = match rule.limit {
-      ShrinkLimit::MinSize | ShrinkLimit::Drop => child.min_main_size(vertical),
-      ShrinkLimit::Content | ShrinkLimit::ContentFirst => child
-        .min_main_size(vertical)
-        .max(self.content_min_main(child, result, vertical)),
-      ShrinkLimit::ContentOr(size) => child.min_main_size(vertical).max(content_or(size, natural)),
-    };
+    let floor = self.limit_floor(child, result, rule.limit, vertical);
     let droppable = rule.limit == ShrinkLimit::Drop;
     // `.shrink_drop_below(size)`: shrink no further than `size`, then drop.
     let drop_below = rule.drop_below.filter(|_| !droppable);
@@ -37,6 +31,7 @@ impl LayoutEngine {
       droppable,
       drops_at_floor: drop_below.is_some(),
       collapse: None,
+      then: None,
     };
     if rule.limit == ShrinkLimit::ContentFirst && drop_below.is_none() {
       // It keeps to its content until its order needs more, then gives way down to its least size, laid out as
@@ -54,8 +49,29 @@ impl LayoutEngine {
         natural: without,
         floor: floor.min(without),
       });
+    } else if let Some((order, limit)) = rule.then.filter(|_| !droppable && drop_below.is_none()) {
+      // `.shrink_then(order, limit)`: on down to the second floor, in a later order; in one step where it is not.
+      let then = self.limit_floor(child, result, limit, vertical).min(item.floor);
+      if order > rule.order {
+        item.then = Some(ThenStep { order, floor: then });
+      } else {
+        item.floor = then;
+      }
     }
     item
+  }
+
+  /// The floor `limit` gives `child`, laid out naturally as `result`: `ShrinkLimit::Drop` counts as its least size.
+  fn limit_floor(&self, child: &Node, result: &LayoutResult, limit: ShrinkLimit, vertical: bool) -> f32 {
+    match limit {
+      ShrinkLimit::MinSize | ShrinkLimit::Drop => child.min_main_size(vertical),
+      ShrinkLimit::Content | ShrinkLimit::ContentFirst => child
+        .min_main_size(vertical)
+        .max(self.content_min_main(child, result, vertical)),
+      ShrinkLimit::ContentOr(size) => child
+        .min_main_size(vertical)
+        .max(content_or(size, main_size(result, vertical))),
+    }
   }
 
   /// The main size `node`, laid out naturally as `result`, holds once its
@@ -165,13 +181,14 @@ impl LayoutEngine {
         _ if !shrinks => child_main,
         _ if rule.drop_below.is_some() => continue,
         ShrinkLimit::Drop => continue,
-        ShrinkLimit::MinSize => child.min_main_size(vertical),
-        ShrinkLimit::Content | ShrinkLimit::ContentFirst => {
-          child
-            .min_main_size(vertical)
-            .max(self.content_min_main(child, &layout.result, vertical))
+        // A child that gives way in two steps is at the lower floor once all of its line is.
+        limit => {
+          let floor = self.limit_floor(child, &layout.result, limit, vertical);
+          match rule.then {
+            Some((_, then)) => floor.min(self.limit_floor(child, &layout.result, then, vertical)),
+            None => floor,
+          }
         }
-        ShrinkLimit::ContentOr(size) => child.min_main_size(vertical).max(content_or(size, child_main)),
       };
       counted += 1;
     }
