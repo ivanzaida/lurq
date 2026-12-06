@@ -1133,3 +1133,69 @@ fn a_compact_alert_has_its_icon_beside_the_title_alone_and_its_actions_at_the_en
   );
   assert!(stage.ids().contains(&"alert-head".to_owned()));
 }
+
+// Issue #336: a long action beside the words gives way, its label cut, and takes at most half of the alert.
+#[test]
+fn a_long_action_gives_way_and_the_words_keep_half_of_the_alert() {
+  const LABEL: &str = "Open Customer onboarding analytics and reporting pipeline for the enterprise tier";
+  let mut stage = Stage::new(|_| {
+    Column::new()
+      .width(560.0)
+      .child(
+        Alert::new("Already there: Customer onboarding analytics and reporting pipeline")
+          .action(Button::new(LABEL).size(ButtonSize::Sm).id("action"))
+          .id("alert"),
+      )
+      .into()
+  });
+  let (alert_x, _, alert_width, _) = stage.bounds("alert");
+  let (action_x, _, action_width, _) = stage.bounds("action");
+  assert!(
+    action_x + action_width <= alert_x + alert_width + 0.5,
+    "the action stays in the alert"
+  );
+  let title = stage
+    .quads()
+    .into_iter()
+    .find_map(|quad| match &quad.content {
+      QuadContent::Text { text, .. } if text.starts_with("Already") => Some(quad.x),
+      _ => None,
+    })
+    .expect("the title is painted");
+  assert!(
+    action_width <= alert_width / 2.0 + 0.5,
+    "the action takes at most half of the alert: {action_width}"
+  );
+  // The other half is the icon's and the words': 16 of padding, the icon of 16 and 12 of gap before them.
+  assert!(
+    action_x - title >= alert_width / 2.0 - 60.0,
+    "the words keep the rest of the half: they have {}",
+    action_x - title
+  );
+  let label = stage
+    .quads()
+    .into_iter()
+    .find_map(|quad| match &quad.content {
+      QuadContent::Text { text, .. } if text.starts_with("Open Customer") => Some(text.to_string()),
+      _ => None,
+    })
+    .expect("the action's label");
+  assert!(label.ends_with('…'), "the label is cut: {label:?}");
+}
+
+#[test]
+fn a_short_action_keeps_its_width_beside_the_words() {
+  let mut stage = Stage::new(|_| {
+    Column::new()
+      .width(560.0)
+      .child(
+        Alert::new("Update available")
+          .action(Button::new("Install").size(ButtonSize::Sm).id("action"))
+          .id("alert"),
+      )
+      .into()
+  });
+  let label = stage.text_quad("Install").expect("the whole label");
+  let (_, _, action_width, _) = stage.bounds("action");
+  assert!(action_width >= label.width, "{action_width} {}", label.width);
+}
