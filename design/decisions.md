@@ -101,9 +101,17 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   is placed (`Placement::by_side`); `Left*` and `Right*` name sides and stay. No placement by start and end
   beside an anchor is added: what opens toward the end asks `Placement::toward_end(direction)` where it builds.
   What a layer tells of where it was put is by sides. A layer at a point opens toward the end.
-- **State.** The carrier, the containers, a padding by start and end, a part's lines, scroll and a layer's
-  placement are built on `feat/rtl`: the engine's part of right to left. Not turned yet: keys and gestures,
-  text, and what in `lurq::ui` places by a side.
+- **Keys (Ivan said to start them, 2026-12-06; how is Claude's).** A key that steps along a row steps the way the
+  row runs: `FocusGroup::step` is told the direction its group was laid out in and reads ArrowLeft as ArrowRight
+  right to left, so the next stop, a tree's row opened and the page after are toward the end. A row of menus and
+  a `Pager` across do the same, and a pager's wheel. An arrow that scrolls goes to the side it points at, as
+  decided with scroll. Alt with an arrow for back and forward is left as it is, and so is a trackpad's swipe
+  through the history: what a platform does with them right to left was not looked up. A finger's gestures (the
+  back swipe of a `StackOutlet`, a `SwipeRow`'s actions) are turned with those components, whose bars and
+  arrows turn with them; a slider's keys with its track.
+- **State.** The carrier, the containers, a padding by start and end, a part's lines, scroll, a layer's placement
+  and the keys of rows are built on `feat/rtl`. Not turned yet: text, a finger's gestures, and what in
+  `lurq::ui` places by a side.
 
 ### A select's chosen value, cut, said whole; an option's tooltip only while its label is cut (issue #338)
 

@@ -530,6 +530,13 @@ direction: what opens toward the end of what it belongs to (a submenu beside its
 menu) opens to the left of it, and to the right where the window has no room. What a layer tells of where it was
 put is by sides (`Placement::by_side`).
 
+**The arrow keys** step the way the row runs. In a focus group that runs across (`FocusGroup::horizontal`, and
+`both`), the arrow that points toward the end of a line goes to the next stop and the other one back: right to left
+ArrowLeft is the next one. In a tree of rows it is the arrow that opens a row, and the other closes it. With a
+menu of a row of menus open, an arrow opens the menu on the side it points at. A `Pager` that goes across turns to
+its next page with it, and with a wheel turned that way. Home and End are the first and the last in either
+direction.
+
 A tree that names nothing by a side is, right to left, the mirror of itself left to right, box by box.
 
 ### What does not
@@ -541,7 +548,7 @@ element held in the other direction (`.direction(Direction::Ltr)`) is placed by 
 right, and lays what is in it out from the left.
 
 :::caution
-Not turned yet, each in its own step: which way an arrow key steps and a finger's back swipe goes, a text's own alignment, a multiline input's bar, and the components
+Not turned yet, each in its own step: a finger's back swipe and a row's swipe actions, a slider's keys, a text's own alignment, a multiline input's bar, and the components
 of `lurq::ui` that place by a side or read `scroll_x()` where they mean `scroll_left()` (a table's columns in view,
 a strip of tabs).
 

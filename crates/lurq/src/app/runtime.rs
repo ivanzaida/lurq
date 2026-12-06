@@ -5141,7 +5141,7 @@ impl Tree {
       }
       if let Some((group, step)) = node
         .focus_group_value()
-        .and_then(|group| Some((group, group.step(key)?)))
+        .and_then(|group| Some((group, group.step(key, node.layout_cache.laid_out_in())?)))
         // PageUp and PageDown are a group's only where it pages or steps over rows of its own.
         .filter(|(group, step)| {
           !step.is_page() || group.pages || node.focus_branch().is_some_and(|branch| branch.rows.is_some())
