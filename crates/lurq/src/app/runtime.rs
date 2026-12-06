@@ -7230,7 +7230,7 @@ impl Tree {
           );
           overflow
         } else {
-          state.scroll_by_with_overflow(dx, dy)
+          state.scroll_sideways_by_with_overflow(dx, dy)
         };
         if overflow_dx != dx || overflow_dy != dy {
           node.layout_cache.mark_local_dirty();
@@ -10412,10 +10412,11 @@ fn scroll_axis_delta_can_be_consumed(state: &ScrollState, axis: ScrollAxis, delt
     return false;
   }
 
+  // A device's delta is by the sides, and so is what it is weighed against.
   let (scroll_x, scroll_y) = if animated {
-    state.scroll_target()
+    state.scroll_target_left()
   } else {
-    (state.scroll_x(), state.scroll_y())
+    (state.scroll_left(), state.scroll_y())
   };
   match axis {
     ScrollAxis::Horizontal => {
@@ -11625,7 +11626,7 @@ fn verify_scroll_offsets(node: &Node, result: &crate::layout::layout_result::Lay
     && let Some(child) = result.children.first()
   {
     let expected_y = -state.scroll_y();
-    let expected_x = -state.scroll_x();
+    let expected_x = state.viewport_left() - state.scroll_left();
     if (child.offset.y - expected_y).abs() > 0.5 || (child.offset.x - expected_x).abs() > 0.5 {
       crate::core::fault_log::say_fault!(
         stale.first(),
@@ -13926,7 +13927,7 @@ fn update_element_refs_recursive(
     let within = |viewport: f32, room: f32| if viewport > 0.0 { viewport.min(room) } else { room };
     let width = within(state.viewport_width(), layout.size.width);
     let height = within(state.viewport_height(), layout.size.height);
-    shown = Area::new(abs_x, abs_y, width, height).within(shown);
+    shown = Area::new(abs_x + state.viewport_left(), abs_y, width, height).within(shown);
   }
 
   for (child_layout, child_node) in layout.children.iter().zip(node.children.iter_mut()) {

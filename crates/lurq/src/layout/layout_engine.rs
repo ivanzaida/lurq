@@ -2413,7 +2413,7 @@ impl LayoutEngine {
     let (child_clip, child_cull_clip, child_culling_enabled) =
       if let LayoutKind::ScrollModifier { state, culling, .. } = node.layout_kind() {
         let viewport = ClipRect::rounded_rect(
-          abs_x,
+          abs_x + state.viewport_left(),
           abs_y,
           state.viewport_width(),
           state.viewport_height(),
@@ -2452,7 +2452,12 @@ impl LayoutEngine {
     let scroll_viewport = match node.layout_kind() {
       LayoutKind::ScrollModifier { state, .. } => Some(content_clip(
         self.scroll_clip.get(),
-        ClipRect::rect(abs_x, abs_y, state.viewport_width(), state.viewport_height()),
+        ClipRect::rect(
+          abs_x + state.viewport_left(),
+          abs_y,
+          state.viewport_width(),
+          state.viewport_height(),
+        ),
         resolved_border,
         transform,
       )),
@@ -3143,7 +3148,13 @@ impl LayoutEngine {
           y: offset.y + padding.top,
         };
       }
-      let viewport = [padding.left, padding.top, viewport.width, viewport.height];
+      // The viewport starts after the lane of a bar down that is at the left.
+      let viewport = [
+        padding.left + state.viewport_left(),
+        padding.top,
+        viewport.width,
+        viewport.height,
+      ];
       sticky = Some(StickyScope {
         viewport,
         block: viewport,
@@ -5254,6 +5265,7 @@ impl LayoutEngine {
         (size, viewport)
       };
       state.set_reserved_across(across);
+      state.set_starts_at_right(self.starts_at_right());
       state.update_layout_with_container(
         child_result.size.width,
         child_result.size.height,
@@ -5318,6 +5330,7 @@ impl LayoutEngine {
     let size = scroll_container_size(constraints, &child_result, &style, reserve_vertical, reserve_horizontal);
     let viewport = reserved_viewport(size, &style, reserve_vertical, reserve_horizontal);
     state.set_reserved_across(across);
+    state.set_starts_at_right(self.starts_at_right());
 
     state.update_layout_with_container(
       child_result.size.width,
@@ -5929,12 +5942,14 @@ fn border_can_paint_outside(node: &Node) -> bool {
 /// leaves out what the paint clip adds (border insets, transforms), as the
 /// index does.
 fn children_clip(node: &Node, rect: ElementRect) -> ClipRect {
-  let (width, height) = match node.layout_kind() {
-    LayoutKind::ScrollModifier { state, .. } => (state.viewport_width(), state.viewport_height()),
-    _ if node.overflow == Overflow::Hidden => (rect.width, rect.height),
+  let (left, width, height) = match node.layout_kind() {
+    LayoutKind::ScrollModifier { state, .. } => {
+      (state.viewport_left(), state.viewport_width(), state.viewport_height())
+    }
+    _ if node.overflow == Overflow::Hidden => (0.0, rect.width, rect.height),
     _ => return ClipRect::default(),
   };
-  ClipRect::rect(rect.x, rect.y, width, height)
+  ClipRect::rect(rect.x + left, rect.y, width, height)
 }
 
 fn rect_intersects_clip(x: f32, y: f32, width: f32, height: f32, clip: ClipRect) -> bool {

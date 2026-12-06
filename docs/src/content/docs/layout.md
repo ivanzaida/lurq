@@ -505,6 +505,23 @@ and `end`). A side given by its name after one by start or end takes its place a
 (`padding_left` that of the start, `padding_right` that of the end): `.padding_start(10.0).padding_left(26.0)` is a
 left padding of 26, as it was before a padding had a start.
 
+**A scroll container** starts where its content does, at the right:
+
+- `ScrollState::scroll_x()` is how far the content is scrolled from its start, in either direction: 0 where its
+  first column shows, and `set_scroll`, `set_scroll_pending`, `scroll_by` (a positive `dx` toward the end) and
+  `Ctx::scroll_state_to` take the same. A page is counted from the start, and content that grows at its end stays
+  where it is.
+- `scroll_to_start_pending()` and `scroll_to_end_pending()` ask for the content's start and its end;
+  `scroll_to_left_pending()` and `scroll_to_right_pending()` for the sides they name.
+- What places by a side reads `scroll_left()`, how far the content's left edge is left of the viewport's, and sets
+  it with `set_scroll_left(left, y)`: a point under the pointer, a column's place in the window. Left to right it is
+  `scroll_x()`; right to left it is the most the content scrolls less `scroll_x()`.
+- What a device does is by its sides: a wheel, a finger and the thumb of the bar move the content the way they move,
+  and ArrowLeft and ArrowRight scroll to the left and to the right (`scroll_sideways_by(dx, dy)` is that move).
+  `on_scroll` tells the device's delta as it came. Page Down and the space bar go a page toward the end.
+- The bar down is at the left, and the lane it is given (`ScrollBarPlacement::Reserved`) is cut from the left; the
+  bar across leaves the corner the two share at its left.
+
 A tree that names nothing by a side is, right to left, the mirror of itself left to right, box by box.
 
 ### What does not
@@ -516,9 +533,10 @@ element held in the other direction (`.direction(Direction::Ltr)`) is placed by 
 right, and lays what is in it out from the left.
 
 :::caution
-Not turned yet, each in its own step: where a scroll container starts and which side its bar is on, where a popup
-stands beside its anchor (`Placement::*Start`), which way an arrow key steps, a text's own alignment, and the
-components of `lurq::ui` that place by a side.
+Not turned yet, each in its own step: where a popup stands beside its anchor (`Placement::*Start`), which way an
+arrow key steps and a finger's back swipe goes, a text's own alignment, a multiline input's bar, and the components
+of `lurq::ui` that place by a side or read `scroll_x()` where they mean `scroll_left()` (a table's columns in view,
+a strip of tabs).
 
 A line and a corner have no name by start and end: `border_left` and a corner's `top_left` are the left in `Rtl`
 too. A component that wants one at its start asks the direction where it builds

@@ -87,8 +87,17 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   does the same when it is turned. An element that says `.direction(..)` with no `Ctx::in_direction` around what
   builds it is not seen by them: that is what `in_direction` is for. To be asked again if an app wants
   `border_start` on an element of its own.
-- **State.** The carrier, the containers, a padding by start and end and a part's lines are built on `feat/rtl`.
-  Not turned yet: scroll, popups, keys and gestures, text, and what in `lurq::ui` places by a side.
+- **Scroll, as decided above (how is Claude's).** The state keeps its offset by the content's left edge, as it
+  did: what a device moves (a wheel, a finger with its rubber band and its pages, a bar's thumb, a drag near an
+  edge) and what places the content and the thumb go by it untouched. What an app reads and sets is turned at
+  the state's own methods (`scroll_x`, `set_scroll`, `scroll_by`, a page), and a layout keeps the content as far
+  from its start as it was, which is what puts a right-to-left one at its right edge at first and holds it there
+  as it grows. `scroll_left`, `set_scroll_left` and `scroll_sideways_by` are the offset and the move by the sides,
+  for what places by them. An arrow key scrolls to the side it points at; Page Down goes toward the end. Left
+  for their own steps: a multiline input's bar, a pager's keys and wheel, the back swipe, and the components that
+  compare `scroll_x` with a place in the window (a table, tabs, zoom, a marquee).
+- **State.** The carrier, the containers, a padding by start and end, a part's lines and scroll are built on
+  `feat/rtl`. Not turned yet: popups, keys and gestures, text, and what in `lurq::ui` places by a side.
 
 ### A select's chosen value, cut, said whole; an option's tooltip only while its label is cut (issue #338)
 

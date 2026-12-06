@@ -772,7 +772,7 @@ impl ColumnViewView {
       // into sight.
       let mut before = kept.columns.lock();
       if count > *before {
-        kept.scroll.scroll_to_right_pending();
+        kept.scroll.scroll_to_end_pending();
       }
       *before = count;
     }
