@@ -74,6 +74,11 @@ impl LayoutEngine {
     self.direction_laid_out.set(self.direction.get());
   }
 
+  /// The direction a pass starts in, asked between passes: the app's.
+  pub(crate) fn direction(&self) -> Direction {
+    self.direction.get()
+  }
+
   /// Whether a line starts at the right where the engine is now: in the node being laid out or painted.
   #[inline]
   pub(super) fn starts_at_right(&self) -> bool {

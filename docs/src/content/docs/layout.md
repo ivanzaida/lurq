@@ -522,6 +522,14 @@ left padding of 26, as it was before a padding had a start.
 - The bar down is at the left, and the lane it is given (`ScrollBarPlacement::Reserved`) is cut from the left; the
   bar across leaves the corner the two share at its left.
 
+**A layer beside its anchor** (a popup, a menu, a tooltip) is in the direction of where it is declared. Above and
+below the anchor, `Placement::TopStart` and `BottomStart` put the layer's right edge on the anchor's right one, and
+`TopEnd` and `BottomEnd` its left edge on the anchor's left. `Placement::Left*` and `Right*` are those sides in either
+direction: what opens toward the end of what it belongs to (a submenu beside its item) asks
+`Placement::RightStart.toward_end(direction)`, which is `LeftStart` right to left. A layer at a point (a context
+menu) opens to the left of it, and to the right where the window has no room. What a layer tells of where it was
+put is by sides (`Placement::by_side`).
+
 A tree that names nothing by a side is, right to left, the mirror of itself left to right, box by box.
 
 ### What does not
@@ -533,8 +541,7 @@ element held in the other direction (`.direction(Direction::Ltr)`) is placed by 
 right, and lays what is in it out from the left.
 
 :::caution
-Not turned yet, each in its own step: where a popup stands beside its anchor (`Placement::*Start`), which way an
-arrow key steps and a finger's back swipe goes, a text's own alignment, a multiline input's bar, and the components
+Not turned yet, each in its own step: which way an arrow key steps and a finger's back swipe goes, a text's own alignment, a multiline input's bar, and the components
 of `lurq::ui` that place by a side or read `scroll_x()` where they mean `scroll_left()` (a table's columns in view,
 a strip of tabs).
 

@@ -96,8 +96,14 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   for what places by them. An arrow key scrolls to the side it points at; Page Down goes toward the end. Left
   for their own steps: a multiline input's bar, a pager's keys and wheel, the back swipe, and the components that
   compare `scroll_x` with a place in the window (a table, tabs, zoom, a marquee).
-- **State.** The carrier, the containers, a padding by start and end, a part's lines and scroll are built on
-  `feat/rtl`. Not turned yet: popups, keys and gestures, text, and what in `lurq::ui` places by a side.
+- **A layer beside its anchor (Claude's, 2026-12-06; not asked).** Above and below, `Placement::*Start` and
+  `*End` are the anchor's start and end in the direction the layer is declared in, turned into sides as the layer
+  is placed (`Placement::by_side`); `Left*` and `Right*` name sides and stay. No placement by start and end
+  beside an anchor is added: what opens toward the end asks `Placement::toward_end(direction)` where it builds.
+  What a layer tells of where it was put is by sides. A layer at a point opens toward the end.
+- **State.** The carrier, the containers, a padding by start and end, a part's lines, scroll and a layer's
+  placement are built on `feat/rtl`: the engine's part of right to left. Not turned yet: keys and gestures,
+  text, and what in `lurq::ui` places by a side.
 
 ### A select's chosen value, cut, said whole; an option's tooltip only while its label is cut (issue #338)
 

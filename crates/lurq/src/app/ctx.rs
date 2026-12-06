@@ -137,6 +137,12 @@ impl From<Signal<bool>> for OpenState {
   }
 }
 
+/// Where a layer stands beside its anchor: the side it is on, and how it is aligned along that side.
+///
+/// Above and below, `Start` and `End` are the anchor's start and end in the direction the layer is declared in
+/// ([`Direction`](crate::layout::Direction)): `BottomStart` has the layer's left edge on the anchor's left one
+/// left to right, and its right edge on the anchor's right one right to left. `Left` and `Right` are those sides
+/// in either direction, and beside them `Start` and `End` are the anchor's top and bottom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Placement {
   TopStart,
@@ -152,6 +158,42 @@ pub enum Placement {
   RightStart,
   Right,
   RightEnd,
+}
+
+impl Placement {
+  /// The placement by sides in `direction`: above and below, `Start` is the left and `End` the right in what this
+  /// gives. It is what the layer is placed by, and what it tells of where it was put. Left to right it is the
+  /// placement itself.
+  pub fn by_side(self, direction: crate::layout::Direction) -> Self {
+    if !direction.is_rtl() {
+      return self;
+    }
+    match self {
+      Self::TopStart => Self::TopEnd,
+      Self::TopEnd => Self::TopStart,
+      Self::BottomStart => Self::BottomEnd,
+      Self::BottomEnd => Self::BottomStart,
+      beside => beside,
+    }
+  }
+
+  /// The side toward the end of a line in `direction`, aligned as this one is: `RightStart` left to right, and
+  /// `LeftStart` right to left, for a `Right*` or a `Left*` that is written as left to right has it. What opens
+  /// toward the end of what it belongs to asks for it: a submenu beside its item.
+  pub fn toward_end(self, direction: crate::layout::Direction) -> Self {
+    if !direction.is_rtl() {
+      return self;
+    }
+    match self {
+      Self::LeftStart => Self::RightStart,
+      Self::Left => Self::Right,
+      Self::LeftEnd => Self::RightEnd,
+      Self::RightStart => Self::LeftStart,
+      Self::Right => Self::Left,
+      Self::RightEnd => Self::LeftEnd,
+      above_or_below => above_or_below,
+    }
+  }
 }
 
 #[cfg(feature = "devtools")]

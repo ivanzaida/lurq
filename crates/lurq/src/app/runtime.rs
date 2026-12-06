@@ -10041,6 +10041,11 @@ fn place_overlay(
     clear,
     within,
   } = placing;
+  // A layer is in the direction of where it is declared (`LayerScope`), or the app's: its `Start` and `End`
+  // above and below its anchor are that direction's, and it is placed by the sides they are.
+  let direction = node.direction_scope.unwrap_or_else(|| layout_engine.direction());
+  let placement = placement.by_side(direction);
+  let at_placement = at_placement.map(|placement| placement.by_side(direction));
   let measure_constraints = Constraints::loose(Size::new(
     constraints.max_width.min(viewport.width).max(0.0),
     constraints.max_height.min(viewport.height).max(0.0),
@@ -10082,7 +10087,15 @@ fn place_overlay(
       (x + left, y + top)
     }
     (Some(point), None) => {
-      let (x, y) = point_position(point, overlay_size, viewport, offset_x, offset_y, collision);
+      let (x, y) = point_position(
+        point,
+        overlay_size,
+        viewport,
+        offset_x,
+        offset_y,
+        collision,
+        direction.is_rtl(),
+      );
       // Down and toward the end of the point, or on its other side along an axis where it flipped.
       placed = match (y < point.1, x < point.0) {
         (false, false) => Placement::BottomStart,
@@ -10257,6 +10270,7 @@ fn point_position(
   offset_x: f32,
   offset_y: f32,
   collision: CollisionStrategy,
+  rtl: bool,
 ) -> (f32, f32) {
   let flips = matches!(collision, CollisionStrategy::Flip | CollisionStrategy::FlipThenClamp);
   let along = |at: f32, offset: f32, size: f32, room: f32| {
@@ -10268,8 +10282,22 @@ fn point_position(
       after
     }
   };
+  // Toward the end is to the left of the point right to left, and to its right where there is no room.
+  let toward_left = |at: f32, offset: f32, size: f32, room: f32| {
+    let after = at + offset;
+    let before = at - offset - size;
+    if flips && before < 0.0 && after + size <= room {
+      after
+    } else {
+      before
+    }
+  };
   (
-    along(point.0, offset_x, overlay.width, viewport.width),
+    if rtl {
+      toward_left(point.0, offset_x, overlay.width, viewport.width)
+    } else {
+      along(point.0, offset_x, overlay.width, viewport.width)
+    },
     along(point.1, offset_y, overlay.height, viewport.height),
   )
 }
