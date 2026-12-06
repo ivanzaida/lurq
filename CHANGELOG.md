@@ -8,6 +8,10 @@ Breaking:
 - **The children of one shrink order give way by their size** ([#329](https://github.com/ivanzaida/lurq/issues/329), decided 2026-12-06, `design/decisions.md`). They share the overflow by shrink factor times size, as CSS does, not by factor alone: a line whose children of one order have different sizes gives way differently than before. A child with `shrink_drop_below` stays at its size while the later orders give way, and drops only when every order is at its floor and the line still does not fit ([#330](https://github.com/ivanzaida/lurq/issues/330)). `ShrinkLimit` holds a number for its new `ContentOr(N)` ([#331](https://github.com/ivanzaida/lurq/issues/331)), so it is `PartialEq` and no longer `Eq`.
 - **`absolute_position` takes a child out of the flow of a `Row` and a `Column`** ([#334](https://github.com/ivanzaida/lurq/issues/334)), as of a `Stack` and a `Grid`. Before, it stayed in the line, took its room and moved what followed it.
 
+Fixed:
+
+- **A table's header that only shows its column has its id.** `Table::id` says a header's element is the table's id with `-header-` and its column's id, and only a header that sorts, is resized or has a menu had it: a plain one, a column of `title_hidden` or of `actions` among them, had no id and no name, so a tool or a test could not find it. It is called by its title to what reads the tree, drawn or hidden.
+
 ## 0.81.0 — 2026-11-30
 
 Changed:
