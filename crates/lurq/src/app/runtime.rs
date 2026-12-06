@@ -13902,6 +13902,7 @@ fn update_element_refs_recursive(
   }
   if let Some(element_ref) = &node.element_ref {
     element_ref.set_text_cut(node.text_is_cut());
+    element_ref.set_text_drawn_width(node.text_drawn_width());
     element_ref.update(
       abs_x,
       abs_y,
@@ -13951,6 +13952,7 @@ fn update_element_refs_recursive(
 fn collapse_dropped_element_refs(node: &Node, abs_x: f32, abs_y: f32, parent_x: f32, parent_y: f32) {
   if let Some(element_ref) = &node.element_ref {
     element_ref.set_text_cut(false);
+    element_ref.set_text_drawn_width(None);
     element_ref.update(abs_x, abs_y, abs_x - parent_x, abs_y - parent_y, 0.0, 0.0);
     // Nothing of what is not laid out shows.
     if element_ref.watches_visibility() {

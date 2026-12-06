@@ -5659,6 +5659,15 @@ impl Node {
 
   /// Whether this is a text the last layout drew in fewer letters than it has: by an ellipsis, or cut to a limit of
   /// lines.
+  /// How wide what the last layout drew of this text is where it was cut with an ellipsis: `None` for a text drawn
+  /// whole, or no text.
+  pub(crate) fn text_drawn_width(&self) -> Option<f32> {
+    match &self.node_kind {
+      NodeKind::Text { state, .. } if self.text_is_cut() => state.drawn_width(),
+      _ => None,
+    }
+  }
+
   pub(crate) fn text_is_cut(&self) -> bool {
     match &self.node_kind {
       NodeKind::Text { state, .. } => state

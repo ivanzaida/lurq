@@ -476,6 +476,8 @@ struct TextInner {
   text_top: f32,
   display_text: Option<Arc<str>>,
   render_wrap: bool,
+  /// How wide what is drawn of a text cut with an ellipsis is: see `TextOutput::drawn_width`.
+  drawn_width: Option<f32>,
   /// Fills behind ranges of the text (`Text::highlights`).
   highlights: Arc<[crate::node::text_highlight::TextHighlight]>,
   /// How a rich text is set by the engine of a text input, where it is: see [`crate::node::typeset`].
@@ -517,6 +519,7 @@ impl TextState {
         text_top: 0.0,
         display_text: None,
         render_wrap: false,
+        drawn_width: None,
         highlights: Arc::from([]),
         typeset: None,
         locator: None,
@@ -772,9 +775,11 @@ impl TextState {
     render_wrap: bool,
     carets: Option<&PaintedCarets>,
     text_top: f32,
+    drawn_width: Option<f32>,
   ) {
     let mut inner = self.inner.lock().unwrap();
     let mut changed = inner.render_wrap != render_wrap || inner.text_top != text_top;
+    inner.drawn_width = drawn_width;
     // Serving a cached layout usually writes back what the state already
     // holds; skip the reference-count traffic then.
     if inner.display_text.as_ref().map(Arc::as_ptr) != display_text.map(Arc::as_ptr) {
@@ -790,6 +795,11 @@ impl TextState {
     if changed {
       note_text_state_write();
     }
+  }
+
+  /// How wide what the last layout drew of a text cut with an ellipsis is; `None` for one drawn whole.
+  pub(crate) fn drawn_width(&self) -> Option<f32> {
+    self.inner.lock().unwrap().drawn_width
   }
 
   pub(crate) fn display_text(&self) -> Option<Arc<str>> {
@@ -809,10 +819,10 @@ impl TextState {
     let len = value.len();
     let mut inner = self.inner.lock().unwrap();
     inner.selectable = selectable;
-    inner.display_text = if preserve_display_text {
-      old_inner.display_text.clone()
+    (inner.display_text, inner.drawn_width) = if preserve_display_text {
+      (old_inner.display_text.clone(), old_inner.drawn_width)
     } else {
-      None
+      (None, None)
     };
     inner.render_wrap = old_inner.render_wrap;
     inner.text_top = old_inner.text_top;
