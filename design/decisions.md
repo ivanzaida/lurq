@@ -11,6 +11,20 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-06
 
+### A select's chosen value, cut, said whole; an option's tooltip only while its label is cut (issue #338)
+
+- **Question.** `ui::Select` cut its chosen value with an ellipsis and gave the app no way to say it whole: no ref
+  to its text, no tooltip while cut, as #327 gave `Button`. And `SelectOption::tooltip` showed whether the option's
+  label was cut or not, so a short option said itself again. The issue asks for either a tooltip while cut or a ref
+  to the value's text.
+- **Decision (Ivan asked for the fix, 2026-12-06; Claude chose to match #327's `Button`).** Both, as the button has
+  both: `Select::value_tooltip_when_cut(bool)`, off unless told, which says the chosen option's label whole while the
+  field cuts it; and `Select::value_ref(ElementRef)` (the engine's `components::Select::value_ref` under it) for a
+  tooltip of the app's own. `SelectOption::tooltip_when_cut(bool)` shows an option's tooltip only while the open list
+  cuts its label. Not done: making `SelectTriggerState::label_type` public for a trigger of the app's own, which
+  needs neither.
+- **State.** In work on `fix/issue-338`.
+
 ### How a line's children give way: by size, the next orders before a drop, and a floor of the content or N (issues #329, #330, #331)
 
 - **Question.** Three issues of one app about a single-line `Row` that overflows. #329: children of one shrink

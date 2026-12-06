@@ -81,6 +81,7 @@ pub struct SelectPage {
   disabled: Signal<bool>,
   read_only: Signal<bool>,
   full_width: Signal<bool>,
+  value_tooltip_when_cut: Signal<bool>,
   theme: Signal<String>,
   zone: Signal<String>,
   platform: Signal<String>,
@@ -101,6 +102,7 @@ impl SelectPage {
       ("read_only", self.read_only.get()),
       ("disabled", self.disabled.get()),
       ("full_width", self.full_width.get()),
+      ("value_tooltip_when_cut", self.value_tooltip_when_cut.get()),
     ];
     let on = |name: &str| flags.iter().any(|(flag, set)| *flag == name && *set);
     let make = {
@@ -116,6 +118,7 @@ impl SelectPage {
           .read_only(set[3])
           .disabled(set[4])
           .full_width(set[5])
+          .value_tooltip_when_cut(set[6])
       }
     };
     let record = self.playground.recorder();
@@ -165,6 +168,7 @@ impl SelectPage {
         self.disabled.clone(),
         self.read_only.clone(),
         self.full_width.clone(),
+        self.value_tooltip_when_cut.clone(),
       ];
       move || {
         value.set(String::new());
@@ -215,6 +219,7 @@ impl SelectPage {
           flag("read_only", &self.read_only),
           flag("disabled", &self.disabled),
           flag("full_width", &self.full_width),
+          flag("value_tooltip_when_cut", &self.value_tooltip_when_cut),
         ],
         changed,
         reset: Arc::new(reset),
@@ -241,6 +246,7 @@ impl Component for SelectPage {
       disabled: ctx.signal(false),
       read_only: ctx.signal(false),
       full_width: ctx.signal(false),
+      value_tooltip_when_cut: ctx.signal(false),
       theme: ctx.signal("system".to_owned()),
       zone: ctx.signal(String::new()),
       platform: ctx.signal("windows".to_owned()),
@@ -425,6 +431,18 @@ impl Component for SelectPage {
         "bool",
         "false",
         "As wide as what holds it, in place of 260.",
+      ),
+      (
+        "value_tooltip_when_cut",
+        "bool",
+        "false",
+        "The chosen option's label said whole in a tooltip while the field cuts it with an ellipsis.",
+      ),
+      (
+        "value_ref",
+        "ElementRef",
+        "",
+        "Refers to the text of the chosen label: whether it is cut, for a tooltip of the app's own (`Tooltip::when_cut`).",
       ),
       (
         "warning / valid",

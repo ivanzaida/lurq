@@ -48,6 +48,7 @@ pub struct SelectOption<T> {
   typography: Option<TypographyStyle>,
   family: Option<FontFamily>,
   tooltip: Option<Arc<str>>,
+  tooltip_when_cut: bool,
   disabled: bool,
 }
 
@@ -64,6 +65,7 @@ impl<T> SelectOption<T> {
       typography: None,
       family: None,
       tooltip: None,
+      tooltip_when_cut: false,
       disabled: false,
     }
   }
@@ -192,6 +194,21 @@ impl<T> SelectOption<T> {
     self
   }
 
+  /// Whether its [`tooltip`](Self::tooltip) shows only while the open list cuts its label with an ellipsis: a long
+  /// branch's name said whole, and a short one that fits not said again. Off unless told: the tooltip shows whether
+  /// the label is cut or not. Tooling reads the tooltip as what describes the option either way.
+  ///
+  /// ```
+  /// use lurq::components::SelectOption;
+  ///
+  /// let path = "packages/renderer/src/passes/shadow_cascade.rs";
+  /// let option = SelectOption::new(path, path).tooltip(path).tooltip_when_cut(true);
+  /// ```
+  pub fn tooltip_when_cut(mut self, when_cut: bool) -> Self {
+    self.tooltip_when_cut = when_cut;
+    self
+  }
+
   pub fn disabled(mut self, disabled: bool) -> Self {
     self.disabled = disabled;
     self
@@ -210,6 +227,7 @@ impl<T> SelectOption<T> {
       typography: self.typography,
       family: self.family,
       tooltip: self.tooltip,
+      tooltip_when_cut: self.tooltip_when_cut,
       disabled: self.disabled,
     }
   }
@@ -315,6 +333,7 @@ where
   combobox: Option<TextInput>,
   free_text: bool,
   status: Option<SelectAdornment>,
+  value_ref: Option<ElementRef>,
 }
 
 #[derive(Clone)]
@@ -333,6 +352,8 @@ pub struct SelectTriggerState {
   /// The type of its own the one selected option's label is drawn in, where it has one: what the default trigger
   /// draws `label` in.
   pub(crate) label_type: Option<OptionType>,
+  /// What refers to the text the default trigger draws the label in ([`Select::value_ref`]).
+  pub(crate) value_ref: Option<ElementRef>,
 }
 
 impl<T> Select<T>
@@ -352,6 +373,7 @@ where
       combobox: None,
       free_text: false,
       status: None,
+      value_ref: None,
     }
   }
 
@@ -367,6 +389,7 @@ where
       combobox: None,
       free_text: false,
       status: None,
+      value_ref: None,
     }
   }
 
@@ -462,6 +485,14 @@ where
     self
   }
 
+  /// Refers to the text the default trigger draws the chosen label in, once it is laid out: whether the last layout
+  /// cut it ([`ElementRef::text_cut`]), for a tooltip that says it whole (`Tooltip::when_cut`). A trigger of the
+  /// app's own ([`trigger`](Self::trigger)) and a combobox's input draw no such text, and leave it unset.
+  pub fn value_ref(mut self, value_ref: ElementRef) -> Self {
+    self.value_ref = Some(value_ref);
+    self
+  }
+
   pub fn ref_element(mut self, element_ref: impl Into<ElementRef>) -> Self {
     self.update_node(|node| crate::node::NodeUpdate::ref_element(node, element_ref));
     self
@@ -490,6 +521,10 @@ where
       self.options.iter().map(|option| option.tooltip.clone()).collect()
     } else {
       Vec::new()
+    };
+    let tooltips_when_cut: Vec<bool> = match tooltips.is_empty() {
+      true => Vec::new(),
+      false => self.options.iter().map(|option| option.tooltip_when_cut).collect(),
     };
     let types: Vec<Option<OptionType>> = if self
       .options
@@ -588,6 +623,7 @@ where
     };
     let trigger_state = SelectTriggerState {
       label_type,
+      value_ref: self.value_ref,
       leading: adornment(&leading),
       trailing: adornment(&trailing),
       label,
@@ -615,7 +651,7 @@ where
       .select_options_meta(details, disabled)
       .select_option_extras(hints, groups)
       .select_option_types(types)
-      .select_option_tooltips(tooltips)
+      .select_option_tooltips(tooltips, tooltips_when_cut)
       .select_option_adornments(leading, trailing)
       .select_selected(selected)
       .select_multiple(multiple)
@@ -632,7 +668,8 @@ fn default_trigger(state: SelectTriggerState, style: &SelectStyle) -> Node {
   let is_placeholder = state.selected_count == 0;
   let text = state.label.unwrap_or_default();
   // A combobox's input is where the label is: it shows what is typed, and the placeholder while that is nothing.
-  let text_node = match state.input {
+  let drawn = state.input.is_none();
+  let mut text_node = match state.input {
     Some(input) => input.into_node(),
     None => match (is_placeholder, style.placeholder_text.as_ref()) {
       (true, Some(text_style)) => Node::text_styled(&text, text_style.clone()),
@@ -643,6 +680,9 @@ fn default_trigger(state: SelectTriggerState, style: &SelectStyle) -> Node {
   }
   .min_width(0.0)
   .flex(1.0);
+  if drawn && let Some(value_ref) = state.value_ref {
+    text_node = text_node.ref_element(value_ref);
+  }
 
   let chevron = match &style.chevron_open {
     Some(open_icon) => Node::stack(

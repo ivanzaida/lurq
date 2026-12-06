@@ -165,6 +165,8 @@ pub struct Select<V = ()> {
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
   focusable: bool,
+  value_ref: Option<crate::core::ElementRef>,
+  value_tooltip_when_cut: bool,
 }
 
 impl<T> Select<T>
@@ -232,7 +234,44 @@ impl<V: 'static> Select<V> {
       name: None,
       id: None,
       key: None,
+      value_ref: None,
+      value_tooltip_when_cut: false,
     }
+  }
+
+  /// Refers to the text the chosen option's label is drawn in, once it is laid out: whether the last layout cut it
+  /// ([`ElementRef::text_cut`](crate::core::ElementRef::text_cut)), for a tooltip of the app's own
+  /// (`Tooltip::when_cut(&value)`). [`value_tooltip_when_cut`](Self::value_tooltip_when_cut) reads it too where it
+  /// is given. It is the text the engine's trigger draws: a theme's renderer that builds a trigger of its own draws
+  /// none.
+  ///
+  /// ```
+  /// use lurq::{core::{ElementRef, Signal}, ui::{Select, Tooltip}};
+  ///
+  /// let value = ElementRef::new();
+  /// let branch = Select::new(Signal::new(0), [(0, "feature/a-branch-with-a-long-name")])
+  ///   .value_ref(value.clone());
+  /// let said = Tooltip::new("feature/a-branch-with-a-long-name").when_cut(&value);
+  /// ```
+  pub fn value_ref(mut self, value: crate::core::ElementRef) -> Self {
+    self.value_ref = Some(value);
+    self
+  }
+
+  /// Whether the chosen option's label is said whole in a tooltip while the field cuts it, as
+  /// [`Tooltip::when_cut`](super::Tooltip::when_cut) says: a select narrower than its value, which ends in an
+  /// ellipsis. It shows only while the last layout cut the value, and not while the placeholder is shown. Off unless
+  /// told, as [`Button::tooltip_when_cut`](super::Button::tooltip_when_cut).
+  ///
+  /// ```
+  /// use lurq::{core::Signal, ui::Select};
+  ///
+  /// let branch = Select::new(Signal::new(0), [(0, "feature/a-branch-with-a-long-name")])
+  ///   .value_tooltip_when_cut(true);
+  /// ```
+  pub fn value_tooltip_when_cut(mut self, tooltip: bool) -> Self {
+    self.value_tooltip_when_cut = tooltip;
+    self
   }
 
   /// Called with the new value when a person chooses an option: not when the app sets the signal, and not for the
@@ -400,7 +439,19 @@ impl<V: 'static> Select<V> {
     let mut choices = self.choices;
     choices.name(self.id.as_deref().or(self.key.as_deref()));
     let choices: Box<dyn Choices> = choices;
+    // The chosen option's label whole in a tooltip while it is cut: of an option chosen, not of the placeholder.
+    let chosen = match choices.chosen().as_slice() {
+      [index] => choices.labels().get(*index).cloned(),
+      _ => None,
+    };
+    let says_cut = self.value_tooltip_when_cut && chosen.is_some();
+    let value_ref = match self.value_ref {
+      Some(value) => Some(value),
+      None => says_cut.then(crate::core::ElementRef::new),
+    };
+    let cut = chosen.filter(|_| says_cut).zip(value_ref.clone());
     let view = SelectView {
+      value_ref,
       placeholder: self.placeholder,
       label: self.label,
       invalid,
@@ -418,9 +469,13 @@ impl<V: 'static> Select<V> {
       id: self.id,
       key: self.key,
     };
-    match theme.renderer::<Select>() {
+    let select = match theme.renderer::<Select>() {
       Some(renderer) => renderer(view),
       None => view.render(),
+    };
+    match cut {
+      Some((label, value)) => super::Tooltip::new(&label).when_cut(&value).declared(select),
+      None => select,
     }
   }
 }
@@ -495,6 +550,9 @@ pub struct SelectView {
   pub disabled: bool,
   /// The style of each part of this select.
   pub recipe: ResolvedRecipe,
+  /// What refers to the text the chosen option's label is drawn in ([`Select::value_ref`]), where the select was
+  /// given one or says its value whole while it is cut: [`select`](Self::select) puts it on the engine's trigger.
+  pub value_ref: Option<crate::core::ElementRef>,
   case: Case,
   rules: Recipe,
   forced: Option<Interaction>,
@@ -544,7 +602,7 @@ impl SelectView {
     let mut node = self
       .choices
       .clone()
-      .build_plain(style, self.placeholder.clone(), self.read_only)
+      .build_plain(style, self.placeholder.clone(), self.read_only, self.value_ref.clone())
       .into_node();
     if let Some(width) = trigger.width.and_then(|width| width.resolve(&theme)) {
       NodeUpdate::width(&mut node, width);

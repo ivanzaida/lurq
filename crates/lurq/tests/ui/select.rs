@@ -1020,3 +1020,118 @@ fn an_options_tooltip_goes_to_the_lists_start_side_where_its_end_side_has_no_roo
     "level with the option: {middle} against {level}"
   );
 }
+
+/// How many times `content` is painted whole.
+fn said(stage: &Stage, content: &str) -> usize {
+  stage
+    .quads()
+    .into_iter()
+    .filter(|quad| matches!(&quad.content, QuadContent::Text { text, .. } if text == content))
+    .count()
+}
+
+// Issue #338: the chosen value, cut, is said whole in a tooltip while it is cut, and a ref to it says whether it is.
+#[test]
+fn a_cut_value_is_said_whole_in_a_tooltip_and_its_ref_says_it_is_cut() {
+  use std::time::Duration;
+
+  use lurq::core::ElementRef;
+  const LONG: &str = "feature/customer-onboarding-analytics-pipeline";
+  let options = || vec![(0, LONG), (1, "main")];
+  let (cut, whole) = (ElementRef::new(), ElementRef::new());
+  let (held_cut, held_whole) = (cut.clone(), whole.clone());
+  let mut stage = Stage::new(move |_| {
+    Column::new()
+      .padding(24.0)
+      .spacing(16.0)
+      .child(
+        Select::new(Signal::new(0), options())
+          .id("cut")
+          .style(SelectPart::Trigger, |s| s.width(140.0))
+          .value_ref(held_cut.clone())
+          .value_tooltip_when_cut(true),
+      )
+      .child(
+        Select::new(Signal::new(1), options())
+          .id("whole")
+          .style(SelectPart::Trigger, |s| s.width(140.0))
+          .value_ref(held_whole.clone())
+          .value_tooltip_when_cut(true),
+      )
+      .child(
+        Select::new(Signal::new(0), options())
+          .id("silent")
+          .style(SelectPart::Trigger, |s| s.width(140.0)),
+      )
+      .into()
+  });
+  assert!(cut.text_cut(), "the app's ref says the value is cut");
+  assert!(!whole.text_cut(), "a value with room enough is whole");
+  assert!(stage.cut_text_quad(LONG).is_some(), "the value is painted, cut");
+  assert_eq!(said(&stage, LONG), 0, "nothing says it whole at rest");
+
+  stage.own_timers();
+  stage.hover("whole");
+  stage.tick_timers(Duration::from_secs(2));
+  stage.pass();
+  assert_eq!(said(&stage, "main"), 1, "no tooltip over a value that fits");
+
+  stage.hover("silent");
+  stage.tick_timers(Duration::from_secs(4));
+  stage.pass();
+  assert_eq!(said(&stage, LONG), 0, "a select not told to says nothing");
+
+  stage.hover("cut");
+  stage.tick_timers(Duration::from_secs(6));
+  stage.pass();
+  assert_eq!(said(&stage, LONG), 1, "its tooltip says it whole");
+}
+
+// Issue #338: an option whose tooltip is said only while its label is cut says nothing over a label that fits.
+#[test]
+fn an_options_tooltip_when_cut_shows_over_a_cut_label_and_not_over_a_whole_one() {
+  use std::time::Duration;
+
+  let value = Signal::new(SHORT.to_owned());
+  let held = value.clone();
+  let mut stage = Stage::new(move |_| {
+    let options = [
+      SelectOption::new(SHORT.to_owned(), SHORT)
+        .tooltip("The entry point")
+        .tooltip_when_cut(true),
+      SelectOption::new(SHADOW.to_owned(), SHADOW)
+        .tooltip(SHADOW_SAYS)
+        .tooltip_when_cut(true),
+    ];
+    window()
+      .padding_left(8.0)
+      .padding_top(8.0)
+      .child(
+        Select::new(held.clone(), options)
+          .style(SelectPart::Trigger, |s| s.width(200.0))
+          .id("select"),
+      )
+      .into()
+  });
+  stage.click("select");
+  let says = |stage: &Stage, start: &str| {
+    stage
+      .quads()
+      .iter()
+      .any(|quad| matches!(&quad.content, QuadContent::Text { text, .. } if text.starts_with(start)))
+  };
+
+  // The short one fits: its tooltip does not come.
+  let short = text_starting(&stage, SHORT, 1);
+  point_at(&mut stage, short);
+  stage.pass_after(Duration::from_millis(600));
+  stage.pass_after(Duration::from_millis(600));
+  assert!(!says(&stage, "The entry point"), "a whole label says nothing more");
+
+  // The long one is cut: its tooltip comes.
+  let cascade = long_option(&stage, 0);
+  point_at(&mut stage, cascade);
+  stage.pass_after(Duration::from_millis(600));
+  stage.pass_after(Duration::from_millis(600));
+  assert!(says(&stage, "The cascade pass"), "a cut label is said in its tooltip");
+}

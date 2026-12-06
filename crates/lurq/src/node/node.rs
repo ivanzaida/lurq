@@ -3362,9 +3362,10 @@ impl Node {
   }
 
   /// What each option says in a tooltip beside the open list, where it has one.
-  pub(crate) fn select_option_tooltips(self, tooltips: Vec<Option<std::sync::Arc<str>>>) -> Self {
+  /// `when_cut` says of each whether it shows only while the list cuts the option's label.
+  pub(crate) fn select_option_tooltips(self, tooltips: Vec<Option<std::sync::Arc<str>>>, when_cut: Vec<bool>) -> Self {
     if let Some(state) = self.select_state() {
-      state.set_tooltips(tooltips);
+      state.set_tooltips(tooltips, when_cut);
     }
     self
   }

@@ -44,6 +44,9 @@ struct SelectInner {
   types: Vec<Option<OptionType>>,
   /// What each option says in a tooltip beside the open list, where it has one.
   tooltips: Vec<Option<Arc<str>>>,
+  /// What refers to the label of each option whose tooltip shows only while its label is cut: whether the open
+  /// list's last layout cut it.
+  tip_labels: Vec<Option<crate::core::ElementRef>>,
   disabled: Vec<bool>,
   /// The builders of the elements before and after each option's label.
   leading: Vec<Option<SelectAdornment>>,
@@ -211,6 +214,7 @@ impl SelectState {
         groups: Vec::new(),
         types: Vec::new(),
         tooltips: Vec::new(),
+        tip_labels: Vec::new(),
         disabled: Vec::new(),
         leading: Vec::new(),
         trailing: Vec::new(),
@@ -257,8 +261,24 @@ impl SelectState {
     self.inner.lock().unwrap().types = types;
   }
 
-  pub(crate) fn set_tooltips(&self, tooltips: Vec<Option<Arc<str>>>) {
-    self.inner.lock().unwrap().tooltips = tooltips;
+  pub(crate) fn set_tooltips(&self, tooltips: Vec<Option<Arc<str>>>, when_cut: Vec<bool>) {
+    let mut inner = self.inner.lock().unwrap();
+    // A ref is kept across builds where the option still asks for one: the list's last layout said of it.
+    let kept = std::mem::take(&mut inner.tip_labels);
+    inner.tip_labels = when_cut
+      .iter()
+      .enumerate()
+      .map(|(index, when_cut)| {
+        (*when_cut && tooltips.get(index).is_some_and(Option::is_some))
+          .then(|| kept.get(index).cloned().flatten().unwrap_or_default())
+      })
+      .collect();
+    inner.tooltips = tooltips;
+  }
+
+  /// What refers to the label of option `index` in the open list, where its tooltip shows only while it is cut.
+  pub(crate) fn tip_label(&self, index: usize) -> Option<crate::core::ElementRef> {
+    self.inner.lock().unwrap().tip_labels.get(index).cloned().flatten()
   }
 
   pub(crate) fn set_disabled(&self, disabled: Vec<bool>) {
@@ -431,6 +451,12 @@ impl SelectState {
     let Some(text) = inner.tooltips.get(tip.index).cloned().flatten() else {
       return OptionTip::None;
     };
+    // One that says only a cut label shows nothing while the label is whole.
+    if let Some(label) = inner.tip_labels.get(tip.index).cloned().flatten()
+      && !label.text_cut()
+    {
+      return OptionTip::None;
+    }
     let since = tip.since.unwrap_or(now);
     inner.tip = Some(Tip {
       since: Some(since),
