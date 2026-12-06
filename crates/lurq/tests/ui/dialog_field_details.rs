@@ -349,3 +349,57 @@ fn a_long_error_on_one_line_is_cut_and_its_action_follows() {
   );
   assert!(use_x + use_width <= field_x + field_width + 0.5, "in the field");
 }
+
+// Issue #347: a description cut on its one line says its whole words in a tooltip while it is cut, and a ref to them
+// says whether they are.
+#[test]
+fn a_cut_description_is_said_whole_in_a_tooltip_and_its_ref_says_it_is_cut() {
+  use std::time::Duration;
+
+  use lurq::{
+    core::ElementRef,
+    layout::quad::QuadContent,
+    ui::Link,
+  };
+  let said = |stage: &Stage, content: &str| {
+    stage
+      .quads()
+      .into_iter()
+      .filter(|quad| matches!(&quad.content, QuadContent::Text { text, .. } if text == content))
+      .count()
+  };
+  let field = |tooltip: bool, words: ElementRef| {
+    Field::new("Key", Input::new(Signal::new("KON".to_owned())))
+      .description(TAKEN)
+      .description_action(Link::new("Use KON2").on_click(|_| {}))
+      .description_wraps(false)
+      .description_ref(words)
+      .description_tooltip_when_cut(tooltip)
+  };
+  let (cut, silent) = (ElementRef::new(), ElementRef::new());
+  let (held_cut, held_silent) = (cut.clone(), silent.clone());
+  let mut stage = stage(move |_| {
+    Column::new()
+      .size(400.0, 300.0)
+      .padding(8.0)
+      .spacing(24.0)
+      .child(Column::new().width(200.0).child(field(true, held_cut.clone())))
+      .child(Column::new().width(200.0).child(field(false, held_silent.clone())))
+      .into()
+  });
+  assert!(cut.text_cut() && silent.text_cut(), "the refs say the words are cut");
+  assert_eq!(said(&stage, TAKEN), 0, "nothing says them whole at rest");
+
+  stage.own_timers();
+  let words = silent.bounds();
+  stage.tree.mouse_move(words.x + 10.0, words.y + words.height / 2.0);
+  stage.tick_timers(Duration::from_secs(2));
+  stage.pass();
+  assert_eq!(said(&stage, TAKEN), 0, "a field told not to says nothing");
+
+  let words = cut.bounds();
+  stage.tree.mouse_move(words.x + 10.0, words.y + words.height / 2.0);
+  stage.tick_timers(Duration::from_secs(4));
+  stage.pass();
+  assert_eq!(said(&stage, TAKEN), 1, "its tooltip says them whole");
+}

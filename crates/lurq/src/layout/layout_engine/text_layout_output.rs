@@ -49,6 +49,9 @@ pub(crate) struct TextOutput {
   /// paint places it (`VerticalAlign`); measured with the carets, so a
   /// selection meets the glyphs.
   pub(super) text_top: f32,
+  /// How wide what is drawn of a text cut with an ellipsis is, up to the ellipsis' end: less than its box by up to a
+  /// glyph. `None` for a text drawn whole.
+  pub(super) drawn_width: Option<f32>,
   /// A plain text that draws an underline or a line through it: where its
   /// lines lie.
   pub(super) decoration: Option<Arc<super::text_decorations::TextDecorationLayout>>,
@@ -98,6 +101,7 @@ impl TextOutput {
       render_wrap: self.render_wrap,
       carets: self.carets.clone(),
       text_top: inline.top,
+      drawn_width: self.drawn_width,
       decoration: self.decoration.clone(),
       inline: Some(inline),
       typeset: self.typeset.clone(),
@@ -111,6 +115,7 @@ impl TextOutput {
       render_wrap: self.render_wrap,
       carets: self.carets.clone(),
       text_top: self.text_top,
+      drawn_width: self.drawn_width,
       decoration: Some(decoration),
       inline: self.inline.clone(),
       typeset: self.typeset.clone(),
@@ -125,6 +130,7 @@ impl TextOutput {
       render_wrap: self.render_wrap,
       carets: Some(carets),
       text_top,
+      drawn_width: self.drawn_width,
       decoration: self.decoration.clone(),
       inline: self.inline.clone(),
       typeset: self.typeset.clone(),
@@ -141,6 +147,7 @@ impl TextOutput {
       self.render_wrap,
       self.carets.as_ref(),
       self.text_top,
+      self.drawn_width,
     );
   }
 }

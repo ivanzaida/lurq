@@ -51,6 +51,8 @@ struct ElementRefInner {
   /// Whether the element is a text drawn in fewer letters than it has, as the last layout drew it
   /// ([`ElementRef::text_cut`]).
   text_cut: bool,
+  /// How wide what the last layout drew of a text cut with an ellipsis is ([`ElementRef::text_drawn_width`]).
+  text_drawn_width: Option<f32>,
   hovered: bool,
   active: bool,
   focused: bool,
@@ -248,6 +250,27 @@ impl ElementRef {
   /// What the layout drew of the element's text: cut or whole.
   pub(crate) fn set_text_cut(&self, cut: bool) {
     self.inner.write().unwrap().text_cut = cut;
+  }
+
+  /// How wide what the last layout drew of a text cut with an ellipsis on its one line is, from the start of its box
+  /// to the end of the ellipsis: up to a glyph less than its box, which the line it stands in gave it. `None` for a
+  /// text drawn whole (its ink is its box's width where its box is its own), for a text cut to a number of lines,
+  /// for an element that is no text, and before it is laid out. What stands right after a cut name, a verb, is put at
+  /// its box's start plus this.
+  ///
+  /// ```
+  /// use lurq::core::ElementRef;
+  ///
+  /// let name = ElementRef::new();
+  /// // Laid out, cut: where its ellipsis ends.
+  /// let end = name.bounds().x + name.text_drawn_width().unwrap_or(name.bounds().width);
+  /// ```
+  pub fn text_drawn_width(&self) -> Option<f32> {
+    self.inner.read().unwrap().text_drawn_width
+  }
+
+  pub(crate) fn set_text_drawn_width(&self, width: Option<f32>) {
+    self.inner.write().unwrap().text_drawn_width = width;
   }
 
   pub fn hovered(&self) -> bool {

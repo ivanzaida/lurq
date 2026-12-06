@@ -4,12 +4,26 @@
 
 Breaking:
 
-- **`lurq_resize` takes logical pixels** ([#333](https://github.com/ivanzaida/lurq/issues/333), decided 2026-12-06, `design/decisions.md`). `width` and `height` are the units of the layout and of an element's bounds, a screenshot's pixels divided by the scale factor, and the answer gives the size the window took in them too: at a scale of 1.5, `{"width":720,"height":480}` makes a window 1080 by 720 screenshot pixels. A call that passed physical pixels at a scale other than 1 now asks for a window that much larger. `lurq_windows` says both: `width` and `height` in screenshot pixels as before, and `logical_width` and `logical_height`.
+- **`lurq_resize` takes logical pixels** ([#333](https://github.com/ivanzaida/lurq/issues/333), decided 2026-12-06, `design/decisions.md`). `width` and `height` are the units of the layout, a screenshot's pixels (those of every bound the server reports) divided by the scale factor, and the answer gives the size the window took in them too: at a scale of 1.5, `{"width":720,"height":480}` makes a window 1080 by 720 screenshot pixels. A call that passed physical pixels at a scale other than 1 now asks for a window that much larger. `lurq_windows` says both: `width` and `height` in screenshot pixels as before, and `logical_width` and `logical_height`.
 - **The children of one shrink order give way by their size** ([#329](https://github.com/ivanzaida/lurq/issues/329), decided 2026-12-06, `design/decisions.md`). They share the overflow by shrink factor times size, as CSS does, not by factor alone: a line whose children of one order have different sizes gives way differently than before. A child with `shrink_drop_below` stays at its size while the later orders give way, and drops only when every order is at its floor and the line still does not fit ([#330](https://github.com/ivanzaida/lurq/issues/330)). `ShrinkLimit` holds a number for its new `ContentOr(N)` ([#331](https://github.com/ivanzaida/lurq/issues/331)), so it is `PartialEq` and no longer `Eq`.
 - **`absolute_position` takes a child out of the flow of a `Row` and a `Column`** ([#334](https://github.com/ivanzaida/lurq/issues/334)), as of a `Stack` and a `Grid`. Before, it stayed in the line, took its room and moved what followed it.
 
+Changed:
+
+- **Overlays keep under the title bar a `WindowChrome` draws** ([#349](https://github.com/ivanzaida/lurq/issues/349)). An overlay placed by its anchor (a tooltip, a popover, a menu) is clamped below the bar, as the window's content is, and flips to the anchor's other side where the window less the bar has no room on its own: a tooltip above a field just under the bar now opens below it. An overlay with `keep_clear` insets flips by the window less them too, not by the whole window.
+- **A `Field`'s description cut on its one line says its words in a tooltip while it is cut** ([#347](https://github.com/ivanzaida/lurq/issues/347)): `description_wraps(false)` beside a `description_action`. `Field::description_tooltip_when_cut(false)` turns it off.
+
+Added:
+
+- **`.shrink_then(order, limit)`** ([#344](https://github.com/ivanzaida/lurq/issues/344)). A shrinking child gives way in two steps: in its own order down to its `shrink_limit`, then, once every child of the orders up to `order` is at its floor, on down to `limit` as a child of `order`.
+- **`WindowTabs::min_selected_whole(true)`** ([#345](https://github.com/ivanzaida/lurq/issues/345)). The strip of the list modes gives way no further than its selected tab whole with the More and add buttons, so a neighbour in a later shrink order gives way before the selected tab's label is cut.
+- **`ElementRef::text_drawn_width()`** ([#346](https://github.com/ivanzaida/lurq/issues/346)). How wide what a text cut with an ellipsis drew is, up to the ellipsis' end, up to a glyph short of its box: what follows a cut name is put at its box's start plus this.
+- **`Field::description_ref(&ElementRef)`** ([#347](https://github.com/ivanzaida/lurq/issues/347)), a ref to the words of a description that stays on one line.
+- **`lurq_interact` takes `unit` `"logical"`** ([#348](https://github.com/ivanzaida/lurq/issues/348)) for `x`/`y` and `to_x`/`to_y` in logical pixels, the unit `lurq_resize` takes; they stay screenshot pixels by default, the unit of every bound the server reports.
+
 Fixed:
 
+- **A `Tabs`' note gives way before its tabs again** ([#343](https://github.com/ivanzaida/lurq/issues/343)). Since #329 the tabs that give way and the note shared the line's shortfall by size, so every tab was cut while the note kept most of its width. The end of the line is now in an earlier shrink order, down to its content: the note is cut first, a tab only once it is at its floor.
 - **A table's header that only shows its column has its id.** `Table::id` says a header's element is the table's id with `-header-` and its column's id, and only a header that sorts, is resized or has a menu had it: a plain one, a column of `title_hidden` or of `actions` among them, had no id and no name, so a tool or a test could not find it. It is called by its title to what reads the tree, drawn or hidden.
 
 ## 0.81.0 — 2026-11-30

@@ -627,6 +627,7 @@ pub(crate) trait NodeUpdate {
   fn shrink_order(&mut self, order: i32);
   fn shrink_limit(&mut self, limit: ShrinkLimit);
   fn shrink_drop_below(&mut self, size: f32);
+  fn shrink_then(&mut self, order: i32, limit: ShrinkLimit);
   fn drop_marker(&mut self, marker: bool);
   fn background(&mut self, color: impl Into<BackgroundColor>);
   fn background_gradient(&mut self, gradient: impl Into<Gradient>);
@@ -1754,6 +1755,16 @@ impl NodeUpdate for Node {
     // rebuild; a negative size means the same as 0.
     let size = if size.is_nan() { 0.0 } else { size.max(0.0) };
     self.shrink_rule.drop_below = Some(size);
+    self.layout_cache.invalidate();
+  }
+
+  fn shrink_then(&mut self, order: i32, limit: ShrinkLimit) {
+    // NaN would never compare equal and invalidate the layout cache on every rebuild.
+    let limit = match limit {
+      ShrinkLimit::ContentOr(size) if size.is_nan() => ShrinkLimit::ContentOr(0.0),
+      limit => limit,
+    };
+    self.shrink_rule.then = Some((order, limit));
     self.layout_cache.invalidate();
   }
 
@@ -5659,6 +5670,15 @@ impl Node {
 
   /// Whether this is a text the last layout drew in fewer letters than it has: by an ellipsis, or cut to a limit of
   /// lines.
+  /// How wide what the last layout drew of this text is where it was cut with an ellipsis: `None` for a text drawn
+  /// whole, or no text.
+  pub(crate) fn text_drawn_width(&self) -> Option<f32> {
+    match &self.node_kind {
+      NodeKind::Text { state, .. } if self.text_is_cut() => state.drawn_width(),
+      _ => None,
+    }
+  }
+
   pub(crate) fn text_is_cut(&self) -> bool {
     match &self.node_kind {
       NodeKind::Text { state, .. } => state

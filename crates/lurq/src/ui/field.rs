@@ -275,6 +275,8 @@ pub struct Field {
   below: Vec<Element>,
   description_actions: Vec<Element>,
   description_wraps: bool,
+  description_ref: Option<ElementRef>,
+  description_tooltip_when_cut: bool,
   states: Vec<Name>,
   rules: Recipe,
   id: Option<Arc<str>>,
@@ -293,6 +295,8 @@ impl Field {
       below: Vec::new(),
       description_actions: Vec::new(),
       description_wraps: true,
+      description_ref: None,
+      description_tooltip_when_cut: true,
       fluid_control: control.has_fluid_form(),
       label: Arc::from(label),
       control: Box::new(move |field: &InField, ctx: Option<&mut Ctx>| match ctx {
@@ -380,6 +384,35 @@ impl Field {
   /// ```
   pub fn description_wraps(mut self, wraps: bool) -> Self {
     self.description_wraps = wraps;
+    self
+  }
+
+  /// Refers to the description's words where they stay on one line beside an action
+  /// ([`description_wraps(false)`](Self::description_wraps)): [`ElementRef::text_cut`] says whether the last layout
+  /// cut them, for a tooltip or a line of the app's own. A description that wraps is not one text, and refers to
+  /// nothing. A description of two parts whose second must stay whole (`name · what to do`) gives the second as a
+  /// [`description_action`](Self::description_action), which is never cut.
+  ///
+  /// ```
+  /// use lurq::{core::{ElementRef, Signal}, ui::{Field, Input, Link}};
+  ///
+  /// let words = ElementRef::new();
+  /// let key = Field::new("Key", Input::new(Signal::new("KON".to_owned())))
+  ///   .description("Taken by Customer onboarding analytics ·")
+  ///   .description_action(Link::new("Use KON2").on_click(|_| {}))
+  ///   .description_wraps(false)
+  ///   .description_ref(words.clone());
+  /// ```
+  pub fn description_ref(mut self, words: ElementRef) -> Self {
+    self.description_ref = Some(words);
+    self
+  }
+
+  /// Whether a description cut on its one line ([`description_wraps(false)`](Self::description_wraps)) says its
+  /// whole words in a tooltip while it is cut, as [`Tooltip::when_cut`](super::Tooltip::when_cut) does. On by
+  /// default: what is cut can be read nowhere else.
+  pub fn description_tooltip_when_cut(mut self, tooltip: bool) -> Self {
+    self.description_tooltip_when_cut = tooltip;
     self
   }
 
@@ -597,6 +630,8 @@ impl Field {
       below: self.below,
       description_actions: self.description_actions,
       description_wraps: self.description_wraps,
+      description_ref: self.description_ref,
+      description_tooltip_when_cut: self.description_tooltip_when_cut,
       recipe: theme
         .resolve::<Field>(&case, Some(&self.rules))
         .owned_by(self.id.as_ref()),
@@ -649,6 +684,11 @@ pub struct FieldView {
   /// Whether the description beside its actions goes on to the next lines, the actions after its last line, or
   /// stays on one line cut with an ellipsis: see [`Field::description_wraps`].
   pub description_wraps: bool,
+  /// What refers to the description's words where they stay on one line: see [`Field::description_ref`].
+  pub description_ref: Option<ElementRef>,
+  /// Whether a description cut on its one line says its whole words in a tooltip: see
+  /// [`Field::description_tooltip_when_cut`].
+  pub description_tooltip_when_cut: bool,
   /// The style of each part of this field.
   pub recipe: ResolvedRecipe,
   id: Option<Arc<str>>,
@@ -743,14 +783,24 @@ impl FieldView {
     )
   }
 
-  /// The description on one line, cut with an ellipsis where the field runs out, and the app's elements after it.
+  /// The description on one line, cut with an ellipsis where the field runs out, and the app's elements after it;
+  /// its whole words in a tooltip while it is cut, unless told not to.
   fn description_line(&self, description: &str) -> Row {
     let part = self.part(FieldPart::Description);
+    let words = match &self.description_ref {
+      Some(words) => Some(words.clone()),
+      None => self.description_tooltip_when_cut.then(ElementRef::new),
+    };
+    let line = super::shared::one_line_as(&part, description, words.as_ref());
+    let line = match words.filter(|_| self.description_tooltip_when_cut) {
+      Some(words) => super::Tooltip::new(description).when_cut(&words).declared(line),
+      None => line,
+    };
     Row::new()
       .align_items(Alignment::Center)
       .part(&part)
       .with_children(self.description_icon())
-      .child(super::shared::one_line(&part, description))
+      .child(line)
       .with_children(
         self
           .description_actions

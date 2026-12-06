@@ -14,7 +14,9 @@
 //! fit. While it stands, nothing that comes after it in the sequence gives way
 //! whole: the later orders only trim, which is enough. What is left is shared
 //! in proportion to the shrink factors times the sizes (see
-//! [`super::shrink_sharing`]).
+//! [`super::shrink_sharing`]). A child that gives way in two steps
+//! (`.shrink_then`) is a member of its own order down to its first floor, and
+//! of its second order from there down to its second floor.
 //!
 //! Because the sequence is fixed and each step frees at least the room it
 //! takes away, the steps only accumulate as the line narrows: nothing that
@@ -48,6 +50,18 @@ pub(super) struct ShrinkItem {
   /// natural size (`floor`) until its order needs more room, then collapses
   /// into this.
   pub(super) collapse: Option<Collapse>,
+  /// Its second step: once every child of the orders before `order` is at
+  /// its floor, it gives way on from its floor down to this one, as a child
+  /// of `order` (`.shrink_then`). Only on a child that neither drops nor
+  /// collapses, with `order` after its own.
+  pub(super) then: Option<ThenStep>,
+}
+
+/// The second step of a child that gives way in two (see [`ShrinkItem::then`]).
+#[derive(Clone, Copy)]
+pub(super) struct ThenStep {
+  pub(super) order: i32,
+  pub(super) floor: f32,
 }
 
 /// What a collapsing child becomes: a child shrinking from `natural` (its
@@ -154,7 +168,8 @@ fn give_way_in_order(items: &[ShrinkItem], space: LineSpace, settled: &[Fate]) -
   }
   let mut orders: Vec<i32> = (0..items.len())
     .filter(|&index| fates[index] != Fate::Dropped)
-    .map(|index| items[index].order)
+    .flat_map(|index| [Some(items[index].order), items[index].then.map(|then| then.order)])
+    .flatten()
     .collect();
   orders.sort_unstable();
   orders.dedup();
@@ -164,14 +179,30 @@ fn give_way_in_order(items: &[ShrinkItem], space: LineSpace, settled: &[Fate]) -
     if step.overflow <= 0.0 {
       break;
     }
+    // A child that gives way in two steps is at its first floor once its own order is done: from there it is a
+    // child of its second order.
+    for index in 0..items.len() {
+      if let Some(then) = items[index].then
+        && then.order == order
+        && fates[index] != Fate::Dropped
+      {
+        shrinking_items[index] = ShrinkItem {
+          natural: items[index].floor,
+          floor: then.floor,
+          order,
+          then: None,
+          ..items[index]
+        };
+      }
+    }
     let members: Vec<usize> = (0..items.len())
-      .filter(|&index| fates[index] != Fate::Dropped && items[index].order == order)
+      .filter(|&index| fates[index] != Fate::Dropped && shrinking_items[index].order == order)
       .collect();
     // What the later orders can still take above their floors: a child of this order that drops below a size
     // stands at it until that is not enough either.
     step.later = (0..items.len())
-      .filter(|&index| fates[index] != Fate::Dropped && items[index].order > order && !items[index].droppable)
-      .map(|index| (shrinking_items[index].natural - shrinking_items[index].floor).max(0.0))
+      .filter(|&index| fates[index] != Fate::Dropped && !items[index].droppable)
+      .map(|index| later_room(items[index], shrinking_items[index], order))
       .sum();
     let shrinking = give_way_whole(items, &members, &mut shrinking_items, &mut fates, &mut step);
     if step.overflow <= 0.0 {
@@ -194,6 +225,21 @@ fn give_way_in_order(items: &[ShrinkItem], space: LineSpace, settled: &[Fate]) -
     };
   }
   (outcomes, fates, step.overflow)
+}
+
+/// What `item` (as `shrinking` it is now) can still give way in the orders after `order`: in its own where that
+/// is later, and in its second step's where that is.
+fn later_room(item: ShrinkItem, shrinking: ShrinkItem, order: i32) -> f32 {
+  let first = if item.order > order {
+    (shrinking.natural - shrinking.floor).max(0.0)
+  } else {
+    0.0
+  };
+  let second = match item.then {
+    Some(then) if then.order > order => (item.floor - then.floor).max(0.0),
+    _ => 0.0,
+  };
+  first + second
 }
 
 /// Lets the `members` of one order give way whole while its shrinking

@@ -450,3 +450,57 @@ fn the_add_button_follows_more_by_the_roots_gap_whatever_room_the_tabs_that_left
     assert!(seen > 10, "{overflow:?}: More shown in {seen} rooms");
   }
 }
+
+/// Six tabs of the shrinking list mode, the fourth selected, beside a neighbour of 300 in a later order that gives
+/// way down to nothing, in a room `room` wide; the strip keeps its selected tab whole where `whole` says.
+fn beside_a_neighbour(room: f32, whole: bool) -> Stage {
+  wide(move |ctx| {
+    let tabs = WindowTabs::controlled(
+      3,
+      (0..6).map(|index| WindowTab::new(index, &format!("module_{index}.rs")).id(format!("t{index}"))),
+      |_| {},
+    )
+    .id("strip")
+    .overflow(WindowTabsOverflow::ShrinkThenList)
+    .min_selected_whole(whole)
+    .on_add(|| {})
+    .mount(ctx);
+    let neighbour = Row::new()
+      .id("neighbour")
+      .width(300.0)
+      .height(20.0)
+      .flex_shrink(1.0)
+      .shrink_order(1)
+      .min_width(0.0);
+    Column::new()
+      .size(800.0, 300.0)
+      .child(Row::new().width(room).child(tabs).child(neighbour))
+      .into()
+  })
+}
+
+// Issue #345: a strip that keeps its selected tab whole gives way no further than that tab, the More button and the
+// add button; the neighbour in a later order gives way after it.
+#[test]
+fn a_strip_that_keeps_its_selected_tab_whole_lets_a_later_neighbour_give_way_first() {
+  let mut roomy = beside_a_neighbour(2000.0, true);
+  settle(&mut roomy);
+  let most = roomy.bounds("t3").2;
+
+  let mut kept = beside_a_neighbour(330.0, true);
+  settle(&mut kept);
+  assert!((kept.bounds("t3").2 - most).abs() < 0.5, "the selected tab whole: {} of {most}", kept.bounds("t3").2);
+  let neighbour = kept.bounds("neighbour").2;
+  assert!(neighbour < 300.0, "the neighbour gave way: {neighbour}");
+  let (strip_x, _, strip, _) = kept.bounds("strip");
+  assert!(strip_x + strip <= neighbour_x(&mut kept) + 0.5, "side by side");
+
+  let mut cut = beside_a_neighbour(330.0, false);
+  settle(&mut cut);
+  assert_eq!(cut.bounds("neighbour").2, 300.0, "by default the neighbour keeps its width");
+  assert!(cut.bounds("t3").2 < most - 1.0, "and the selected tab is cut");
+}
+
+fn neighbour_x(stage: &mut Stage) -> f32 {
+  stage.bounds("neighbour").0
+}

@@ -241,3 +241,30 @@ fn a_limited_size_is_reported_in_logical_pixels() {
   );
   assert!(error(reply).contains("is 640x480, not the requested 100x100"));
 }
+
+// Issue #348: a point is in screenshot pixels unless the call says logical ones, the unit lurq_resize takes.
+#[test]
+fn a_point_in_logical_pixels_is_scaled_to_the_screenshots() {
+  let mut tree = shown_tree();
+  // The scale the shell gives the window and the tree alike: bounds in the tree are scaled by the tree's.
+  tree.window().set_scale_factor(1.5);
+  tree.set_scale_factor(1.5);
+  let state = state();
+  let point = |tree: &mut Tree, args: serde_json::Value| {
+    super::interact::resolve_point(tree, &state, &args, "ref", "x", "y").map(|(_, point)| point)
+  };
+
+  assert_eq!(
+    point(&mut tree, serde_json::json!({"x": 100, "y": 40})),
+    Ok(Some((100.0, 40.0)))
+  );
+  assert_eq!(
+    point(&mut tree, serde_json::json!({"x": 100, "y": 40, "unit": "screenshot"})),
+    Ok(Some((100.0, 40.0)))
+  );
+  assert_eq!(
+    point(&mut tree, serde_json::json!({"x": 100, "y": 40, "unit": "logical"})),
+    Ok(Some((150.0, 60.0)))
+  );
+  assert!(point(&mut tree, serde_json::json!({"x": 1, "y": 1, "unit": "inches"})).is_err());
+}

@@ -9711,8 +9711,11 @@ fn build_overlays_from_layout_index(
       OverlayLayoutRecord::Overlay {
         reuse_key,
         origin,
-        spec,
+        mut spec,
       } => {
+        // Under the title bar the app draws, as the window's content is: an overlay with no room above its anchor
+        // below the bar flips below it, as it does at the window's edge.
+        spec.clear[0] = spec.clear[0].max(title_bar);
         let Some(anchor) = find_element_record(index, &spec.anchor) else {
           continue;
         };
@@ -10081,9 +10084,18 @@ fn place_overlay(
     (None, _) => {
       // It flips where the box it is kept inside has no room, the window's or an element's: the anchor is taken
       // into that box's space.
-      let (frame_x, frame_y, room) = within.map_or((0.0, 0.0, viewport), |frame| {
-        (frame.x, frame.y, Size::new(frame.width, frame.height))
-      });
+      let (frame_x, frame_y, room) = within.map_or_else(
+        || {
+          // The window less what it keeps clear of: its title bar, a phone's safe area.
+          let [top, right, bottom, left] = clear;
+          let room = Size::new(
+            (viewport.width - left - right).max(0.0),
+            (viewport.height - top - bottom).max(0.0),
+          );
+          (left, top, room)
+        },
+        |frame| (frame.x, frame.y, Size::new(frame.width, frame.height)),
+      );
       let moved = ElementRect {
         x: anchor.x - frame_x,
         y: anchor.y - frame_y,
@@ -13890,6 +13902,7 @@ fn update_element_refs_recursive(
   }
   if let Some(element_ref) = &node.element_ref {
     element_ref.set_text_cut(node.text_is_cut());
+    element_ref.set_text_drawn_width(node.text_drawn_width());
     element_ref.update(
       abs_x,
       abs_y,
@@ -13939,6 +13952,7 @@ fn update_element_refs_recursive(
 fn collapse_dropped_element_refs(node: &Node, abs_x: f32, abs_y: f32, parent_x: f32, parent_y: f32) {
   if let Some(element_ref) = &node.element_ref {
     element_ref.set_text_cut(false);
+    element_ref.set_text_drawn_width(None);
     element_ref.update(abs_x, abs_y, abs_x - parent_x, abs_y - parent_y, 0.0, 0.0);
     // Nothing of what is not laid out shows.
     if element_ref.watches_visibility() {
