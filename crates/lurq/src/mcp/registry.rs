@@ -247,7 +247,7 @@ pub(crate) fn builtin_tools(router: bool) -> Vec<RegisteredTool> {
                     read: a synthetic Ctrl+V is refused), drag_files / drop_files (`paths` from the OS over or \
                     onto the point, as an Explorer or Finder drag; drag_files enters or moves the drag, \
                     file_drag_leave ends it without a drop). Target either a `ref` from lurq_inspect/lurq_read_tree or \
-                    `x`/`y` in screenshot pixels (ref carries its window; coordinates use `window`). \
+                    `x`/`y` in screenshot (physical) pixels, the unit of every bound this server reports, or in                     logical pixels with `unit` logical, the unit lurq_resize takes (ref carries its window;                     coordinates use `window`). \
                     Held input: press / release hold a pointer `button` down across calls, key_down / key_up a \
                     key; each move while something is held is a held-button move (drags, capture) presented in \
                     exactly one frame, so send one move per call. Held Shift/Control/Alt (and Meta, on key events) \
@@ -267,8 +267,9 @@ pub(crate) fn builtin_tools(router: bool) -> Vec<RegisteredTool> {
           "ref": { "type": "string", "description": "Element handle from lurq_read_tree" },
           "x": { "type": "number", "description": "Screenshot-pixel X (alternative to ref)" },
           "y": { "type": "number", "description": "Screenshot-pixel Y (alternative to ref)" },
-          "to_x": { "type": "number", "description": "Drag end X" },
-          "to_y": { "type": "number", "description": "Drag end Y" },
+          "to_x": { "type": "number", "description": "Drag end X, in the unit of x" },
+          "to_y": { "type": "number", "description": "Drag end Y, in the unit of y" },
+          "unit": { "type": "string", "enum": ["screenshot", "logical"], "description": "What x/y and to_x/to_y count: screenshot (physical) pixels, the default and the unit of bounds from lurq_read_tree and lurq_inspect, or logical pixels, a screenshot's divided by the window's scale factor (lurq_windows), the unit lurq_resize takes" },
           "to_ref": { "type": "string", "description": "Drag end element" },
           "button": { "type": "string", "enum": ["left", "right", "middle", "back", "forward"], "description": "Pointer button for click, double_click, drag, press and release (default left); back and forward are the mouse's side buttons, which go back and forward on their release" },
           "delta_x": { "type": "number", "description": "Wheel horizontal delta" },
@@ -324,8 +325,8 @@ pub(crate) fn builtin_tools(router: bool) -> Vec<RegisteredTool> {
     },
     RegisteredTool {
       name: "lurq_resize".into(),
-      description: "Resize a window's client area to `width` x `height` logical pixels: the units of the layout and \
-                    of an element's bounds, a screenshot's pixels divided by the scale factor. A minimized, \
+      description: "Resize a window's client area to `width` x `height` logical pixels: the units of the layout, \
+                    a screenshot's pixels (those of every bound this server reports) divided by the scale factor. A minimized, \
                     maximized or full-screen window is restored to a normal window first, so this also restores a \
                     minimized window. Answers once the window has been resized, with the size it took in logical \
                     pixels and the modes it left \
