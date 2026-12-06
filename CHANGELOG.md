@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Breaking:
+
+- **`lurq_resize` takes logical pixels** ([#333](https://github.com/ivanzaida/lurq/issues/333), decided 2026-12-06, `design/decisions.md`). `width` and `height` are the units of the layout and of an element's bounds, a screenshot's pixels divided by the scale factor, and the answer gives the size the window took in them too: at a scale of 1.5, `{"width":720,"height":480}` makes a window 1080 by 720 screenshot pixels. A call that passed physical pixels at a scale other than 1 now asks for a window that much larger. `lurq_windows` says both: `width` and `height` in screenshot pixels as before, and `logical_width` and `logical_height`.
+- **The children of one shrink order give way by their size** ([#329](https://github.com/ivanzaida/lurq/issues/329), decided 2026-12-06, `design/decisions.md`). They share the overflow by shrink factor times size, as CSS does, not by factor alone: a line whose children of one order have different sizes gives way differently than before. A child with `shrink_drop_below` stays at its size while the later orders give way, and drops only when every order is at its floor and the line still does not fit ([#330](https://github.com/ivanzaida/lurq/issues/330)). `ShrinkLimit` holds a number for its new `ContentOr(N)` ([#331](https://github.com/ivanzaida/lurq/issues/331)), so it is `PartialEq` and no longer `Eq`.
+- **`absolute_position` takes a child out of the flow of a `Row` and a `Column`** ([#334](https://github.com/ivanzaida/lurq/issues/334)), as of a `Stack` and a `Grid`. Before, it stayed in the line, took its room and moved what followed it.
+
 ## 0.81.0 — 2026-11-30
 
 Changed:
