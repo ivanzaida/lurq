@@ -765,8 +765,14 @@ fn a_radio_s_mark_alone_is_its_mark_and_dot_with_no_press_focus_or_label() {
       .into()
   });
   let ids = stage.ids();
-  assert!(ids.contains(&"chosen".to_owned()) && ids.contains(&"chosen-dot".to_owned()), "{ids:?}");
-  assert!(!ids.iter().any(|id| id == "other-dot" || id.ends_with("-label")), "{ids:?}");
+  assert!(
+    ids.contains(&"chosen".to_owned()) && ids.contains(&"chosen-dot".to_owned()),
+    "{ids:?}"
+  );
+  assert!(
+    !ids.iter().any(|id| id == "other-dot" || id.ends_with("-label")),
+    "{ids:?}"
+  );
   let (_, _, width, height) = stage.bounds("chosen");
   assert_eq!((width, height), (16.0, 16.0), "the mark of the recipe");
   assert!(!stage.paints("Messages only"), "no label");

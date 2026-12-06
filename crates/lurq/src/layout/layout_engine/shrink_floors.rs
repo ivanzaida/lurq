@@ -4,7 +4,7 @@
 
 use super::{
   LayoutEngine,
-  flex_shrink::main_size,
+  flex_shrink::{main_size, takes_no_room},
   shrink_distribution::{Collapse, ShrinkItem},
 };
 use crate::{
@@ -80,7 +80,7 @@ impl LayoutEngine {
     let mut total = 0.0;
     let mut counted = 0usize;
     for (child, layout) in node.children().iter().zip(&result.children) {
-      if child.is_overlay_declaration() {
+      if takes_no_room(child) {
         continue;
       }
       let child_main = main_size(&layout.result, vertical);
@@ -127,7 +127,7 @@ impl LayoutEngine {
         .children()
         .iter()
         .zip(&result.children)
-        .filter(|(child, _)| !child.is_overlay_declaration())
+        .filter(|(child, _)| !takes_no_room(child))
         .map(|(child, layout)| {
           let child_main = main_size(&layout.result, vertical);
           match child.explicit_min_main_size(vertical) {
@@ -155,7 +155,7 @@ impl LayoutEngine {
     let mut total = 0.0;
     let mut counted = 0usize;
     for (child, layout) in node.children().iter().zip(&result.children) {
-      if child.is_overlay_declaration() {
+      if takes_no_room(child) {
         continue;
       }
       let child_main = main_size(&layout.result, vertical);
@@ -202,7 +202,7 @@ fn holds_droppable(node: &Node, vertical: bool) -> bool {
   }
   node.children().iter().any(|child| {
     let rule = child.shrink_rule();
-    !child.is_overlay_declaration()
+    !takes_no_room(child)
       && child.state_flex().is_some_and(|params| params.shrink > 0.0)
       && (rule.limit == ShrinkLimit::Drop || rule.drop_below.is_some() || holds_droppable(child, vertical))
   })

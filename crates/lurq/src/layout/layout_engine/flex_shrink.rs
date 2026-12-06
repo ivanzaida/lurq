@@ -13,7 +13,7 @@ use crate::{
   app::glyph_engine::GlyphEngine,
   layout::{
     Constraints, Size,
-    layout_kind::{FlexWrap, LayoutKind, ShrinkRule},
+    layout_kind::{FlexWrap, LayoutKind, Position, ShrinkRule},
     layout_result::{ChildLayout, LayoutResult},
   },
   node::node::Node,
@@ -132,13 +132,27 @@ pub(super) fn others_give_way(children: &[Node], index: usize) -> bool {
   children
     .iter()
     .enumerate()
-    .any(|(other, child)| other != index && !child.is_overlay_declaration() && give_way_factor(child) > 0.0)
+    .any(|(other, child)| other != index && !takes_no_room(child) && give_way_factor(child) > 0.0)
 }
 
-/// Whether a child takes up space in its flex line: overlay declarations and
-/// children the shrink step dropped do not, and get no spacing either.
+/// Whether `child` is placed over its line and not in it: it is positioned
+/// absolutely (`.absolute_position(x, y)`), as a child of a stack or a grid
+/// can be.
+pub(super) fn placed_over_line(child: &Node) -> bool {
+  !child.is_overlay_declaration() && matches!(child.position(), Position::Absolute { .. })
+}
+
+/// Whether `child` takes no room in its line: an overlay's declaration, or a
+/// child placed over the line.
+pub(super) fn takes_no_room(child: &Node) -> bool {
+  child.is_overlay_declaration() || matches!(child.position(), Position::Absolute { .. })
+}
+
+/// Whether a child takes up space in its flex line: overlay declarations,
+/// children placed over the line and children the shrink step dropped do not,
+/// and get no spacing either.
 pub(super) fn occupies_line(child: &Node, result: &LayoutResult) -> bool {
-  !child.is_overlay_declaration() && !result.dropped
+  !takes_no_room(child) && !result.dropped
 }
 
 impl LayoutEngine {
@@ -153,7 +167,7 @@ impl LayoutEngine {
       _ => return false,
     };
     node.children().iter().any(|child| {
-      !child.is_overlay_declaration()
+      !takes_no_room(child)
         && child.layout_cache.is_dirty()
         // A drop marker is laid out at zero size while the line drops nothing: that too is the line's choice.
         && (give_way_factor(child) > 0.0 || child.shrink_rule().marker)
@@ -324,15 +338,11 @@ impl LayoutEngine {
   /// does it give way again with the marker in it. Otherwise the marker is
   /// dropped.
   fn shrink_outcomes(&self, line: &FlexShrinkLine<'_>, results: &[ChildLayout]) -> Vec<(usize, ShrinkOutcome)> {
-    let occupied = line
-      .children
-      .iter()
-      .filter(|child| !child.is_overlay_declaration())
-      .count();
+    let occupied = line.children.iter().filter(|child| !takes_no_room(child)).count();
     let marker = line
       .children
       .iter()
-      .position(|child| !child.is_overlay_declaration() && child.shrink_rule().marker);
+      .position(|child| !takes_no_room(child) && child.shrink_rule().marker);
     let Some(marker) = marker else {
       return self.give_way(line, results, line.overflow, occupied);
     };
@@ -375,7 +385,7 @@ impl LayoutEngine {
     // orders or limits shares exactly as before them.
     let mut whole_pixels = false;
     for (index, child) in line.children.iter().enumerate() {
-      if child.is_overlay_declaration() {
+      if takes_no_room(child) {
         continue;
       }
       let factor = give_way_factor(child);

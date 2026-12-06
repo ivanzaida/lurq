@@ -15,8 +15,7 @@ use lurq::{
   node::{FocusGroup, color::Color},
   ui::{
     Case, Chip, ChipGroup, ChipPart, ChipState, Interaction, Opacity, Tag, TagPart, TagRemoveEvent, TagRenderer,
-    TagShape, TagSize,
-    TagState, TagVariant, TagView, Themed,
+    TagShape, TagSize, TagState, TagVariant, TagView, Themed,
   },
 };
 

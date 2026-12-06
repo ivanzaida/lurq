@@ -84,10 +84,10 @@ mod smooth_wheel_scroll;
 mod stack_depth;
 mod system_appearance;
 mod text_reflow;
-mod two_axis_finger;
-mod visibility;
 mod text_scale_wrap;
 mod text_shadow;
+mod two_axis_finger;
+mod visibility;
 mod timers {
   mod all_due_timers_fire;
   mod interval_repeats_until_stopped;

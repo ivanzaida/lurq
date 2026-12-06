@@ -43,8 +43,8 @@ Common modifiers:
 | `.offset(x, y)`                                                         | Shift visually without changing parent layout                          |
 | `.relative(x, y)`                                                       | Alias for `.offset(x, y)`                                              |
 | `.offset_by_size(x, y)`                                                 | Shift by shares of the element's own width and height, once it is laid out, on top of `.offset`: `(-0.5, -0.5)` puts its middle where its top left corner was |
-| `.absolute(x, y, width, height)`                                        | Absolute stack positioning with forced size                            |
-| `.absolute_position(x, y)`                                              | Absolute stack positioning with measured size                          |
+| `.absolute(x, y, width, height)`                                        | Absolute positioning with forced size                                  |
+| `.absolute_position(x, y)`                                              | Absolute positioning with measured size                                |
 | `.transform(Transform2D)`                                               | Apply a visual 2D transform around the element center                  |
 | `.align(Alignment)`                                                     | Override alignment within parent container                             |
 | `.flex(factor)`                                                         | Participate in row/column flex distribution                            |
@@ -359,7 +359,9 @@ zero. Siblings are not moved by the offset.
 
 ## Absolute Positioning
 
-Absolute positioning is intentionally scoped to `Stack`.
+An absolutely positioned child is out of its parent's flow, in a `Stack`, a `Grid`, a `Row` or a `Column`. It is
+placed at its `(x, y)` in the parent's box once the parent's size is known, takes no room and no spacing, and what
+follows it stands where it would without it. In a wrapping row or column it is in no line.
 
 ```rust
 lurq::components::Stack::new()
@@ -376,7 +378,7 @@ Use:
 - `.absolute(x, y, width, height)` when the positioned child should have a forced size.
 - `.absolute_position(x, y)` when the positioned child should keep its measured size.
 
-There is no z-index. Rendering order is structural: later stack children paint above earlier children.
+There is no z-index. Rendering order is structural: later children paint above earlier children.
 
 ## Repeat
 

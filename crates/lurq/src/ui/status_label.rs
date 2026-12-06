@@ -323,7 +323,11 @@ impl StatusLabelView {
   /// The words, on one line cut with an ellipsis where the room is short, the ref of the label's words on them.
   pub fn words(&self) -> Element {
     let part = self.part(StatusLabelPart::Label);
-    let mut words = part.text(&self.label).nowrap().text_overflow(TextOverflow::Elipsis).part(&part);
+    let mut words = part
+      .text(&self.label)
+      .nowrap()
+      .text_overflow(TextOverflow::Elipsis)
+      .part(&part);
     if let Some(reference) = &self.word {
       words = words.ref_element(reference.clone());
     }

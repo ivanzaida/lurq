@@ -679,10 +679,10 @@ fn a_radio_card_holds_the_apps_content_and_mark_and_says_why_it_is_disabled() {
       .into()
   });
   // The mark stands where an icon would, before the text; the content under the description.
-  let (mark_x, _, _, _) = stage.bounds("maker");
+  let (mark_x, ..) = stage.bounds("maker");
   let description = stage.text_quad("Runs the CLI.").expect("the description");
   assert!(mark_x < description.x, "the mark before the text");
-  let (_, picker_y, _, _) = stage.bounds("picker");
+  let (_, picker_y, ..) = stage.bounds("picker");
   assert!(
     picker_y >= description.y + description.height,
     "the content under the description"

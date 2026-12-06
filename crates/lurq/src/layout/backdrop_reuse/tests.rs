@@ -960,7 +960,11 @@ fn a_blurred_picture_is_its_id_and_version_and_a_video_has_no_known_input() {
   };
   let picture = layer_blur_input(&with(image(2, 3, None))).expect("a known input");
   assert_eq!(layer_blur_input(&with(image(2, 3, None))), Some(picture.clone()));
-  assert_ne!(layer_blur_input(&with(image(2, 4, None))), Some(picture), "another version of it");
+  assert_ne!(
+    layer_blur_input(&with(image(2, 4, None))),
+    Some(picture),
+    "another version of it"
+  );
   let native = crate::images::NativeImageData::new(
     4,
     4,
@@ -1000,11 +1004,20 @@ fn a_blurred_layer_s_kept_result_is_put_back_while_it_holds_still() {
     cache.commit();
     used
   };
-  assert_eq!(blur_frame(&mut cache, &blurred_layer()), Some(BackdropUse::Blur { keep: true }));
-  assert_eq!(blur_frame(&mut cache, &blurred_layer()), Some(BackdropUse::Reuse { texture: 42 }));
+  assert_eq!(
+    blur_frame(&mut cache, &blurred_layer()),
+    Some(BackdropUse::Blur { keep: true })
+  );
+  assert_eq!(
+    blur_frame(&mut cache, &blurred_layer()),
+    Some(BackdropUse::Reuse { texture: 42 })
+  );
   let mut changed = blurred_layer();
   changed.rects[1].x += 1.0;
-  assert_eq!(blur_frame(&mut cache, &changed), Some(BackdropUse::Refresh { texture: 42 }));
+  assert_eq!(
+    blur_frame(&mut cache, &changed),
+    Some(BackdropUse::Refresh { texture: 42 })
+  );
 }
 
 /// The leaders the backdrop blurs of `list` follow, and their regions, as a render engine puts them together.

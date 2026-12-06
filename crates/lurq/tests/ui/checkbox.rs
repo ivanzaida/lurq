@@ -597,13 +597,23 @@ fn a_checkbox_pressed_as_a_whole_has_its_id_on_the_whole_and_keeps_its_press_fro
       .into()
   });
   let ids = stage.ids();
-  for id in ["reports", "reports-box", "reports-indicator", "reports-label", "keep", "keep-label"] {
+  for id in [
+    "reports",
+    "reports-box",
+    "reports-indicator",
+    "reports-label",
+    "keep",
+    "keep-label",
+  ] {
     assert!(ids.contains(&id.to_owned()), "{id} in {ids:?}");
   }
   let (_, _, box_width, _) = stage.bounds("reports-box");
   assert_eq!(box_width, 16.0);
   stage.key("Tab");
-  assert!(stage.has_ring(light(PaletteColor::Ring)), "the whole is focused and ringed");
+  assert!(
+    stage.has_ring(light(PaletteColor::Ring)),
+    "the whole is focused and ringed"
+  );
   stage.key(" ");
   stage.click("reports-label");
   stage.click("keep");
@@ -674,7 +684,13 @@ fn a_checkbox_s_mark_alone_is_its_box_with_no_press_focus_or_label_and_the_row_s
           .spacing(8.0)
           .describe("a11y_checked", "true")
           .on_click(move |_| *told.lock().unwrap() += 1)
-          .child(Checkbox::new("Bug").checked(true).mark_only(true).id("mark").element_ref(held.clone()))
+          .child(
+            Checkbox::new("Bug")
+              .checked(true)
+              .mark_only(true)
+              .id("mark")
+              .element_ref(held.clone()),
+          )
           .child(lurq::components::Text::new("Bug")),
       )
       .child(Checkbox::new("Feature").mark_only(true).id("empty"))
@@ -684,11 +700,18 @@ fn a_checkbox_s_mark_alone_is_its_box_with_no_press_focus_or_label_and_the_row_s
   for id in ["mark", "mark-indicator", "empty"] {
     assert!(ids.contains(&id.to_owned()), "{id} in {ids:?}");
   }
-  assert!(!ids.iter().any(|id| id.starts_with("mark-label") || id == "mark-box"), "{ids:?}");
+  assert!(
+    !ids.iter().any(|id| id.starts_with("mark-label") || id == "mark-box"),
+    "{ids:?}"
+  );
   let (_, _, width, height) = stage.bounds("mark");
   assert_eq!((width, height), (16.0, 16.0), "the box of the recipe");
   assert_eq!(mark.width(), 16.0, "its ref on the box");
-  assert_eq!(stage.fill_color("mark"), Some(light(PaletteColor::Primary)), "checked, it is filled");
+  assert_eq!(
+    stage.fill_color("mark"),
+    Some(light(PaletteColor::Primary)),
+    "checked, it is filled"
+  );
   assert_eq!(stage.fill_color("empty"), Some(light(PaletteColor::Background)));
   #[cfg(feature = "mcp")]
   {

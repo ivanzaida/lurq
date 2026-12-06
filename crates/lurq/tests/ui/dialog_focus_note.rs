@@ -91,7 +91,11 @@ fn a_button_marked_autofocus_takes_the_focus_as_the_dialog_opens_and_enter_press
   stage.click("open");
   assert!(open.get());
   stage.pass();
-  assert_eq!(focused(&stage).as_deref(), Some("delete"), "the main action, not Cancel");
+  assert_eq!(
+    focused(&stage).as_deref(),
+    Some("delete"),
+    "the main action, not Cancel"
+  );
   stage.key("Enter");
   assert_eq!((count(&cancels), count(&deletes)), (0, 1));
 }
@@ -110,7 +114,11 @@ fn a_dialog_that_focuses_its_panel_confirms_with_enter_and_presses_no_button() {
     "Enter confirms"
   );
   stage.key("Tab");
-  assert_eq!(focused(&stage).as_deref(), Some("cancel"), "Tab goes on to the first control");
+  assert_eq!(
+    focused(&stage).as_deref(),
+    Some("cancel"),
+    "Tab goes on to the first control"
+  );
 }
 
 #[test]

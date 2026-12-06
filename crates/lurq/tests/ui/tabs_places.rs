@@ -60,7 +60,10 @@ fn a_list_that_reserves_the_selected_width_moves_no_tab_as_the_selection_moves()
   let before = stage.bounds("shortcuts").0;
   section.set(1);
   stage.frame();
-  assert!(stage.bounds("shortcuts").0 > before, "without it the wider label pushes it on");
+  assert!(
+    stage.bounds("shortcuts").0 > before,
+    "without it the wider label pushes it on"
+  );
 }
 
 #[test]
@@ -75,10 +78,7 @@ fn a_trailing_icon_stands_after_the_label_and_its_count() {
           held.clone(),
           [
             Tab::new(0, "General").id("general"),
-            Tab::new(1, "Billing")
-              .id("billing")
-              .count(3)
-              .trailing_icon(icons::LOCK),
+            Tab::new(1, "Billing").id("billing").count(3).trailing_icon(icons::LOCK),
           ],
         )
         .variant(TabsVariant::Line)
@@ -132,14 +132,21 @@ fn a_tab_at_the_end_stands_at_the_lines_end_after_the_note() {
     (settings_x + settings_width - (room_x + room_width)).abs() < 0.5,
     "at the end of the line"
   );
-  assert!(note_x >= archive_x + archive_width, "the note after the tabs at the start");
+  assert!(
+    note_x >= archive_x + archive_width,
+    "the note after the tabs at the start"
+  );
   assert!(settings_x >= note_x + note_width, "and the tab after the note");
 
   stage.click("settings");
   assert_eq!(section.get_untracked(), 9, "it is a tab: a press selects it");
   stage.click("archive");
   stage.key("ArrowRight");
-  assert_eq!(section.get_untracked(), 9, "and the arrows reach it after the tabs at the start");
+  assert_eq!(
+    section.get_untracked(),
+    9,
+    "and the arrows reach it after the tabs at the start"
+  );
 }
 
 #[test]

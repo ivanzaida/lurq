@@ -444,6 +444,8 @@ macro_rules! impl_into_node {
         self
       }
 
+      /// Places the element at `x, y` in its parent, out of the parent's flow: in a `Row` or a `Column` as in a
+      /// `Stack` or a `Grid`, it takes no room and no spacing, and what follows it stands where it would without it.
       pub fn absolute_position(mut self, x: f32, y: f32) -> Self {
         self.update_node(|node| $crate::node::NodeUpdate::absolute_position(node, x, y));
         self

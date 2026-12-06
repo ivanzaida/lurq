@@ -311,7 +311,10 @@ fn a_switch_pressed_as_a_whole_has_its_id_on_the_whole_and_its_parts_after_it() 
   let (_, _, track_width, _) = stage.bounds("sync-track");
   let (label_x, _, label_width, _) = stage.bounds("sync-label");
   assert_eq!(track_width, 36.0);
-  assert!((x + width - (label_x + label_width)).abs() < 0.5, "the whole holds the label: {width}");
+  assert!(
+    (x + width - (label_x + label_width)).abs() < 0.5,
+    "the whole holds the label: {width}"
+  );
   stage.key("Tab");
   let ring = stage
     .quads()
@@ -321,7 +324,11 @@ fn a_switch_pressed_as_a_whole_has_its_id_on_the_whole_and_its_parts_after_it() 
         && quad.border.and_then(|border| border.top).map(|side| side.color) == Some(light(PaletteColor::Ring))
     })
     .expect("the keyboard rings it");
-  assert!(ring.width >= width, "the ring is round the whole: {} {width}", ring.width);
+  assert!(
+    ring.width >= width,
+    "the ring is round the whole: {} {width}",
+    ring.width
+  );
   stage.key(" ");
   stage.click("sync-label");
   stage.click("sync-track");
@@ -379,7 +386,12 @@ fn a_switch_s_element_ref_is_on_what_is_pressed_and_follows_the_focus() {
     Column::new()
       .padding(8.0)
       .spacing(8.0)
-      .child(Switch::new("Dark mode").id("dark").element_ref(track_ref.clone()).on_change(|_| {}))
+      .child(
+        Switch::new("Dark mode")
+          .id("dark")
+          .element_ref(track_ref.clone())
+          .on_change(|_| {}),
+      )
       .child(
         Switch::new("Sync in background")
           .whole(true)
