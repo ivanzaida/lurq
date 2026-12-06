@@ -504,3 +504,118 @@ fn a_strip_that_keeps_its_selected_tab_whole_lets_a_later_neighbour_give_way_fir
 fn neighbour_x(stage: &mut Stage) -> f32 {
   stage.bounds("neighbour").0
 }
+
+/// A title bar's line `room` wide: a leading button of 260 that gives way to 200 and, in order 1, to 140; a strip of
+/// `count` tabs as wide as what they show, the `selected` one with a long label and the others with labels `others`
+/// long, that keeps its selected tab whole where `whole` says; and controls of 138 that keep their width.
+fn title_bar(room: f32, count: usize, selected: usize, whole: bool, others: &'static str) -> Stage {
+  use lurq::layout::layout_kind::ShrinkLimit;
+  let mut stage = Stage::new(move |ctx| {
+    let tabs = WindowTabs::controlled(
+      selected,
+      (0..count).map(|index| {
+        let label = match index == selected {
+          true => "onboarding_analytics.rs".to_owned(),
+          false => format!("{others}{index}"),
+        };
+        WindowTab::new(index, &label).fit_content(260.0).id(format!("t{index}"))
+      }),
+      |_| {},
+    )
+    .id("strip")
+    .overflow(WindowTabsOverflow::ShrinkThenList)
+    .rules(&gapped(true))
+    .min_selected_whole(whole)
+    .on_add(|| {})
+    .mount(ctx);
+    let leading = Row::new()
+      .id("leading")
+      .width(260.0)
+      .height(20.0)
+      .flex_shrink(1.0)
+      .shrink_limit(ShrinkLimit::ContentOr(200.0))
+      .shrink_then(1, ShrinkLimit::ContentOr(140.0));
+    let controls = Row::new().id("controls").width(138.0).height(20.0).flex_shrink(0.0);
+    Column::new()
+      .size(1400.0, 300.0)
+      .child(
+        Row::new()
+          .width(room)
+          .child(leading)
+          .child(tabs)
+          .child(Row::new().flex(1.0))
+          .child(controls),
+      )
+      .into()
+  });
+  stage
+    .tree
+    .set_layout_constraints_override(Some(lurq::layout::Constraints::loose(lurq::layout::Size::new(
+      1400.0, 300.0,
+    ))));
+  settle(&mut stage);
+  stage
+}
+
+/// Where `id` ends.
+fn end_of(stage: &mut Stage, id: &str) -> f32 {
+  let (x, _, width, _) = stage.bounds(id);
+  x + width
+}
+
+// Issue #351: when everything else in the line is at its floor and the line still does not fit, the selected tab of
+// a strip that keeps it whole is cut, so the strip ends where its room ends; until then it is whole.
+#[test]
+fn a_strip_that_keeps_its_selected_tab_whole_cuts_it_at_the_last() {
+  let whole = title_bar(1300.0, 1, 0, true, "module_").bounds("t0").2;
+  for count in [1, 2, 3, 5, 12] {
+    for room in (440..1000).step_by(17) {
+      let room = room as f32;
+      let mut stage = title_bar(room, count, 0, true, "module_");
+      let at = format!("{count} tabs in {room}");
+      assert!(end_of(&mut stage, "controls") <= room + 0.5, "the line fits: {at}");
+      assert!(
+        end_of(&mut stage, "strip") <= stage.bounds("controls").0 + 0.5,
+        "the strip ends before the controls: {at}"
+      );
+      assert!(
+        end_of(&mut stage, "strip-add") <= end_of(&mut stage, "strip") + 0.5,
+        "the add button in the strip: {at}"
+      );
+      let (selected, leading) = (stage.bounds("t0").2, stage.bounds("leading").2);
+      let others = in_strip(&mut stage, count).len() - 1;
+      // Cut only to keep a tab in the strip, or once the button beside it is at its last floor.
+      assert!(
+        selected > whole - 0.5 || others > 0 || leading < 140.5,
+        "the selected tab is {selected} of {whole} beside a button of {leading}: {at}"
+      );
+      assert!(selected >= 72.0, "never under its least: {at}");
+    }
+  }
+  // Narrow enough, it is cut.
+  let mut narrow = title_bar(460.0, 12, 0, true, "module_");
+  assert!(narrow.bounds("t0").2 < whole - 20.0, "cut where nothing else gives way");
+  assert_eq!(narrow.bounds("leading").2, 140.0);
+}
+
+// Issue #351: a strip that keeps its selected tab whole folds no tab that fits with every tab at its least: as many
+// stay as in a strip that does not, and the room they leave is the selected tab's first.
+#[test]
+fn a_strip_that_keeps_its_selected_tab_whole_folds_only_the_tabs_that_do_not_fit() {
+  for others in ["m", "module_"] {
+    for room in (700..1200).step_by(11) {
+      let room = room as f32;
+      let mut kept = title_bar(room, 12, 5, true, others);
+      let mut plain = title_bar(room, 12, 5, false, others);
+      let (with, without) = (in_strip(&mut kept, 12), in_strip(&mut plain, 12));
+      assert_eq!(with, without, "the same tabs stay: {others} in {room}");
+      let empty = end_of(&mut kept, "strip") - end_of(&mut kept, "strip-add");
+      assert!(empty < 72.0, "no room for a tab left empty: {empty} with {others} in {room}");
+      // What the others give is the selected tab's: it is no narrower than in a strip that shares alike.
+      assert!(
+        kept.bounds("t5").2 >= plain.bounds("t5").2 - 0.5,
+        "the selected tab: {others} in {room}"
+      );
+    }
+  }
+}

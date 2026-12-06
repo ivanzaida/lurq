@@ -15,14 +15,37 @@ use crate::{
   node::{node::Node, spacing_value::SpacingValue},
 };
 
+/// Which floor of a line's children a content minimum counts: a child that gives way in two steps
+/// (`.shrink_then`) has two.
+#[derive(Clone, Copy, PartialEq)]
+enum Step {
+  /// The floor of each child's first step: what the line holds before any second step is taken.
+  First,
+  /// The lowest floor of each child: the least the line can be.
+  Last,
+}
+
 impl LayoutEngine {
   pub(super) fn shrink_item(&self, child: &Node, result: &LayoutResult, factor: f32, vertical: bool) -> ShrinkItem {
     let rule = child.shrink_rule();
     let natural = main_size(result, vertical);
-    let floor = self.limit_floor(child, result, rule.limit, vertical);
     let droppable = rule.limit == ShrinkLimit::Drop;
     // `.shrink_drop_below(size)`: shrink no further than `size`, then drop.
     let drop_below = rule.drop_below.filter(|_| !droppable);
+    // `.shrink_then(order, limit)`, on a child that neither drops nor collapses.
+    let then = rule.then.filter(|_| {
+      !droppable
+        && drop_below.is_none()
+        && rule.limit != ShrinkLimit::ContentFirst
+        && !holds_droppable(child, vertical)
+    });
+    // The first floor of a child with a second step in a later order is its content before any second step in
+    // it: a strip whose selected tab is cut only at the last.
+    let step = match then {
+      Some((order, _)) if order > rule.order => Step::First,
+      _ => Step::Last,
+    };
+    let floor = self.limit_floor(child, result, rule.limit, vertical, step);
     let mut item = ShrinkItem {
       factor,
       natural,
@@ -49,9 +72,11 @@ impl LayoutEngine {
         natural: without,
         floor: floor.min(without),
       });
-    } else if let Some((order, limit)) = rule.then.filter(|_| !droppable && drop_below.is_none()) {
-      // `.shrink_then(order, limit)`: on down to the second floor, in a later order; in one step where it is not.
-      let then = self.limit_floor(child, result, limit, vertical).min(item.floor);
+    } else if let Some((order, limit)) = then {
+      // On down to the second floor, in a later order; in one step where it is not.
+      let then = self
+        .limit_floor(child, result, limit, vertical, Step::Last)
+        .min(item.floor);
       if order > rule.order {
         item.then = Some(ThenStep { order, floor: then });
       } else {
@@ -62,12 +87,13 @@ impl LayoutEngine {
   }
 
   /// The floor `limit` gives `child`, laid out naturally as `result`: `ShrinkLimit::Drop` counts as its least size.
-  fn limit_floor(&self, child: &Node, result: &LayoutResult, limit: ShrinkLimit, vertical: bool) -> f32 {
+  /// Its content minimum counts what is in it at the floors of `step`.
+  fn limit_floor(&self, child: &Node, result: &LayoutResult, limit: ShrinkLimit, vertical: bool, step: Step) -> f32 {
     match limit {
       ShrinkLimit::MinSize | ShrinkLimit::Drop => child.min_main_size(vertical),
       ShrinkLimit::Content | ShrinkLimit::ContentFirst => child
         .min_main_size(vertical)
-        .max(self.content_min_main(child, result, vertical)),
+        .max(self.content_min_main(child, result, vertical, step)),
       ShrinkLimit::ContentOr(size) => child
         .min_main_size(vertical)
         .max(content_or(size, main_size(result, vertical))),
@@ -123,18 +149,19 @@ impl LayoutEngine {
   }
 
   /// The main size `node`, laid out as `result`, keeps when every shrinking
-  /// child of its own line is at its limit ([`ShrinkLimit::Content`]).
-  fn content_min_main(&self, node: &Node, result: &LayoutResult, vertical: bool) -> f32 {
+  /// child of its own line is at its limit ([`ShrinkLimit::Content`]): the
+  /// floor of its first step or its lowest, as `step` says.
+  fn content_min_main(&self, node: &Node, result: &LayoutResult, vertical: bool, step: Step) -> f32 {
     let natural = main_size(result, vertical);
     let content = match node.layout_kind() {
       LayoutKind::Row { spacing, wrap, .. } if !vertical && *wrap != FlexWrap::Wrap => {
-        self.line_content_min(node, result, spacing, vertical)
+        self.line_content_min(node, result, spacing, vertical, step)
       }
       LayoutKind::Column { spacing, wrap, .. } if vertical && *wrap != FlexWrap::Wrap => {
-        self.line_content_min(node, result, spacing, vertical)
+        self.line_content_min(node, result, spacing, vertical, step)
       }
       LayoutKind::LogicalModifier => match (node.children().first(), result.children.first()) {
-        (Some(child), Some(layout)) => self.content_min_main(child, &layout.result, vertical),
+        (Some(child), Some(layout)) => self.content_min_main(child, &layout.result, vertical, step),
         _ => return natural,
       },
       // A line on the other axis: the widest of its children's content minimums, a child with a least size of
@@ -148,7 +175,7 @@ impl LayoutEngine {
           let child_main = main_size(&layout.result, vertical);
           match child.explicit_min_main_size(vertical) {
             Some(least) => least.min(child_main),
-            None => self.content_min_main(child, &layout.result, vertical),
+            None => self.content_min_main(child, &layout.result, vertical, step),
           }
         })
         .fold(0.0, f32::max),
@@ -165,8 +192,18 @@ impl LayoutEngine {
 
   /// The content minimum of a line on its own axis: its spacing, the laid-out
   /// size of each child that does not shrink and the limit of each child that
-  /// does. A child that can drop counts as gone, its spacing included.
-  fn line_content_min(&self, node: &Node, result: &LayoutResult, spacing: &SpacingValue, vertical: bool) -> f32 {
+  /// does. A child that can drop counts as gone, its spacing included, and
+  /// the line's drop marker (`.drop_marker`) then counts at its own size,
+  /// whether `result` has it or dropped it: with a child gone it stands. A
+  /// child that gives way in two steps counts at the floor `step` says.
+  fn line_content_min(
+    &self,
+    node: &Node,
+    result: &LayoutResult,
+    spacing: &SpacingValue,
+    vertical: bool,
+    step: Step,
+  ) -> f32 {
     let spacing = spacing.resolve(&self.spacing.borrow(), main_size(result, vertical));
     let mut total = 0.0;
     let mut counted = 0usize;
@@ -177,22 +214,75 @@ impl LayoutEngine {
       let child_main = main_size(&layout.result, vertical);
       let shrinks = child.state_flex().is_some_and(|params| params.shrink > 0.0);
       let rule = child.shrink_rule();
+      if rule.marker && layout.result.dropped {
+        // Dropped while every child is in the line: it is there once one of them is gone.
+        if !holds_droppable(node, vertical) {
+          continue;
+        }
+        total += self.dropped_main(child, &layout.result, vertical);
+        counted += 1;
+        continue;
+      }
       total += match rule.limit {
         _ if !shrinks => child_main,
         _ if rule.drop_below.is_some() => continue,
         ShrinkLimit::Drop => continue,
-        // A child that gives way in two steps is at the lower floor once all of its line is.
         limit => {
-          let floor = self.limit_floor(child, &layout.result, limit, vertical);
+          let floor = self.limit_floor(child, &layout.result, limit, vertical, step);
           match rule.then {
-            Some((_, then)) => floor.min(self.limit_floor(child, &layout.result, then, vertical)),
-            None => floor,
+            // A child that gives way in two steps is at its lower floor once all of its line is, and where its
+            // second step is not after its first.
+            Some((order, then)) if step == Step::Last || order <= rule.order => {
+              floor.min(self.limit_floor(child, &layout.result, then, vertical, Step::Last))
+            }
+            _ => floor,
           }
         }
       };
       counted += 1;
     }
     total + spacing * (counted as f32 - 1.0).max(0.0)
+  }
+}
+
+impl LayoutEngine {
+  /// The main size `node` had before its line dropped it and laid it out at no size, as `result`: what its own
+  /// line holds, which is laid out at its natural size in no room. Nothing for a node that is no line (a text),
+  /// whose size at no room says nothing of its own.
+  fn dropped_main(&self, node: &Node, result: &LayoutResult, vertical: bool) -> f32 {
+    let sizes = || {
+      node
+        .children()
+        .iter()
+        .zip(&result.children)
+        .filter(|(child, _)| !takes_no_room(child))
+        .map(|(_, layout)| main_size(&layout.result, vertical))
+    };
+    let along = |spacing: &SpacingValue| {
+      let spacing = spacing.resolve(&self.spacing.borrow(), 0.0);
+      sizes().sum::<f32>() + spacing * (sizes().count() as f32 - 1.0).max(0.0)
+    };
+    let content = match node.layout_kind() {
+      LayoutKind::LogicalModifier => {
+        return match node.children().first().zip(result.children.first()) {
+          Some((child, layout)) => self.dropped_main(child, &layout.result, vertical),
+          None => 0.0,
+        };
+      }
+      LayoutKind::Row { spacing, wrap, .. } if !vertical && *wrap != FlexWrap::Wrap => along(spacing),
+      LayoutKind::Column { spacing, wrap, .. } if vertical && *wrap != FlexWrap::Wrap => along(spacing),
+      LayoutKind::Row { wrap, .. } | LayoutKind::Column { wrap, .. } if *wrap != FlexWrap::Wrap => {
+        sizes().fold(0.0, f32::max)
+      }
+      _ => return node.min_main_size(vertical),
+    };
+    let padding = self.resolved_padding_for_size(node, result.size);
+    let padding_main = if vertical {
+      padding.top + padding.bottom
+    } else {
+      padding.left + padding.right
+    };
+    (content + padding_main).max(node.min_main_size(vertical))
   }
 }
 

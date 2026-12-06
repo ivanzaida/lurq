@@ -1577,7 +1577,11 @@ pub enum ShrinkLimit {
   /// Shrink down to the child's content minimum, and never below an explicit
   /// `min_width`/`min_height`. The content minimum of a `Row` in a row (or
   /// a `Column` in a column) is its padding and spacing, the natural size of
-  /// every child that does not shrink and the limit of every child that does.
+  /// every child that does not shrink and the limit of every child that does;
+  /// a child that can drop is gone from it, and the line's `drop_marker`
+  /// stands in it then. As the first limit of a child with a second step
+  /// (`.shrink_then`) it counts what is in the child at its first floors, and
+  /// everywhere else at its last.
   /// The content minimum of a line on the other axis (a `Column` in a row)
   /// is the widest of its children's: a child with an explicit
   /// `min_width`/`min_height` counts at it, so a text that may wrap says
