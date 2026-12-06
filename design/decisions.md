@@ -54,7 +54,13 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   - *A layout is kept with the direction it was laid out in* and served in that one alone: an element given
     another direction lays what is in it out again with no walk to mark it.
   - *A layer is in the direction of where it is declared*, as it is in that theme.
-- **State.** The carrier is built on `feat/rtl`; nothing is placed by the direction yet.
+- **Containers (Ivan said to start them, 2026-12-06; how is Claude's).** Every container lays its children out
+  from its start and asks one function where that is from the left (`layout_engine/direction_scope.rs`,
+  `from_left`): a row's cursor, a column's alignment, a stack's, a grid's columns, a table's tracks. A child's own
+  offset and a place put outright are added after, so they stay physical. A tree that names nothing by a side is
+  the mirror of itself, which `tests/layout/direction.rs` checks box by box.
+- **State.** The carrier and the containers are built on `feat/rtl`. Not turned yet: scroll, popups, keys and
+  gestures, text, names by start and end for a padding, a line and a corner, and `lurq::ui`.
 
 ### A select's chosen value, cut, said whole; an option's tooltip only while its label is cut (issue #338)
 

@@ -10,7 +10,7 @@ Breaking:
 
 Added:
 
-- **A direction, carried to every element** (decided 2026-12-06, `design/decisions.md`). `lurq::layout::Direction` (`Ltr`, `Rtl`) is the app's with `App::set_direction`, a subtree's own with `Ctx::in_direction(direction, |ctx| ..)` or `.direction(..)` on an element, and read where a component builds with `ui::current_direction()` and `Ctx::direction()`. The nearest element that says one is heard, a layer is in the direction of where it is declared, and a component whose root says its own keeps it wherever it is mounted. Nothing is placed by it yet: an app set to `Rtl` looks as it did.
+- **A direction, and containers that follow it** (decided 2026-12-06, `design/decisions.md`). `lurq::layout::Direction` (`Ltr`, `Rtl`) is the app's with `App::set_direction`, a subtree's own with `Ctx::in_direction(direction, |ctx| ..)` or `.direction(..)` on an element, and read where a component builds with `ui::current_direction()` and `Ctx::direction()`. The nearest element that says one is heard, a layer is in the direction of where it is declared, and a component whose root says its own keeps it wherever it is mounted. In `Rtl` a `Row` puts its first child at the right, `Justify::Start`, `Alignment::Start` and a stack's `*Start` are the right, and a grid's first column is the rightmost; what is written by a side (`padding_left`, `.offset(x, y)`, `.absolute(x, ..)`) stays where it is written. Scroll, popups, keys, text and the components of `lurq::ui` are not turned yet. An app that sets no direction is laid out as before.
 
 ## 0.81.0 — 2026-11-30
 

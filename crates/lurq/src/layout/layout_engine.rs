@@ -78,7 +78,7 @@ mod theme_scope;
 mod track_layout;
 mod typeset_text;
 
-use direction_scope::LayerScope;
+use direction_scope::{LayerScope, from_left};
 use flex_shrink::{
   DroppedRoom, FlexShrinkLine, FreeRoom, GROWN_TOLERANCE, LineOverflow, give_way_factor, grows_and_gives_way,
   main_size, occupies_line, others_give_way, placed_over_line, takes_no_room,
@@ -2856,7 +2856,17 @@ impl LayoutEngine {
         ));
       }
       let size_changed = repaired.size != cached.children[index].result.size;
-      if size_changed && !Self::can_patch_child_size_change(node, constraints, child, &cached, index, repaired.size) {
+      if size_changed
+        && !Self::can_patch_child_size_change(
+          node,
+          constraints,
+          child,
+          &cached,
+          index,
+          repaired.size,
+          self.starts_at_right(),
+        )
+      {
         #[cfg(feature = "perf_profile")]
         self.trace.set_reason("repair-child-resized");
         return Some(self.layout_node_uncached_with_child_overrides(
@@ -2970,6 +2980,7 @@ impl LayoutEngine {
     cached: &LayoutResult,
     index: usize,
     size: Size,
+    rtl: bool,
   ) -> bool {
     let placed = &cached.children[index];
     if !Self::child_fits_cached_parent(placed.offset, size, cached.size) {
@@ -2987,8 +2998,8 @@ impl LayoutEngine {
         child.drop_outside_bounds().is_none()
           && (keeps_size || !sizes_stack)
           // A stack places a child by the child's size, unless it is aligned to the top and the start.
-          && Self::stack_child_offset(child, *align, cached.size, size)
-            == Self::stack_child_offset(child, *align, cached.size, placed.result.size)
+          && Self::stack_child_offset(child, *align, cached.size, size, rtl)
+            == Self::stack_child_offset(child, *align, cached.size, placed.result.size, rtl)
       }
       _ => false,
     }
@@ -4457,6 +4468,9 @@ impl LayoutEngine {
 
     let mut main_cursor = leading;
     let mut positioned_layout_children = 0usize;
+    // A row's children follow one another from its start, and a column's are aligned from it.
+    let rtl = self.starts_at_right();
+    let width = container_size.width;
 
     for (layout, child) in child_layouts.iter_mut().zip(children.iter()) {
       let result = &layout.result;
@@ -4464,8 +4478,8 @@ impl LayoutEngine {
         // A dropped child sits, at zero size, where the next child starts.
         layout.offset = match (result.dropped, vertical) {
           (false, _) => Offset::default(),
-          (true, true) => Offset::new(0.0, main_cursor),
-          (true, false) => Offset::new(main_cursor, 0.0),
+          (true, true) => Offset::new(from_left(rtl, 0.0, 0.0, width), main_cursor),
+          (true, false) => Offset::new(from_left(rtl, main_cursor, 0.0, width), 0.0),
         };
         continue;
       }
@@ -4483,9 +4497,9 @@ impl LayoutEngine {
       let cross_offset = align.cross_offset(container_cross, child_cross);
 
       let offset = if vertical {
-        Offset::new(cross_offset, main_cursor)
+        Offset::new(from_left(rtl, cross_offset, child_cross, width), main_cursor)
       } else {
-        Offset::new(main_cursor, cross_offset)
+        Offset::new(from_left(rtl, main_cursor, child_main, width), cross_offset)
       };
       layout.offset = Self::apply_relative_position(child, offset, layout.result.size);
 
@@ -4630,6 +4644,7 @@ impl LayoutEngine {
     // Each line is justified in the row's own box, as the line of a row that does not wrap is: in the room the row
     // was given, a line shorter than the longest was put past the row's end.
     let container_main = if vertical { size.height } else { size.width };
+    let rtl = self.starts_at_right();
     for WrapLine {
       start,
       end,
@@ -4674,10 +4689,11 @@ impl LayoutEngine {
           layout.result.size.height
         };
         let cross_offset = align.cross_offset(line_cross, child_cross) + cross_start;
+        // A line's children follow one another from the row's start, and a column's lines do.
         let offset = if vertical {
-          Offset::new(cross_offset, main_cursor)
+          Offset::new(from_left(rtl, cross_offset, child_cross, size.width), main_cursor)
         } else {
-          Offset::new(main_cursor, cross_offset)
+          Offset::new(from_left(rtl, main_cursor, child_main, size.width), cross_offset)
         };
         layout.offset = Self::apply_relative_position(&children[flow.at(start + j)], offset, layout.result.size);
         main_cursor += child_main + if j < (n as usize - 1) { gap } else { 0.0 };
@@ -4827,8 +4843,9 @@ impl LayoutEngine {
       }
     }
 
+    let rtl = self.starts_at_right();
     for (layout, child) in child_layouts.iter_mut().zip(children.iter()) {
-      layout.offset = Self::stack_child_offset(child, align, size, layout.result.size);
+      layout.offset = Self::stack_child_offset(child, align, size, layout.result.size, rtl);
     }
 
     LayoutResult {
@@ -4843,8 +4860,9 @@ impl LayoutEngine {
     }
   }
 
-  /// Where a stack of `size` that aligns its children by `align` puts `child`, laid out at `child_size`.
-  fn stack_child_offset(child: &Node, align: StackAlignment, size: Size, child_size: Size) -> Offset {
+  /// Where a stack of `size` that aligns its children by `align` puts `child`, laid out at `child_size`: from
+  /// the right where `rtl` says its start is there. A child put outright is where it says.
+  fn stack_child_offset(child: &Node, align: StackAlignment, size: Size, child_size: Size, rtl: bool) -> Offset {
     match child.position() {
       Position::Absolute { x, y, .. } => Self::apply_relative_position(child, Offset::new(x, y), child_size),
       _ => {
@@ -4852,7 +4870,9 @@ impl LayoutEngine {
           .align_self()
           .map(|align| align.to_stack_alignment())
           .unwrap_or(align);
-        Self::apply_relative_position(child, child_align.resolve_offset(size, child_size), child_size)
+        let aligned = child_align.resolve_offset(size, child_size);
+        let aligned = Offset::new(from_left(rtl, aligned.x, child_size.width, size.width), aligned.y);
+        Self::apply_relative_position(child, aligned, child_size)
       }
     }
   }

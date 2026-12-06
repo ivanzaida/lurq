@@ -484,14 +484,34 @@ let transport = ctx.in_direction(Direction::Ltr, |ctx| ctx.mount::<Transport>(()
 let ruler = Row::new().direction(Direction::Ltr);
 ```
 
-What is written by a side is where it is written in either direction: `padding_left`, `border_left`, a corner by its
-name, `.offset(x, y)`, `.absolute(x, ..)`, `Sticky::left`, a transform, a shadow's offset, a gradient's angle. What is
-named by its start or its end is what follows the direction, with the order of a `Row`'s children.
+### What follows the direction
+
+Every container lays its children out from its start, which is its right edge in `Rtl`:
+
+- **A `Row`** puts its first child at the right and the next ones to its left, the gap between them. `Justify::Start`
+  packs them at the right and `Justify::End` at the left; the spread ones are their own mirror. Children that do not
+  fit run out at the left. Each line of a wrapped row starts at the right.
+- **A `Column`** aligns from the right: `Alignment::Start` is the right edge, `Alignment::End` the left, and so for a
+  child's own `.align(..)`. The columns of a wrapped column follow one another from the right.
+- **A `Stack`**: `TopStart`, `CenterStart` and `BottomStart` are the right, the `*End` ones the left.
+- **A `Grid`** has its first column at the right, and justifies an item from its cell's right. The cells of a row of
+  shared columns (a table's) follow the same order.
+
+A tree that names nothing by a side is, right to left, the mirror of itself left to right, box by box.
+
+### What does not
+
+What is written by a side is where it is written in either direction: `padding_left` and `padding_right`,
+`border_left`, a corner by its name, `.offset(x, y)` (a positive `x` moves right), `.absolute(x, ..)` and
+`.absolute_position(x, y)` (from the left), `Sticky::left`, a transform, a shadow's offset, a gradient's angle. An
+element held in the other direction (`.direction(Direction::Ltr)`) is placed by its parent as any child is, from the
+right, and lays what is in it out from the left.
 
 :::caution
-The direction is carried to every element, and nothing is placed by it yet: a `Row` still puts its first child at the
-left in `Rtl`, and `Justify::Start`, `Alignment::Start` and a text's alignment are still the left. Each is turned in
-its own step; until then setting `Rtl` changes what `current_direction()` says and nothing a person sees.
+Not turned yet, each in its own step: where a scroll container starts and which side its bar is on, where a popup
+stands beside its anchor (`Placement::*Start`), which way an arrow key steps, a text's own alignment, and the
+components of `lurq::ui` that place by a side. A padding, a line and a corner have no name by start and end yet:
+`padding_left` is the left in `Rtl` too.
 :::
 
 ## Flex

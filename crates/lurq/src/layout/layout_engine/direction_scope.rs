@@ -41,6 +41,20 @@ impl<'a> LayerScope<'a> {
   }
 }
 
+/// How far from the left of a line `line` wide a box `width` wide is that is `from_start` from the line's start:
+/// as far, where the line starts at the left, and that far from the right where it starts there. Every container
+/// lays its children out from the start (a row's first child, a column's `Alignment::Start`, a stack's
+/// `TopStart`, a grid's first column) and asks this where that is: what a child is moved by itself
+/// (`.offset(x, y)`) and where one is put outright (`.absolute(x, ..)`) are written by a side, and are added after.
+#[inline]
+pub(super) fn from_left(starts_at_right: bool, from_start: f32, width: f32, line: f32) -> f32 {
+  if starts_at_right {
+    line - from_start - width
+  } else {
+    from_start
+  }
+}
+
 impl LayoutEngine {
   /// Takes the direction a pass starts in: the app's. Changing it marks no node dirty: a layout kept in the other
   /// direction is not served, and [`Self::surroundings_changed`] says a pass is due.
@@ -60,11 +74,10 @@ impl LayoutEngine {
     self.direction_laid_out.set(self.direction.get());
   }
 
-  /// Which way a line runs where the engine is now: in the node being laid out or painted.
-  // Read by the passes that place by it, which are not written yet.
-  #[allow(dead_code)]
-  pub(crate) fn direction(&self) -> Direction {
-    self.direction.get()
+  /// Whether a line starts at the right where the engine is now: in the node being laid out or painted.
+  #[inline]
+  pub(super) fn starts_at_right(&self) -> bool {
+    self.direction.get().is_rtl()
   }
 
   /// Enters `node` for laying out or painting it and what is in it: if it says a direction, that is the one read
@@ -80,5 +93,85 @@ impl LayoutEngine {
     if let Some(previous) = previous {
       self.direction.set(previous);
     }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use std::sync::Arc;
+
+  use super::*;
+  use crate::{
+    components::{Rect, Stack},
+    layout::{
+      Constraints, Size, StackAlignment,
+      layout_result::{ChildLayout, LayoutResult, Reach, SubtreeHolds},
+    },
+    node::Element,
+  };
+
+  #[test]
+  fn a_box_is_as_far_from_the_right_as_it_is_from_the_start() {
+    assert_eq!(from_left(false, 10.0, 30.0, 200.0), 10.0);
+    assert_eq!(from_left(true, 10.0, 30.0, 200.0), 160.0);
+    assert_eq!(
+      from_left(true, 0.0, 200.0, 200.0),
+      0.0,
+      "a box as wide as the line is where it was"
+    );
+    assert_eq!(
+      from_left(true, 0.0, 260.0, 200.0),
+      -60.0,
+      "one wider runs out at the line's end, the left"
+    );
+  }
+
+  fn laid_out(size: Size, children: Vec<ChildLayout>) -> LayoutResult {
+    LayoutResult {
+      size,
+      children,
+      text_layout: None,
+      dropped: false,
+      holds: SubtreeHolds::UNKNOWN,
+      generation: 0,
+      sticky_shifts: None,
+      reach: Reach::UNKNOWN,
+    }
+  }
+
+  /// A stack keeps its own layout, with a child's new one patched into it, only where the child stays where it
+  /// is at its new size: at the stack's start a wider child does left to right, and at its end right to left.
+  #[test]
+  fn a_stack_patches_a_resized_child_in_only_where_the_child_does_not_move() {
+    let stack_size = Size::new(200.0, 100.0);
+    let (was, is) = (Size::new(30.0, 10.0), Size::new(60.0, 10.0));
+    let cases = [
+      (StackAlignment::TopStart, false, true),
+      (StackAlignment::TopStart, true, false),
+      (StackAlignment::TopEnd, false, false),
+      (StackAlignment::TopEnd, true, true),
+      (StackAlignment::TopCenter, false, false),
+      (StackAlignment::TopCenter, true, false),
+    ];
+    for (align, rtl, patched) in cases {
+      let stack = Element::from(Stack::with(align, [Rect::new(was.width, was.height)])).into_node();
+      let child = &stack.children()[0];
+      let cached = laid_out(
+        stack_size,
+        vec![ChildLayout {
+          offset: LayoutEngine::stack_child_offset(child, align, stack_size, was, rtl),
+          result: Arc::new(laid_out(was, Vec::new())),
+        }],
+      );
+      assert_eq!(
+        LayoutEngine::can_patch_child_size_change(&stack, Constraints::tight(stack_size), child, &cached, 0, is, rtl),
+        patched,
+        "{align:?}, right to left: {rtl}"
+      );
+    }
+    // Where it is patched in, it is where a layout of the stack would have put it.
+    let stack = Element::from(Stack::with(StackAlignment::TopEnd, [Rect::new(30.0, 10.0)])).into_node();
+    let at = LayoutEngine::stack_child_offset(&stack.children()[0], StackAlignment::TopEnd, stack_size, is, true);
+    assert_eq!((at.x, at.y), (0.0, 0.0));
   }
 }
