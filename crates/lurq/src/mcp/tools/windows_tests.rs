@@ -246,7 +246,9 @@ fn a_limited_size_is_reported_in_logical_pixels() {
 #[test]
 fn a_point_in_logical_pixels_is_scaled_to_the_screenshots() {
   let mut tree = shown_tree();
+  // The scale the shell gives the window and the tree alike: bounds in the tree are scaled by the tree's.
   tree.window().set_scale_factor(1.5);
+  tree.set_scale_factor(1.5);
   let state = state();
   let point = |tree: &mut Tree, args: serde_json::Value| {
     super::interact::resolve_point(tree, &state, &args, "ref", "x", "y").map(|(_, point)| point)
