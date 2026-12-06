@@ -11,6 +11,42 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-06
 
+### Right to left: what mirrors, and what stays where it is written
+
+- **Question.** lurq has no direction: its own layout engine puts x=0 at the left and a `Row`'s children left to
+  right, and every name that says start or end (`Justify`, `Alignment`, `StackAlignment`, `Placement::*Start/*End`,
+  `SheetSide`, `ColumnPin`, a part's `padding_start`) is resolved as left or right. Ivan asked to plan right to left
+  for it. The first thing to settle is what a right-to-left subtree mirrors. Claude asked: as CSS and Flutter do
+  (what is written physically stays physical, what is named start or end follows the direction), or as WPF and
+  Win32 do (everything in the subtree is mirrored, `padding_left` and `.offset(x)` with it).
+- **Decision (Ivan, 2026-12-06).** *As CSS and Flutter do.* `padding_left`, `border_left`, a corner by its name,
+  `.offset(x, y)`, `.absolute(x, ..)`, `Sticky::left`, a transform, a shadow's offset and a gradient's angle are
+  where they are written in either direction. What follows the direction: the order of a `Row`'s children (and of a
+  wrapped line's, a grid's columns, a table's tracks), everything named start or end, and sides named so that are
+  still to be added (`padding_start`/`padding_end` and their like on a node, sides of a `Placement`). Not the other
+  asked: mirroring everything, which is less work for the components that write `padding_left` where they mean the
+  start (85 places in 34 files of `ui/`), and breaks every component that places a thing from a measured rect or
+  from where the pointer is (tabs, segmented, drags, sliders), and changes what an app's own code means without
+  its saying so.
+- **Why.** The names are logical already and only their resolution is physical, so most of `ui/` mirrors once the
+  engine resolves them; code that measures and places stays right with no change; an app that never asks for right
+  to left sees nothing.
+- **Proposed by Claude with it, not yet answered by Ivan** (each is asked again where its work starts):
+  - The direction is a value of its own, `Direction { Ltr, Rtl }`: of the app, read while building as the theme
+    and the locale are, and of a node (`.direction(..)`) for a subtree, carried through the layout as a theme
+    scope is. A `Locale` gives the app's where the app does not say.
+  - Text is aligned by its subtree's direction (`TextAlign::Start`, the default in place of `Left`), and a
+    paragraph's own level stays what cosmic-text takes from its first strong character: an English line in a
+    right-to-left subtree stands at the right with its last punctuation still after it. A base direction given to
+    the paragraph is later work.
+  - Out of the first version: lurq's own words in Arabic and Hebrew. Alt and an arrow for back and forward stay
+    physical. Which side a window's buttons are on is checked for each platform when the window's bar is done.
+  - What must not mirror (media transport, charts, code, the color picker's gradients) is held left to right by
+    `.direction(Direction::Ltr)`.
+  - Checked without reading Arabic: the direction with English text in the gallery, and a test that lays each
+    gallery page out both ways and wants every box outside a held subtree at `W - x - w`.
+- **State.** Decided; planned on `feat/rtl`, nothing built.
+
 ### A select's chosen value, cut, said whole; an option's tooltip only while its label is cut (issue #338)
 
 - **Question.** `ui::Select` cut its chosen value with an ellipsis and gave the app no way to say it whole: no ref
