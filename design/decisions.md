@@ -79,8 +79,16 @@ dropped). When a decision is replaced, the old entry stays and says what replace
     the end. `scroll_to_left` and `scroll_to_right` stay by the side, and `scroll_to_start` and `scroll_to_end`
     are added. What `on_scroll` tells is what the device sent, as before (Orchester reads its deltas). Not the
     other asked: 0 the left edge in any direction, with a right-to-left container scrolled to its end when shown.
-- **State.** The carrier, the containers and a padding by start and end are built on `feat/rtl`. Not turned yet:
-  scroll, popups, keys and gestures, text, a line and a corner by start and end, and `lurq::ui`.
+- **A line and a corner (Claude's, 2026-12-06; not asked).** The engine has no line and no corner by start and
+  end. A border and a corner radius reach the paint, a state's style and a transition by more ways than a padding
+  does, and a corner radius is in every node, where 24 bytes more cost the stack what the padding did. A part of
+  `lurq::ui` puts its `start_line` and `end_line` on the side of the direction it is built in
+  (`current_direction`), and is built again when that changes; a component that rounds the corners of its start
+  does the same when it is turned. An element that says `.direction(..)` with no `Ctx::in_direction` around what
+  builds it is not seen by them: that is what `in_direction` is for. To be asked again if an app wants
+  `border_start` on an element of its own.
+- **State.** The carrier, the containers, a padding by start and end and a part's lines are built on `feat/rtl`.
+  Not turned yet: scroll, popups, keys and gestures, text, and what in `lurq::ui` places by a side.
 
 ### A select's chosen value, cut, said whole; an option's tooltip only while its label is cut (issue #338)
 

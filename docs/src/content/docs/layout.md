@@ -518,8 +518,11 @@ right, and lays what is in it out from the left.
 :::caution
 Not turned yet, each in its own step: where a scroll container starts and which side its bar is on, where a popup
 stands beside its anchor (`Placement::*Start`), which way an arrow key steps, a text's own alignment, and the
-components of `lurq::ui` that place by a side. A line and a corner have no name by start and end yet: `border_left`
-and a corner's `top_left` are the left in `Rtl` too.
+components of `lurq::ui` that place by a side.
+
+A line and a corner have no name by start and end: `border_left` and a corner's `top_left` are the left in `Rtl`
+too. A component that wants one at its start asks the direction where it builds
+(`if ui::current_direction().is_rtl() { .. }`), as a part's `start_line` in `lurq::ui` does.
 :::
 
 ## Flex
