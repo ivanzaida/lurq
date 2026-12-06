@@ -213,7 +213,13 @@ pub(crate) trait Choices: Send + Sync {
   /// The engine's select of the options `shown`, as a combobox: what `engine` says.
   fn build(self: Arc<Self>, shown: &[usize], engine: Engine) -> Element;
   /// The engine's select of every option, in `style`, as a plain select.
-  fn build_plain(self: Arc<Self>, style: SelectStyle, placeholder: Option<Arc<str>>, read_only: bool) -> Element;
+  fn build_plain(
+    self: Arc<Self>,
+    style: SelectStyle,
+    placeholder: Option<Arc<str>>,
+    read_only: bool,
+    value_ref: Option<crate::core::ElementRef>,
+  ) -> Element;
 }
 
 /// The choices of a single value of type `T`, which hear its change in that type: what a select's and a combobox's
@@ -456,12 +462,21 @@ where
     )
   }
 
-  fn build_plain(self: Arc<Self>, style: SelectStyle, placeholder: Option<Arc<str>>, read_only: bool) -> Element {
+  fn build_plain(
+    self: Arc<Self>,
+    style: SelectStyle,
+    placeholder: Option<Arc<str>>,
+    read_only: bool,
+    value_ref: Option<crate::core::ElementRef>,
+  ) -> Element {
     let mut select = components::Select::new(self.value.clone())
       .options(self.options.clone())
       .style(style);
     if let Some(placeholder) = placeholder {
       select = select.placeholder(placeholder);
+    }
+    if let Some(value_ref) = value_ref {
+      select = select.value_ref(value_ref);
     }
     let me = self.clone();
     wired(
@@ -630,12 +645,21 @@ where
     )
   }
 
-  fn build_plain(self: Arc<Self>, style: SelectStyle, placeholder: Option<Arc<str>>, read_only: bool) -> Element {
+  fn build_plain(
+    self: Arc<Self>,
+    style: SelectStyle,
+    placeholder: Option<Arc<str>>,
+    read_only: bool,
+    value_ref: Option<crate::core::ElementRef>,
+  ) -> Element {
     let mut select = components::Select::multiple(self.value.clone())
       .options(self.options.clone())
       .style(style);
     if let Some(placeholder) = placeholder {
       select = select.placeholder(placeholder);
+    }
+    if let Some(value_ref) = value_ref {
+      select = select.value_ref(value_ref);
     }
     let me = self.clone();
     wired(

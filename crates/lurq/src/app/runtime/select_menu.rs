@@ -321,7 +321,12 @@ fn option_row(
     (element, hint) => element.or(hint),
   };
   let slots = [leading, trailing];
-  let text = part.label_node(label, state.option_type(index).as_ref());
+  let mut text = part.label_node(label, state.option_type(index).as_ref());
+  // The label of an option whose tooltip shows only while it is cut is referred to: as the list lays it out, not as
+  // a row measured for its natural width, which is whole.
+  if !probe && let Some(label) = state.tip_label(index) {
+    text = text.ref_element(label);
+  }
   let content = option_content(&part, style, text, state.detail(index), slots, !probe, measure);
   let multiple = state.multiple();
   // A slot keeps the labels in line where the mark is before them. After them, in a single-select, only the chosen
