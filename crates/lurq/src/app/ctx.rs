@@ -1264,6 +1264,9 @@ pub struct Ctx {
   #[cfg(feature = "devtools")]
   render_started: Option<Instant>,
   theme: Option<Theme>,
+  /// The direction of the subtree the component is mounted in, where one says its own (`in_direction`): `None`
+  /// where it is the app's.
+  direction: Option<crate::layout::Direction>,
   window: Option<crate::app::window::Window>,
   breakpoint: Option<crate::core::Memo<Option<crate::app::theme::Breakpoint>>>,
   i18n: Option<I18n>,
@@ -1889,6 +1892,7 @@ impl Ctx {
       #[cfg(feature = "devtools")]
       render_started: None,
       theme: None,
+      direction: None,
       window: None,
       breakpoint: None,
       i18n: None,
@@ -2789,6 +2793,52 @@ impl Ctx {
     theme
   }
 
+  // --- Direction ---
+
+  /// Builds an element in `direction`: a panel that stays left to right in an app that runs right to left (a
+  /// player's transport, a chart, code), or a right-to-left page tried in a left-to-right app. The direction is
+  /// that of everything `build` builds and mounts, down to the layout: components read it
+  /// ([`ui::current_direction`](crate::ui::current_direction), [`Self::direction`]), and the element and what is in
+  /// it are laid out in it. The components mounted in it keep the direction when they render again on their own.
+  ///
+  /// ```no_run
+  /// # use lurq::{app::ctx::Ctx, components::Row, layout::Direction, node::Element};
+  /// # fn render(ctx: &mut Ctx) -> Element {
+  /// ctx.in_direction(Direction::Ltr, |_| Row::new())
+  /// # }
+  /// ```
+  pub fn in_direction<E: Into<Element>>(
+    &mut self,
+    direction: crate::layout::Direction,
+    build: impl FnOnce(&mut Ctx) -> E,
+  ) -> Element {
+    let outer = self.direction.replace(direction);
+    // A builder becomes an element here, in the direction: a component that is returned unbuilt is built in it.
+    let mut element: Element = crate::ui::theme::in_direction(direction, || build(self).into());
+    self.direction = outer;
+    element.node.surround_with_direction(direction);
+    element
+  }
+
+  /// Runs `mount` with `direction` as the direction of the subtree what it mounts is in.
+  pub(crate) fn directed<R>(&mut self, direction: crate::layout::Direction, mount: impl FnOnce(&mut Ctx) -> R) -> R {
+    let outer = self.direction.replace(direction);
+    let mounted = mount(self);
+    self.direction = outer;
+    mounted
+  }
+
+  /// Which way a line runs where the component is: the direction of the subtree it is mounted in, where one says
+  /// its own ([`Self::in_direction`]), and the app's otherwise
+  /// ([`App::set_direction`](crate::app::App::set_direction)). The component is rendered again when it changes.
+  pub fn direction(&self) -> crate::layout::Direction {
+    match (self.direction, &self.app) {
+      (Some(direction), _) => direction,
+      (None, Some(app)) => app.direction(),
+      (None, None) => crate::layout::Direction::Ltr,
+    }
+  }
+
   /// Whether motion is to be reduced: the app's decision, or else the
   /// system's accessibility setting (see `Theme::reduced_motion`). Reading it
   /// renders the component again when it changes. Transitions of an
@@ -3445,6 +3495,9 @@ impl Ctx {
       if theme_changed {
         slot.ctx.theme = self.theme.clone();
       }
+      // And in the direction of the subtree it is mounted in now (`in_direction`).
+      let direction_changed = slot.ctx.direction != self.direction;
+      slot.ctx.direction = self.direction;
       slot.ctx.slot_children = slot_children;
       if props_changed {
         slot.ctx.set_props(props);
@@ -3471,6 +3524,7 @@ impl Ctx {
         || props_changed
         || focus_changed
         || theme_changed
+        || direction_changed
         || inherited == Inherited::Changed
         || slot.ctx.any_dirty()
         || slot.rendered.is_none()
@@ -3536,6 +3590,7 @@ impl Ctx {
     child_ctx.inherit_dirty_ancestors_from(self, slot_id);
     child_ctx.batch = self.batch.clone();
     child_ctx.theme = self.theme.clone();
+    child_ctx.direction = self.direction;
     child_ctx.window = self.window.clone();
     child_ctx.breakpoint = self.breakpoint.clone();
     child_ctx.app = self.app.clone();
@@ -3637,6 +3692,7 @@ impl Ctx {
       group_ctx.inherit_dirty_ancestors_from(self, slot_id);
       group_ctx.batch = self.batch.clone();
       group_ctx.theme = self.theme.clone();
+      group_ctx.direction = self.direction;
       group_ctx.window = self.window.clone();
       group_ctx.breakpoint = self.breakpoint.clone();
       group_ctx.app = self.app.clone();
@@ -3739,6 +3795,7 @@ impl Ctx {
     child_ctx.inherit_dirty_ancestors_from(self, slot_id);
     child_ctx.batch = self.batch.clone();
     child_ctx.theme = self.theme.clone();
+    child_ctx.direction = self.direction;
     child_ctx.window = self.window.clone();
     child_ctx.breakpoint = self.breakpoint.clone();
     child_ctx.app = self.app.clone();
@@ -3843,6 +3900,10 @@ impl Ctx {
         self.breakpoint.clone(),
         self.app.as_ref().map(|app| app.shared.dates.clone()),
         self.app.as_ref().map(|app| app.shared.locale.clone()),
+        crate::ui::theme::Directed {
+          app: self.app.as_ref().map(|app| app.shared.direction.clone()),
+          subtree: self.direction,
+        },
         self.app.as_ref().map(|app| app.shared.pointer.clone()),
         self.window.clone(),
       );

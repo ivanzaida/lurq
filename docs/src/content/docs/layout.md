@@ -445,6 +445,55 @@ pub enum StackAlignment {
 }
 ```
 
+## Direction
+
+Which way a line runs is a value of its own, `lurq::layout::Direction`: `Ltr`, where a line starts at the left, and
+`Rtl` (Arabic, Hebrew), where it starts at the right. An app is left to right until it says otherwise.
+
+```rust
+use lurq::{app::App, layout::Direction};
+
+let app = App::new();
+app.set_direction(Direction::Rtl);
+```
+
+- **The app's** is `App::set_direction(direction)`, read back with `App::direction()`. Every window is laid out again
+  when it changes, and what read it in a render is rendered again. The locale does not set it.
+- **A subtree's own** stands in place of the one around it, for the element and everything in it, layers it declares
+  included (a popup, a select's menu): a player's transport, a chart or a block of code held left to right in an app
+  that runs right to left.
+  - `ctx.in_direction(direction, |ctx| ...)` is the direction of everything the closure builds and mounts, and
+    returns it as an `Element`: components read it where they are built, and the element is laid out in it.
+    Components mounted in it keep it when they render again on their own.
+  - `.direction(direction)` on any element does the second half alone: the element and what is in it are laid out
+    in that direction. What was built outside `in_direction` read the direction around it, so this is for plain
+    elements, and `in_direction` is for components.
+  - The nearest element that says a direction is heard. A component whose own root says one keeps it wherever it is
+    mounted: `ctx.in_direction(Direction::Rtl, |ctx| ctx.mount::<Player>(()))` does not turn a player whose root is
+    `.direction(Direction::Ltr)`.
+- **A component reads it** with `lurq::ui::current_direction()` where it builds, or `ctx.direction()`: what it cannot
+  leave to the layout, such as which way an arrow points and which arrow key steps on. Both are the subtree's where
+  one says its own and the app's otherwise, and the component is rendered again when it changes. Outside a render it
+  is left to right.
+
+```rust
+use lurq::{components::Row, layout::Direction};
+
+// Held left to right in any app, with what is in it.
+let transport = ctx.in_direction(Direction::Ltr, |ctx| ctx.mount::<Transport>(()));
+let ruler = Row::new().direction(Direction::Ltr);
+```
+
+What is written by a side is where it is written in either direction: `padding_left`, `border_left`, a corner by its
+name, `.offset(x, y)`, `.absolute(x, ..)`, `Sticky::left`, a transform, a shadow's offset, a gradient's angle. What is
+named by its start or its end is what follows the direction, with the order of a `Row`'s children.
+
+:::caution
+The direction is carried to every element, and nothing is placed by it yet: a `Row` still puts its first child at the
+left in `Rtl`, and `Justify::Start`, `Alignment::Start` and a text's alignment are still the left. Each is turned in
+its own step; until then setting `Rtl` changes what `current_direction()` says and nothing a person sees.
+:::
+
 ## Flex
 
 Children inside `Row` or `Column` can consume remaining space with `.flex(factor)`.

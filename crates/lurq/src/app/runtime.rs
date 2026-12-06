@@ -88,6 +88,8 @@ mod ime;
 mod lost_engine_tests;
 mod navigation;
 pub use ime::{AutofillPeer, KeyboardTraits, TextInputGeometry, TextInputSnapshot};
+#[cfg(test)]
+mod direction_tests;
 mod edit;
 pub(crate) mod finger;
 #[cfg(test)]
@@ -3206,6 +3208,8 @@ impl Tree {
       .as_ref()
       .map(|ctx| ctx.theme().version())
       .unwrap_or_else(|| app.theme().version());
+    // The app's direction is the one every pass starts in: another one than the last pass started in is a pass due.
+    self.layout_engine.set_direction(app.shared.direction.get_untracked());
     let caret_mode = self
       .root_ctx
       .as_ref()
@@ -3224,7 +3228,7 @@ impl Tree {
       crate::app::profile_support::frame_section!("setup:tick_sources");
       self.has_active_tick_sources()
     };
-    let theme_changed = self.last_theme_version != theme_version || self.layout_engine.theme_scopes_changed();
+    let theme_changed = self.last_theme_version != theme_version || self.layout_engine.surroundings_changed();
     let required = needs_redraw || has_active_tick_sources || theme_changed;
     let mut report = PassReport {
       required,
@@ -5520,7 +5524,7 @@ impl Tree {
       pending_click: self.click_tracker.has_pending(),
       input_interaction: self.has_active_input_interaction(),
       text_input_caret: self.has_focused_blinking_text_input(caret_mode),
-      theme_changed: self.last_theme_version != theme_version || self.layout_engine.theme_scopes_changed(),
+      theme_changed: self.last_theme_version != theme_version || self.layout_engine.surroundings_changed(),
       component_dirty: root_ctx.is_some_and(|ctx| ctx.any_dirty() || ctx.has_element_request()),
       element_ref_dirty: root.is_some_and(has_dirty_element_ref_recursive),
       layout_dirty: root.is_some_and(has_pending_layout_dirty_recursive),
@@ -7534,6 +7538,7 @@ impl Tree {
       .layout_constraints_override
       .unwrap_or_else(|| Constraints::tight(self.viewport_logical()));
     self.layout_engine.set_theme(app.theme());
+    self.layout_engine.set_direction(app.shared.direction.get_untracked());
     Some(
       self
         .layout_engine
@@ -8328,7 +8333,8 @@ impl Tree {
         .as_ref()
         .map(|ctx| ctx.theme().version())
         .unwrap_or_else(|| app.theme().version());
-      let theme_changed = self.last_theme_version != theme_version || self.layout_engine.theme_scopes_changed();
+      self.layout_engine.set_direction(app.shared.direction.get_untracked());
+      let theme_changed = self.last_theme_version != theme_version || self.layout_engine.surroundings_changed();
       let has_active_overlays = root.has_synthetic_role(SyntheticNodeRole::OverlayHost) && root.children.len() > 1;
       {
         crate::app::profile_support::frame_section!("ul:layout_tracking");
@@ -8441,7 +8447,7 @@ impl Tree {
       let canvas_font = crate::canvas::CanvasFont::from_style(theme.typography().default_style());
       // The theme of the window, or the theme some element of the tree carries, is another one: every
       // node is laid out again.
-      let theme_changed = self.last_theme_version != theme_version || self.layout_engine.theme_scopes_changed();
+      let theme_changed = self.last_theme_version != theme_version || self.layout_engine.surroundings_changed();
       if theme_changed {
         // Every node is laid out again, and an element that carries a theme says so as it is: a theme
         // no element carries any more is not watched.
@@ -9647,6 +9653,7 @@ fn build_overlays_from_layout_index(
         bounds,
         visible,
         theme,
+        direction,
       } => {
         // A select scrolled out of view does not draw its menu over what
         // covers it; the menu comes back with the select.
@@ -9680,6 +9687,10 @@ fn build_overlays_from_layout_index(
         if let Some(theme) = theme.as_deref() {
           menu.set_theme_scope(theme);
         }
+        // And in the direction of a subtree that says its own.
+        if let Some(direction) = direction {
+          menu.set_direction_scope(direction);
+        }
         set_overlay_reuse_key(&mut menu, reuse_key.as_deref());
         overlays.push(menu);
         layers.anchors.push(None);
@@ -9695,6 +9706,9 @@ fn build_overlays_from_layout_index(
         if let Some(mut tip) = tip {
           if let Some(theme) = theme.as_deref() {
             tip.set_theme_scope(theme);
+          }
+          if let Some(direction) = direction {
+            tip.set_direction_scope(direction);
           }
           let key = match (reuse_key.as_deref(), origin) {
             (Some(key), _) => format!("{key}:option-tooltip"),

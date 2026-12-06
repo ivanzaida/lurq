@@ -1683,6 +1683,17 @@ macro_rules! impl_into_node {
         self
       }
 
+      /// Lays the element and what is in it out in `direction` in place of
+      /// the direction around it: a panel held left to right in an app that
+      /// runs right to left. Components built inside read the direction
+      /// they are built in: see
+      /// [`Ctx::in_direction`]($crate::app::ctx::Ctx::in_direction), which
+      /// does both.
+      pub fn direction(mut self, direction: $crate::layout::Direction) -> Self {
+        self.update_node(|node| node.set_direction_scope(direction));
+        self
+      }
+
       pub fn intrinsic(mut self, width: f32, height: f32) -> Self {
         self.update_node(|node| $crate::node::NodeUpdate::intrinsic(node, width, height));
         self

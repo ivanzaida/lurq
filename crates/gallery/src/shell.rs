@@ -10,7 +10,7 @@ use lurq::{
   },
   components::{Column, Popup, Row},
   core::{ElementRef, Signal},
-  layout::{Alignment, layout_kind::Justify, text_style::FontWeight},
+  layout::{Alignment, Direction, layout_kind::Justify, text_style::FontWeight},
   node::{CursorIcon, Element, border::Border, color::Color},
   ui::{
     Badge, BadgePart, BadgeVariant, Button, ButtonVariant, CommandItem, CommandPalette, FontFamily, Kbd, KeyPlatform,
@@ -200,7 +200,7 @@ fn search(state: &Shell, open: &OpenTabs) -> CommandPalette {
 
 /// What the gear opens: what a theme can be told that is not a color; and, in a window as narrow as a phone,
 /// the appearance and the density too, which the header has no room for there.
-fn settings(theme: &Theme, state: &Shell, narrow: bool) -> Column {
+fn settings(theme: &Theme, app: &lurq::app::App, state: &Shell, narrow: bool) -> Column {
   // A setting of the window: its name, what it does, and its control (a segmented control of any value).
   fn setting(name: &str, about: &str, control: impl Into<Element>) -> Column {
     Column::new()
@@ -287,6 +287,19 @@ fn settings(theme: &Theme, state: &Shell, narrow: bool) -> Column {
         let theme = theme.clone();
         move |bold| theme.set_bold_text(bold)
       }),
+    ))
+    .child(setting(
+      "Direction",
+      "Which way a line runs, and so where a row starts: the app's, which a page may say otherwise for a part.",
+      segmented(
+        &[("Left to right", Direction::Ltr), ("Right to left", Direction::Rtl)],
+        &app.direction(),
+        {
+          let app = app.clone();
+          move |direction| app.set_direction(direction)
+        },
+      )
+      .full_width(true),
     ))
 }
 
@@ -388,10 +401,13 @@ fn header(ctx: &mut Ctx, state: &Shell) -> Row {
       .child(labeled("density", density.into()));
   }
   let controls = controls.child(gear).child(
-    Popup::new(state.settings_anchor.clone(), settings(&theme, state, narrow))
-      .open(state.settings_open.clone())
-      .placement(lurq::app::ctx::Placement::BottomEnd)
-      .offset(0.0, 8.0),
+    Popup::new(
+      state.settings_anchor.clone(),
+      settings(&theme, ctx.app_ref(), state, narrow),
+    )
+    .open(state.settings_open.clone())
+    .placement(lurq::app::ctx::Placement::BottomEnd)
+    .offset(0.0, 8.0),
   );
   let middle = if narrow {
     Row::new().flex(1.0)

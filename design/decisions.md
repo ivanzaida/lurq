@@ -32,9 +32,7 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   engine resolves them; code that measures and places stays right with no change; an app that never asks for right
   to left sees nothing.
 - **Proposed by Claude with it, not yet answered by Ivan** (each is asked again where its work starts):
-  - The direction is a value of its own, `Direction { Ltr, Rtl }`: of the app, read while building as the theme
-    and the locale are, and of a node (`.direction(..)`) for a subtree, carried through the layout as a theme
-    scope is. A `Locale` gives the app's where the app does not say.
+  - A `Locale` gives the app's direction where the app does not say one.
   - Text is aligned by its subtree's direction (`TextAlign::Start`, the default in place of `Left`), and a
     paragraph's own level stays what cosmic-text takes from its first strong character: an English line in a
     right-to-left subtree stands at the right with its last punctuation still after it. A base direction given to
@@ -45,7 +43,18 @@ dropped). When a decision is replaced, the old entry stays and says what replace
     `.direction(Direction::Ltr)`.
   - Checked without reading Arabic: the direction with English text in the gallery, and a test that lays each
     gallery page out both ways and wants every box outside a held subtree at `W - x - w`.
-- **State.** Decided; planned on `feat/rtl`, nothing built.
+- **The carrier (Ivan said to start it, 2026-12-06; its shape is Claude's).** The direction is a value of its
+  own, `layout::Direction { Ltr, Rtl }`: the app's (`App::set_direction`), read while building as the theme and
+  the locale are (`ui::current_direction()`, `Ctx::direction()`), and a subtree's own (`Ctx::in_direction`,
+  `.direction(..)` on an element), carried through the layout as a theme scope is. Chosen on the way:
+  - *The nearest element that says a direction is heard*, and a component's root is the node of two elements, the
+    place it is mounted at and what its render returned: its own is heard before one said from outside, so a
+    player that holds itself left to right stays so wherever it is mounted. A theme put from outside replaces the
+    root's own; a direction does not.
+  - *A layout is kept with the direction it was laid out in* and served in that one alone: an element given
+    another direction lays what is in it out again with no walk to mark it.
+  - *A layer is in the direction of where it is declared*, as it is in that theme.
+- **State.** The carrier is built on `feat/rtl`; nothing is placed by the direction yet.
 
 ### A select's chosen value, cut, said whole; an option's tooltip only while its label is cut (issue #338)
 

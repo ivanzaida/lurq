@@ -8,6 +8,10 @@ Breaking:
 - **The children of one shrink order give way by their size** ([#329](https://github.com/ivanzaida/lurq/issues/329), decided 2026-12-06, `design/decisions.md`). They share the overflow by shrink factor times size, as CSS does, not by factor alone: a line whose children of one order have different sizes gives way differently than before. A child with `shrink_drop_below` stays at its size while the later orders give way, and drops only when every order is at its floor and the line still does not fit ([#330](https://github.com/ivanzaida/lurq/issues/330)). `ShrinkLimit` holds a number for its new `ContentOr(N)` ([#331](https://github.com/ivanzaida/lurq/issues/331)), so it is `PartialEq` and no longer `Eq`.
 - **`absolute_position` takes a child out of the flow of a `Row` and a `Column`** ([#334](https://github.com/ivanzaida/lurq/issues/334)), as of a `Stack` and a `Grid`. Before, it stayed in the line, took its room and moved what followed it.
 
+Added:
+
+- **A direction, carried to every element** (decided 2026-12-06, `design/decisions.md`). `lurq::layout::Direction` (`Ltr`, `Rtl`) is the app's with `App::set_direction`, a subtree's own with `Ctx::in_direction(direction, |ctx| ..)` or `.direction(..)` on an element, and read where a component builds with `ui::current_direction()` and `Ctx::direction()`. The nearest element that says one is heard, a layer is in the direction of where it is declared, and a component whose root says its own keeps it wherever it is mounted. Nothing is placed by it yet: an app set to `Rtl` looks as it did.
+
 ## 0.81.0 — 2026-11-30
 
 Changed:

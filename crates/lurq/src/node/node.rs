@@ -1282,6 +1282,9 @@ pub(crate) struct Node {
   /// The theme the element and what is in it are laid out and painted with, in place of the window's
   /// (`Ctx::in_theme`). Boxed: almost no node has one.
   pub(crate) theme_scope: Option<Box<crate::app::theme::Theme>>,
+  /// Which way a line runs in the element and in what is in it, in place of the direction around it
+  /// (`.direction(..)`, `Ctx::in_direction`): `None` where it is the one around.
+  pub(crate) direction_scope: Option<crate::layout::Direction>,
   pub(crate) layout_kind: LayoutKind,
   pub(crate) frame: FrameConstraints,
   pub(crate) padding: Padding,
@@ -3011,6 +3014,7 @@ impl Node {
       #[cfg(any(feature = "devtools", feature = "mcp"))]
       debug: LazyBox::new(),
       theme_scope: None,
+      direction_scope: None,
       text_content: Guard::new(None),
       text_wrap: DEFAULT_TEXT_WRAP,
       text_overflow: TextOverflow::default(),
@@ -5310,6 +5314,39 @@ impl Node {
     self.record_outer_theme(theme);
   }
 
+  /// Lays the element and what is in it out in `direction` in place of the direction around it: what
+  /// `.direction(..)` on the element says. On a component's root it is said from outside, of the subtree the root
+  /// begins: see [`Self::put_outer_direction`].
+  pub(crate) fn set_direction_scope(&mut self, direction: crate::layout::Direction) {
+    if self.takes_outer_decoration() {
+      self.put_outer_direction(Some(direction));
+    } else {
+      self.put_direction_scope(Some(direction));
+    }
+  }
+
+  /// Puts the element in a subtree of `direction` (`Ctx::in_direction` around what built it, a layer declared in
+  /// such a subtree): an element that says its own direction keeps it, as one further in would.
+  pub(crate) fn surround_with_direction(&mut self, direction: crate::layout::Direction) {
+    if self.takes_outer_decoration() {
+      self.put_outer_direction(Some(direction));
+    } else if self.direction_scope.is_none() {
+      self.put_direction_scope(Some(direction));
+    }
+  }
+
+  /// Makes `direction` the node's own. A node that was laid out in another one is laid out again: what is in it
+  /// is, by the direction its layouts are kept for (`LayoutCache::laid_out_in`).
+  pub(crate) fn put_direction_scope(&mut self, direction: Option<crate::layout::Direction>) {
+    if self.direction_scope == direction {
+      return;
+    }
+    self.direction_scope = direction;
+    if self.layout_cache.has_cached_result() {
+      self.layout_cache.invalidate();
+    }
+  }
+
   pub fn overflow_visible(mut self) -> Self {
     self.set_overflow_through_logical(Overflow::Visible);
     self
@@ -6757,6 +6794,7 @@ impl Node {
       && self.frame == old.frame
       && self.padding == old.padding
       && self.position == old.position
+      && self.direction_scope == old.direction_scope
       && self.offset == old.offset
       && self.offset_by_size == old.offset_by_size
       && self.align_self == old.align_self
@@ -7129,6 +7167,7 @@ impl Node {
       #[cfg(any(feature = "devtools", feature = "mcp"))]
       debug: self.debug.clone(),
       theme_scope: self.theme_scope.clone(),
+      direction_scope: self.direction_scope,
       layout_kind: self.layout_kind.clone(),
       frame: self.frame,
       padding: self.padding,

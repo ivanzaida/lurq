@@ -34,6 +34,7 @@ fn make_scroll(child: Node, direction: ScrollDirection) -> Node {
     #[cfg(any(feature = "devtools", feature = "mcp"))]
     debug: crate::node::lazy_box::LazyBox::new(),
     theme_scope: None,
+    direction_scope: None,
     layout_kind: crate::layout::layout_kind::LayoutKind::ScrollModifier {
       state: ScrollState::new(),
       direction,

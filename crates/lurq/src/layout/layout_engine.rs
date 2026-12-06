@@ -41,6 +41,7 @@ use crate::{
 
 mod box_shadow_quads;
 pub(crate) mod control_fill;
+pub(crate) mod direction_scope;
 mod flex_shrink;
 mod foreground;
 mod glass_quads;
@@ -77,6 +78,7 @@ mod theme_scope;
 mod track_layout;
 mod typeset_text;
 
+use direction_scope::LayerScope;
 use flex_shrink::{
   DroppedRoom, FlexShrinkLine, FreeRoom, GROWN_TOLERANCE, LineOverflow, give_way_factor, grows_and_gives_way,
   main_size, occupies_line, others_give_way, placed_over_line, takes_no_room,
@@ -200,6 +202,8 @@ pub(crate) enum OverlayLayoutRecord {
     /// The theme of the subtree the select is in, if that has one of its
     /// own: its menu is laid out and painted with it.
     theme: Option<Box<Theme>>,
+    /// The direction of the subtree the select is in, if that says its own: its menu is laid out in it.
+    direction: Option<crate::layout::Direction>,
   },
   Overlay {
     reuse_key: Option<Arc<str>>,
@@ -240,6 +244,7 @@ impl Clone for OverlayLayoutRecord {
         bounds,
         visible,
         theme,
+        direction,
       } => Self::SelectMenu {
         reuse_key: reuse_key.clone(),
         origin: *origin,
@@ -247,6 +252,7 @@ impl Clone for OverlayLayoutRecord {
         bounds: *bounds,
         visible: *visible,
         theme: theme.clone(),
+        direction: *direction,
       },
       Self::Overlay {
         reuse_key,
@@ -311,6 +317,10 @@ pub(crate) struct LayoutEngine {
   /// The themes that elements of the tree carry (`Node::theme_scope`), each with the version it was last
   /// laid out at: see `theme_scope`.
   theme_scopes: RefCell<Vec<(Theme, u64)>>,
+  /// Which way a line runs where the engine is: see `direction_scope`.
+  direction: Cell<crate::layout::Direction>,
+  /// The direction the last pass started in.
+  direction_laid_out: Cell<crate::layout::Direction>,
   palette: RefCell<ThemePalette>,
   /// What a checkbox and a slider node fill with when nothing styles them: see `control_fill`.
   control_fills: RefCell<control_fill::ControlFills>,
@@ -654,6 +664,8 @@ impl LayoutEngine {
       scrollbar_change_at: Cell::new(None),
       theme_seen: RefCell::new(None),
       theme_scopes: RefCell::new(Vec::new()),
+      direction: Cell::new(crate::layout::Direction::Ltr),
+      direction_laid_out: Cell::new(crate::layout::Direction::Ltr),
       palette: RefCell::new(ThemePalette::default()),
       control_fills: RefCell::new(control_fill::ControlFills::default()),
       border_sizes: RefCell::new(ThemeBorderSizes::default()),
@@ -814,6 +826,7 @@ impl LayoutEngine {
     force_dirty: bool,
   ) -> Arc<LayoutResult> {
     self.last_recalculated.set(false);
+    self.note_direction_laid_out();
     #[cfg(feature = "perf_profile")]
     self.trace.begin_pass();
     {
@@ -835,7 +848,17 @@ impl LayoutEngine {
 
   fn collect_overlay_index(node: &Node, layout: &LayoutResult) -> OverlayLayoutIndex {
     let mut index = OverlayLayoutIndex::default();
-    Self::collect_overlay_index_recursive(node, layout, 0.0, 0.0, 0.0, 0.0, ClipRect::default(), None, &mut index);
+    Self::collect_overlay_index_recursive(
+      node,
+      layout,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      ClipRect::default(),
+      LayerScope::default(),
+      &mut index,
+    );
     index
   }
 
@@ -847,7 +870,7 @@ impl LayoutEngine {
     parent_x: f32,
     parent_y: f32,
     clip: ClipRect,
-    scope: Option<&Theme>,
+    scope: LayerScope<'_>,
     index: &mut OverlayLayoutIndex,
   ) {
     let rect = ElementRect {
@@ -860,9 +883,10 @@ impl LayoutEngine {
     };
     let visible = !clip.active || rect_intersects_clip(rect.x, rect.y, rect.width, rect.height, clip);
     // A layer is drawn over the tree, outside the element it is declared
-    // in: it is given the theme of the subtree it is declared in, to be laid
-    // out and painted with as what is around its declaration is.
-    let scope = node.theme_scope.as_deref().or(scope);
+    // in: it is given the theme and the direction of the subtree it is
+    // declared in, to be laid out and painted with as what is around its
+    // declaration is.
+    let scope = scope.within(node);
 
     Self::index_node_layout(node, rect, visible, scope, index);
     Self::index_input_anchor(node, layout, rect, visible, index);
@@ -874,7 +898,7 @@ impl LayoutEngine {
         continue;
       }
       if child.modal_declaration().is_some() {
-        Self::index_child_modal(child, rect, child.theme_scope.as_deref().or(scope), index);
+        Self::index_child_modal(child, rect, scope.within(child), index);
       }
 
       Self::collect_overlay_index_recursive(
@@ -901,7 +925,7 @@ impl LayoutEngine {
     node: &Node,
     rect: ElementRect,
     visible: bool,
-    scope: Option<&Theme>,
+    scope: LayerScope<'_>,
     index: &mut OverlayLayoutIndex,
   ) {
     index.dropdown_anchors.extend(node.dropdown_anchor().cloned());
@@ -925,13 +949,14 @@ impl LayoutEngine {
         state: state.clone(),
         bounds: rect,
         visible,
-        theme: scope.map(|theme| Box::new(theme.clone())),
+        theme: scope.theme.map(|theme| Box::new(theme.clone())),
+        direction: scope.direction,
       });
     }
 
     if let Some(spec) = node.overlay_declaration() {
       let mut spec = spec.clone_for_reuse();
-      Self::scope_layer(&mut spec.node, scope);
+      scope.put_on(&mut spec.node);
       index.overlays.push(OverlayLayoutRecord::Overlay {
         reuse_key: spec
           .node
@@ -943,21 +968,11 @@ impl LayoutEngine {
     }
   }
 
-  /// Gives what a layer shows the theme of the subtree the layer is declared
-  /// in, unless it carries one of its own.
-  fn scope_layer(content: &mut Node, scope: Option<&Theme>) {
-    if content.theme_scope.is_none()
-      && let Some(theme) = scope
-    {
-      content.set_theme_scope(theme);
-    }
-  }
-
   #[inline(never)]
-  fn index_child_modal(child: &Node, parent: ElementRect, scope: Option<&Theme>, index: &mut OverlayLayoutIndex) {
+  fn index_child_modal(child: &Node, parent: ElementRect, scope: LayerScope<'_>, index: &mut OverlayLayoutIndex) {
     if let Some(spec) = child.modal_declaration() {
       let mut spec = spec.clone_for_reuse();
-      Self::scope_layer(&mut spec.node, scope);
+      scope.put_on(&mut spec.node);
       index.overlays.push(OverlayLayoutRecord::Modal {
         reuse_key: spec
           .node
@@ -1282,6 +1297,7 @@ impl LayoutEngine {
       (clip, cull_clip)
     };
     let theme_scope = self.enter_theme_scope(node);
+    let direction_scope = self.enter_direction_scope(node);
     let foreground_scope = self.enter_foreground_scope(node);
     let frame = self.push_node_quads(
       node,
@@ -1384,6 +1400,7 @@ impl LayoutEngine {
 
     self.push_node_overlay_quads(node, result, abs_x, abs_y, &frame, clip, quads);
     self.leave_foreground_scope(foreground_scope);
+    self.leave_direction_scope(direction_scope);
     self.leave_theme_scope(theme_scope);
     if node.snaps_to_pixels() {
       self.snap_quads_to_pixels(&mut quads[group_start..]);
@@ -2624,15 +2641,16 @@ impl LayoutEngine {
   }
 
   fn layout_node(&self, glyph_engine: &mut GlyphEngine, node: &Node, constraints: Constraints) -> Arc<LayoutResult> {
-    if node.theme_scope.is_some() {
+    if node.theme_scope.is_some() || node.direction_scope.is_some() {
       return self.layout_node_in_theme(glyph_engine, node, constraints);
     }
     self.layout_node_in_scope(glyph_engine, node, constraints)
   }
 
-  /// [`Self::layout_node`] for an element that carries a theme: it and what
-  /// is in it are laid out with that theme's values. Out of line, so the
-  /// recursion of every other node keeps its frame.
+  /// [`Self::layout_node`] for an element that carries a theme or says a
+  /// direction: it and what is in it are laid out with that theme's values,
+  /// in that direction. Out of line, so the recursion of every other node
+  /// keeps its frame.
   #[inline(never)]
   fn layout_node_in_theme(
     &self,
@@ -2641,7 +2659,9 @@ impl LayoutEngine {
     constraints: Constraints,
   ) -> Arc<LayoutResult> {
     let scope = self.enter_theme_scope(node);
+    let direction = self.enter_direction_scope(node);
     let result = self.layout_node_in_scope(glyph_engine, node, constraints);
+    self.leave_direction_scope(direction);
     self.leave_theme_scope(scope);
     result
   }
@@ -2690,6 +2710,8 @@ impl LayoutEngine {
       "descendant-dirty"
     } else if !cache.has_cached_result() {
       "no-cached-result"
+    } else if cache.laid_out_in() != self.direction.get() {
+      "other-direction"
     } else if !cache.contains(constraints) {
       "other-constraints"
     } else {
@@ -2717,6 +2739,11 @@ impl LayoutEngine {
     node: &Node,
     constraints: Constraints,
   ) -> Option<Arc<LayoutResult>> {
+    // What is kept was laid out in the direction it is kept with (`direction_scope`): in another one the node is
+    // laid out again, and what is in it with it.
+    if node.layout_cache.laid_out_in() != self.direction.get() {
+      return None;
+    }
     if !node.layout_cache.is_dirty() {
       return node.layout_cache.get_shared(constraints).and_then(|cached| {
         if !Self::cached_result_matches_node_tree(node, &cached) {
@@ -3272,6 +3299,7 @@ impl LayoutEngine {
     Self::apply_runtime_rect(node, &mut result);
     self.prepare_layout_result_tree(node, &mut result, false, None);
     let result = Arc::new(result);
+    node.layout_cache.lay_out_in(self.direction.get());
     node.layout_cache.store_shared(constraints, result.clone());
     #[cfg(feature = "perf_profile")]
     {
@@ -5774,6 +5802,7 @@ fn node_is_plain_logical_wrapper(node: &Node) -> bool {
     // A wrapper that begins a theme for a subtree (a form's root in `Ctx::in_theme`) has what is in it painted
     // with that theme's values: the path that enters the scope.
     && node.theme_scope.is_none()
+    && node.direction_scope.is_none()
     && node.color.as_ref().is_none()
     && node.rare_style.gradient.is_none()
     && node.border_radius.as_ref().is_none()
