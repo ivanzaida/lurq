@@ -1594,7 +1594,7 @@ impl LayoutEngine {
         style,
         transform_mode,
       } => {
-        let resolved_style = self.painted_text_style(style);
+        let resolved_style = self.text_by_side(node, self.painted_text_style(style));
         let vertical_align = resolved_style.vertical_align;
         QuadContent::Text {
           text: state.display_text().map_or_else(
@@ -1633,7 +1633,10 @@ impl LayoutEngine {
         state,
         style,
         placeholder_style,
-      } => self.input_content(node, state, style, placeholder_style.as_deref()),
+      } => {
+        let (style, placeholder_style) = self.input_styles_by_side(node, style, placeholder_style.as_deref());
+        self.input_content(node, state, &style, placeholder_style.as_ref())
+      }
       NodeKind::Checkbox { .. } => QuadContent::None,
       #[cfg(feature = "canvas")]
       NodeKind::Canvas { canvas, .. } => canvas.image_data().map_or_else(
@@ -1839,7 +1842,7 @@ impl LayoutEngine {
         if let NodeKind::Text { state, style, .. } = node.node_kind()
           && state.selectable()
         {
-          let style = style.resolve(&self.typography.borrow(), &self.palette.borrow());
+          let style = self.text_by_side(node, style.resolve(&self.typography.borrow(), &self.palette.borrow()));
           let palette = self.palette.borrow();
           let selection_color = node
             .selection_color_value()
@@ -2201,6 +2204,7 @@ impl LayoutEngine {
     if let NodeKind::TextInput { state, style, .. } = node.node_kind()
       && state.is_focused()
     {
+      let style = &self.text_by_side(node, style.clone());
       self.push_focused_text_input_ime_quads(node, state, style, result, (abs_x, abs_y), transform, clip, quads);
     }
     if let NodeKind::TextInput {
@@ -2209,11 +2213,13 @@ impl LayoutEngine {
       placeholder_style,
     } = node.node_kind()
     {
+      let (style, placeholder_style) = self.input_styles_by_side(node, style, placeholder_style.as_deref());
+      let (style, placeholder_style) = (&style, placeholder_style.as_ref());
       self.push_text_input_marks(
         node,
         state,
         style,
-        placeholder_style.as_deref(),
+        placeholder_style,
         result,
         (abs_x, abs_y),
         transform,
@@ -3484,7 +3490,7 @@ impl LayoutEngine {
     match node.node_kind() {
       NodeKind::Text { state, style, .. } => {
         let source = node.text_content().unwrap_or_default();
-        let resolved = style.resolve(&self.typography.borrow(), &self.palette.borrow());
+        let resolved = self.text_by_side(node, style.resolve(&self.typography.borrow(), &self.palette.borrow()));
         let (content, force_display_text) = (source, false);
         return self.layout_text_node(
           glyph_engine,
@@ -3529,6 +3535,12 @@ impl LayoutEngine {
         placeholder_style,
       } => {
         let content = state.rendered_text_for_layout();
+        // A multiline input's bar is at the end of a line, as a scroll container's is.
+        if let Some((scroll, _)) = node.scroll_container() {
+          scroll.set_starts_at_right(self.starts_at_right());
+        }
+        let (style, placeholder_style) = self.input_styles_by_side(node, style, placeholder_style.as_deref());
+        let (style, placeholder_style) = (&style, placeholder_style.as_ref());
         // The room each object of a styled input takes in its text is the size of its child node.
         #[cfg(feature = "markdown")]
         let objects = {
@@ -3542,7 +3554,7 @@ impl LayoutEngine {
           state,
           &content,
           style,
-          placeholder_style.as_deref(),
+          placeholder_style,
           constraints,
           padding,
           &objects,
@@ -4921,17 +4933,24 @@ impl LayoutEngine {
   pub(crate) fn resolved_padding_for_size(&self, node: &Node, size: Size) -> ResolvedPadding {
     // Asked while the node is laid out and long after (a paint, a press): its direction is the one its layouts
     // are kept in, which the layout says as it begins.
-    let padding = node.padding_by_side(node.layout_cache.laid_out_in());
+    let direction = node.layout_cache.laid_out_in();
+    let padding = node.padding_by_side(direction);
     let scrollbar_lane = self.text_input_scrollbar_lane(node);
     if padding == Padding::default() && scrollbar_lane == 0.0 {
       return ResolvedPadding::default();
     }
 
+    // The lane is at the end of a line, where the bar is: the right, and the left right to left.
+    let (lane_left, lane_right) = if direction.is_rtl() {
+      (scrollbar_lane, 0.0)
+    } else {
+      (0.0, scrollbar_lane)
+    };
     let spacing = self.spacing.borrow();
     ResolvedPadding {
-      left: padding.get_left().resolve(&spacing, size.width),
+      left: padding.get_left().resolve(&spacing, size.width) + lane_left,
       top: padding.get_top().resolve(&spacing, size.height),
-      right: padding.get_right().resolve(&spacing, size.width) + scrollbar_lane,
+      right: padding.get_right().resolve(&spacing, size.width) + lane_right,
       bottom: padding.get_bottom().resolve(&spacing, size.height),
     }
   }
@@ -4951,10 +4970,17 @@ impl LayoutEngine {
     // The theme's spacing is read here and let go: what is in the box may carry a theme of its own, whose
     // values take the place of these while it is laid out (`theme_scope.rs`).
     let (left, right, top, bottom) = {
+      // A multiline input's bar has its lane at the end of a line: the right, and the left right to left.
+      let lane = self.text_input_scrollbar_lane(node);
+      let (lane_left, lane_right) = if self.starts_at_right() {
+        (lane, 0.0)
+      } else {
+        (0.0, lane)
+      };
       let spacing = self.spacing.borrow();
       (
-        padding.get_left().resolve(&spacing, parent_w),
-        padding.get_right().resolve(&spacing, parent_w) + self.text_input_scrollbar_lane(node),
+        padding.get_left().resolve(&spacing, parent_w) + lane_left,
+        padding.get_right().resolve(&spacing, parent_w) + lane_right,
         padding.get_top().resolve(&spacing, parent_h),
         padding.get_bottom().resolve(&spacing, parent_h),
       )

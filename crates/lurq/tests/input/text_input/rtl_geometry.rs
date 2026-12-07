@@ -146,10 +146,11 @@ fn input_tokens_rtl_actual_viewport_alignment_includes_pill_and_carets() {
       assert_eq!(output.viewport_width, 250.0);
       let row = &output.rows[0];
       assert!(row.left >= -0.01 && row.left + row.width <= 250.01);
+      // The glyph engine is told sides: an `End` that reaches it as it was written is the right, whichever way
+      // the row runs (an input's own direction turns it into a side before, `TextAlign::by_side`).
       let expected = match align {
         TextAlign::Center => (250.0 - row.width) * 0.5,
-        TextAlign::Right => 250.0 - row.width,
-        TextAlign::End if !row.rtl => 250.0 - row.width,
+        TextAlign::Right | TextAlign::End => 250.0 - row.width,
         _ => 0.0,
       };
       assert!((row.left - expected).abs() < 0.01);

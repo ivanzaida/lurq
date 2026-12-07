@@ -537,6 +537,18 @@ menu of a row of menus open, an arrow opens the menu on the side it points at. A
 its next page with it, and with a wheel turned that way. Home and End are the first and the last in either
 direction.
 
+**A text** is at the start of its box unless told: `TextAlign::Start`, the default, is the left left to right and
+the right right to left, and `TextAlign::End` the other side. `TextAlign::Left` and `Right` are those sides in
+either direction. The start and the end are those of the element the text is in, not of what it says: an English
+line in a right-to-left panel stands at the right. How a line reads is still its own: its first strong character
+says which way its paragraph runs, so that line reads left to right ("Hello!", where a browser with `dir="rtl"`
+shows "!Hello"), and a Hebrew one right to left wherever it is.
+
+**A text input** has its text, its placeholder and the caret of an empty one at its start. ArrowLeft and ArrowRight
+move the caret the way the paragraph it is in runs: in one that runs right to left the left arrow goes to the next
+character and the right one back, and so do the moves by a word. A line that says no direction (an empty one,
+digits) runs as its input does. A multiline input's bar, with the lane it is given, is at the left.
+
 A tree that names nothing by a side is, right to left, the mirror of itself left to right, box by box.
 
 ### What does not
@@ -548,13 +560,10 @@ element held in the other direction (`.direction(Direction::Ltr)`) is placed by 
 right, and lays what is in it out from the left.
 
 :::caution
-Not turned yet, each in its own step: a finger's back swipe and a row's swipe actions, a slider's keys, a text's own alignment, a multiline input's bar, and the components
-of `lurq::ui` that place by a side or read `scroll_x()` where they mean `scroll_left()` (a table's columns in view,
-a strip of tabs).
-
-A line and a corner have no name by start and end: `border_left` and a corner's `top_left` are the left in `Rtl`
-too. A component that wants one at its start asks the direction where it builds
-(`if ui::current_direction().is_rtl() { .. }`), as a part's `start_line` in `lurq::ui` does.
+Not turned yet, each in its own step: a finger's back swipe and a row's swipe actions, a slider's keys, a rich
+text's alignment (Markdown, a text of several styles: its lines still start at the left), the highlight of a
+selection that spans runs of both directions on one line, and the components of `lurq::ui` that place by a side or
+read `scroll_x()` where they mean `scroll_left()` (a table's columns in view, a strip of tabs).
 :::
 
 ## Flex

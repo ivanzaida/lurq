@@ -109,8 +109,28 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   through the history: what a platform does with them right to left was not looked up. A finger's gestures (the
   back swipe of a `StackOutlet`, a `SwipeRow`'s actions) are turned with those components, whose bars and
   arrows turn with them; a slider's keys with its track.
-- **State.** The carrier, the containers, a padding by start and end, a part's lines, scroll, a layer's placement
-  and the keys of rows are built on `feat/rtl`. Not turned yet: text, a finger's gestures, and what in
+- **Text, asked by Claude as its work began and decided by Ivan, 2026-12-07:**
+  - *A text is aligned to its start unless told*: `TextAlign::Start` is added and is the default, in place of
+    `Left`. Left to right nothing looks another way; right to left a text is at the right of its box. `Left` and
+    `Right` are those sides. Not the other asked: `Left` still the default, and `Start` only where it is written.
+  - *A paragraph's own level stays what cosmic-text takes from its first strong character*, for now. An English
+    line in a right-to-left subtree stands at the right and reads as it does left to right ("Hello!", where a
+    browser with `dir=rtl` shows "!Hello"). Not the others asked: invisible marks put into the text before it is
+    shaped, which move every byte offset of a caret, a selection and a cache; a patch to cosmic-text, which has
+    no parameter for it in 0.19.
+  - *An arrow moves the caret by the paragraph's direction*: in a paragraph that runs right to left, ArrowLeft
+    goes to the next character and ArrowRight to the one before, and so do the word moves. Not the other asked:
+    a move by the place on the screen, across runs of both directions, as macOS has it.
+  *How (Claude's).* The glyph engine, its caches and a renderer know sides only: a text's and an input's style
+  is turned into sides (`TextAlign::by_side`) where the layout engine takes it from the node, by the direction
+  the node is laid out in, on its way to a layout and into a quad. A `Start` that reaches the glyph engine as it
+  was written is read left to right, which keeps the fast paths that ask for a left-aligned text. `TextAlign::End`
+  is the end of the element's direction too: it was cosmic-text's own, by each paragraph. The caret of a row with
+  no glyph is where its text would start. Left for later: a rich text's spans (Markdown, a text of several
+  styles) are not turned, and their lines start at the left; a selection across runs of both directions on one
+  line is still one box.
+- **State.** The carrier, the containers, a padding by start and end, a part's lines, scroll, a layer's placement,
+  the keys of rows and a plain text's and an input's alignment and caret are built on `feat/rtl`. Not turned yet: text, a finger's gestures, and what in
   `lurq::ui` places by a side.
 
 ### A select's chosen value, cut, said whole; an option's tooltip only while its label is cut (issue #338)

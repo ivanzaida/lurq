@@ -8,7 +8,11 @@
 //! what is in it out again with no walk to mark it, and so does a subtree that is moved under another one.
 
 use super::LayoutEngine;
-use crate::{app::theme::Theme, layout::Direction, node::Node};
+use crate::{
+  app::theme::Theme,
+  layout::{Direction, text_style::TextStyle},
+  node::Node,
+};
 
 /// What a layer drawn over the tree takes from the subtree it is declared in: its theme and its direction, where
 /// the subtree has its own.
@@ -83,6 +87,27 @@ impl LayoutEngine {
   #[inline]
   pub(super) fn starts_at_right(&self) -> bool {
     self.direction.get().is_rtl()
+  }
+
+  /// A text's style as `node`'s text is laid out and drawn: aligned by sides in the direction the node is laid
+  /// out in, which the layout says as it begins and a paint, a selection or a press long after can still ask.
+  /// Every style of a text or an input goes through it on its way to the glyph engine and into a quad: the glyph
+  /// engine, its caches and a renderer know sides only.
+  pub(super) fn text_by_side(&self, node: &Node, style: TextStyle) -> TextStyle {
+    style.by_side(node.layout_cache.laid_out_in())
+  }
+
+  /// An input's style and its placeholder's, by sides: see [`Self::text_by_side`].
+  pub(super) fn input_styles_by_side(
+    &self,
+    node: &Node,
+    style: &TextStyle,
+    placeholder: Option<&TextStyle>,
+  ) -> (TextStyle, Option<TextStyle>) {
+    (
+      self.text_by_side(node, style.clone()),
+      placeholder.map(|placeholder| self.text_by_side(node, placeholder.clone())),
+    )
   }
 
   /// Enters `node` for laying out or painting it and what is in it: if it says a direction, that is the one read

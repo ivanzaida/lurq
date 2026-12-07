@@ -49,7 +49,7 @@ impl LayoutEngine {
     // can never reach them. Single-line (Scroll) inputs never wrap, but aligned
     // text still needs the finite content width so caret/selection geometry
     // follows centered or right-aligned glyphs.
-    let caret_width = if wraps || display_style.text_align != crate::layout::text_style::TextAlign::Left {
+    let caret_width = if wraps || !display_style.text_align.starts_at_left() {
       width
     } else {
       f32::MAX

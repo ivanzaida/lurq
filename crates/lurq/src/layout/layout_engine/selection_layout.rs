@@ -49,7 +49,7 @@ struct PaintedText {
 /// went to a second line. So the width has a hundredth of a device pixel
 /// more, and more than that for a long line, whose sum drifts further.
 pub(crate) fn painted_max_width(scale: f32, wrap: bool, align: TextAlign, width: f32) -> f32 {
-  if (wrap || align != TextAlign::Left) && width > 0.0 {
+  if (wrap || !align.starts_at_left()) && width > 0.0 {
     let device = (width * scale).ceil();
     device + (device * 1e-5).max(0.01)
   } else {
@@ -66,7 +66,7 @@ impl LayoutEngine {
     };
     let painted = match node.node_kind() {
       NodeKind::Text { state, style, .. } if state.measures_carets() => {
-        let style = style.resolve(&self.typography.borrow(), &self.palette.borrow());
+        let style = self.text_by_side(node, style.resolve(&self.typography.borrow(), &self.palette.borrow()));
         let content = node.text_content().unwrap_or_default();
         let text = output.display_text.as_deref().unwrap_or(content);
         self.painted_text(glyph_engine, text, &style, output.render_wrap, result.size)

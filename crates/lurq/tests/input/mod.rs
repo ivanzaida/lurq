@@ -33,6 +33,7 @@ mod text_input {
   mod controller;
   mod controller_focus;
   mod copy_selection;
+  mod direction;
   mod editing;
   mod empty_value;
   mod focus;

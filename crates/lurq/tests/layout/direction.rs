@@ -571,3 +571,51 @@ fn a_part_held_left_to_right_has_its_start_at_the_left() {
   );
   assert_eq!(boxes[1].0 - boxes[0].0, 30.0);
 }
+
+/// The alignment the text of what `build` makes is drawn by, in a window that runs in `direction`.
+fn drawn_align(
+  direction: Direction,
+  build: impl Fn() -> lurq::components::Text,
+) -> lurq::layout::text_style::TextAlign {
+  let mut tree = Tree::new();
+  tree.set_root(
+    Column::new()
+      .width(WIDTH)
+      .height(HEIGHT)
+      .direction(direction)
+      .child(build().width(200.0)),
+  );
+  let result = tree
+    .pass_layout(Constraints::tight(Size::new(WIDTH, HEIGHT)))
+    .expect("the tree is laid out");
+  tree
+    .resolve_quads(&result)
+    .into_iter()
+    .find_map(|quad| match quad.content {
+      lurq::layout::quad::QuadContent::Text { style, .. } => Some(style.text_align),
+      _ => None,
+    })
+    .expect("the text is drawn")
+}
+
+#[test]
+fn a_text_is_at_the_start_of_its_box_unless_told_a_side() {
+  use lurq::{components::Text, layout::text_style::TextAlign};
+  assert_eq!(drawn_align(Direction::Ltr, || Text::new("Saved")), TextAlign::Left);
+  assert_eq!(drawn_align(Direction::Rtl, || Text::new("Saved")), TextAlign::Right);
+  // Its end is the other side, and a side is a side.
+  let ended = || Text::new("Saved").text_align(TextAlign::End);
+  assert_eq!(drawn_align(Direction::Ltr, ended), TextAlign::Right);
+  assert_eq!(drawn_align(Direction::Rtl, ended), TextAlign::Left);
+  assert_eq!(
+    drawn_align(Direction::Rtl, || Text::new("Saved").text_align(TextAlign::Left)),
+    TextAlign::Left
+  );
+  assert_eq!(
+    drawn_align(Direction::Rtl, || Text::new("Saved").text_align(TextAlign::Center)),
+    TextAlign::Center
+  );
+  // A text is what it was told where nothing says otherwise.
+  assert_eq!(TextAlign::default(), TextAlign::Start);
+  assert_eq!(TextAlign::from(Alignment::End).by_side(Direction::Rtl), TextAlign::Left);
+}

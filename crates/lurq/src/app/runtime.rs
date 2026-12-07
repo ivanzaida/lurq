@@ -6847,6 +6847,7 @@ impl Tree {
     let command = code;
     let logical = key;
     let word_navigation = Self::platform_word_navigation_modifier(ctrl, alt);
+    let direction = node.layout_cache.laid_out_in();
 
     let node_kind = node.node_kind().clone();
     match node_kind {
@@ -6868,10 +6869,18 @@ impl Tree {
               return false;
             }
           }
-          ("ArrowLeft", _) | (_, "ArrowLeft") if word_navigation => state.move_word_left(shift),
-          ("ArrowRight", _) | (_, "ArrowRight") if word_navigation => state.move_word_right(shift),
-          ("ArrowLeft", _) | (_, "ArrowLeft") => state.move_left(shift),
-          ("ArrowRight", _) | (_, "ArrowRight") => state.move_right(shift),
+          // In a paragraph that runs right to left the arrow that points left goes on: to the next character,
+          // and to the next word.
+          ("ArrowLeft" | "ArrowRight", _) | (_, "ArrowLeft" | "ArrowRight") => {
+            let left = key == "ArrowLeft" || code == "ArrowLeft";
+            let back = left != state.caret_line_runs_right_to_left(direction);
+            match (back, word_navigation) {
+              (true, true) => state.move_word_left(shift),
+              (false, true) => state.move_word_right(shift),
+              (true, false) => state.move_left(shift),
+              (false, false) => state.move_right(shift),
+            }
+          }
           ("ArrowUp", _) | (_, "ArrowUp") => state.move_up(shift),
           ("ArrowDown", _) | (_, "ArrowDown") => state.move_down(shift),
           ("Home", _) | (_, "Home") => state.move_home(shift),
