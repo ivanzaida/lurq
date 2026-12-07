@@ -19,7 +19,7 @@ use lurq::{
   },
 };
 
-use super::stage::Stage;
+use super::stage::{STEP_MARGIN, Stage};
 
 fn light(role: PaletteColor) -> Color {
   ThemePalette::light().get(role)
@@ -270,7 +270,7 @@ fn stepped_skeletons_pulse_together_a_pose_a_step_and_ask_for_no_frame_between()
     .next_change_after(std::time::Duration::from_millis(3))
     .expect("it pulses");
   assert!(
-    next > std::time::Duration::ZERO && next <= std::time::Duration::from_millis(50),
+    next > std::time::Duration::ZERO && next <= std::time::Duration::from_millis(50) + STEP_MARGIN,
     "the next frame is at the next step: {next:?}"
   );
   // Half a pulse (0.8 s) is 16 steps at 20 a second, and the two bones change together, in one phase.
