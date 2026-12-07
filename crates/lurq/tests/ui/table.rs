@@ -1796,14 +1796,23 @@ fn any_column_hides_its_title_and_keeps_it_as_its_name() {
   });
   assert!(!whole(&stage, "State"), "the header draws nothing");
   assert!(stage.paints("Name"));
-  #[cfg(any(feature = "mcp", feature = "devtools"))]
-  assert_eq!(
-    stage
-      .tree
-      .get_element_by_id_mut("t-header-state")
-      .and_then(|element| element.description("a11y_name"))
-      .as_deref(),
-    Some("State"),
-    "called by its title"
-  );
+  // Neither is pressed, resized nor has a menu: one hides its title and one draws it.
+  for (id, title) in [("t-header-state", "State"), ("t-header-status", "Status")] {
+    assert!(
+      stage.tree.get_element_by_id_mut(id).is_some(),
+      "{id}: a header that only shows its column has its id"
+    );
+    #[cfg(any(feature = "mcp", feature = "devtools"))]
+    assert_eq!(
+      stage
+        .tree
+        .get_element_by_id_mut(id)
+        .and_then(|element| element.description("a11y_name"))
+        .as_deref(),
+      Some(title),
+      "{id}: called by its title"
+    );
+    #[cfg(not(any(feature = "mcp", feature = "devtools")))]
+    let _ = title;
+  }
 }

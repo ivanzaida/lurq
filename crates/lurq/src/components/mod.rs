@@ -536,6 +536,31 @@ macro_rules! impl_into_node {
         self
       }
 
+      /// Lets a shrinking child (one with a `flex_shrink` factor) of a single-line `Row`/`Column` give way in two
+      /// steps to two floors: in its [`shrink_order`](Self::shrink_order) down to its
+      /// [`shrink_limit`](Self::shrink_limit), a comfortable size, and then, once every child of the orders up to
+      /// `order` is at its floor too, on down to `limit`, as a child of `order`. A leading button gives way to 140
+      /// first; the tabs beside it, in a later order, fold into their menu; only when they cannot give way any more
+      /// does the button go below 140. A first limit of `ShrinkLimit::Content` counts what is in the child before
+      /// any second step in it, and a second its least: a group holds its own two-step child whole until its own
+      /// second step. An `order` not after its first is one step down to the lower floor. It
+      /// does nothing on a child that drops (`ShrinkLimit::Drop`, `shrink_drop_below`), and `ShrinkLimit::Drop`
+      /// as the second limit counts as `ShrinkLimit::MinSize`.
+      ///
+      /// ```
+      /// use lurq::{components::Row, layout::layout_kind::ShrinkLimit};
+      ///
+      /// let leading = Row::new()
+      ///   .flex_shrink(1.0)
+      ///   .shrink_limit(ShrinkLimit::ContentOr(140.0))
+      ///   .shrink_then(2, ShrinkLimit::MinSize)
+      ///   .min_width(48.0);
+      /// ```
+      pub fn shrink_then(mut self, order: i32, limit: $crate::layout::layout_kind::ShrinkLimit) -> Self {
+        self.update_node(|node| $crate::node::NodeUpdate::shrink_then(node, order, limit));
+        self
+      }
+
       /// Lets a shrinking child (one with a `flex_shrink` factor) of a
       /// single-line `Row`/`Column` give way in two steps: it first shrinks
       /// like its [`ShrinkLimit`](crate::layout::layout_kind::ShrinkLimit),

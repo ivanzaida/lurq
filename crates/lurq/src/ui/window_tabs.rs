@@ -33,7 +33,7 @@ use crate::{
   core::{ElementRef, Signal, SignalValue},
   layout::{
     Alignment,
-    layout_kind::{Justify, ScrollState},
+    layout_kind::{Justify, ScrollState, ShrinkLimit},
     scrollbar::ScrollBarStyle,
     text_style::FontWeight,
   },
@@ -599,6 +599,7 @@ pub struct WindowTabs<T = ()> {
   overflow: WindowTabsOverflow,
   menu: WindowTabsMenu,
   list_shortcut: bool,
+  min_selected_whole: bool,
   list: ListSettings,
   dirty_mark: WindowTabsDirtyMark,
   tab_stop: bool,
@@ -674,6 +675,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> WindowTabs<T> {
       overflow: WindowTabsOverflow::Scroll,
       menu: WindowTabsMenu::Hidden,
       list_shortcut: false,
+      min_selected_whole: false,
       list: ListSettings::default(),
       dirty_mark: WindowTabsDirtyMark::InCloseSlot,
       tab_stop: true,
@@ -810,6 +812,43 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> WindowTabs<T> {
   /// says the keys.
   pub fn list_shortcut(mut self, on: bool) -> Self {
     self.list_shortcut = on;
+    self
+  }
+
+  /// Whether the strip of the list modes ([`WindowTabsOverflow::List`] and
+  /// [`ShrinkThenList`](WindowTabsOverflow::ShrinkThenList)) keeps its selected tab whole while what is beside it
+  /// in its line can still give way. It gives way in two steps
+  /// ([`shrink_then`](crate::components::Row::shrink_then)): first down to the room of its selected tab whole, with
+  /// the More button and the add button, every other tab gone; and only once every other child of the line is at
+  /// its floor, on down to that tab at its least width, its label cut, so the strip ends where its room ends. A
+  /// neighbour in a later shrink order gives way before the selected tab's label is cut, where a strip that gives
+  /// way down to nothing (the default) has it cut while a neighbour could still give way.
+  ///
+  /// In the strip the selected tab gives way after the others. Where the tabs shrink
+  /// ([`ShrinkThenList`](WindowTabsOverflow::ShrinkThenList)) it is cut before a tab that still fits at its least
+  /// leaves, so no more tabs leave than without this, and the room the others give is its first; where they keep
+  /// their width ([`List`](WindowTabsOverflow::List)) every other tab leaves before it is cut. A tab of a width of
+  /// its own is never cut. The scrolling mode takes no notice of this.
+  ///
+  /// ```
+  /// use lurq::{
+  ///   components::Row,
+  ///   core::Signal,
+  ///   ui::{Button, WindowTab, WindowTabs, WindowTabsOverflow},
+  /// };
+  ///
+  /// # fn strip(ctx: &mut lurq::app::ctx::Ctx) -> Row {
+  /// let tabs = WindowTabs::new(Signal::new(0), [WindowTab::new(0, "main.rs"), WindowTab::new(1, "lib.rs")])
+  ///   .overflow(WindowTabsOverflow::ShrinkThenList)
+  ///   .min_selected_whole(true)
+  ///   .mount(ctx);
+  /// // The button in a later order: it gives way once the strip holds only its selected tab, whole.
+  /// let open = Row::new().flex_shrink(1.0).shrink_order(1).child(Button::new("Open project"));
+  /// Row::new().child(tabs).child(open)
+  /// # }
+  /// ```
+  pub fn min_selected_whole(mut self, on: bool) -> Self {
+    self.min_selected_whole = on;
     self
   }
 
@@ -1034,6 +1073,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> WindowTabs<T> {
       overflow: self.overflow,
       menu: self.menu,
       list_shortcut: self.list_shortcut,
+      min_selected_whole: self.min_selected_whole,
       list: self.list,
       dirty_mark: self.dirty_mark,
       tab_stop: self.tab_stop,
@@ -1284,6 +1324,7 @@ struct Prepared {
   overflow: WindowTabsOverflow,
   menu: WindowTabsMenu,
   list_shortcut: bool,
+  min_selected_whole: bool,
   list: ListSettings,
   dirty_mark: WindowTabsDirtyMark,
   tab_stop: bool,
@@ -1327,6 +1368,7 @@ impl Prepared {
       overflow: self.overflow,
       menu: self.menu,
       list_shortcut: self.list_shortcut,
+      min_selected_whole: self.min_selected_whole,
       list: self.list,
       dirty_mark: self.dirty_mark,
       tab_stop: self.tab_stop,
@@ -1487,6 +1529,9 @@ pub struct WindowTabsView {
   pub menu: WindowTabsMenu,
   /// Whether Ctrl+Shift+A (Cmd+Shift+A) opens the More button's menu.
   pub list_shortcut: bool,
+  /// Whether the strip of the list modes gives way no further than its selected tab whole: see
+  /// [`WindowTabs::min_selected_whole`].
+  pub min_selected_whole: bool,
   list: ListSettings,
   pub dirty_mark: WindowTabsDirtyMark,
   /// Whether Tab stops in the strip.
@@ -1832,6 +1877,18 @@ impl WindowTabsView {
       tab = tab.key(key.clone());
     }
     let (least, most) = self.widths(index);
+    if self.keeps_selected_whole() && entry.selected && entry.width.is_none() {
+      // The selected tab of a strip that keeps it whole gives way after the others, in a second step: a tab that
+      // shrinks stands at its least while this one can still give way, and one that keeps its width leaves first.
+      // It counts whole in the strip's first floor, and at its least in its last.
+      let basis = (!self.fits_content(index)).then_some(most);
+      return tab
+        .flex_full(0.0, 1.0, basis)
+        .shrink_limit(ShrinkLimit::ContentOr(most))
+        .shrink_then(1, ShrinkLimit::MinSize)
+        .min_width(least)
+        .max_width(most);
+    }
     if self.fits_content(index) {
       // As wide as what it shows, between its least width and its cap. Where it leaves the strip rather than give
       // way, it keeps that width.
@@ -2146,6 +2203,10 @@ impl WindowTabsView {
         // The list is as wide as its tabs, with their gaps and separators, and gives way where the strip has less
         // room: its tabs leave it where they do not fit (once at their least, where they shrink), and come back as
         // it is given room again.
+        // Where it keeps its selected tab whole, it is no less than its content: that tab, every other gone.
+        WindowTabsOverflow::List | WindowTabsOverflow::ShrinkThenList if self.keeps_selected_whole() => {
+          row.flex_shrink(1.0).shrink_limit(ShrinkLimit::Content).into()
+        }
         WindowTabsOverflow::List | WindowTabsOverflow::ShrinkThenList => row.flex_shrink(1.0).min_width(0.0).into(),
       };
     };
@@ -2294,6 +2355,22 @@ impl WindowTabsView {
     Some(end.child(add))
   }
 
+  /// Whether the strip keeps its selected tab whole while what is beside it can give way
+  /// ([`WindowTabs::min_selected_whole`]): in the list modes, and not while a tab is dragged, when the list keeps
+  /// the width it had.
+  fn keeps_selected_whole(&self) -> bool {
+    self.min_selected_whole && self.overflow.lists() && self.drag.is_none()
+  }
+
+  /// How far the list gives way in the strip's line: down to its content where the selected tab is kept whole,
+  /// else down to nothing.
+  fn least_limit(&self) -> ShrinkLimit {
+    match self.keeps_selected_whole() {
+      true => ShrinkLimit::Content,
+      false => ShrinkLimit::MinSize,
+    }
+  }
+
   /// How the default renderer builds window tabs: the list, which scrolls
   /// sideways where its tabs do not fit at their least width, or which they
   /// leave for the More button's menu ([`WindowTabsOverflow::List`], and
@@ -2329,6 +2406,7 @@ impl WindowTabsView {
         .justify(Justify::Center)
         .flex_full(0.0, 1.0, None)
         .min_width(0.0)
+        .shrink_limit(self.least_limit())
         .child(self.list_then(inside))
         .into(),
     };
@@ -2340,11 +2418,19 @@ impl WindowTabsView {
     if self.overflow == WindowTabsOverflow::Scroll || self.drag.is_some() {
       root = root.width(self.full_width());
     }
-    let mut root = root
-      .flex_shrink(1.0)
-      .min_width(0.0)
+    let root = root.flex_shrink(1.0).min_width(0.0);
+    let root = if self.keeps_selected_whole() {
+      // In two steps: down to the selected tab whole with the More and the add button, and, once everything else
+      // in its line is at its floor, on down to that tab at its least. With no width of its own it is measured at
+      // its own size, not in the room of what holds it, so its floors are counted from tabs that are whole.
+      root
+        .shrink_limit(ShrinkLimit::Content)
+        .shrink_then(i32::MAX, ShrinkLimit::Content)
+    } else {
       // Never wider than what holds it: a row gives way by the shrink, a column by this.
-      .max_width(Dimension::Pct(100.0))
+      root.max_width(Dimension::Pct(100.0))
+    };
+    let mut root = root
       .ref_element(self.kept.root.clone())
       .child(list)
       .with_children(end);

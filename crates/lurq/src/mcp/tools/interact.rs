@@ -72,9 +72,28 @@ pub(super) fn resolve_point(
     return Ok((resolved.window, Some(point)));
   }
   let window = requested_window(args);
-  match (arg_f32(args, x_key), arg_f32(args, y_key)) {
-    (Some(x), Some(y)) => Ok((window, Some((x, y)))),
-    _ => Ok((window, None)),
+  let (Some(x), Some(y)) = (arg_f32(args, x_key), arg_f32(args, y_key)) else {
+    return Ok((window, None));
+  };
+  let scale = match point_unit(args)? {
+    PointUnit::Screenshot => 1.0,
+    PointUnit::Logical => window_tree_mut(tree, &window, state.include_devtools)?.scale_factor(),
+  };
+  Ok((window, Some((x * scale, y * scale))))
+}
+
+/// What a point's `x`/`y` are counted in: a screenshot's pixels (the default, as bounds in the tree are), or the
+/// layout's logical pixels (as `lurq_resize` takes sizes), a screenshot's divided by the scale factor.
+enum PointUnit {
+  Screenshot,
+  Logical,
+}
+
+fn point_unit(args: &serde_json::Value) -> Result<PointUnit, String> {
+  match args.get("unit").and_then(|value| value.as_str()) {
+    None | Some("screenshot") => Ok(PointUnit::Screenshot),
+    Some("logical") => Ok(PointUnit::Logical),
+    Some(other) => Err(format!("`unit` is \"screenshot\" or \"logical\", not {other:?}")),
   }
 }
 

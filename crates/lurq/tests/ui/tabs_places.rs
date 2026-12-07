@@ -165,3 +165,40 @@ fn tabs_at_the_end_count_in_what_the_list_needs_to_fit() {
     assert_eq!(laid_out(&mut stage, "tabs-more"), overflows, "at {room}");
   }
 }
+
+/// Six line tabs that give way (built, not mounted) and a note of about 200, in a room `width` wide.
+fn six_with_a_note(width: f32) -> Stage {
+  Stage::first_frame(1400.0, 200.0, move |_| {
+    let names = ["All", "Running", "Queued", "Finished", "Failed", "Paused"];
+    let tabs = names
+      .into_iter()
+      .enumerate()
+      .map(|(index, name)| Tab::new(index as u8, name).id(name.to_lowercase()));
+    Column::new()
+      .width(width)
+      .child(
+        Tabs::new(Signal::new(0u8), tabs)
+          .variant(TabsVariant::Line)
+          .note("Read two minutes ago from the build server")
+          .id("tabs"),
+      )
+      .into()
+  })
+}
+
+#[test]
+fn the_note_gives_way_before_any_tab() {
+  let names = ["all", "running", "queued", "finished", "failed", "paused"];
+  let mut wide = six_with_a_note(1300.0);
+  let whole: Vec<f32> = names.iter().map(|name| wide.bounds(name).2).collect();
+  let (note_x, _, note, _) = wide.bounds("tabs-note");
+  let last = wide.bounds("paused");
+  assert!(note_x > last.0 + last.2, "the note after the tabs");
+  // Short of the tabs and the note by 60 less the gap between them.
+  let mut short = six_with_a_note(last.0 + last.2 + note - 60.0);
+  for (name, width) in names.iter().zip(&whole) {
+    assert_eq!(short.bounds(name).2, *width, "{name} whole");
+  }
+  let (_, _, cut, _) = short.bounds("tabs-note");
+  assert!(cut < note - 30.0, "the note cut: {cut} of {note}");
+}

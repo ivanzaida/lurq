@@ -29,7 +29,7 @@ use crate::{
   core::{ElementRef, Signal, SignalValue},
   layout::{
     Alignment,
-    layout_kind::{Justify, ScrollState},
+    layout_kind::{Justify, ScrollState, ShrinkLimit},
     scrollbar::ScrollBarStyle,
     text_style::FontWeight,
   },
@@ -1601,6 +1601,9 @@ impl TabsView {
     let mut row = Row::new()
       .flex_full(1.0, 1.0, None)
       .min_width(0.0)
+      // Ahead of the tabs, which give way only once the note is at its floor: the app's element whole.
+      .shrink_order(-1)
+      .shrink_limit(ShrinkLimit::Content)
       .align_items(Alignment::Center)
       .justify(Justify::End)
       .overflow_visible()
@@ -1651,6 +1654,9 @@ impl TabsView {
     Row::new()
       .flex_full(1.0, 1.0, None)
       .min_width(0.0)
+      // As the end of the line: the note gives way ahead of the tabs at the start, those at the end stay whole.
+      .shrink_order(-1)
+      .shrink_limit(ShrinkLimit::Content)
       .align_items(Alignment::Center)
       .justify(Justify::End)
       .overflow_visible()

@@ -1563,6 +1563,7 @@ impl LayoutEngine {
   ) -> NodeQuadFrame {
     if let Some(ref element_ref) = node.element_ref {
       element_ref.set_text_cut(node.text_is_cut());
+      element_ref.set_text_drawn_width(node.text_drawn_width());
       element_ref.update(
         abs_x,
         abs_y,
@@ -3798,6 +3799,11 @@ impl LayoutEngine {
       TextOverflow::Elipsis => self.ellipsize_text(glyph_engine, text, style, constraints.max_width),
     };
     let layout_text = overflow_display_text.as_deref().unwrap_or(text);
+    // What is drawn of a text cut on its one line ends at its ellipsis, short of its box.
+    let drawn_width = overflow_display_text
+      .as_deref()
+      .filter(|_| overflow == TextOverflow::Elipsis)
+      .map(|drawn| self.text_width(glyph_engine, drawn, style));
     let display_text = (force_display_text || overflow_display_text.is_some()).then(|| Arc::from(layout_text));
     let render_wrap = effective_wrap && bounded_text_width(constraints.max_width);
     let size = if !state.selectable() && overflow_display_text.is_none() && constraints_are_tight(constraints) {
@@ -3814,6 +3820,7 @@ impl LayoutEngine {
       render_wrap,
       carets: None,
       text_top: 0.0,
+      drawn_width,
       decoration: None,
       inline: None,
       typeset: None,
@@ -3852,6 +3859,7 @@ impl LayoutEngine {
       render_wrap,
       carets: None,
       text_top: 0.0,
+      drawn_width: None,
       decoration: None,
       inline: None,
       typeset: None,

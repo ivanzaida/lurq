@@ -148,6 +148,7 @@ impl LayoutEngine {
       render_wrap: wraps,
       carets: None,
       text_top: 0.0,
+      drawn_width: None,
       decoration: None,
       inline: None,
       typeset: Some(layout),

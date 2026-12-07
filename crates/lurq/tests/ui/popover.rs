@@ -750,3 +750,28 @@ fn a_recipe_moves_the_panel_in_away_from_its_anchor_on_the_side_it_opened_on() {
     "with no room over it, it flips under its anchor and comes down: {flipped}"
   );
 }
+
+// Issue #349: under a title bar the app draws, a popover with no room above its anchor below the bar flips below it.
+#[test]
+fn a_popover_with_no_room_above_under_the_title_bar_flips_below() {
+  let open = Signal::new(true);
+  let above = |anchor, open| {
+    Popover::new(open, anchor)
+      .id("panel")
+      .title("Above")
+      .placement(Placement::TopStart)
+  };
+  let mut stage = Stage::new(page((20.0, 70.0), 120.0, &open, above));
+  let (_, y, _, height) = stage.bounds("panel");
+  assert!(y >= 0.0 && height < 66.0, "room above in the window: {y}, {height}");
+  assert!((y + height - 66.0).abs() < 0.01, "above the anchor with no bar");
+
+  let scene = page((20.0, 70.0), 120.0, &open, above);
+  let mut stage = Stage::new(move |ctx| {
+    ctx.window().set_title_bar_inset(36.0);
+    scene(ctx)
+  });
+  stage.pass();
+  let (_, y, ..) = stage.bounds("panel");
+  assert!((y - (70.0 + 32.0 + 4.0)).abs() < 0.01, "below the anchor, clear of the bar: {y}");
+}

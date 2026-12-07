@@ -1732,7 +1732,11 @@ pub enum ShrinkLimit {
   /// Shrink down to the child's content minimum, and never below an explicit
   /// `min_width`/`min_height`. The content minimum of a `Row` in a row (or
   /// a `Column` in a column) is its padding and spacing, the natural size of
-  /// every child that does not shrink and the limit of every child that does.
+  /// every child that does not shrink and the limit of every child that does;
+  /// a child that can drop is gone from it, and the line's `drop_marker`
+  /// stands in it then. As the first limit of a child with a second step
+  /// (`.shrink_then`) it counts what is in the child at its first floors, and
+  /// everywhere else at its last.
   /// The content minimum of a line on the other axis (a `Column` in a row)
   /// is the widest of its children's: a child with an explicit
   /// `min_width`/`min_height` counts at it, so a text that may wrap says
@@ -1773,7 +1777,7 @@ pub enum ShrinkLimit {
 }
 
 /// When and how far a shrinking flex child gives way: a node's
-/// `.shrink_order(...)`, `.shrink_limit(...)` and `.shrink_drop_below(...)`;
+/// `.shrink_order(...)`, `.shrink_limit(...)`, `.shrink_then(...)` and `.shrink_drop_below(...)`;
 /// and whether a child stands for what its line dropped (`.drop_marker(...)`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct ShrinkRule {
@@ -1782,6 +1786,9 @@ pub(crate) struct ShrinkRule {
   /// Shrink no further than this main size, then drop (see
   /// `.shrink_drop_below`).
   pub(crate) drop_below: Option<f32>,
+  /// A second step: after every child of the orders up to this one is at its floor, it gives way on down to this
+  /// limit (see `.shrink_then`).
+  pub(crate) then: Option<(i32, ShrinkLimit)>,
   /// Takes room only while another child of the line is dropped (see
   /// `.drop_marker`).
   pub(crate) marker: bool,

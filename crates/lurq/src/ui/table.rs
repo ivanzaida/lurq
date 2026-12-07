@@ -4429,10 +4429,13 @@ impl TableHeader {
         }
         // A header that is resized or has a menu and is not sorted is a stop of the header's keys.
         if self.resize.is_some() || self.menu.is_some() {
-          label = label.tab_index(0).describe("a11y_name", self.title.clone());
-          if let Some(id) = &self.id {
-            label = label.id(id.clone());
-          }
+          label = label.tab_index(0);
+        }
+        // It has the header's id and is called by its title whether it is a stop or not, and whether its title
+        // is drawn or hidden: what reads the tree finds a header that only shows a column as it finds one pressed.
+        label = label.describe("a11y_name", self.title.clone());
+        if let Some(id) = &self.id {
+          label = label.id(id.clone());
         }
         label.into()
       }

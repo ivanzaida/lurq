@@ -133,6 +133,58 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   the keys of rows and a plain text's and an input's alignment and caret are built on `feat/rtl`. Not turned yet: text, a finger's gestures, and what in
   `lurq::ui` places by a side.
 
+### A strip that keeps its selected tab whole cuts it at the last, and folds no tab that fits (issue #351)
+
+- **Question.** With `WindowTabs::min_selected_whole` (#345) the selected tab was never cut: once every other child
+  of the line was at its floor the strip ran under what follows it. The strip's floor also left out the More button
+  where the strip, measured in the whole line's width, had folded nothing. And in the strip the selected tab stood
+  whole while a tab that would fit at its least beside it was folded, leaving that tab's room empty.
+- **Decision (Ivan asked for the fix, 2026-12-06; Claude chose the form, from the two the issue offers).**
+  `min_selected_whole` means "whole while what is beside the strip can still give way", in two steps:
+  - The strip gives way down to its selected tab whole with the More and the add button, and, in the last order of
+    its line (`shrink_then(i32::MAX, Content)`), on down to that tab at its least width.
+  - In the strip the selected tab is a two-step child too (`ContentOr(most)`, then `MinSize` in order 1). Where the
+    tabs shrink (`ShrinkThenList`), a tab stands at its least while the selected one can still give way, so it is
+    cut before a tab that fits leaves: the same tabs stay as without the setting, and the room the others give is
+    the selected tab's first. Where they keep their width (`List`), every other tab leaves before it is cut.
+  - In the engine, `ShrinkLimit::Content` as the first limit of a child with a second step counts what is in the
+    child at its first floors, and everywhere else at its last; and a line that can drop a child counts its
+    `drop_marker` in its content, read from what the dropped marker holds. The strip that keeps its selected tab
+    has no `max_width(100%)`: it is measured at its own size, so its floors are counted from tabs that are whole
+    (the percent was for the scrolling strip's own width in a column).
+  - Not done: the selected tab strictly whole inside the strip until every other tab is folded (#345's first
+    reading). It folded a tab that fits and left its room empty, which the issue reports as the defect.
+- **State.** In work on `fix/issue-351`.
+
+### Two-step give-way, a strip that keeps its selected tab, overlays under the title bar, and what is cut (issues #343–#349)
+
+- **Question.** After #329 shared an order's shortfall by size, a `Tabs`' note no longer gave way first (#343). A
+  title bar's leading button and a tab strip need a child to give way twice, and a strip to keep its selected tab
+  whole while a neighbour can still give way (#344, #345). A tooltip above an anchor just under a `WindowChrome`'s
+  bar is drawn under the bar (#349). A cut text says nothing of how wide it drew (#346), a `Field`'s description cut
+  on one line can be read nowhere (#347), and `lurq_interact`'s points are in screenshot pixels while
+  `lurq_resize` now takes logical ones (#348).
+- **Decision (Ivan asked for the fixes, 2026-12-06; Claude chose the forms).**
+  - #343: the end of a `Tabs`' line (note, the app's element) is in shrink order -1, down to its content
+    (`ShrinkLimit::Content`), ahead of the tabs in order 0.
+  - #344: `.shrink_then(order, limit)` on any line child: a second (order, limit) pair, taken once every child of
+    the orders up to `order` is at its floor. An `order` not after the child's own is one step to the lower floor;
+    it does nothing on a child that drops.
+  - #345: `WindowTabs::min_selected_whole(bool)`, off unless told: the strip of the list modes is no less than its
+    content (`ShrinkLimit::Content` down its lines), with the selected tab at its most (`ContentOr(most)`). Not a
+    `ShrinkLimit` by a named part, which would be a new kind of limit for one component.
+  - #346: `ElementRef::text_drawn_width()`, the issue's first option; the box is not shrunk to the ellipsis'
+    end, which would change every line with a cut text.
+  - #347: `Field::description_tooltip_when_cut`, **on** by default (the issue asks for it as the default; a cut
+    description can be read nowhere else), and `Field::description_ref`. A description of two parts whose second
+    must stay whole gives the second as a `description_action`.
+  - #348: `lurq_interact`'s points stay screenshot pixels by default, the unit of every bound `lurq_read_tree` and
+    `lurq_inspect` report (the issue took those bounds for logical; they are not); `unit: "logical"` takes the
+    unit `lurq_resize` takes. The descriptions say both.
+  - #349: every overlay placed by its anchor keeps clear of `WindowHandle::title_bar_inset` at the top and flips
+    by the window less what it keeps clear of; one in the chrome's own layer has the whole window, as before.
+- **State.** Built (PR #350). The strip's floor of #345 was changed the same day: see the entry of #351.
+
 ### A select's chosen value, cut, said whole; an option's tooltip only while its label is cut (issue #338)
 
 - **Question.** `ui::Select` cut its chosen value with an ellipsis and gave the app no way to say it whole: no ref

@@ -372,3 +372,57 @@ fn a_tooltip_over_a_frame_keeps_clear_of_the_frames_top_and_lines_up_with_its_el
   );
   assert!((tx - cx).abs() < 0.5, "at its element's start: {tx} against {cx}");
 }
+
+// Issue #346: a text cut with an ellipsis says how wide what it drew is, up to the ellipsis' end, short of its box.
+#[test]
+fn a_cut_text_says_how_wide_what_it_drew_is() {
+  use lurq::{components::TextOverflow, layout::quad::QuadContent};
+
+  let (cut, whole) = (ElementRef::new(), ElementRef::new());
+  let (held_cut, held_whole) = (cut.clone(), whole.clone());
+  let stage = Stage::new(move |_| {
+    let name = |text: &str, at: &ElementRef| {
+      Text::new(text)
+        .nowrap()
+        .text_overflow(TextOverflow::Elipsis)
+        .flex_shrink(1.0)
+        .min_width(0.0)
+        .ref_element(at.clone())
+    };
+    Column::new()
+      .child(
+        Row::new()
+          .width(143.0)
+          .child(name("Customer onboarding analytics", &held_cut))
+          .child(Text::new("renamed").nowrap()),
+      )
+      .child(Row::new().width(400.0).child(name("Billing", &held_whole)))
+      .into()
+  });
+  assert!(cut.text_cut());
+  let drawn = cut.text_drawn_width().expect("the width of what is drawn");
+  let ink = stage
+    .quads()
+    .into_iter()
+    .find(|quad| matches!(&quad.content, QuadContent::Text { text, .. } if text.ends_with('…')))
+    .expect("the cut text");
+  let QuadContent::Text { text: shown, .. } = &ink.content else {
+    unreachable!()
+  };
+  let box_width = cut.bounds().width;
+  assert!(drawn > 0.0 && drawn < box_width, "{drawn} short of its box {box_width}");
+  // What is drawn, laid out whole on its own, is as wide.
+  let alone = ElementRef::new();
+  let (held, shown) = (alone.clone(), shown.to_string());
+  let _measured = Stage::new(move |_| {
+    Row::new()
+      .child(Text::new(&shown).nowrap().ref_element(held.clone()))
+      .into()
+  });
+  assert!(
+    (drawn - alone.bounds().width).abs() < 0.01,
+    "as wide as what is drawn: {drawn} and {}",
+    alone.bounds().width
+  );
+  assert_eq!(whole.text_drawn_width(), None, "a text drawn whole says none");
+}
