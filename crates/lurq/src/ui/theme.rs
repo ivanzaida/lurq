@@ -804,6 +804,16 @@ pub(crate) fn in_direction<R>(direction: crate::layout::Direction, build: impl F
   in_surroundings(None, Some(direction), build)
 }
 
+/// What `build` makes, held left to right in an app of any direction: built there (what it builds reads
+/// [`current_direction`] as left to right) and laid out there. A component that shows what does not turn with a
+/// language is built in it: a player's bar of time, a chart's axes, code, a color's field, the keys of a
+/// keyboard. What mounts through a `Ctx` asks [`Ctx::in_direction`](crate::app::ctx::Ctx::in_direction) instead.
+pub(crate) fn held_left_to_right(build: impl FnOnce() -> crate::node::Element) -> crate::node::Element {
+  let mut element = in_direction(crate::layout::Direction::Ltr, build);
+  element.node.set_direction_scope(crate::layout::Direction::Ltr);
+  element
+}
+
 /// Runs `build` in the surroundings around it with another theme, or another direction, where one is given.
 fn in_surroundings<R>(
   theme: Option<&Theme>,

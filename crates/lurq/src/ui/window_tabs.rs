@@ -2430,10 +2430,7 @@ impl WindowTabsView {
       // Never wider than what holds it: a row gives way by the shrink, a column by this.
       root.max_width(Dimension::Pct(100.0))
     };
-    let mut root = root
-      .ref_element(self.kept.root.clone())
-      .child(list)
-      .with_children(end);
+    let mut root = root.ref_element(self.kept.root.clone()).child(list).with_children(end);
     if !self.disabled && self.shortcuts {
       root = root.on_key_down(self.shortcut());
     }

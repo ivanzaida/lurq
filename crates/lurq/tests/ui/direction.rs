@@ -1,12 +1,14 @@
 //! What a component of `lurq::ui` shows of the direction it is built in: a part's line along its start, and what
 //! a row of its parts does by being a row.
 
+use std::time::Duration;
+
 use lurq::{
   app::{App, ctx::Placement},
-  components::{Column, Popup, Rect},
+  components::{Column, Popup, Rect, Row},
   core::ElementRef,
-  layout::Direction,
-  ui::{Blockquote, Button},
+  layout::{Direction, quad::QuadContent},
+  ui::{Blockquote, Button, Icon, Kbd, Tooltip, icons},
 };
 
 use super::stage::Stage;
@@ -157,4 +159,123 @@ fn a_layer_declared_in_a_part_held_left_to_right_is_placed_left_to_right() {
   // The held column is laid out from the left, and so its layer is.
   assert_eq!(edges(&mut stage, "anchor"), (100.0, 160.0));
   assert_eq!(edges(&mut stage, "layer"), (100.0, 220.0));
+}
+
+/// The glyph the icon with the id `icon` is drawn with, and whether it is drawn mirrored.
+fn drawn_icon(direction: Direction, icon: impl Fn() -> Icon + Send + Sync + 'static) -> (String, bool) {
+  let app = App::new();
+  app.set_direction(direction);
+  let mut stage = Stage::in_app(app, move |_| Column::new().width(200.0).child(icon().id("icon")).into());
+  // The icon is the one text the stage draws. A mirrored one is drawn from its right edge leftward, over the
+  // same box.
+  let (x, _, width, _) = stage.bounds("icon");
+  stage
+    .quads()
+    .into_iter()
+    .find_map(|quad| match &quad.content {
+      QuadContent::Text { text, .. } => {
+        let mirrored = quad.transform.a < 0.0;
+        let left = if mirrored { quad.x - quad.width } else { quad.x };
+        assert!(
+          (left - x).abs() < 0.01 && (quad.width - width).abs() < 0.01,
+          "it covers its box"
+        );
+        Some((text.to_string(), mirrored))
+      }
+      _ => None,
+    })
+    .expect("the icon is drawn")
+}
+
+#[test]
+fn an_icon_that_points_along_a_line_points_the_way_the_line_runs() {
+  let right = drawn_icon(Direction::Ltr, || Icon::new(icons::CHEVRON_RIGHT));
+  let left = drawn_icon(Direction::Ltr, || Icon::new(icons::CHEVRON_LEFT));
+  assert_ne!(right.0, left.0);
+  // Right to left "to the end" is to the left: the other chevron, drawn as it is.
+  assert_eq!(drawn_icon(Direction::Rtl, || Icon::new(icons::CHEVRON_RIGHT)), left);
+  assert_eq!(drawn_icon(Direction::Rtl, || Icon::new(icons::CHEVRON_LEFT)), right);
+  assert_eq!(
+    drawn_icon(Direction::Rtl, || Icon::new(icons::ARROW_LEFT)),
+    drawn_icon(Direction::Ltr, || Icon::new(icons::ARROW_RIGHT))
+  );
+  // One that names a side of the screen is told so, and stays.
+  assert_eq!(
+    drawn_icon(Direction::Rtl, || Icon::new(icons::CHEVRON_RIGHT).sided(true)),
+    right
+  );
+
+  // One with no other of its pair is the same glyph, mirrored.
+  let send = drawn_icon(Direction::Ltr, || Icon::new(icons::SEND));
+  assert!(!send.1);
+  assert_eq!(drawn_icon(Direction::Rtl, || Icon::new(icons::SEND)), (send.0, true));
+  // What points up or down, plays or undoes is as it is drawn.
+  for name in [icons::CHEVRON_DOWN, icons::UNDO, icons::SKIP_FORWARD, icons::SETTINGS] {
+    assert_eq!(
+      drawn_icon(Direction::Rtl, move || Icon::new(name)),
+      drawn_icon(Direction::Ltr, move || Icon::new(name)),
+      "{name}"
+    );
+  }
+}
+
+#[test]
+fn the_keys_of_a_shortcut_stay_in_the_order_they_are_pressed() {
+  let keys = |direction: Direction| {
+    let app = App::new();
+    app.set_direction(direction);
+    let stage = Stage::in_app(app, |_| Row::new().width(300.0).child(Kbd::shortcut("Ctrl+K")).into());
+    let (ctrl, k) = (
+      stage.text_quad("Ctrl").expect("Ctrl is drawn"),
+      stage.text_quad("K").expect("K is drawn"),
+    );
+    (ctrl.x, k.x)
+  };
+  let (ctrl, k) = keys(Direction::Ltr);
+  assert!(ctrl < k);
+  let (ctrl, k) = keys(Direction::Rtl);
+  assert!(
+    ctrl < k,
+    "held left to right in an app that runs the other way: Ctrl at {ctrl}, K at {k}"
+  );
+}
+
+const TIP: &str = "Copy the link";
+
+/// The button a tooltip on `placement` describes and the tooltip's words, each by its left and right edge.
+fn tipped(direction: Direction, placement: Placement) -> ((f32, f32), (f32, f32)) {
+  let app = App::new();
+  app.set_direction(direction);
+  let mut stage = Stage::in_app(app, move |ctx| {
+    Column::new()
+      .size(400.0, 300.0)
+      .padding(150.0)
+      .child(
+        Tooltip::new(TIP)
+          .open_delay(Duration::ZERO)
+          .placement(placement)
+          .mount(ctx, Button::new("Copy").id("copy")),
+      )
+      .into()
+  });
+  stage.hover("copy");
+  let button = edges(&mut stage, "copy");
+  let words = stage.text_quad(TIP).expect("the tooltip shows");
+  (button, (words.x, words.x + words.width))
+}
+
+#[test]
+fn a_tooltip_beside_what_it_describes_is_on_the_side_it_names() {
+  for direction in [Direction::Ltr, Direction::Rtl] {
+    let (button, words) = tipped(direction, Placement::Right);
+    assert!(
+      words.0 > button.1,
+      "{direction:?}: to the right, {words:?} of {button:?}"
+    );
+    let (button, words) = tipped(direction, Placement::Left);
+    assert!(
+      words.1 < button.0,
+      "{direction:?}: to the left, {words:?} of {button:?}"
+    );
+  }
 }
