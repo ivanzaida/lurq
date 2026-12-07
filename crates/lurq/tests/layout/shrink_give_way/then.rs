@@ -63,3 +63,63 @@ fn a_second_order_not_after_the_first_is_one_step_to_the_lower_floor() {
   let (_, layout) = layout_once(row, 700.0 - 200.0, LINE_HEIGHT);
   assert_eq!(child_widths(&layout), [100.0, 400.0]);
 }
+
+/// A group that gives way in two steps down to its content, holding a child that does too (300, to 140, then to 48)
+/// and a fixed 50; beside it, 400 in order 1, down to 100.
+fn nested() -> Row {
+  let group = Row::new()
+    .flex_shrink(1.0)
+    .shrink_limit(ShrinkLimit::Content)
+    .shrink_then(9, ShrinkLimit::Content)
+    .child(
+      Rect::new(300.0, LINE_HEIGHT)
+        .flex_shrink(1.0)
+        .shrink_limit(ShrinkLimit::ContentOr(140.0))
+        .shrink_then(1, ShrinkLimit::MinSize)
+        .min_width(48.0),
+    )
+    .child(Rect::new(50.0, LINE_HEIGHT));
+  Row::new()
+    .child(group)
+    .child(Rect::new(400.0, LINE_HEIGHT).flex_shrink(1.0).shrink_order(1).min_width(100.0))
+}
+
+// Issue #351: the first floor of a line that gives way in two steps is its content at its children's first floors,
+// and its last their last.
+#[test]
+fn a_lines_first_floor_is_its_content_before_any_second_step_in_it() {
+  let widths_at = |short_by: f32| {
+    let (_, layout) = layout_once(nested(), 750.0 - short_by, LINE_HEIGHT);
+    let inner = child_widths(&layout.children[0].result);
+    (child_widths(&layout), inner[0])
+  };
+  assert_eq!(widths_at(100.0), (vec![250.0, 400.0], 200.0));
+  assert_eq!(widths_at(160.0), (vec![190.0, 400.0], 140.0), "at its first floor");
+  assert_eq!(widths_at(460.0), (vec![190.0, 100.0], 140.0), "the later order gives way");
+  assert_eq!(widths_at(500.0), (vec![150.0, 100.0], 100.0), "then its second step");
+  assert_eq!(widths_at(552.0), (vec![98.0, 100.0], 48.0), "down to its last floor");
+}
+
+// Issue #351: the content of a line that can drop a child counts its drop marker, which stands once the child is
+// gone, though the line laid out with room for all has dropped it.
+#[test]
+fn a_lines_content_counts_the_marker_of_what_it_can_drop() {
+  use lurq::components::Column;
+  // On the other axis between the two lines, as a tab strip holds its list: the outer line does not collapse it.
+  let list = Row::new()
+    .child(Rect::new(100.0, LINE_HEIGHT))
+    .child(Rect::new(80.0, LINE_HEIGHT).flex_shrink(1.0).shrink_limit(ShrinkLimit::Drop))
+    .child(Row::new().drop_marker(true).child(Rect::new(30.0, LINE_HEIGHT)));
+  let row = Row::new()
+    .child(
+      Column::new()
+        .flex_shrink(1.0)
+        .shrink_limit(ShrinkLimit::Content)
+        .child(list),
+    )
+    .child(Rect::new(400.0, LINE_HEIGHT).flex_shrink(1.0).shrink_order(1));
+  let (_, layout) = layout_once(row, 580.0 - 60.0, LINE_HEIGHT);
+  assert_eq!(child_widths(&layout), [130.0, 390.0], "the fixed child and the marker");
+  let inner = child_widths(&layout.children[0].result.children[0].result);
+  assert_eq!(inner, [100.0, 0.0, 30.0]);
+}
