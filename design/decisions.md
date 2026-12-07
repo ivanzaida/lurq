@@ -182,10 +182,27 @@ dropped). When a decision is replaced, the old entry stays and says what replace
     draws. A cell whose column says a side keeps that side; one that says none is at its start. A layout that
     is not mirrored goes through none of it. Known and left: a table wider than its document runs out at the
     left; a number is shaped as it is written ("1.").
+- **A locale and the direction, asked by Claude as the last step began and decided by Ivan, 2026-12-07:**
+  - *A locale does not set the direction.* The direction is the app's own, `App::set_direction`, as built: an
+    app that sets an Arabic or a Hebrew locale sets its direction too. Not the other asked: a `direction` in
+    `Locale` that makes the app right to left until the app says its own.
+  - *lurq has its own words in Arabic and in Hebrew*: `Locale::for_tag("ar")` and `Locale::for_tag("he")`, with
+    their plurals. Not the other asked: plural rules alone, the words left to each app. Claude writes them;
+    Claude said they are worth a native reader's eye, which they have not had.
+  *How (Claude's, not asked).* Arabic says two of a thing in a word of its own, which the four forms of a
+  `Plural` had no place for: it has a fifth, `two`, with `PluralForm::Two`, `PluralRule::Arabic` and
+  `Plural::five`. That breaks a `Plural` written as a literal and a `match` on the two enums. None of a thing is
+  said in Arabic as a few of it are, so no sixth form. A form after one or two may say its number in a word and
+  have no `{count}` ("صف واحد", "שורה אחת"); the tests ask for `{count}` in the forms that follow a number in
+  figures (`Plural::counted_forms`). Hebrew has English's rule, with one said in a word. A week starts on
+  Saturday in Arabic (most of the countries that write it; an app of another says its own) and on Sunday in
+  Hebrew; Arabic months are the names from the Latin ones, written in full where another language shortens
+  them; figures are the Latin ones. A keyboard's labels stay Latin, as in Ukrainian. The gallery's settings
+  offer the language beside the direction.
 - **State.** Built on `feat/rtl`: the carrier, the containers, a padding by start and end, a part's lines, scroll,
   a layer's placement, the keys of rows, a text's and an input's alignment and caret, a text of several styles, a
   document, the components of `lurq::ui` and a finger's gestures. Not turned yet: a selection across runs of both
-  directions. Not started: a locale that says its direction, and lurq's own words in Arabic and Hebrew.
+  directions. lurq's own words in Arabic and Hebrew are written, not read by a native reader.
 
 ### A strip that keeps its selected tab whole cuts it at the last, and folds no tab that fits (issue #351)
 

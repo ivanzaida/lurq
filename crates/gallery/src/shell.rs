@@ -301,6 +301,32 @@ fn settings(theme: &Theme, app: &lurq::app::App, state: &Shell, narrow: bool) ->
       )
       .full_width(true),
     ))
+    .child(setting(
+      "Language",
+      "The words the components say by themselves, and how a date is written. It does not turn the lines: an app        in Arabic or in Hebrew sets its direction too.",
+      segmented(&LANGUAGES, &language(&app.locale().tag), {
+        let app = app.clone();
+        move |tag| app.set_locale(lurq::core::Locale::for_tag(tag))
+      })
+      .full_width(true),
+    ))
+}
+
+/// The languages the settings offer of those lurq has words for, each by its own name.
+const LANGUAGES: [(&str, &str); 4] = [
+  ("English", "en"),
+  ("Українська", "uk"),
+  ("العربية", "ar"),
+  ("עברית", "he"),
+];
+
+/// The one of [`LANGUAGES`] a locale's tag is of: English for any other.
+fn language(tag: &str) -> &'static str {
+  LANGUAGES
+    .iter()
+    .map(|(_, language)| *language)
+    .find(|language| tag.starts_with(language))
+    .unwrap_or("en")
 }
 
 /// Brand, search across the pages, and what applies to every demo at once.

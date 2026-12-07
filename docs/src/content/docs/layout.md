@@ -458,7 +458,8 @@ app.set_direction(Direction::Rtl);
 ```
 
 - **The app's** is `App::set_direction(direction)`, read back with `App::direction()`. Every window is laid out again
-  when it changes, and what read it in a render is rendered again. The locale does not set it.
+  when it changes, and what read it in a render is rendered again. The locale does not set it: an app whose words
+  are Arabic or Hebrew (`Locale::for_tag("ar")`, `"he"`) says its direction too.
 - **A subtree's own** stands in place of the one around it, for the element and everything in it, layers it declares
   included (a popup, a select's menu): a player's transport, a chart or a block of code held left to right in an app
   that runs right to left.
