@@ -381,6 +381,8 @@ impl DecoratedInputLayout {
       check: false,
       line: None,
       flat: (false, false),
+      // What is pushed so is of the words: a token's fill, a line under or through them.
+      text: true,
       row: self.rows.len(),
     });
   }

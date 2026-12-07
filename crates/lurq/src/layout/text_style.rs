@@ -402,6 +402,16 @@ impl TextAlign {
     }
   }
 
+  /// The side across from this one: the left for the right and for an end, the right for the left and for a
+  /// start, and what is neither as it is. A layout that is mirrored when it is whole is asked for with it.
+  pub(crate) fn other_side(self) -> Self {
+    match self {
+      Self::Left | Self::Start => Self::Right,
+      Self::Right | Self::End => Self::Left,
+      Self::Center | Self::Justified => self,
+    }
+  }
+
   /// Whether the lines start at the left as the glyph engine reads this: `Left`, and a `Start` that reaches it
   /// as it was written. Such a text is laid out the same in a box of any width.
   pub(crate) fn starts_at_left(self) -> bool {

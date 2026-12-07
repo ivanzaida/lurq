@@ -242,6 +242,7 @@ impl LayoutEngine {
       wrap: true,
       paragraphs,
       exact_rows: true,
+      mirrored: false,
     }
   }
 

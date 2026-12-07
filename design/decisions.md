@@ -126,9 +126,9 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   the node is laid out in, on its way to a layout and into a quad. A `Start` that reaches the glyph engine as it
   was written is read left to right, which keeps the fast paths that ask for a left-aligned text. `TextAlign::End`
   is the end of the element's direction too: it was cosmic-text's own, by each paragraph. The caret of a row with
-  no glyph is where its text would start. Left for later: a rich text's spans (Markdown, a text of several
-  styles) are not turned, and their lines start at the left; a selection across runs of both directions on one
-  line is still one box.
+  no glyph is where its text would start. Left for later: a selection across runs of both directions on one
+  line is still one box. (A rich text's spans were left for later here too, and were turned the same day: see
+  "A text of several styles, and a document" below.)
 - **The components of `lurq::ui`, and a finger's gestures (Ivan, 2026-12-07: here, one after another, without
   stopping to ask; what each does is Claude's, not asked).**
   - *An icon that points along a line points the way the line runs.* `Icon` draws the other of a pair where lurq
@@ -163,9 +163,28 @@ dropped). When a decision is replaced, the old entry stays and says what replace
     edge with its places counted from the right. A finger from an edge goes back through the history from the
     edge the app starts at: this replaces "left as it is" above for the phone's edge. Alt with an arrow and a
     trackpad's swipe are still by their sides.
+- **A text of several styles, and a document (Claude's, 2026-12-07; not asked).**
+  - *A rich text's runs are turned into sides where the layout engine takes them from the node*
+    (`spans_by_side`), as a plain text's style is: the glyph engine reads a paragraph's alignment from its
+    first run, and its measure, its carets, the boxes of its links and its paint must be of one layout. Left to
+    right the runs reach the glyph engine as they are written, which it reads from the left, so nothing is copied
+    and nothing is laid out twice.
+  - *A document is laid out from the left and mirrored when it is whole.* `Markdown` and a `RichTextEditor`
+    are one text set by the input's engine, and everything a paragraph draws round its words (an indent, a
+    number, a dot, a bar, a box and its band, a table's cells and lines, a task's box, the rooms kept for child
+    nodes) is placed from the left by code that knows no direction. Not chosen: teaching each of those places
+    a direction, which is every place in some 3,700 lines, each a way to put one thing on the wrong side. The
+    layout is told it is mirrored (`InputConfig::mirrored`), is made as ever, and is then turned over across
+    its width (`input_tokens/mirror.rs`): what a paragraph draws goes to the mirror of its place, and the words
+    of a row go with their row, in the order they were shaped in, with their carets and the boxes a point is
+    found in. What asks for such a layout gives its alignments on the other side (`TextAlign::other_side`), the
+    input's and a cell's, so a row that is to end at the right is laid out at the left beside what its paragraph
+    draws. A cell whose column says a side keeps that side; one that says none is at its start. A layout that
+    is not mirrored goes through none of it. Known and left: a table wider than its document runs out at the
+    left; a number is shaped as it is written ("1.").
 - **State.** Built on `feat/rtl`: the carrier, the containers, a padding by start and end, a part's lines, scroll,
-  a layer's placement, the keys of rows, a plain text's and an input's alignment and caret, the components of
-  `lurq::ui` and a finger's gestures. Not turned yet: a rich text's alignment and a selection across runs of both
+  a layer's placement, the keys of rows, a text's and an input's alignment and caret, a text of several styles, a
+  document, the components of `lurq::ui` and a finger's gestures. Not turned yet: a selection across runs of both
   directions. Not started: a locale that says its direction, and lurq's own words in Arabic and Hebrew.
 
 ### A strip that keeps its selected tab whole cuts it at the last, and folds no tab that fits (issue #351)

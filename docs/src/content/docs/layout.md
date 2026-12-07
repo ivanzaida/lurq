@@ -549,6 +549,16 @@ move the caret the way the paragraph it is in runs: in one that runs right to le
 character and the right one back, and so do the moves by a word. A line that says no direction (an empty one,
 digits) runs as its input does. A multiline input's bar, with the lane it is given, is at the left.
 
+**A text of several styles** (`Text::rich`, a sentence with a bold word, a paragraph with a link) is at its start
+as a text of one style is: the alignment its runs say is a side in the direction the paragraph is laid out in.
+
+**A document** (`Markdown`, a `RichTextEditor`) is the mirror of itself. An item of a list is indented from the
+right, with its number or its dot to the right of its words; a quote's bar and a note's are at the right; a
+task's box stands to the right of its words and is pressed there; a table's first column is its rightmost. A cell
+whose column says no side is at its start, and one that says `:--` or `--:` is at the left or the right in either
+direction. A block of code in it is held left to right. Each paragraph still reads the way its first strong
+character says, so an English item in such a list stands at the right and reads from its left.
+
 A tree that names nothing by a side is, right to left, the mirror of itself left to right, box by box.
 
 ### The components
@@ -605,9 +615,9 @@ out as a row (`Row::new().absolute(0.0, 0.0, ..).padding_start(x)`), which is ho
 divider.
 
 :::caution
-Not turned yet: a rich text's alignment (Markdown, a text of several styles: its lines still start at the left) and
-the highlight of a selection that spans runs of both directions on one line. Alt with an arrow, and a trackpad's
-swipe, go back and forward by the side they name in either direction.
+Not turned yet: the highlight of a selection that spans runs of both directions on one line is one box. Alt with an
+arrow, and a trackpad's swipe, go back and forward by the side they name in either direction. A table wider than
+its document runs out at the left, where nothing scrolls to it.
 :::
 
 ## Flex
