@@ -619,3 +619,55 @@ fn a_text_is_at_the_start_of_its_box_unless_told_a_side() {
   assert_eq!(TextAlign::default(), TextAlign::Start);
   assert_eq!(TextAlign::from(Alignment::End).by_side(Direction::Rtl), TextAlign::Left);
 }
+
+#[test]
+fn a_text_of_several_styles_is_at_the_start_of_its_box_too() {
+  use lurq::{
+    components::Text,
+    layout::{
+      quad::{QuadContent, RichTextSpan},
+      text_style::{FontWeight, TextAlign, TextStyle},
+    },
+  };
+  // The alignment each run of "Saved twice" is drawn by, the paragraph told `align`.
+  let drawn = |direction: Direction, align: TextAlign| {
+    let style = || TextStyle {
+      text_align: align,
+      ..TextStyle::default()
+    };
+    let mut tree = Tree::new();
+    tree.set_root(
+      Column::new().width(WIDTH).height(HEIGHT).direction(direction).child(
+        Text::rich([
+          RichTextSpan::new("Saved ", style()),
+          RichTextSpan::new(
+            "twice",
+            TextStyle {
+              weight: FontWeight::Bold,
+              ..style()
+            },
+          ),
+        ])
+        .width(200.0),
+      ),
+    );
+    let result = tree
+      .pass_layout(Constraints::tight(Size::new(WIDTH, HEIGHT)))
+      .expect("the tree is laid out");
+    tree
+      .resolve_quads(&result)
+      .into_iter()
+      .find_map(|quad| match quad.content {
+        QuadContent::RichText { spans, .. } => Some(spans.iter().map(|span| span.style.text_align).collect::<Vec<_>>()),
+        _ => None,
+      })
+      .expect("the paragraph is drawn")
+  };
+  use TextAlign::{Center, End, Left, Right, Start};
+  // Left to right the runs are as they are written, which the glyph engine reads from the left.
+  assert_eq!(drawn(Direction::Ltr, Start), [Start, Start]);
+  assert_eq!(drawn(Direction::Rtl, Start), [Right, Right]);
+  assert_eq!(drawn(Direction::Rtl, End), [Left, Left]);
+  assert_eq!(drawn(Direction::Rtl, Left), [Left, Left]);
+  assert_eq!(drawn(Direction::Rtl, Center), [Center, Center]);
+}

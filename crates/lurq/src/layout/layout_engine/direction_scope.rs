@@ -7,10 +7,12 @@
 //! (`LayoutCache::laid_out_in`), and is served in that direction alone: an element given another direction lays
 //! what is in it out again with no walk to mark it, and so does a subtree that is moved under another one.
 
+use std::borrow::Cow;
+
 use super::LayoutEngine;
 use crate::{
   app::theme::Theme,
-  layout::{Direction, text_style::TextStyle},
+  layout::{Direction, quad::RichTextSpan, text_style::TextStyle},
   node::Node,
 };
 
@@ -95,6 +97,36 @@ impl LayoutEngine {
   /// engine, its caches and a renderer know sides only.
   pub(super) fn text_by_side(&self, node: &Node, style: TextStyle) -> TextStyle {
     style.by_side(node.layout_cache.laid_out_in())
+  }
+
+  /// The runs of a paragraph of several styles as `node`'s is laid out and drawn: aligned by sides, as
+  /// [`Self::text_by_side`] has a text of one style. Every reader of a rich text's runs takes them through it on
+  /// their way to the glyph engine, which reads the paragraph's alignment from them: its measure, its carets, the
+  /// boxes of its links and its paint are of one layout. Left to right they are the runs as they are written,
+  /// which the glyph engine reads so; right to left they are copied only where one says its start or its end.
+  pub(super) fn spans_by_side<'a>(&self, node: &Node, spans: &'a [RichTextSpan]) -> Cow<'a, [RichTextSpan]> {
+    let direction = node.layout_cache.laid_out_in();
+    if !direction.is_rtl()
+      || spans
+        .iter()
+        .all(|span| span.style.text_align.by_side(direction) == span.style.text_align)
+    {
+      return Cow::Borrowed(spans);
+    }
+    Cow::Owned(Self::spans_turned(spans.to_vec(), direction))
+  }
+
+  /// `spans` with every alignment by sides in `direction`. Left to right they are as they are written, which is
+  /// what the paragraph was laid out by ([`Self::spans_by_side`]): a paint that named sides there would ask the
+  /// glyph engine for a second layout of the same lines.
+  pub(super) fn spans_turned(mut spans: Vec<RichTextSpan>, direction: Direction) -> Vec<RichTextSpan> {
+    if !direction.is_rtl() {
+      return spans;
+    }
+    for span in &mut spans {
+      span.style.text_align = span.style.text_align.by_side(direction);
+    }
+    spans
   }
 
   /// An input's style and its placeholder's, by sides: see [`Self::text_by_side`].

@@ -1615,11 +1615,15 @@ impl LayoutEngine {
       NodeKind::RichText {
         spans, transform_mode, ..
       } => QuadContent::RichText {
-        spans: self.painted_spans(if node.children().is_empty() {
-          spans.clone()
-        } else {
-          self.painted_rich_text_spans(node, spans, result)
-        }),
+        // Drawn by sides, as it was laid out.
+        spans: Self::spans_turned(
+          self.painted_spans(if node.children().is_empty() {
+            spans.clone()
+          } else {
+            self.painted_rich_text_spans(node, spans, result)
+          }),
+          node.layout_cache.laid_out_in(),
+        ),
         wrap: node.text_wrap && node.text_overflow == TextOverflow::Clip,
         // Text that paints underlines or links is drawn from the top of its
         // laid-out lines, which `inline_text_frame` centers in its box.
@@ -3506,6 +3510,9 @@ impl LayoutEngine {
         );
       }
       NodeKind::RichText { state, spans, .. } => {
+        // Its runs say where its lines start: by sides, in the direction the paragraph is laid out in.
+        let spans = self.spans_by_side(node, spans);
+        let spans: &[crate::layout::quad::RichTextSpan] = &spans;
         // Set by the engine of a text input, it breaks its rows where an input does.
         if let Some(typeset) = Self::typeset_of(node) {
           return self.layout_typeset_text(glyph_engine, node, spans, state, &typeset, constraints);
