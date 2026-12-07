@@ -164,6 +164,7 @@ mod scatter_chart;
 mod scroll_area;
 mod seek_bar;
 mod select;
+mod select_options;
 mod select_motion;
 mod selection_marquee;
 mod separator;

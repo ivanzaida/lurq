@@ -14,9 +14,10 @@ use crate::{
     dimension::Dimension,
     node_kind::{NodeKind, SelectChangeCallback, SelectState, TextInputState, TextOverflow},
     select_icon::SelectAdornment,
+    select_state::OptionMore,
     select_style::OptionType,
   },
-  ui::FontFamily,
+  ui::{FontFamily, Name},
 };
 
 enum Binding<T>
@@ -49,6 +50,9 @@ pub struct SelectOption<T> {
   family: Option<FontFamily>,
   tooltip: Option<Arc<str>>,
   tooltip_when_cut: bool,
+  suffix: Option<Arc<str>>,
+  icon: Option<Name>,
+  detail_family: Option<FontFamily>,
   disabled: bool,
 }
 
@@ -66,6 +70,9 @@ impl<T> SelectOption<T> {
       family: None,
       tooltip: None,
       tooltip_when_cut: false,
+      suffix: None,
+      icon: None,
+      detail_family: None,
       disabled: false,
     }
   }
@@ -74,6 +81,60 @@ impl<T> SelectOption<T> {
   /// `SelectStyle::option_detail`.
   pub fn detail(mut self, detail: impl Into<Arc<str>>) -> Self {
     self.detail = Some(detail.into());
+    self
+  }
+
+  /// The font family the option's [`detail`](Self::detail) line is drawn in, in place of the family every detail
+  /// line of the select has: one of the theme's two, or one by name, as [`font_family`](Self::font_family) is for
+  /// the label. A sentence under words, among paths in the mono family under names. The size, the weight and the
+  /// color stay the select's.
+  ///
+  /// ```
+  /// use lurq::{components::SelectOption, ui::FontFamily};
+  ///
+  /// let options = [
+  ///   SelectOption::new("", "Choose a file…")
+  ///     .detail("Opens the system's dialog")
+  ///     .detail_font_family(FontFamily::Sans),
+  ///   SelectOption::new("main.rs", "main.rs").detail("crates/app/src/main.rs"),
+  /// ];
+  /// ```
+  pub fn detail_font_family(mut self, family: impl Into<FontFamily>) -> Self {
+    self.detail_family = Some(family.into());
+    self
+  }
+
+  /// A short second part that follows the label directly and stays whole while the label is cut: *· 5 steps*
+  /// after a name a person chose. It stands `SelectStyle::option_suffix_gap` (4) after the label, in the open list
+  /// and on the closed field while the option is the selected one, in the style of
+  /// `SelectStyle::option_suffix` over the label's. Where the row is short the label gives way first, with an
+  /// ellipsis, and a tooltip that says the label while it is cut says the label alone. The option's name for
+  /// type-ahead and automation stays its label. An empty text is no suffix.
+  ///
+  /// ```
+  /// use lurq::components::SelectOption;
+  ///
+  /// let option = SelectOption::new(7, "Change the release branch").suffix("· 5 steps");
+  /// ```
+  pub fn suffix(mut self, suffix: impl Into<Arc<str>>) -> Self {
+    let suffix = suffix.into();
+    self.suffix = (!suffix.is_empty()).then_some(suffix);
+    self
+  }
+
+  /// A glyph of the theme's set before the label, by its name, which the select draws: in the side and the color
+  /// of `SelectStyle::option_icon` in the open list, and of `SelectStyle::value_icon` on the closed field while the
+  /// option is the selected one, so a theme says once how every option's icon looks, and whether the field shows
+  /// one. With no side it is the icon's own (16), with no color the color of the label beside it. An element given
+  /// with [`leading`](Self::leading) stands in its place.
+  ///
+  /// ```
+  /// use lurq::{components::SelectOption, ui::icons};
+  ///
+  /// let option = SelectOption::new("main", "main").icon(icons::BRANCH);
+  /// ```
+  pub fn icon(mut self, name: impl Into<Name>) -> Self {
+    self.icon = Some(name.into());
     self
   }
 
@@ -228,6 +289,9 @@ impl<T> SelectOption<T> {
       family: self.family,
       tooltip: self.tooltip,
       tooltip_when_cut: self.tooltip_when_cut,
+      suffix: self.suffix,
+      icon: self.icon,
+      detail_family: self.detail_family,
       disabled: self.disabled,
     }
   }
@@ -266,6 +330,19 @@ impl<T> SelectOption<T> {
       role: self.typography,
       family: self.family.clone(),
       ..crate::ui::TextPatch::default()
+    })
+  }
+
+  /// What it holds besides its label that the engine's list draws: `None` where it holds none of it.
+  fn more(&self, theme: &Theme) -> Option<OptionMore> {
+    (self.suffix.is_some() || self.icon.is_some() || self.detail_family.is_some()).then(|| OptionMore {
+      suffix: self.suffix.clone(),
+      icon: self.icon.clone(),
+      detail_type: self.detail_family.clone().map(|family| OptionType {
+        theme: theme.clone(),
+        role: None,
+        family: Some(family),
+      }),
     })
   }
 
@@ -338,11 +415,14 @@ where
 
 #[derive(Clone)]
 pub struct SelectTriggerState {
-  /// The selected option's leading element; `None` in a multi-select.
+  /// The selected option's leading element, or its icon in the field's look where it has no element; `None` in a
+  /// multi-select.
   pub leading: Option<Element>,
   /// The selected option's trailing element; `None` in a multi-select.
   pub trailing: Option<Element>,
   pub label: Option<Arc<str>>,
+  /// The one selected option's suffix ([`SelectOption::suffix`]), which the default trigger draws after the label.
+  pub suffix: Option<Arc<str>>,
   pub placeholder: Option<Arc<str>>,
   pub selected_labels: Vec<Arc<str>>,
   pub selected_count: usize,
@@ -507,8 +587,13 @@ where
   fn finalize(mut self) -> Node {
     // What an option has of its own, a type or a tooltip, is drawn in the theme the style's parts were resolved
     // in, or, with a style no recipe gave, in the theme of what is being rendered here.
-    let own =
-      |option: &SelectOption<T>| option.typography.is_some() || option.family.is_some() || option.tooltip.is_some();
+    let own = |option: &SelectOption<T>| {
+      option.typography.is_some()
+        || option.family.is_some()
+        || option.tooltip.is_some()
+        || option.icon.is_some()
+        || option.detail_family.is_some()
+    };
     if self.style.theme.is_none() && self.options.iter().any(own) {
       self.style.theme = Some(crate::ui::theme::current_theme());
     }
@@ -535,6 +620,12 @@ where
       self.options.iter().map(|option| option.own_type(&theme)).collect()
     } else {
       Vec::new()
+    };
+    // What few options have: none of it is kept for a list of plain options.
+    let more: Vec<Option<OptionMore>> = {
+      let theme = self.style.theme.clone().unwrap_or_else(crate::ui::theme::current_theme);
+      let more: Vec<_> = self.options.iter().map(|option| option.more(&theme)).collect();
+      if more.iter().any(Option::is_some) { more } else { Vec::new() }
     };
     let mut leading = Vec::with_capacity(self.options.len());
     let mut trailing = Vec::with_capacity(self.options.len());
@@ -609,6 +700,16 @@ where
       let build = slots.get(single?)?.as_ref()?;
       Some(build(&field))
     };
+    let chosen = single.and_then(|index| more.get(index)).and_then(Option::as_ref);
+    // The chosen option's icon, in the field's look over the list's, where it has no element of its own before it.
+    let icon = chosen.and_then(|more| more.icon.as_ref()).and_then(|name| {
+      let theme = self.style.theme.clone().unwrap_or_else(crate::ui::theme::current_theme);
+      let look = self.style.layout.icon.merged(&self.style.layout.value_icon);
+      look
+        .build(name, field.text_color.as_ref(), &theme)
+        .map(Element::from_node)
+    });
+    let suffix = chosen.and_then(|more| more.suffix.clone());
     // The select's state, which a combobox's input holds without keeping it alive.
     let state = (*self.node).clone_select_state();
     let combobox = self.combobox.map(|input| {
@@ -624,8 +725,9 @@ where
     let trigger_state = SelectTriggerState {
       label_type,
       value_ref: self.value_ref,
-      leading: adornment(&leading),
+      leading: adornment(&leading).or(icon),
       trailing: adornment(&trailing),
+      suffix,
       label,
       placeholder: self.placeholder.clone(),
       selected_count: selected.len(),
@@ -652,6 +754,7 @@ where
       .select_option_extras(hints, groups)
       .select_option_types(types)
       .select_option_tooltips(tooltips, tooltips_when_cut)
+      .select_option_more(more)
       .select_option_adornments(leading, trailing)
       .select_selected(selected)
       .select_multiple(multiple)
@@ -678,11 +781,26 @@ fn default_trigger(state: SelectTriggerState, style: &SelectStyle) -> Node {
     .text_wrap(false)
     .text_overflow(TextOverflow::Elipsis),
   }
-  .min_width(0.0)
-  .flex(1.0);
+  .min_width(0.0);
   if drawn && let Some(value_ref) = state.value_ref {
     text_node = text_node.ref_element(value_ref);
   }
+  // The chosen option's suffix follows its label and stays whole: the label gives way before it.
+  let text_node = match state.suffix.filter(|_| drawn && !is_placeholder) {
+    Some(suffix) => {
+      let mut part = trigger.clone();
+      part.merge_from(&style.layout.suffix);
+      let suffix = part.text_node(&suffix).text_wrap(false).flex_shrink(0.0);
+      Node::row(
+        style.layout.suffix_gap,
+        Alignment::Center,
+        vec![text_node.flex_shrink(1.0), suffix],
+      )
+      .min_width(0.0)
+      .flex(1.0)
+    }
+    None => text_node.flex(1.0),
+  };
 
   let chevron = match &style.chevron_open {
     Some(open_icon) => Node::stack(

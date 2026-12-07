@@ -47,6 +47,8 @@ struct SelectInner {
   /// What refers to the label of each option whose tooltip shows only while its label is cut: whether the open
   /// list's last layout cut it.
   tip_labels: Vec<Option<crate::core::ElementRef>>,
+  /// What each option holds besides its label, where one does: empty where none does.
+  more: Vec<Option<OptionMore>>,
   disabled: Vec<bool>,
   /// The builders of the elements before and after each option's label.
   leading: Vec<Option<SelectAdornment>>,
@@ -85,6 +87,15 @@ struct SelectInner {
   /// The option whose tooltip waits to show, or shows: the one the pointer is on, or the one the keys last
   /// highlighted, whichever came last.
   tip: Option<Tip>,
+}
+
+/// What an option holds besides its label that few options have: a suffix after its label, an icon by its name,
+/// and a type of its own for its detail line (`SelectOption::suffix`, `icon`, `detail_font_family`).
+#[derive(Clone)]
+pub(crate) struct OptionMore {
+  pub(crate) suffix: Option<Arc<str>>,
+  pub(crate) icon: Option<crate::ui::Name>,
+  pub(crate) detail_type: Option<OptionType>,
 }
 
 /// The option whose tooltip waits to show, or shows.
@@ -215,6 +226,7 @@ impl SelectState {
         types: Vec::new(),
         tooltips: Vec::new(),
         tip_labels: Vec::new(),
+        more: Vec::new(),
         disabled: Vec::new(),
         leading: Vec::new(),
         trailing: Vec::new(),
@@ -279,6 +291,15 @@ impl SelectState {
   /// What refers to the label of option `index` in the open list, where its tooltip shows only while it is cut.
   pub(crate) fn tip_label(&self, index: usize) -> Option<crate::core::ElementRef> {
     self.inner.lock().unwrap().tip_labels.get(index).cloned().flatten()
+  }
+
+  pub(crate) fn set_more(&self, more: Vec<Option<OptionMore>>) {
+    self.inner.lock().unwrap().more = more;
+  }
+
+  /// What the option at `index` holds besides its label: its suffix, its icon, the type of its detail line.
+  pub(crate) fn more(&self, index: usize) -> Option<OptionMore> {
+    self.inner.lock().unwrap().more.get(index).cloned().flatten()
   }
 
   pub(crate) fn set_disabled(&self, disabled: Vec<bool>) {

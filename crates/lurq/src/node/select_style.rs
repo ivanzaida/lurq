@@ -302,6 +302,8 @@ pub struct SelectStyleParts {
   pub(crate) group_label: SelectPartStyle,
   pub(crate) separator: SelectPartStyle,
   pub(crate) option_adornment_gap: SpacingValue,
+  /// How the options stand in the list and what an option holds besides its label: see [`OptionLayout`].
+  pub(crate) layout: OptionLayout,
   pub(crate) chevron: SelectIcon,
   pub(crate) chevron_open: Option<SelectIcon>,
   pub(crate) chevron_color: Option<TextColor>,
@@ -323,6 +325,79 @@ pub struct SelectStyleParts {
   /// The theme the parts were resolved in, where a recipe gave them: what an option's own type is read from. With
   /// none, it is the theme of what is being rendered where the select is built.
   pub(crate) theme: Option<Theme>,
+}
+
+/// How the options of a select stand in its list, and what an option holds besides its label: the room between two
+/// options and under a group's label, the room between an option's label and its detail, where the elements beside
+/// a label of two lines stand, and the looks of an option's suffix and of its icon.
+#[derive(Clone)]
+pub(crate) struct OptionLayout {
+  /// The room between two options of the open list.
+  pub(crate) gap: f32,
+  /// The room between a group's label and its first option, where it is not `gap`.
+  pub(crate) group_gap: Option<f32>,
+  /// The room between an option's label and its detail line.
+  pub(crate) detail_gap: f32,
+  /// Whether the elements before and after the label of an option with a detail line stand in the middle of the
+  /// row, and not on the label's line.
+  pub(crate) elements_centered: bool,
+  /// The text of an option's suffix (`SelectOption::suffix`), over the row's or the trigger's.
+  pub(crate) suffix: SelectPartStyle,
+  /// The room between an option's label and its suffix.
+  pub(crate) suffix_gap: f32,
+  /// The icon of an option (`SelectOption::icon`) in the list.
+  pub(crate) icon: OptionIconStyle,
+  /// The icon of the chosen option in the closed field, over `icon`.
+  pub(crate) value_icon: OptionIconStyle,
+}
+
+impl Default for OptionLayout {
+  fn default() -> Self {
+    Self {
+      gap: 0.0,
+      group_gap: None,
+      detail_gap: 0.0,
+      elements_centered: false,
+      suffix: SelectPartStyle::default(),
+      suffix_gap: 4.0,
+      icon: OptionIconStyle::default(),
+      value_icon: OptionIconStyle::default(),
+    }
+  }
+}
+
+/// The look of an option's icon: its side, the icon's own (16) with none, and its color, the color of the text it
+/// stands beside with none. A side of 0 is no icon.
+#[derive(Clone, Default)]
+pub(crate) struct OptionIconStyle {
+  pub(crate) size: Option<f32>,
+  pub(crate) color: Option<TextColor>,
+}
+
+impl OptionIconStyle {
+  /// This look with what `over` says laid over it.
+  pub(crate) fn merged(&self, over: &Self) -> Self {
+    Self {
+      size: over.size.or(self.size),
+      color: over.color.clone().or_else(|| self.color.clone()),
+    }
+  }
+
+  /// The glyph `name` of `theme` in this look, in `ink` where it has no color of its own: `None` where its side is
+  /// 0.
+  pub(crate) fn build(&self, name: &crate::ui::Name, ink: Option<&TextColor>, theme: &Theme) -> Option<Node> {
+    if self.size.is_some_and(|size| size <= 0.0) {
+      return None;
+    }
+    let mut icon = crate::ui::Icon::new(name.clone());
+    if let Some(size) = self.size {
+      icon = icon.size(size);
+    }
+    if let Some(color) = self.color.as_ref().or(ink) {
+      icon = icon.color(color.clone());
+    }
+    Some(icon.build(theme).into_node())
+  }
 }
 
 /// What a select's list plays as it opens and as it closes, on one side of its trigger.
@@ -530,6 +605,7 @@ impl SelectStyle {
       group_label: SelectPartStyle::default(),
       separator: SelectPartStyle::default(),
       option_adornment_gap: SpacingValue::from(8.0),
+      layout: OptionLayout::default(),
       chevron: SelectIcon::default_chevron(),
       chevron_open: None,
       chevron_color: None,
@@ -675,6 +751,60 @@ impl SelectStyle {
   /// unset) and its `padding` the room around the line.
   pub fn separator(mut self, style: SelectPartStyle) -> Self {
     self.separator = style;
+    self
+  }
+
+  /// The room between two options of the open list, in logical pixels; none unless told. A group's separator
+  /// keeps its own padding.
+  pub fn option_gap(mut self, gap: f32) -> Self {
+    self.layout.gap = gap.max(0.0);
+    self
+  }
+
+  /// The room between a group's label and its first option, where it is not the
+  /// [`option_gap`](Self::option_gap).
+  pub fn group_gap(mut self, gap: f32) -> Self {
+    self.layout.group_gap = Some(gap.max(0.0));
+    self
+  }
+
+  /// The room between an option's label and its detail line (see `SelectOption::detail`); none unless told.
+  pub fn option_detail_gap(mut self, gap: f32) -> Self {
+    self.layout.detail_gap = gap.max(0.0);
+    self
+  }
+
+  /// Whether the elements before and after the label of an option with a detail line stand in the middle of the
+  /// row. Off unless told: they stand on the label's line.
+  pub fn option_elements_centered(mut self, centered: bool) -> Self {
+    self.layout.elements_centered = centered;
+    self
+  }
+
+  /// Text style of an option's suffix (see `SelectOption::suffix`), in the menu and on the closed field; only
+  /// its text fields apply.
+  pub fn option_suffix(mut self, style: SelectPartStyle) -> Self {
+    self.layout.suffix = style;
+    self
+  }
+
+  /// The room between an option's label and its suffix. Defaults to 4.
+  pub fn option_suffix_gap(mut self, gap: f32) -> Self {
+    self.layout.suffix_gap = gap.max(0.0);
+    self
+  }
+
+  /// The side and the color of an option's icon (see `SelectOption::icon`) in the menu: the icon's own side (16)
+  /// and the row's text color where `None`.
+  pub fn option_icon(mut self, size: Option<f32>, color: Option<TextColor>) -> Self {
+    self.layout.icon = OptionIconStyle { size, color };
+    self
+  }
+
+  /// The side and the color of the chosen option's icon on the closed field, over those of
+  /// [`option_icon`](Self::option_icon); a side of 0 shows none there.
+  pub fn value_icon(mut self, size: Option<f32>, color: Option<TextColor>) -> Self {
+    self.layout.value_icon = OptionIconStyle { size, color };
     self
   }
 

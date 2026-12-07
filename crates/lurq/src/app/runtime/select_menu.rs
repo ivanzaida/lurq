@@ -58,17 +58,30 @@ pub(super) fn build_select_menu(
   // A group's separator and label are rows of their own: where each option's row is among them.
   let mut rows = Vec::with_capacity(labels.len());
   let mut positions = Vec::with_capacity(labels.len());
+  // What the row before is: an option is that far from an option before it, and from its group's label.
+  let mut before = Before::Nothing;
   for (index, label) in labels.iter().enumerate() {
     if let Some(group) = state.group(index) {
       if !rows.is_empty() {
         rows.push(separator_row(&style));
+        before = Before::Nothing;
       }
       if !group.is_empty() {
         rows.push(group_label_row(&style, &group));
+        before = Before::GroupLabel;
       }
+    }
+    let gap = match before {
+      Before::Nothing => 0.0,
+      Before::GroupLabel => style.layout.group_gap.unwrap_or(style.layout.gap),
+      Before::Option => style.layout.gap,
+    };
+    if gap > 0.0 {
+      rows.push(gap_row(gap));
     }
     positions.push(rows.len());
     rows.push(option_row(state, &style, index, label, labels.len(), false, measure));
+    before = Before::Option;
   }
   // A list as wide as its longest option: each option as wide as what it holds, with the room of a mark, in the
   // menu's own padding and border.
@@ -234,6 +247,26 @@ fn option_tip(
   tip
 }
 
+/// What stands over a row of the list.
+#[derive(Clone, Copy)]
+enum Before {
+  /// The list's start, or a separator, which has its own room around it.
+  Nothing,
+  GroupLabel,
+  Option,
+}
+
+/// The room between two options, or between a group's label and its first option: a row of its own, which no
+/// pointer highlights.
+fn gap_row(gap: f32) -> Node {
+  let mut row = Node::row(0.0, Alignment::Start, Vec::new())
+    .width(Dimension::Pct(100.0))
+    .height(Dimension::Px(gap))
+    .flex_shrink(0.0);
+  row.set_tag_name("SelectOptionGap");
+  row
+}
+
 /// The vertical extent of the menu's row `index` in its scroll content.
 fn option_extent(menu: &LayoutResult, index: usize) -> Option<(f32, f32)> {
   let list = menu.children.first()?;
@@ -305,9 +338,17 @@ fn option_row(
     in_field: false,
     text_color: part.text_color.clone(),
   };
+  let more = state.more(index);
   let (leading, trailing) = state.adornments(index);
   let [leading, trailing] =
     [leading, trailing].map(|build| build.map(|build| build(&adornment).into_node().flex_shrink(0.0)));
+  // The option's icon by its name, in the recipe's look, where it has no element of its own before its label.
+  let leading = leading.or_else(|| {
+    let name = more.as_ref()?.icon.as_ref()?;
+    let theme = style.theme.clone().unwrap_or_else(crate::ui::theme::current_theme);
+    let icon = style.layout.icon.build(name, part.text_color.as_ref(), &theme)?;
+    Some(icon.flex_shrink(0.0))
+  });
   // The hint goes at the end, after the trailing element, in its own style over the row's.
   let hint = state.hint(index).map(|hint| {
     let mut hint_part = part.clone();
@@ -327,7 +368,19 @@ fn option_row(
   if !probe && let Some(label) = state.tip_label(index) {
     text = text.ref_element(label);
   }
-  let content = option_content(&part, style, text, state.detail(index), slots, !probe, measure);
+  // The suffix follows the label and stays whole, in its own style over the row's.
+  let suffix = more.as_ref().and_then(|more| more.suffix.as_ref()).map(|suffix| {
+    let mut suffix_part = part.clone();
+    suffix_part.merge_from(&style.layout.suffix);
+    suffix_part.text_node(suffix).text_wrap(false).flex_shrink(0.0)
+  });
+  let lines = OptionLines {
+    label: text,
+    suffix,
+    detail: state.detail(index),
+    detail_type: more.and_then(|more| more.detail_type),
+  };
+  let content = option_content(&part, style, lines, slots, !probe, measure);
   let multiple = state.multiple();
   // A slot keeps the labels in line where the mark is before them. After them, in a single-select, only the chosen
   // row needs it: the others' labels may run to the row's end.
@@ -390,19 +443,30 @@ fn option_row(
   row.hovered_style(hover_style(&hovered))
 }
 
+/// The lines of an option: its label, what follows it, and its detail line.
+struct OptionLines {
+  /// The label's text, in the type of the row or of the option's own.
+  label: Node,
+  /// The option's suffix, in its style: it follows the label and keeps its width.
+  suffix: Option<Node>,
+  detail: Option<Arc<str>>,
+  /// The type of the option's own its detail line is drawn in, over that of every detail line.
+  detail_type: Option<crate::node::select_style::OptionType>,
+}
+
 /// An option's content: the label between its leading and trailing elements,
 /// and the detail line under the label when the option has one.
 ///
 /// The elements are centred on the label's line. Beside a detail line that
 /// takes two rows: the elements with the label, then the detail between
 /// spacers as wide as the elements, which `measure` sizes, so the detail
-/// starts and ends where the label does.
+/// starts and ends where the label does. Where the style centres them
+/// (`OptionLayout::elements_centered`), they stand in the middle of the two
+/// lines, which are one under another between them.
 fn option_content(
   part: &SelectPartStyle,
   style: &SelectStyle,
-  // The label's text, in the type of the row or of the option's own.
-  label: Node,
-  detail: Option<Arc<str>>,
+  lines: OptionLines,
   [leading, trailing]: [Option<Node>; 2],
   // Whether the text takes the room of its row; a row measured for its natural width does not grow.
   grows: bool,
@@ -416,11 +480,21 @@ fn option_content(
       .text_overflow(TextOverflow::Elipsis)
       .min_width(0.0)
   };
-  let label = line(label);
-  let detail = detail.map(|detail| {
+  let layout = &style.layout;
+  // The label gives way before its suffix, which follows it: the room the two leave is after them.
+  let label = match lines.suffix {
+    Some(suffix) => Node::row(
+      layout.suffix_gap,
+      Alignment::Center,
+      vec![line(lines.label).flex_shrink(1.0), suffix],
+    )
+    .min_width(0.0),
+    None => line(lines.label),
+  };
+  let detail = lines.detail.map(|detail| {
     let mut detail_part = part.clone();
     detail_part.merge_from(&style.option_detail);
-    line(detail_part.text_node(&detail))
+    line(detail_part.label_node(&detail, lines.detail_type.as_ref()))
   });
   let adorned = leading.is_some() || trailing.is_some();
   let gap = style.option_adornment_gap;
@@ -428,11 +502,18 @@ fn option_content(
     let children = before.into_iter().chain([grow(text)]).chain(after).collect();
     Node::row(gap, align, children)
   };
+  let two_lines =
+    |label: Node, detail: Node| Node::column(layout.detail_gap, Alignment::Start, vec![full(label), full(detail)]);
 
   match (detail, adorned) {
     (None, false) => grow(label),
     (None, true) => grow(around(leading, label, trailing, Alignment::Center).min_width(0.0)),
-    (Some(detail), false) => grow(Node::column(0.0, Alignment::Start, vec![full(label), full(detail)]).min_width(0.0)),
+    (Some(detail), false) => grow(two_lines(label, detail).min_width(0.0)),
+    // In the middle of the row: beside the two lines, which stand one under another between them.
+    (Some(detail), true) if layout.elements_centered => {
+      let lines = two_lines(label, detail).min_width(0.0);
+      grow(around(leading, lines, trailing, Alignment::Center).min_width(0.0))
+    }
     (Some(detail), true) => {
       let mut spacer = |slot: &Option<Node>| {
         slot.as_ref().map(|element| {
@@ -444,7 +525,7 @@ fn option_content(
       let (before, after) = (spacer(&leading), spacer(&trailing));
       grow(
         Node::column(
-          0.0,
+          layout.detail_gap,
           Alignment::Start,
           vec![
             full(around(leading, label, trailing, Alignment::Center)),
