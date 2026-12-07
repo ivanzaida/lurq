@@ -44,16 +44,32 @@ pub enum SelectPart {
   /// as it closes, the list kept until the exit ends; the side of the trigger it opened on is a state by the names
   /// of [`TooltipSide`](super::TooltipSide), `bottom` or `top`, as a menu's panel has it.
   Panel,
+  /// The options of the open list, one under another: its gap is the room between two of them, none unless told.
+  /// A group's separator keeps the room of its own padding.
+  List,
   /// An option of the open list: its height, padding, corners, type and color. Under the pointer or the keys it is
   /// `hovered`. Its gap is the room between its label and the check.
   Item,
   /// The mark at the end of the chosen item: its side and its color.
   Check,
-  /// The second, smaller line of an option that has one ([`SelectOption::detail`]).
+  /// The second, smaller line of an option that has one ([`SelectOption::detail`]). Its gap is the room between
+  /// the label and it, none unless told.
   Detail,
+  /// What follows an option's label and stays whole while the label is cut ([`SelectOption::suffix`]): its type
+  /// and its color, over the label's, in the list and in the trigger. Its gap is the room between the label and
+  /// it, 4 unless told.
+  Suffix,
+  /// The icon before an option's label ([`SelectOption::icon`]): its side (its width) and its color, the icon's
+  /// own 16 and the label's color unless told. Its `justify` says where the elements beside an option of two lines
+  /// stand: `Justify::Center` in the middle of the row, otherwise on the label's line.
+  Icon,
+  /// The icon of the chosen option in the trigger, over [`Icon`](Self::Icon): its side and its color. A width of 0
+  /// shows none there, while the list shows them.
+  ValueIcon,
   /// The short text at the end of an option that has one ([`SelectOption::hint`]): "beta", "soon".
   Hint,
-  /// The label over a group of options ([`SelectOption::group`]): its padding, type and color.
+  /// The label over a group of options ([`SelectOption::group`]): its padding, type and color. Its gap is the
+  /// room between it and the group's first option, the list's unless told.
   Group,
   /// The line between two groups: its fill is the line's color, its height the line's, and its padding the room
   /// around it.
@@ -66,9 +82,13 @@ names!(SelectPart {
   Placeholder => "placeholder",
   Chevron => "chevron",
   Panel => "panel",
+  List => "list",
   Item => "item",
   Check => "check",
   Detail => "detail",
+  Suffix => "suffix",
+  Icon => "icon",
+  ValueIcon => "value_icon",
   Hint => "hint",
   Group => "group",
   Separator => "separator",
@@ -258,10 +278,12 @@ impl<V: 'static> Select<V> {
     self
   }
 
-  /// Whether the chosen option's label is said whole in a tooltip while the field cuts it, as
+  /// Whether the chosen option is said whole in a tooltip while the field cuts its label, as
   /// [`Tooltip::when_cut`](super::Tooltip::when_cut) says: a select narrower than its value, which ends in an
-  /// ellipsis. It shows only while the last layout cut the value, and not while the placeholder is shown. Off unless
-  /// told, as [`Button::tooltip_when_cut`](super::Button::tooltip_when_cut).
+  /// ellipsis. The tooltip says the option's own tooltip words where it has them
+  /// ([`SelectOption::tooltip`], what the open list says of it), else its label. It shows only while the last
+  /// layout cut the label, and not while the placeholder is shown. Off unless told, as
+  /// [`Button::tooltip_when_cut`](super::Button::tooltip_when_cut).
   ///
   /// ```
   /// use lurq::{core::Signal, ui::Select};
@@ -439,9 +461,16 @@ impl<V: 'static> Select<V> {
     let mut choices = self.choices;
     choices.name(self.id.as_deref().or(self.key.as_deref()));
     let choices: Box<dyn Choices> = choices;
-    // The chosen option's label whole in a tooltip while it is cut: of an option chosen, not of the placeholder.
+    // What the field says in a tooltip while it cuts the chosen option's label: the option's own tooltip words
+    // where it has them, as the open list says them, else its label whole. Of an option chosen, not of the
+    // placeholder.
     let chosen = match choices.chosen().as_slice() {
-      [index] => choices.labels().get(*index).cloned(),
+      [index] => choices
+        .tooltips()
+        .get(*index)
+        .cloned()
+        .flatten()
+        .or_else(|| choices.labels().get(*index).cloned()),
       _ => None,
     };
     let says_cut = self.value_tooltip_when_cut && chosen.is_some();
@@ -672,7 +701,10 @@ pub(crate) fn engine_style(
   forced: Option<Interaction>,
   in_state: &dyn Fn(Name) -> ResolvedRecipe,
 ) -> SelectStyle {
-  use SelectPart::{Check, Chevron, Detail, Group, Hint, Item, Panel, Placeholder, Separator, Trigger, Value};
+  use SelectPart::{
+    Check, Chevron, Detail, Group, Hint, Icon, Item, List, Panel, Placeholder, Separator, Suffix, Trigger, Value,
+    ValueIcon,
+  };
   let theme = recipe.theme();
   let trigger = recipe.part(Trigger).forced(forced);
   let rest = trigger.rest();
@@ -761,9 +793,29 @@ pub(crate) fn engine_style(
     &in_state(SelectState::Disabled.into()).part(Item).rest(),
     theme,
   ));
-  style.option_detail = engine_part(&recipe.part(Detail).rest(), theme);
+  let detail = recipe.part(Detail).rest();
+  let group = recipe.part(Group).rest();
+  style.option_detail = engine_part(&detail, theme);
   style.option_hint = engine_part(&recipe.part(Hint).rest(), theme);
-  style.group_label = engine_part(&recipe.part(Group).rest(), theme);
+  style.group_label = engine_part(&group, theme);
+  // How the options stand, and what an option holds besides its label: the rooms are the parts' gaps.
+  let layout = &mut style.layout;
+  layout.gap = spacing(recipe.part(List).rest().gap, theme).unwrap_or(0.0);
+  layout.group_gap = spacing(group.gap, theme);
+  layout.detail_gap = spacing(detail.gap, theme).unwrap_or(0.0);
+  let suffix = recipe.part(Suffix).rest();
+  if let Some(gap) = spacing(suffix.gap, theme) {
+    layout.suffix_gap = gap;
+  }
+  layout.suffix = engine_part(&suffix, theme);
+  let option_icon = recipe.part(Icon).rest();
+  layout.elements_centered = option_icon.justify == Some(crate::layout::layout_kind::Justify::Center);
+  let look = |part: &PartStyle| crate::node::select_style::OptionIconStyle {
+    size: px(part.width, theme),
+    color: part.foreground.clone(),
+  };
+  layout.icon = look(&option_icon);
+  layout.value_icon = look(&recipe.part(ValueIcon).forced(forced).rest());
   style.separator = engine_part(&recipe.part(Separator).rest(), theme);
   // The item under the keys looks as the one under the pointer does.
   if !item.styles().hovered.is_empty() {

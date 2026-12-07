@@ -9,6 +9,34 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-07
+
+### What a select's option holds besides its label, and how the options stand (issues #353–#358)
+
+- **Question.** Six gaps of `ui::Select` a design with two-line options ran into: no room between the options
+  of the open list (#353); no second part that follows the label and stays whole (#354); the elements of a
+  two-line option always on the label's line, and no room between its lines (#355); the field's
+  tooltip-when-cut saying the label only (#356); no recipe part for an option's icon (#357); no family of its
+  own for an option's second line (#358).
+- **Decision (Ivan asked for the fixes, 2026-12-07; Claude chose the forms).**
+  - #353: a part `SelectPart::List` whose `gap` is the room between two options; `Group`'s `gap` is the room
+    under a group's label, the list's unless told. Not an `option_gap` on `Panel`, whose `gap` is already the room
+    under the trigger. The rooms are rows of their own in the list, so nothing changes where the gap is 0.
+  - #354: `SelectOption::suffix(text)` and `SelectPart::Suffix` (its `gap`, 4, is the room after the label).
+  - #355: `PartStyle` has no cross-axis alignment, and one is not added for one component: `SelectPart::Icon`
+    with `justify(Justify::Center)` says the elements beside a two-line option stand in the row's middle. It
+    holds for the leading and the trailing element alike. `SelectPart::Detail`'s `gap` is the room between the
+    lines.
+  - #356: the option's own tooltip words where it has them, else the label; no `Select::value_tooltip(..)`.
+  - #357: `SelectOption::icon(name)`, which the select draws, since an element given with `leading` is built by
+    the app and cannot take a recipe's size. `SelectPart::Icon` for the list, `SelectPart::ValueIcon` over it for
+    the field; a width of 0 there shows none.
+  - #358: `SelectOption::detail_font_family` (the issue's `description` is `detail` in the API).
+  - The parts are `SelectPart`'s. `Combobox` and `MultiSelect`, which draw their lists with the same engine, take
+    the options' new parts (an icon, a suffix, a detail's family) at the engine's defaults; their recipes gain no
+    part until one is asked for. `Listbox` draws its options itself and draws none of the three.
+- **State.** In work on `fix/issues-353-358`.
+
 ## 2026-12-06
 
 ### A strip that keeps its selected tab whole cuts it at the last, and folds no tab that fits (issue #351)

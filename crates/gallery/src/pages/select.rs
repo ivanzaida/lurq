@@ -12,11 +12,11 @@ use lurq::{
   },
   components::{Column, Row, SelectOption},
   core::Signal,
-  layout::Alignment,
+  layout::{Alignment, layout_kind::Justify},
   node::Element,
   ui::{
-    FADE_IN, FADE_OUT, Field, Icon, Input, Interaction, Orientation, PartAnimation, Select, SelectPart, SelectSize,
-    SelectState, icons,
+    FADE_IN, FADE_OUT, Field, FontFamily, Icon, Input, Interaction, Orientation, PartAnimation, Select, SelectPart,
+    SelectSize, SelectState, icons,
   },
 };
 
@@ -88,6 +88,7 @@ pub struct SelectPage {
   name: Signal<String>,
   channel: Signal<String>,
   status: Signal<String>,
+  flow: Signal<String>,
 }
 
 impl SelectPage {
@@ -253,6 +254,7 @@ impl Component for SelectPage {
       name: ctx.signal("Ivan Zaida".to_owned()),
       channel: ctx.signal("stable".to_owned()),
       status: ctx.signal("progress".to_owned()),
+      flow: ctx.signal("release".to_owned()),
     }
   }
 
@@ -338,6 +340,40 @@ impl Component for SelectPage {
       .style(SelectPart::Trigger, |s| s.width(240.0)),
       &says(&self.status),
     ));
+    // Options of two lines with an icon by its name and a suffix, in a recipe that says how they look: the rows 2
+    // apart, the lines 2 apart, the icons 14 in the muted foreground and in the middle of the row.
+    let flow = |value: &str, label: &str, steps: &str, path: &str| {
+      SelectOption::new(value.to_owned(), label)
+        .icon(icons::BRANCH)
+        .suffix(steps)
+        .detail(path)
+        .tooltip(format!("{label} {steps}"))
+    };
+    let flows = items().child(item(
+      Select::new(
+        self.flow.clone(),
+        [
+          flow("release", "Change the release branch of the desktop app", "· 5 steps", "flows/release.toml"),
+          flow("hotfix", "Hotfix", "· 2 steps", "flows/hotfix.toml"),
+          SelectOption::new("file".to_owned(), "Choose a file…")
+            .icon(icons::FOLDER_OPEN)
+            .detail("Opens the system's dialog")
+            .detail_font_family(FontFamily::Sans),
+        ],
+      )
+      .value_tooltip_when_cut(true)
+      .style(SelectPart::Trigger, |s| s.width(260.0))
+      .style(SelectPart::List, |s| s.gap(2.0))
+      .style(SelectPart::Item, |s| s.height(44.0))
+      .style(SelectPart::Detail, |s| s.gap(2.0).font_family(FontFamily::Mono))
+      .style(SelectPart::Suffix, |s| s.foreground(PaletteColor::MutedForeground))
+      .style(SelectPart::Icon, |s| {
+        s.width(14.0)
+          .foreground(PaletteColor::MutedForeground)
+          .justify(Justify::Center)
+      }),
+      &says(&self.flow),
+    ));
     let form = Column::new()
       .width(420.0)
       .max_width(FILL)
@@ -387,7 +423,8 @@ impl Component for SelectPage {
         "options",
         "impl IntoIterator<Item = impl Into<SelectOption<T>>>",
         "",
-        "(value, label) pairs, or SelectOptions with a detail, a hint, an element beside the label, a group they start, or disabled.",
+        "(value, label) pairs, or SelectOptions with a detail, a hint, an element beside the label, an icon by its \
+         name, a suffix that follows the label, a group they start, or disabled.",
       ),
       (
         "placeholder",
@@ -436,7 +473,8 @@ impl Component for SelectPage {
         "value_tooltip_when_cut",
         "bool",
         "false",
-        "The chosen option's label said whole in a tooltip while the field cuts it with an ellipsis.",
+        "The chosen option said whole in a tooltip while the field cuts its label with an ellipsis: the option's \
+         own tooltip words where it has them, else its label.",
       ),
       (
         "value_ref",
@@ -614,6 +652,47 @@ impl Component for SelectPage {
               "    option(\"done\", \"Done\", icons::CHECK_CIRCLE, PaletteColor::Success),",
               "    option(\"cancelled\", \"Cancelled\", icons::BAN, PaletteColor::Destructive).disabled(true),",
               "])",
+            ],
+          ),
+        ),
+        Section::new(
+          "An icon, a suffix and a second line",
+          "An option names a glyph, and the recipe says how every option's icon looks: its side, its color, whether \
+           it stands in the middle of a row of two lines, and whether the field shows one. A suffix follows the label \
+           and stays whole while the label is cut. The list's gap is the room between two options, the detail's the \
+           room between an option's two lines, and one option's detail can be in a family of its own.",
+          self.frame.demo(
+            8,
+            flows,
+            "SelectOption::new(value, \"Hotfix\").icon(icons::BRANCH).suffix(\"· 2 steps\")",
+            &[
+              "// flow: Signal<String>",
+              "let option = |value: &str, label: &str, steps: &str, path: &str| {",
+              "    SelectOption::new(value.to_owned(), label)",
+              "        .icon(icons::BRANCH)",
+              "        // Follows the label and stays whole while the label is cut.",
+              "        .suffix(steps)",
+              "        .detail(path)",
+              "        // What the list says of it, and the field while it cuts the label.",
+              "        .tooltip(format!(\"{label} {steps}\"))",
+              "};",
+              "Select::new(flow.clone(), [",
+              "    option(\"release\", \"Change the release branch of the desktop app\", \"· 5 steps\", \"flows/release.toml\"),",
+              "    option(\"hotfix\", \"Hotfix\", \"· 2 steps\", \"flows/hotfix.toml\"),",
+              "    SelectOption::new(\"file\".to_owned(), \"Choose a file…\")",
+              "        .icon(icons::FOLDER_OPEN)",
+              "        .detail(\"Opens the system's dialog\")",
+              "        // Words among paths in the mono family.",
+              "        .detail_font_family(FontFamily::Sans),",
+              "])",
+              ".value_tooltip_when_cut(true)",
+              "// The rows 2 apart, 44 high; the two lines 2 apart, the second in the mono family.",
+              ".style(SelectPart::List, |s| s.gap(2.0))",
+              ".style(SelectPart::Item, |s| s.height(44.0))",
+              ".style(SelectPart::Detail, |s| s.gap(2.0).font_family(FontFamily::Mono))",
+              ".style(SelectPart::Suffix, |s| s.foreground(PaletteColor::MutedForeground))",
+              "// Every option's icon: 14, muted, in the middle of the row. `ValueIcon` is the field's; a width of 0 shows none.",
+              ".style(SelectPart::Icon, |s| s.width(14.0).foreground(PaletteColor::MutedForeground).justify(Justify::Center))",
             ],
           ),
         ),
