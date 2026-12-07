@@ -32,6 +32,8 @@ Fixed:
 
 - **A `Tabs`' note gives way before its tabs again** ([#343](https://github.com/ivanzaida/lurq/issues/343)). Since #329 the tabs that give way and the note shared the line's shortfall by size, so every tab was cut while the note kept most of its width. The end of the line is now in an earlier shrink order, down to its content: the note is cut first, a tab only once it is at its floor.
 - **A table's header that only shows its column has its id.** `Table::id` says a header's element is the table's id with `-header-` and its column's id, and only a header that sorts, is resized or has a menu had it: a plain one, a column of `title_hidden` or of `actions` among them, had no id and no name, so a tool or a test could not find it. It is called by its title to what reads the tree, drawn or hidden.
+- **The line of mounted `Tabs` is under the selected tab in the overflowing form.** Tabs that scroll between their buttons (asked for with `overflow`, or taken in a room too narrow) placed the indicator by the tab's place in the window, not in the list: it was drawn far off, out of what the list shows, and the selected tab had no line. The list's ref is now kept from one render to the next, as the plain form's is.
+- **The icon before a `WindowChrome`'s tabs keeps its room in a bar short of it.** The row of the icon and the title gave way with the tabs down to nothing, so in a narrow bar the icon stood out of its row, up against the tabs or over them. The row now gives way down to its content: the title is cut in it, then the tabs give way.
 
 ## 0.81.0 — 2026-11-30
 
