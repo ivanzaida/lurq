@@ -1290,6 +1290,7 @@ pub type MenuItemRenderer = Arc<dyn Fn(MenuItemView) -> Element + Send + Sync>;
 pub struct MenuItem {
   label: Arc<str>,
   icon: Option<Name>,
+  icon_sided: bool,
   leading: Option<Box<Element>>,
   content: Option<Box<Element>>,
   detail: Option<Arc<str>>,
@@ -1328,6 +1329,7 @@ impl MenuItem {
       focusable: true,
       label: Arc::from(label),
       icon: None,
+      icon_sided: false,
       leading: None,
       content: None,
       detail: None,
@@ -1369,6 +1371,14 @@ impl MenuItem {
   /// An icon before the label, by its name in the theme's set ([`icons`]).
   pub fn icon(mut self, name: impl Into<Name>) -> Self {
     self.icon = Some(name.into());
+    self
+  }
+
+  /// Whether the item's icon names a side of the screen, and is the one it is named in either direction
+  /// ([`Icon::sided`](super::Icon::sided)): the arrow of an item that moves a panel to the window's left edge. It is
+  /// not unless told: an arrow or a chevron points the way the line runs.
+  pub fn icon_sided(mut self, sided: bool) -> Self {
+    self.icon_sided = sided;
     self
   }
 
@@ -1625,6 +1635,7 @@ impl MenuItem {
     let view = MenuItemView {
       label: self.label,
       icon: self.icon,
+      icon_sided: self.icon_sided,
       leading: self.leading.map(|leading| *leading),
       content: self.content.map(|content| *content),
       detail,
@@ -1673,6 +1684,8 @@ pub struct MenuItemView {
   pub label: Arc<str>,
   /// The name of the icon before the label, if it has one.
   pub icon: Option<Name>,
+  /// Whether the icon names a side of the screen ([`MenuItem::icon_sided`]).
+  pub icon_sided: bool,
   /// The app's element before the label, in place of the icon, if it has one.
   pub leading: Option<Element>,
   /// The app's element that is all the item shows, if it was given one ([`MenuItem::content`]).
@@ -1910,7 +1923,19 @@ impl MenuItemView {
 
   /// The icon before the label, if the item has one.
   pub fn icon(&self) -> Option<Element> {
-    self.icon.map(|name| glyph(&self.part(MenuItemPart::Icon), name, false))
+    let part = self.part(MenuItemPart::Icon);
+    let side = part.rest().width.unwrap_or(Length::Icon(IconSize::Md));
+    self.icon.map(|name| {
+      Row::new()
+        .part(&part)
+        .child(
+          super::Icon::new(name)
+            .size(side)
+            .sided(self.icon_sided)
+            .build(part.theme()),
+        )
+        .into()
+    })
   }
 
   /// The app's element before the label, in its part, if the item has one. A renderer takes it once.

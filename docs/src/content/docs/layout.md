@@ -551,6 +551,47 @@ digits) runs as its input does. A multiline input's bar, with the lane it is giv
 
 A tree that names nothing by a side is, right to left, the mirror of itself left to right, box by box.
 
+### The components
+
+The components of `lurq::ui` are rows, parts and layers, and turn as those do: a button's icon is at the right of
+its label, a dialog's actions at the left, a field's label at the right. What they add to that:
+
+- **An icon that points along a line points the way the line runs.** Built right to left, `chevron-left`,
+  `chevron-right`, the arrows to the left and the right and the two that go up to a side are the one to the other
+  side, and the few others that lead somewhere (`forward`, `reply`, `send`, `sign-out`, `enter`, `external-link`,
+  the lists, a panel at a side) are drawn mirrored. So `chevron-right` is "to the end" and `arrow-left` is "back" in
+  either direction. An icon that names a side of the screen is told `Icon::sided(true)`, and a menu item's
+  `MenuItem::icon_sided(true)`. What plays, turns or undoes is as it is drawn.
+- **A room and a line of a part are by its start and its end**: the icon before an input's value, the button after
+  it, the indent of a tree's row, the line along a quote. A part's `padding_start`, `padding_end`, `start_line` and
+  `end_line` in a recipe of your own are too.
+- **What is counted from a start is counted from the right.** A slider across has its least value at the right,
+  fills from there, and steps up with ArrowLeft; a switch's thumb goes to the left when it is on; a rating's first
+  star is the rightmost; a splitter's first pane, a carousel's first slide and a table's first column are at the
+  right, and a column pinned at the start sticks there. A sheet and a drawer at `Start` come in from the right
+  edge. The chevron of a closed row of a tree points left.
+- **A key that steps along a row** is read with `event.line_key()`: the key as a row that runs left to right has
+  it, so `"ArrowRight"` is "toward the end" in a handler of your own whichever way the row runs.
+  `event.direction` is the direction the element was laid out in.
+- **What does not turn with a language is held left to right**, in an app of any direction: a player's bar of time
+  with its volume and its waveform, a chart with its axes, a gauge and a sparkline, a block of code, a color
+  picker, an angle slider, a signature pad, the keys of a shortcut (`Kbd`), the boxes of a one-time code, and the
+  view of a `ZoomScroll` (what it shows is in the direction around it).
+- **What is by the window's sides stays there.** A `DockLayout`'s sides, its splits and where a panel is dropped
+  are the window's (`DockSide::Left` is the left), and what a group shows, its tabs and its panel, is in the
+  direction around the layout. A toast's corner (`ToastPosition::TopLeft`), where a floating panel stands and which
+  of its edges is dragged, a tooltip's `TooltipSide::Left` and what the system keeps clear at an edge are sides too.
+
+On a phone:
+
+- **A `StackOutlet`** brings a screen in from the left and takes it back out there, the screen under moving the
+  other way; the finger that takes a screen back starts at the right edge, and the way back in the bar is at the
+  right, its chevron pointing right.
+- **A `SwipeRow`** has its leading actions at the right and its trailing ones at the left: a swipe to the right
+  shows the trailing ones. `open` is still 1 for the leading side and -1 for the trailing one.
+- **A finger from an edge** goes back through the history from the edge the app starts at, the right one, and
+  forward from the left.
+
 ### What does not
 
 What is written by a side is where it is written in either direction: `padding_left` and `padding_right`,
@@ -559,11 +600,14 @@ What is written by a side is where it is written in either direction: `padding_l
 element held in the other direction (`.direction(Direction::Ltr)`) is placed by its parent as any child is, from the
 right, and lays what is in it out from the left.
 
+There is no place put outright from the start: a component that needs one puts the element in a room it lays
+out as a row (`Row::new().absolute(0.0, 0.0, ..).padding_start(x)`), which is how a property grid places its
+divider.
+
 :::caution
-Not turned yet, each in its own step: a finger's back swipe and a row's swipe actions, a slider's keys, a rich
-text's alignment (Markdown, a text of several styles: its lines still start at the left), the highlight of a
-selection that spans runs of both directions on one line, and the components of `lurq::ui` that place by a side or
-read `scroll_x()` where they mean `scroll_left()` (a table's columns in view, a strip of tabs).
+Not turned yet: a rich text's alignment (Markdown, a text of several styles: its lines still start at the left) and
+the highlight of a selection that spans runs of both directions on one line. Alt with an arrow, and a trackpad's
+swipe, go back and forward by the side they name in either direction.
 :::
 
 ## Flex

@@ -2862,6 +2862,15 @@ impl Ctx {
     element
   }
 
+  /// Makes `direction` the direction of the subtree what is mounted next is in, and gives the one before, to be
+  /// put back: for a builder that holds the `Ctx` and cannot lend it to [`Self::directed`].
+  pub(crate) fn swap_direction(
+    &mut self,
+    direction: Option<crate::layout::Direction>,
+  ) -> Option<crate::layout::Direction> {
+    std::mem::replace(&mut self.direction, direction)
+  }
+
   /// Runs `mount` with `direction` as the direction of the subtree what it mounts is in.
   pub(crate) fn directed<R>(&mut self, direction: crate::layout::Direction, mount: impl FnOnce(&mut Ctx) -> R) -> R {
     let outer = self.direction.replace(direction);

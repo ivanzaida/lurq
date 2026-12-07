@@ -129,9 +129,44 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   no glyph is where its text would start. Left for later: a rich text's spans (Markdown, a text of several
   styles) are not turned, and their lines start at the left; a selection across runs of both directions on one
   line is still one box.
-- **State.** The carrier, the containers, a padding by start and end, a part's lines, scroll, a layer's placement,
-  the keys of rows and a plain text's and an input's alignment and caret are built on `feat/rtl`. Not turned yet: text, a finger's gestures, and what in
-  `lurq::ui` places by a side.
+- **The components of `lurq::ui`, and a finger's gestures (Ivan, 2026-12-07: here, one after another, without
+  stopping to ask; what each does is Claude's, not asked).**
+  - *An icon that points along a line points the way the line runs.* `Icon` draws the other of a pair where lurq
+    has it (the chevrons and the arrows to a side) and the glyph mirrored where it has not (`forward`, `reply`,
+    `send`, `sign-out`, `enter`, `external-link`, the lists, a panel at a side), so every component that names
+    `chevron-right` for "to the end" is right with no change of its own. `Icon::sided(true)` and
+    `MenuItem::icon_sided(true)` are for one that names a side of the screen. Undo, redo, play and what turns are
+    as drawn.
+  - *What does not turn with a language is held left to right* (`ui::theme::held_left_to_right`, or
+    `Ctx::in_direction` where it mounts): the players' bars with their volume, time and waveform, a chart's frame,
+    a gauge, a sparkline, a block of code, a color picker, an angle slider, a signature pad, `Kbd`, a one-time
+    code, and the view of a `ZoomScroll`, whose content is put back in the direction around it.
+  - *What is named by a side of the window stays there.* A `DockLayout`'s frame is held left to right: its sides
+    (`DockSide`), its splits, its strips, where a panel is dropped and where a flyout and a floating group stand
+    are the window's, and every place it computes from the left stays true. What a group shows (its bar, its
+    tabs, its panel), a strip's buttons and the app's empty view are built back in the direction around the
+    layout. The same reading keeps a toast's corner, a floating panel's place and edges, a tooltip's side and the
+    safe area by their sides.
+  - *What is named start or end, or counted from a start, follows.* A slider across has its least value at the
+    right and the arrow that points left steps it up; a switch's thumb, a rating, a splitter's panes, a carousel,
+    a table (its pinned columns, its resize, its drop place, its range), a strip of tabs, a sheet and a drawer at
+    `Start`, a tree's closed chevron. A drag that orders things (a document tab, a window tab, a table's column)
+    reads which way they run from where they were laid out, not from the direction it was built in.
+  - *Keys.* A handler of a component reads `KeyboardEvent::line_key()`, the key as a row that runs left to right
+    has it; `KeyboardEvent::direction` is set as the key is told, from the direction the element was laid out in.
+    A token input steps over a token by the direction of its text, as its input's caret goes.
+  - *No place put outright from the start is added to the engine.* One component needed it, a property grid's
+    divider, and it stands in a room over the rows that is laid out as a row. To be asked again if more do.
+  - *A finger.* A `StackOutlet` slides the other way, takes its back swipe from the right edge and has its way
+    back at the right with the chevron mirrored; a `SwipeRow` counts its content toward the end of its line, so
+    `open` keeps its meaning (1 leading, -1 trailing); a floating tab bar's lens is placed from the bar's left
+    edge with its places counted from the right. A finger from an edge goes back through the history from the
+    edge the app starts at: this replaces "left as it is" above for the phone's edge. Alt with an arrow and a
+    trackpad's swipe are still by their sides.
+- **State.** Built on `feat/rtl`: the carrier, the containers, a padding by start and end, a part's lines, scroll,
+  a layer's placement, the keys of rows, a plain text's and an input's alignment and caret, the components of
+  `lurq::ui` and a finger's gestures. Not turned yet: a rich text's alignment and a selection across runs of both
+  directions. Not started: a locale that says its direction, and lurq's own words in Arabic and Hebrew.
 
 ### A strip that keeps its selected tab whole cuts it at the last, and folds no tab that fits (issue #351)
 
