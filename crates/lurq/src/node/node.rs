@@ -3381,6 +3381,14 @@ impl Node {
     self
   }
 
+  /// What each option holds besides its label, where one does: a suffix, an icon, a type for its detail line.
+  pub(crate) fn select_option_more(self, more: Vec<Option<crate::node::select_state::OptionMore>>) -> Self {
+    if let Some(state) = self.select_state() {
+      state.set_more(more);
+    }
+    self
+  }
+
   pub(crate) fn select_option_adornments(
     self,
     leading: Vec<Option<crate::node::select_icon::SelectAdornment>>,

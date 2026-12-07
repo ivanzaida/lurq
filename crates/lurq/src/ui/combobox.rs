@@ -192,6 +192,8 @@ pub(crate) trait Choices: Send + Sync {
   fn name(&mut self, name: Option<&str>);
   /// The label of each option, in order.
   fn labels(&self) -> Vec<Arc<str>>;
+  /// What each option says in a tooltip of its own, where it has one ([`SelectOption::tooltip`]).
+  fn tooltips(&self) -> Vec<Option<Arc<str>>>;
   /// Where each option is in the groups: the group it is in, by the index of the option that starts it, and its
   /// label.
   fn groups(&self) -> Vec<Option<(usize, Arc<str>)>>;
@@ -390,6 +392,14 @@ where
     self.options.iter().map(|option| Arc::from(option.label())).collect()
   }
 
+  fn tooltips(&self) -> Vec<Option<Arc<str>>> {
+    self
+      .options
+      .iter()
+      .map(|option| option.tooltip_text().cloned())
+      .collect()
+  }
+
   fn groups(&self) -> Vec<Option<(usize, Arc<str>)>> {
     groups_of(&self.options)
   }
@@ -571,6 +581,14 @@ where
 
   fn labels(&self) -> Vec<Arc<str>> {
     self.options.iter().map(|option| Arc::from(option.label())).collect()
+  }
+
+  fn tooltips(&self) -> Vec<Option<Arc<str>>> {
+    self
+      .options
+      .iter()
+      .map(|option| option.tooltip_text().cloned())
+      .collect()
   }
 
   fn groups(&self) -> Vec<Option<(usize, Arc<str>)>> {
