@@ -279,3 +279,35 @@ fn a_tooltip_beside_what_it_describes_is_on_the_side_it_names() {
     );
   }
 }
+
+#[test]
+fn a_components_keys_step_the_way_its_row_runs() {
+  use lurq::{core::Signal, ui::Rating};
+  let rated = |direction: Direction, keys: &[&str]| {
+    let stars = Signal::new(2.0);
+    let app = App::new();
+    app.set_direction(direction);
+    let mut stage = Stage::in_app(app, {
+      let stars = stars.clone();
+      move |_| {
+        Column::new()
+          .width(300.0)
+          .child(Rating::new(stars.clone()).id("rating"))
+          .into()
+      }
+    });
+    stage.key("Tab");
+    for key in keys {
+      stage.key(key);
+    }
+    stars.get_untracked()
+  };
+  assert_eq!(rated(Direction::Ltr, &["ArrowRight"]), 3.0);
+  assert_eq!(rated(Direction::Ltr, &["ArrowLeft"]), 1.0);
+  // Right to left the stars run from the right: one more is to the left.
+  assert_eq!(rated(Direction::Rtl, &["ArrowLeft"]), 3.0);
+  assert_eq!(rated(Direction::Rtl, &["ArrowRight"]), 1.0);
+  // Up and down, and the ends, are what they were.
+  assert_eq!(rated(Direction::Rtl, &["ArrowUp"]), 3.0);
+  assert_eq!(rated(Direction::Rtl, &["End"]), 5.0);
+}

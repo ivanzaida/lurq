@@ -3583,6 +3583,8 @@ impl LayoutEngine {
       }
       NodeKind::Slider { .. } => {
         let preferred = if let NodeKind::Slider { state } = node.node_kind() {
+          // A slider across has its least value where its line starts.
+          state.set_starts_at_right(self.starts_at_right());
           let (width, height) = state.preferred_size(
             DEFAULT_SLIDER_WIDTH,
             DEFAULT_SLIDER_HEIGHT,

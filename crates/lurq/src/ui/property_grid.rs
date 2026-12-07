@@ -1665,16 +1665,19 @@ impl PropertyGridView {
       .describe("a11y_valuenow", format!("{}", width.round()))
       .start_drag_buttons(MouseButtonMask::LEFT)
       .on_drag_start(move |_: DragEvent| *from.lock().unwrap() = width)
-      .on_drag_move(move |event: DragEvent| {
-        let start = *dragged.lock().unwrap();
-        moved.set(Some(clamp(start + event.total_delta_x)));
+      .on_drag_move({
+        let toward_end = if super::current_direction().is_rtl() { -1.0 } else { 1.0 };
+        move |event: DragEvent| {
+          let start = *dragged.lock().unwrap();
+          moved.set(Some(clamp(start + toward_end * event.total_delta_x)));
+        }
       })
       .on_key_down(move |event: KeyboardEvent| {
         if !event.focus_within || event.ctrl || event.alt || event.meta {
           return;
         }
         let step = if event.shift { 40.0 } else { 8.0 };
-        let by = match event.key.as_str() {
+        let by = match event.line_key() {
           "ArrowLeft" => -step,
           "ArrowRight" => step,
           _ => return,

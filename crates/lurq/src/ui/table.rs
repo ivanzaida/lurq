@@ -4534,7 +4534,7 @@ impl TableHeader {
           return;
         }
         let step = if event.shift { RESIZE_STEP_SHIFT } else { RESIZE_STEP };
-        let by = match event.key.as_str() {
+        let by = match event.line_key() {
           "ArrowLeft" => -step,
           "ArrowRight" => step,
           _ => return,
@@ -5735,7 +5735,7 @@ impl GridCell {
       let (last_row, last_column) = (rows.saturating_sub(1), columns.saturating_sub(1));
       // Shift with a key that moves takes the range's moving corner there, and leaves the focus where it is.
       let (at_row, at_column) = grid.extent().unwrap_or((row, column));
-      let reach = match event.key.as_str() {
+      let reach = match event.line_key() {
         _ if !event.shift => None,
         "ArrowUp" if !command => Some((at_row.saturating_sub(1), at_column)),
         "ArrowDown" if !command => Some(((at_row + 1).min(last_row), at_column)),
@@ -5761,7 +5761,7 @@ impl GridCell {
         && !event.shift
         && let Some((open, parent)) = grid.opener(row)
       {
-        match (event.key.as_str(), open, parent) {
+        match (event.line_key(), open, parent) {
           ("ArrowRight", Some(false), _) => {
             event.prevent_default();
             grid.open_row(row, true);

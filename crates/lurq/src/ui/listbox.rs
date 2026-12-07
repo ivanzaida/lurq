@@ -942,7 +942,7 @@ impl ListboxOption {
     match self.tooltip.take() {
       // Beside the option, as a select's list shows it: over no other option.
       Some(text) => super::Tooltip::new(&text)
-        .placement(crate::app::ctx::Placement::Right)
+        .placement(crate::app::ctx::Placement::Right.toward_end(super::current_direction()))
         .declared(option),
       None => option.into(),
     }

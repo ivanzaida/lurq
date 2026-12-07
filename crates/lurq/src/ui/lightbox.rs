@@ -1542,8 +1542,11 @@ impl LightboxView {
             shift(0.0, PAN_STEP);
             true
           }
-          "ArrowLeft" => before.map(|to| turn(to)).is_some(),
-          "ArrowRight" => after.map(|to| turn(to)).is_some(),
+          // The picture after is toward the end of the strip; a picture moved closer is moved by its sides.
+          "ArrowLeft" | "ArrowRight" => match event.line_key() {
+            "ArrowLeft" => before.map(|to| turn(to)).is_some(),
+            _ => after.map(|to| turn(to)).is_some(),
+          },
           _ => false,
         };
         if handled {

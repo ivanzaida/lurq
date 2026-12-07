@@ -551,7 +551,8 @@ impl Menu {
     }
     .state(MenuState::Submenu, self.submenu);
     let default = if self.submenu {
-      Placement::RightStart
+      // Beside its item, toward the end of the menu's line.
+      Placement::RightStart.toward_end(super::current_direction())
     } else {
       Placement::BottomStart
     };
@@ -778,7 +779,7 @@ impl MenuView {
     {
       let dismissed = self.dismissed();
       panel = panel.on_key_down(move |event: KeyboardEvent| {
-        if event.focus_within && plain(&event) && event.key == "ArrowLeft" {
+        if event.focus_within && plain(&event) && event.line_key() == "ArrowLeft" {
           event.prevent_default();
           open.set(false);
           dismissed();
@@ -983,7 +984,7 @@ impl MenuView {
         }
         // Left goes back to the menu's own items.
         panel = panel.on_key_down(move |event: KeyboardEvent| {
-          if event.focus_within && plain(&event) && event.key == "ArrowLeft" {
+          if event.focus_within && plain(&event) && event.line_key() == "ArrowLeft" {
             event.prevent_default();
             page.set(None);
           }
@@ -1875,7 +1876,7 @@ impl MenuItemView {
       root = root
         .describe("a11y_haspopup", "menu")
         .on_key_down(move |event: KeyboardEvent| {
-          if event.focus_within && plain(&event) && event.key == "ArrowRight" {
+          if event.focus_within && plain(&event) && event.line_key() == "ArrowRight" {
             event.prevent_default();
             stays();
           }
@@ -1889,7 +1890,7 @@ impl MenuItemView {
       && let Some(open) = self.own_submenu()
     {
       root = root.on_key_down(move |event: KeyboardEvent| {
-        if event.focus_within && plain(&event) && event.key == "ArrowRight" {
+        if event.focus_within && plain(&event) && event.line_key() == "ArrowRight" {
           event.prevent_default();
           open.set(true);
         }

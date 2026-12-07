@@ -961,7 +961,8 @@ impl ColumnViewItem {
         if !event.focus_within || event.composing || event.alt || event.ctrl || event.meta || event.shift {
           return;
         }
-        let way = match event.key.as_str() {
+        // In is toward the end of the view's line, where the next column opens.
+        let way = match event.line_key() {
           "Enter" if actions.enter_goes_in => Way::In,
           "Enter" => {
             event.prevent_default();

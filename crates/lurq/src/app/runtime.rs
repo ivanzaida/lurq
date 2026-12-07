@@ -4938,6 +4938,7 @@ impl Tree {
       text_input_focused: self.text_input_focused(),
       composing: self.is_composing(),
       focus_within: false,
+      direction: crate::layout::Direction::Ltr,
       focus_takes_enter: self.focus_takes_enter(),
       control,
     };
@@ -5061,6 +5062,7 @@ impl Tree {
       text_input_focused: self.text_input_focused(),
       composing,
       focus_within: false,
+      direction: crate::layout::Direction::Ltr,
       focus_takes_enter: self.focus_takes_enter(),
       control: EventControl::new(),
     };
@@ -6898,6 +6900,17 @@ impl Tree {
         (" " | "Space", _) | (_, "Space") => state.toggle(),
         _ => return false,
       },
+      // Across a slider whose least value is at the right, the arrow that points left steps up.
+      NodeKind::Slider { state }
+        if state.runs_right_to_left()
+          && matches!(
+            (logical, command),
+            ("ArrowLeft" | "ArrowRight", _) | (_, "ArrowLeft" | "ArrowRight")
+          ) =>
+      {
+        let left = logical == "ArrowLeft" || command == "ArrowLeft";
+        state.nudge(if left { 1 } else { -1 })
+      }
       NodeKind::Slider { state } => match (logical, command) {
         ("ArrowRight" | "ArrowUp", _) | (_, "ArrowRight" | "ArrowUp") => state.nudge(1),
         ("ArrowLeft" | "ArrowDown", _) | (_, "ArrowLeft" | "ArrowDown") => state.nudge(-1),
