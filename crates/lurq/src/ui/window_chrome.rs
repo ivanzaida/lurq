@@ -868,7 +868,7 @@ impl WindowChromeView {
         .spacing(gap)
         .flex_shrink(1.0)
         .min_width(0.0)
-        .padding_right(gap)
+        .padding_end(gap)
         .with_children([icon, title].into_iter().flatten())
         .into(),
     )

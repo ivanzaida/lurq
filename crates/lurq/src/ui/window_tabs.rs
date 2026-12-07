@@ -2385,7 +2385,7 @@ impl WindowTabsView {
       WindowTabsOverflow::Scroll => (end, None),
       WindowTabsOverflow::List | WindowTabsOverflow::ShrinkThenList => {
         let lead = (self.root_gap() - self.list_gap()).max(0.0);
-        (None, end.map(|end| end.flex_shrink(0.0).padding_left(lead).into()))
+        (None, end.map(|end| end.flex_shrink(0.0).padding_start(lead).into()))
       }
     };
     let list: Element = match self.overflow {

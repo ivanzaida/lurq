@@ -441,7 +441,7 @@ impl Property<f64> {
           .width(Dimension::Pct(100.0))
           .stack_align(crate::layout::StackAlignment::CenterEnd)
           .child(field)
-          .child(Row::new().padding_right(inset).child(stepper))
+          .child(Row::new().padding_end(inset).child(stepper))
           .into()
       },
     )
@@ -637,7 +637,7 @@ fn color_row(cx: &EditorContext, value: &Signal<Color>) -> Element {
       .width(Dimension::Pct(100.0))
       .stack_align(crate::layout::StackAlignment::CenterEnd)
       .child(field)
-      .child(Row::new().padding_right(cx.inset()).child(dropper))
+      .child(Row::new().padding_end(cx.inset()).child(dropper))
       .into();
   }
   let mut row = Row::new()
@@ -723,7 +723,7 @@ impl Property<(f64, f64)> {
         let letter = Row::new()
           .inert(true)
           .height(high)
-          .padding_left(inset)
+          .padding_start(inset)
           .align_items(Alignment::Center)
           .part(axis)
           .child(axis.text(letter).nowrap());

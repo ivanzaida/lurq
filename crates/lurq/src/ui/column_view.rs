@@ -847,9 +847,9 @@ impl ColumnViewColumn {
     let padded = Column::new()
       .align_items(Alignment::Stretch)
       .padding_top(top.unwrap_or_else(none))
-      .padding_right(end.unwrap_or_else(none))
+      .padding_end(end.unwrap_or_else(none))
       .padding_bottom(bottom.unwrap_or_else(none))
-      .padding_left(start.unwrap_or_else(none))
+      .padding_start(start.unwrap_or_else(none))
       .child(list);
     let mut column = Column::new()
       .align_items(Alignment::Stretch)

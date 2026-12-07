@@ -1546,7 +1546,7 @@ impl SidebarView {
       .with_children(std::mem::take(&mut self.groups));
     // The bar is drawn over what scrolls, along the sidebar's edge: the rows end before its lane.
     if !self.collapsed {
-      body = body.padding_right(self.bar_room());
+      body = body.padding_end(self.bar_room());
     }
     let scroll = ScrollVertical::new(body)
       .with_scroll_state(self.scroll.clone())

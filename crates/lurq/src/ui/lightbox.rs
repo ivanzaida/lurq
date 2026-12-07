@@ -732,7 +732,7 @@ impl Component for LightboxHost {
     // Moves a picture closer than it fits, no further than its edges.
     let shift: Arc<dyn Fn(f32, f32) + Send + Sync> = {
       let scroll = self.scroll.clone();
-      Arc::new(move |x: f32, y: f32| scroll.scroll_by(x, y))
+      Arc::new(move |x: f32, y: f32| scroll.scroll_sideways_by(x, y))
     };
     // Turns to the picture `to`: fitted, as every picture is first seen.
     let turn: Told<usize> = {

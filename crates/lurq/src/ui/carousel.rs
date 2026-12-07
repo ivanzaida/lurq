@@ -868,7 +868,7 @@ impl CarouselView {
       let mut room = Column::new()
         .part(&self.part(CarouselPart::Slide))
         .align_items(Alignment::Stretch)
-        .padding_right(carousel.gap)
+        .padding_end(carousel.gap)
         .describe("a11y_role", "group")
         .describe(
           "a11y_roledescription",
