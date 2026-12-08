@@ -259,7 +259,8 @@ impl<T> SelectOption<T> {
 
   /// Whether its [`tooltip`](Self::tooltip) shows only while the open list cuts its label with an ellipsis: a long
   /// branch's name said whole, and a short one that fits not said again. Off unless told: the tooltip shows whether
-  /// the label is cut or not. Tooling reads the tooltip as what describes the option either way.
+  /// the label is cut or not. Tooling reads the tooltip as what describes the option either way. An option of a
+  /// [`Listbox`](crate::ui::Listbox) is told the same, and its tooltip waits for the listbox to cut its label.
   ///
   /// ```
   /// use lurq::components::SelectOption;
@@ -374,6 +375,11 @@ impl<T> SelectOption<T> {
   /// What it says in a tooltip, for a list that draws its options itself.
   pub(crate) fn tooltip_text(&self) -> Option<&Arc<str>> {
     self.tooltip.as_ref()
+  }
+
+  /// Whether its tooltip shows only while its label is cut, for a list that draws its options itself.
+  pub(crate) fn tooltip_only_when_cut(&self) -> bool {
+    self.tooltip_when_cut
   }
 
   /// Its second line, for a list that draws its options itself: a listbox.

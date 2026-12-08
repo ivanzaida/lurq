@@ -9,6 +9,56 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-08
+
+### Who hears the focus come and go (issue #367)
+
+- **Question.** `on_focus` and `on_blur` were heard by one element, and which one depended on how the focus
+  arrived. Tab told the nearest element at or above the control that had focus or blur handlers. A press on a
+  text input, and `ElementHandle::focus`, told the input alone. `ctx.focus(&element_ref)` told the element of the
+  ref and not the control in it. So a box with handlers around an input with none heard Tab and neither a press
+  nor a focus given in code, and an input's own `on_blur` was not called where the focus had come through its box.
+  The issue asks for one rule: the input's own handlers always, an ancestor's always or never, or a note in the
+  docs if the capture is meant.
+- **Decision (Ivan asked for the fix, 2026-12-08; Claude chose the rule).** The element that takes the focus and
+  every element it is in hear it. `on_focus` is called as the focus comes into an element from outside it, and
+  `on_blur` as it leaves the element for something outside it or for nothing; the outer hears it come first and
+  leave last. It is the same for Tab, a press, the app's request, a focus group's arrows, and what had the focus
+  leaving the tree. While the focus moves between two things in one element, that element hears nothing.
+- **Why.** The other rule that is one rule, "the nearest element with handlers", makes what a wrapper hears
+  depend on whether the control it wraps has handlers of its own, which a wrapper of another component's input
+  cannot know: it is the case the issue is about. "Always" is the one a wrapper can rely on. Coming in and
+  leaving, and not every move inside, is what such a wrapper wants to hear, and what the web's `:focus-within`
+  says; a blur and a focus on each move inside was a side effect of telling one element.
+- **What it changes.** An element with handlers around a control with handlers of its own now hears too (before,
+  the control alone did). An element no longer hears a blur and then a focus as Tab moves between two controls
+  in it. Which element shows the focus (its `focused` styles, its ref's `focused()`) is as it was.
+- **Not taken.** What an open overlay holds is in its own layer, outside the element that declared it, so the
+  focus going into a field's popover still leaves the field, as it did before. Counting a layer as inside the
+  element it hangs from would be a second change of what components hear, with no issue asking for it.
+- **State.** Built (PR #369).
+
+### A cut window tab's title in a tooltip, a listbox option's tooltip that waits, a text of no size (issues #365, #366, #368)
+
+- **Question.** A window tab whose title is cut showed no tooltip (#368). A `Listbox` did not read an option's
+  `tooltip_when_cut`, which a select's list does (#365). A glyph a recipe styled to size 0 panicked in text
+  layout (#366).
+- **Decision (Ivan asked for the fixes, 2026-12-08; Claude chose the forms).**
+  - **#368.** On by default, as the issue's first form: a tab strip is where titles are cut as a rule, and every
+    browser and editor says them. `WindowTabs::title_tooltip_when_cut(false)` turns it off. The words in place
+    of the title are `WindowTab::tooltip(&str)`, shown while the label is cut and not while it is whole, as the
+    issue says. A tab of its icon alone draws no label: it shows the words it was given whenever the pointer
+    rests on it, and nothing without them (an icon-only button says nothing by itself either). The tooltip is
+    under the tab, since a title bar has no room over it. No tooltip while a tab is dragged.
+  - **#365.** The option's own `SelectOption::tooltip_when_cut`, the setting the issue names second: it is
+    there already, a select's list reads it, and an app that lists the same options in both writes it once. No
+    setting of the listbox's own until one is asked for.
+  - **#366.** A size of 0 lays out as nothing, the issue's first form, and not a refusal where the recipe is
+    written: a style reaches the text engine from an app's own `Text` too, and from a scale of 0. A text whose
+    font size is 0, negative or no number measures nothing and draws nothing; a line height of 0 keeps its
+    glyphs; nothing in a style reaches cosmic-text as a 0 it panics on, the canvas's font too.
+- **State.** Built (PR #369).
+
 ## 2026-12-07
 
 ### A search row in a select's open list (issue #360)
@@ -36,7 +86,7 @@ dropped). When a decision is replaced, the old entry stays and says what replace
     without the focus, and the other choice was a select whose search does nothing there.
   - `Combobox` and `MultiSelect` are typed in already and get no search row. The trigger shows no ring while the
     focus is in the row, whose caret says where the keys go.
-- **State.** In work on `fix/issue-360`.
+- **State.** Built (PR #364).
 
 ### What a select's option holds besides its label, and how the options stand (issues #353–#358)
 
