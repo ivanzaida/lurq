@@ -754,6 +754,18 @@ Text::new("Focusable")
   })
 ```
 
+`on_focus` and `on_blur` are heard by the element that takes the focus and by every element it is in. `on_focus` is called as the focus comes into an element from outside it, to the element itself or to something in it; `on_blur` as it leaves the element for something outside it, or for nothing. It is the same however the focus moved: Tab, a press, a request of the app's (`ctx.focus`, `ElementHandle::focus`), or what had it leaving the tree. A box around an input is one place to hear a person come in and leave:
+
+```rust
+Column::new()
+  .on_focus(|| println!("came into the box"))
+  .on_blur(|| println!("left the box"))
+  .child(TextInput::new(name).on_blur(|| println!("left the name")))
+  .child(TextInput::new(email))
+```
+
+Where both an element and one it is in have handlers, the outer hears the focus come first and leave last. While the focus moves between two things in one element (from the name to the email above), that element hears nothing: the focus neither came to it nor left it. What an open overlay holds (a popover, a menu, a select's search row) is in its own layer, outside the element that declared it: the focus going into the popover of a field leaves the field.
+
 `KeyboardEvent` includes `key`, `code`, `shift`, `ctrl`, `alt`, `meta`, `target_id`, `text_input_focused` and `composing`. The keys an input method takes never reach `on_key_down` handlers or lurq's own key handling, so an app that sends a message on `Enter` does not send when `Enter` confirms a composition; a press that arrives while a composition is shown has `composing` set, and lurq's own defaults ignore an `Enter` so marked. See [Input Methods](#input-methods).
 
 User `on_key_down` handlers run before built-in keyboard defaults, so they can block text editing, focused-button activation, select navigation, modal or popup Escape dismissal, and similar defaults:
