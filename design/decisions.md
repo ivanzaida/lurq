@@ -36,7 +36,7 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 - **Not taken.** What an open overlay holds is in its own layer, outside the element that declared it, so the
   focus going into a field's popover still leaves the field, as it did before. Counting a layer as inside the
   element it hangs from would be a second change of what components hear, with no issue asking for it.
-- **State.** In work on `fix/issues-365-368`.
+- **State.** Built (PR #369).
 
 ### A cut window tab's title in a tooltip, a listbox option's tooltip that waits, a text of no size (issues #365, #366, #368)
 
@@ -57,7 +57,7 @@ dropped). When a decision is replaced, the old entry stays and says what replace
     written: a style reaches the text engine from an app's own `Text` too, and from a scale of 0. A text whose
     font size is 0, negative or no number measures nothing and draws nothing; a line height of 0 keeps its
     glyphs; nothing in a style reaches cosmic-text as a 0 it panics on, the canvas's font too.
-- **State.** In work on `fix/issues-365-368`.
+- **State.** Built (PR #369).
 
 ## 2026-12-07
 
