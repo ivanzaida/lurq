@@ -1013,6 +1013,13 @@ pub struct Tree {
   /// The open selects with an option whose tooltip waits to show, and when it shows: their list is built again
   /// then.
   select_option_tips: Vec<(crate::node::select_state::WeakSelectState, Instant)>,
+  /// The open selects whose list has a search row, as the last pass built them: the select's node and what
+  /// refers to the row's text input.
+  select_searches: Vec<(NodeId, OwnedElementRef)>,
+  /// Those of `select_searches` whose list the pass before did not have: the lists that opened.
+  select_searches_opened: Vec<NodeId>,
+  /// The search row that has the focus its list gave it (`runtime/select_menu.rs`).
+  select_search: Option<select_menu::SearchFocus>,
   /// Whether the frame painted last had a glass in it.
   has_glass: bool,
   opacity_groups: Vec<crate::layout::opacity_layer::OpacityGroup>,
@@ -1510,6 +1517,9 @@ impl Tree {
       glass_tones: std::collections::HashMap::new(),
       glass_tone_change_at: None,
       select_option_tips: Vec::new(),
+      select_searches: Vec::new(),
+      select_searches_opened: Vec::new(),
+      select_search: None,
       has_glass: false,
       opacity_groups: Vec::new(),
       cached_render_list: None,
@@ -8467,6 +8477,8 @@ impl Tree {
         theme_changed,
         now,
       );
+      // Before a list that leaves lets go of the focus in it: what a closed list's search row gives it back to.
+      let search_back = self.closed_select_search();
       {
         crate::app::profile_support::frame_section!("ul:begin_leaving");
         self.begin_leaving_children();
@@ -8497,6 +8509,7 @@ impl Tree {
       if let Some(target) = self.overlay_focus_back.take() {
         self.focus_node(target);
       }
+      self.sync_select_search_focus(search_back);
       {
         crate::app::profile_support::frame_section!("ul:modal_focus");
         self.sync_modal_focus();
@@ -8709,6 +8722,8 @@ impl Tree {
       self.overlay_focus_returns.clear();
       self.leaving_layers.clear();
       self.dropdown_anchors.clear();
+      self.select_searches.clear();
+      self.select_searches_opened.clear();
       return None;
     };
 
@@ -8819,6 +8834,14 @@ impl Tree {
     // The tooltips of selects' options that wait: the shell is woken when the first is due, and the pass then has
     // its list built again.
     self.select_option_tips = std::mem::take(&mut layers.option_tips);
+    // The lists with a search row: those the pass before did not have opened, and their row takes the focus.
+    let searches = std::mem::take(&mut layers.select_searches);
+    self.select_searches_opened = searches
+      .iter()
+      .map(|(select, _)| *select)
+      .filter(|select| !self.select_searches.iter().any(|(before, _)| before == select))
+      .collect();
+    self.select_searches = searches;
     for at in self.select_option_tips.iter().map(|(_, at)| *at).collect::<Vec<_>>() {
       self.request_redraw_at(at);
     }
@@ -9652,6 +9675,9 @@ fn build_overlays_from_layout_index(
         // covers it; the menu comes back with the select.
         if !visible {
           continue;
+        }
+        if let (Some(select), Some(input)) = (origin, state.search_input_ref()) {
+          layers.select_searches.push((select, input));
         }
         let mut measure = |menu: &Node| {
           let measure_constraints = Constraints::loose(Size::new(

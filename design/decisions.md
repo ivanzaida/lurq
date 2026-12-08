@@ -11,6 +11,33 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-07
 
+### A search row in a select's open list (issue #360)
+
+- **Question.** A select's open list could not be typed in: a letter jumped to the option that starts with it, and
+  a long list (branches, languages, models) was walked by scrolling. The issue asks for an optional search row at
+  the top of the panel that keeps the focus, filters by the label and the description, keeps a group's heading
+  only over a group with an option left, says when nothing matches, and leaves the arrows, Enter and Esc working.
+- **Decision (Ivan asked for it, 2026-12-07; Claude chose the forms).**
+  - `Select::searchable(true)`, and `Select::search_placeholder(..)`, which turns it on too; `empty_text(..)` for
+    what says that nothing matches. Parts `Search`, `SearchIcon`, `SearchInput`, `SearchPlaceholder` and `Status`.
+    No `filter(..)` of the app's own: the label and the second line, by `contains` without regard to case, until
+    one is asked for.
+  - The options are filtered in the engine's list, not before it: every option is given to the engine, and those
+    what is typed leaves out are `SelectOption::hidden`. The trigger then still says the chosen option while the
+    list leaves it out, and the options keep their indexes, so the highlight and the choice stay on what they
+    were on. A combobox filters before the engine, since its trigger is its input.
+  - The row's input is a real text input in the list's layer with the real focus (the caret, a selection, paste,
+    an input method), not keys passed on from the select: the runtime moves the focus into it as the list opens
+    and back as it closes. The row is the engine's (`components::Select::search(row)`), over the scrolled options.
+  - Tab closes the list and goes on from the select, as it does from a list with no row. Escape closes; it does
+    not first clear what was typed. What was typed goes as the list closes.
+  - A select told `focusable(false)` and searchable takes the focus for the row while its list is open, and gives
+    it back to what had it (the editor its toolbar is over) as the list closes: a row that is typed in cannot be
+    without the focus, and the other choice was a select whose search does nothing there.
+  - `Combobox` and `MultiSelect` are typed in already and get no search row. The trigger shows no ring while the
+    focus is in the row, whose caret says where the keys go.
+- **State.** In work on `fix/issue-360`.
+
 ### What a select's option holds besides its label, and how the options stand (issues #353–#358)
 
 - **Question.** Six gaps of `ui::Select` a design with two-line options ran into: no room between the options
@@ -35,7 +62,7 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   - The parts are `SelectPart`'s. `Combobox` and `MultiSelect`, which draw their lists with the same engine, take
     the options' new parts (an icon, a suffix, a detail's family) at the engine's defaults; their recipes gain no
     part until one is asked for. `Listbox` draws its options itself and draws none of the three.
-- **State.** In work on `fix/issues-353-358`.
+- **State.** Built (PR #359).
 
 ## 2026-12-06
 

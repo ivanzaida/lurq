@@ -1819,6 +1819,18 @@ A pointer press on the trigger opens the menu without a highlight. On the focuse
 
 The highlighted option scrolls into view, and opening scrolls the selected option into view. Focus stays on the select throughout. A press outside closes the menu without a change. By default that is all it does, like `Escape`: the select keeps focus, and the element under the pointer receives no press or click until the next press. A press on another dropdown's trigger (another select, or the anchor of a dismissible popup) is the exception: it closes the menu and opens that dropdown in one press. `Select::outside_press(OutsidePress::PassThrough)` delivers the closing press as well; it then follows the usual press rule: it blurs the select, or focuses the pressed element if that can take focus. See [Popups And Outside Presses](../modals/#popups-and-outside-presses).
 
+`Select::search(row)` puts a row over the options of the open list, which does not scroll with them, for a list that is typed in to be filtered: the first text input in `row` is the one typed in. The app reads that input's signal in its render and marks the options what was typed does not match `SelectOption::hidden(true)`: the list leaves them out, the keys pass them by, a group none of whose options is shown has no label, and the field still shows a hidden option while it is chosen. An option keeps its place among the others, so the highlight and the choice stay on the options they were on.
+
+```rust
+// typed: Signal<String>
+let shown = |name: &str| name.contains(typed.get().as_str());
+Select::new(branch.clone())
+  .options(branches.iter().map(|name| SelectOption::new(name.clone(), name.clone()).hidden(!shown(name))))
+  .search(TextInput::new(typed.clone()).single_line().placeholder("Find a branch"))
+```
+
+The input has the focus while the list is open, whatever had it before, and the list's keys are read from it: `ArrowDown` and `ArrowUp` move the highlight, `Enter` chooses the highlighted option, `Escape` closes, and `Tab` closes and goes on from the select; the other keys are the input's. An edit highlights the first option that can be chosen among those the next render leaves. As the list closes the focus goes back to what had it, the select unless it takes none, and what was typed is taken away. [`ui::Select::searchable`](../design-system/#select) is this row in the design's dress, with the filter and what says that nothing matches.
+
 A select is identified across re-renders by the signal it binds, like a `TextInput`: its open menu, keyboard highlight and focus stay with it when siblings are inserted, removed or reordered, and never pass to another select. Create the signal once (in `create` or as a field), not per render; a new signal each render is a new select, so its menu closes on every re-render. The highlight survives a re-render only while its row shows the same enabled option; when options are replaced it is cleared, so `Enter` closes without a change.
 
 `SelectStyle` styles the trigger, the menu and the options with `SelectPartStyle`s. Colours, border sizes, radii, spacing, typography and shadows accept theme roles.
