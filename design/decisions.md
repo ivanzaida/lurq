@@ -9,6 +9,28 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-17
+
+### Accessibility: AccessKit, typed semantics, desktop first
+
+- **Question.** After #402 (no system caret on Windows) Ivan asked to plan accessibility. Components already say
+  their role, name and state as strings (`describe("a11y_*", ..)`), but only the DevTools and the MCP server read
+  them: nothing reaches UI Automation, NSAccessibility, UIAccessibility or a browser, so screen readers find an
+  empty window. Three things were open: what carries the tree to the system, how a component says its semantics,
+  and in what order the platforms come.
+- **Decision (Ivan, 2026-12-17, choosing among the options Claude put; each was the recommended one).**
+  1. On Windows and macOS the tree reaches the system through AccessKit (`accesskit_windows`,
+     `accesskit_macos`), not providers of lurq's own.
+  2. Semantics are typed: a `Role` enum and typed states on the component's builder, in place of
+     `describe("a11y_*", ..)`. The DevTools and the MCP server show them in the words they show today.
+  3. The order: the semantic tree in the engine, then Windows and macOS, then text (text runs, caret, selection),
+     then iOS, then the web.
+- **Why.** AccessKit's adapters for UI Automation and NSAccessibility, text included, are mature; lurq's own would
+  be months of work redoing them. A typed role or state is checked by the compiler, a string is not. Desktop first
+  because AccessKit covers it, and the text phase finishes #402 (`TextPattern2::GetCaretRange`); iOS needs an
+  adapter of lurq's own unless AccessKit's has come out, and the web a mirror of the DOM.
+- **State.** Decided; the plan is [accessibility-plan.md](accessibility-plan.md). No work started.
+
 ## 2026-12-16
 
 ### wgpu 31, and frames another renderer draws (`images::SharedFrames`)
