@@ -219,7 +219,9 @@ impl Builder {
     inherited: Transform2D,
     out: &mut Vec<NodeId>,
   ) {
-    if resolve::is_hidden(node) {
+    // What says it is hidden, and what is inert (a modal's background, an element taken out of use), is nothing
+    // to assistive tools, as an inert element of the web is not.
+    if resolve::is_hidden(node) || node.is_inert() {
       return;
     }
     let drawn = match layout {
@@ -270,6 +272,19 @@ impl Builder {
     }
     out.push(id);
   }
+}
+
+/// The place among the root's children of the topmost open modal: the overlay host holds the base tree first,
+/// then its layers in the order they stack.
+fn top_modal(root: &Node) -> Option<usize> {
+  use crate::node::SyntheticNodeRole;
+  if !root.has_synthetic_role(SyntheticNodeRole::OverlayHost) {
+    return None;
+  }
+  root
+    .children()
+    .iter()
+    .rposition(|child| child.has_synthetic_role(SyntheticNodeRole::Modal))
 }
 
 /// How `node` is drawn: its own transform, about its middle, after those of what it is in.
@@ -355,7 +370,10 @@ impl Tree {
       Some(layout) => drawn_transform(root, layout, (0.0, 0.0), Transform2D::IDENTITY),
       None => Transform2D::IDENTITY,
     };
-    for (index, child) in root.children().iter().enumerate() {
+    // While a modal is open, what is under it is out of reach, to assistive tools as to the keyboard: the tree
+    // holds the topmost modal and the layers over it.
+    let from = top_modal(root).unwrap_or(0);
+    for (index, child) in root.children().iter().enumerate().skip(from) {
       let child_layout = layout.and_then(|layout| layout.children.get(index));
       let abs = child_layout.map_or((0.0, 0.0), |child_layout| {
         (child_layout.offset.x, child_layout.offset.y)

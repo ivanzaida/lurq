@@ -25,9 +25,23 @@ pub(crate) fn role(node: &Node) -> Option<Role> {
     // A clickable canvas is a drawing surface, not a button; its items carry the semantics.
     #[cfg(feature = "canvas")]
     NodeKind::Canvas { .. } => Some(Role::Canvas),
-    _ if !node.events.on_click.is_empty() || !node.events.on_mouse_click.is_empty() => Some(Role::Button),
+    // What is clicked is a button, unless it holds controls of its own: a dialog's panel that keeps a press
+    // from its veil is what holds the dialog's buttons, not a button around them.
+    _ if (!node.events.on_click.is_empty() || !node.events.on_mouse_click.is_empty())
+      && !node.children().iter().any(holds_control) =>
+    {
+      Some(Role::Button)
+    }
     _ => None,
   }
+}
+
+/// Whether `node` or something in it is a control of its own: what takes the focus, says its role, or is a button.
+fn holds_control(node: &Node) -> bool {
+  node.is_focusable()
+    || node.button_kind_value().is_some()
+    || node.said_semantics().get_role().is_some()
+    || node.children().iter().any(holds_control)
 }
 
 /// Whether the node is a text: what is read, and names what holds it where nothing else does.

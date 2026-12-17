@@ -30,7 +30,9 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   because AccessKit covers it, and the text phase finishes #402 (`TextPattern2::GetCaretRange`); iOS needs an
   adapter of lurq's own unless AccessKit's has come out, and the web a mirror of the DOM.
 - **State.** In work on `feat/accessibility`; the plan is [accessibility-plan.md](accessibility-plan.md). Phase 0
-  (the semantic tree in the engine) started 2026-12-17.
+  (the semantic tree in the engine, every component's semantics typed) built 2026-12-17; phase 1 (AccessKit on
+  Windows and macOS) built the same day, checked on Windows by a UI Automation client, compiled for macOS, not
+  yet run on a Mac or heard through a screen reader.
 
 ## 2026-12-16
 

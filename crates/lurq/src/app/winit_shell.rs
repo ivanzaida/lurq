@@ -31,6 +31,8 @@ use crate::{
   time::{Duration, Instant},
 };
 
+#[cfg(any(windows, target_os = "macos"))]
+mod accessibility;
 mod cursor;
 mod file_drag;
 mod frame_pacing;
@@ -363,6 +365,9 @@ struct ManagedWindow {
   /// drags paint here — see the CursorMoved arm).
   last_interaction_present: Instant,
   ime: ime::ImeSync,
+  /// What the window is to the system's assistive tools; `None` for a window shown before it could be given one.
+  #[cfg(any(windows, target_os = "macos"))]
+  accessibility: Option<accessibility::Accessibility>,
   /// The system's lights of the window, where the app's bar marks its controls.
   #[cfg(target_os = "macos")]
   native_controls: macos_controls::NativeControls,
@@ -444,6 +449,8 @@ impl ManagedWindow {
       continuous_redraw_until: None,
       last_interaction_present: Instant::now(),
       ime: ime::ImeSync::default(),
+      #[cfg(any(windows, target_os = "macos"))]
+      accessibility: None,
       #[cfg(target_os = "macos")]
       native_controls: macos_controls::NativeControls::default(),
       file_drag: FileDragShell::default(),
@@ -593,6 +600,11 @@ impl ManagedWindow {
     #[cfg(target_arch = "wasm32")]
     let attrs = web::window_attributes(attrs);
     let window = event_loop.create_window(attrs).unwrap();
+    // Before the window is shown, as AccessKit takes it.
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+      self.accessibility = accessibility::Accessibility::attach(event_loop, &window, self.tree.window().loop_waker());
+    }
     #[cfg(target_arch = "wasm32")]
     {
       self.wheel_pointer = web::WheelPointer::watch(&window);
@@ -919,6 +931,11 @@ impl ManagedWindow {
       set_window_cursor(w, &mut self.cursor, self.tree.cursor());
       // The pass painted the focused input's caret where it now is.
       self.ime.apply(w, &self.tree);
+      // What the pass changed of what the window is, for the tools that read it.
+      #[cfg(any(windows, target_os = "macos"))]
+      if let Some(accessibility) = &mut self.accessibility {
+        accessibility.sync(w, &mut self.tree, true);
+      }
       #[cfg(target_arch = "wasm32")]
       if let Some(web_text) = &mut self.web_text {
         web_text.follow(&self.tree);
@@ -1021,6 +1038,11 @@ impl ManagedWindow {
     self.tree.tick_timers();
     self.tree.tick_futures();
     self.tree.finger_tick(now);
+    // What a tool asked of the window since: its tree, an action.
+    #[cfg(any(windows, target_os = "macos"))]
+    if let (Some(accessibility), Some(window)) = (&mut self.accessibility, &self.window) {
+      accessibility.sync(window, &mut self.tree, false);
+    }
     // The links of the app's own scheme go to the window's handler of app events; the one the app was started
     // with waits until there is one.
     #[cfg(target_os = "macos")]
@@ -1138,6 +1160,10 @@ impl ManagedWindow {
   }
 
   fn handle_event(&mut self, app: &mut App, event_loop: &ActiveEventLoop, event: WindowEvent) -> bool {
+    #[cfg(any(windows, target_os = "macos"))]
+    if let (Some(accessibility), Some(window)) = (&mut self.accessibility, &self.window) {
+      accessibility.process_event(window, &event);
+    }
     #[cfg(feature = "perf_profile")]
     stamp_profiled_input(&mut self.tree, &event);
     self.tree.set_app_ref(app);
@@ -1425,6 +1451,9 @@ struct ManagedSecondaryWindow {
   close_requested: bool,
   frames: FrameSource,
   ime: ime::ImeSync,
+  /// What the window is to the system's assistive tools; `None` for a window shown before it could be given one.
+  #[cfg(any(windows, target_os = "macos"))]
+  accessibility: Option<accessibility::Accessibility>,
   /// The system's lights of the window, where the app's bar marks its controls.
   #[cfg(target_os = "macos")]
   native_controls: macos_controls::NativeControls,
@@ -1497,6 +1526,8 @@ impl ManagedSecondaryWindow {
       close_requested: false,
       frames: FrameSource::default(),
       ime: ime::ImeSync::default(),
+      #[cfg(any(windows, target_os = "macos"))]
+      accessibility: None,
       #[cfg(target_os = "macos")]
       native_controls: macos_controls::NativeControls::default(),
       file_drag: FileDragShell::default(),
@@ -1546,6 +1577,10 @@ impl ManagedSecondaryWindow {
       attrs
     };
     let window = event_loop.create_window(attrs).unwrap();
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+      self.accessibility = accessibility::Accessibility::attach(event_loop, &window, tree.window().loop_waker());
+    }
     let size = surface_size(&window);
     let metadata = secondary_window_metadata(&window);
     tree.set_scale_factor(window.scale_factor() as f32);
@@ -1773,6 +1808,10 @@ impl ManagedSecondaryWindow {
       let presented = tree.pass(app, w).rendered;
       // See the main window's `present_now`.
       set_window_cursor(w, &mut self.cursor, tree.cursor());
+      #[cfg(any(windows, target_os = "macos"))]
+      if let Some(accessibility) = &mut self.accessibility {
+        accessibility.sync(w, tree, true);
+      }
       if presented {
         self.frames.presented(PresentedFrame {
           started,
@@ -1796,6 +1835,10 @@ impl ManagedSecondaryWindow {
     let now = Instant::now();
     tree.tick_timers();
     tree.tick_futures();
+    #[cfg(any(windows, target_os = "macos"))]
+    if let (Some(accessibility), Some(window)) = (&mut self.accessibility, &self.window) {
+      accessibility.sync(window, tree, false);
+    }
     self.tick_touch(tree, now);
     self.file_drag.flush(tree, self.window.as_ref(), self.cursor_pos);
     let window = self.window.as_ref();
@@ -1811,6 +1854,10 @@ impl ManagedSecondaryWindow {
     event: WindowEvent,
     tree: &mut Tree,
   ) -> bool {
+    #[cfg(any(windows, target_os = "macos"))]
+    if let (Some(accessibility), Some(window)) = (&mut self.accessibility, &self.window) {
+      accessibility.process_event(window, &event);
+    }
     #[cfg(feature = "perf_profile")]
     stamp_profiled_input(tree, &event);
     tree.set_app_ref(app);

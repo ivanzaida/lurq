@@ -72,6 +72,27 @@ Everything after it stands on it.
 - Checked with Narrator, NVDA, VoiceOver and Accessibility Insights, and by a UI Automation client in another
   process, as the caret of #402 was.
 
+**Built (2026-12-17, on `feat/accessibility`).**
+
+- `accesskit_winit` 0.34 (AccessKit 0.25, winit 0.30), for Windows and macOS only: a window's adapter is made in
+  `winit_shell/accessibility.rs` before the window is shown, with handlers of lurq's own: a tool's request for the
+  tree and its actions are left for the window's loop and wake it, and the loop gives the whole tree at once
+  (`Tree::accessibility_tree`, `A11yTree::as_update`), then after each pass what changed (`A11yTree::update_to`),
+  and does what was asked (`Tree::perform_accessibility_action`). A semantics said again through an element's ref,
+  with no pass, is seen by a count (`a11y::said_again`).
+- `a11y/accesskit.rs` maps lurq's roles, states and actions to AccessKit's; bounds are the window's physical
+  pixels; the window's node is a `Window` named by its title; ARIA's rows and columns from 1 are AccessKit's from 0.
+- While a modal is open the tree holds the topmost modal and the layers over it, and an inert subtree is left
+  out. What is clicked is a button only where it holds no control of its own (a dialog's panel is not).
+- Checked on Windows by a UI Automation client in another process (PowerShell's .NET client) on the gallery's
+  `/input`: the window `lurq gallery` of framework `lurq`, 1102 elements (texts, links, buttons, 46 edits, combo
+  boxes, spin buttons, tabs) with their names and values, bounds where MCP has them; `ValuePattern.SetValue` on
+  a text box reached the app's value and its focus. `cargo check` for `aarch64-apple-darwin` passes; nothing has
+  run on a Mac, and no screen reader has been heard yet (Narrator, NVDA, VoiceOver).
+- Not yet: a window shown at once, without the focus, has no adapter (AccessKit takes a window before it is
+  shown); a value set by a tool reaches the field's signal as an app's write does, and fires no `on_input`;
+  `a11y_controls` and `a11y_activedescendant` are not given (they name ids and labels, not nodes).
+
 ### Phase 2. Text
 
 - Text inputs, text areas, the rich text editor and the code editor, and static text, as AccessKit's text runs:
@@ -88,7 +109,8 @@ description and the like) are the locale's, as every word of lurq's is.
 
 The shell is lurq's own, so its view gives UIAccessibility its elements (`accessibilityElements`) from the same
 semantic tree; VoiceOver's gestures become the same actions, its escape (two fingers, a Z) closes a dialog.
-AccessKit lists an iOS adapter as planned: whether one has come out is checked when the phase starts.
+AccessKit has an iOS adapter now (`accesskit_ios` 0.3, which `accesskit_winit` 0.34 uses on iOS): the phase
+starts by trying it with lurq's own text view, before writing one.
 
 ### Phase 5. Web
 

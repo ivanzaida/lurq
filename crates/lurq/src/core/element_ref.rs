@@ -789,6 +789,9 @@ impl ElementRefMut {
   /// again: a splitter tells where its divider is after a drag so.
   pub fn describe(&self, name: impl Into<Arc<str>>, value: impl Into<Arc<str>>) {
     let (name, value) = (name.into(), value.into());
+    if crate::a11y::words::is_semantic(&name) {
+      crate::a11y::said_again();
+    }
     let mut inner = self.inner.write().unwrap();
     match inner.descriptions.iter_mut().find(|(said, _)| *said == name) {
       Some((_, held)) => *held = value,
