@@ -342,6 +342,7 @@ struct Words {
   expand: Arc<str>,
   seek: Arc<str>,
   retry: Arc<str>,
+  not_heard: Arc<str>,
 }
 
 impl Words {
@@ -361,6 +362,7 @@ impl Words {
       expand: words.expand.clone(),
       seek: words.seek.clone(),
       retry: words.try_again.clone(),
+      not_heard: words.not_heard.clone(),
     }
   }
 }
@@ -1426,6 +1428,7 @@ impl AudioPlayer {
       disabled: self.disabled,
       narrow,
       label: words.label,
+      not_heard: words.not_heard,
       recipe,
       controls,
       line: (variant == AudioPlayerVariant::Mini).then(|| Line {
@@ -1536,6 +1539,8 @@ pub struct AudioPlayerView {
   /// Whether a mini player is under 480 wide.
   pub narrow: bool,
   pub label: Arc<str>,
+  /// What the dot of a voice message no one has heard is called to what reads the tree.
+  pub not_heard: Arc<str>,
   /// The style of each part of this player.
   pub recipe: ResolvedRecipe,
   pub controls: AudioControls,
@@ -1877,7 +1882,7 @@ impl AudioPlayerView {
           root = root.child(
             Row::new()
               .part(&self.part(AudioPlayerPart::Dot))
-              .semantics(Semantics::none().name("Not heard")),
+              .semantics(Semantics::none().name(self.not_heard.clone())),
           );
         }
       }

@@ -183,6 +183,8 @@ pub struct MediaWords {
   pub on: Arc<str>,
   pub off: Arc<str>,
   pub live: Arc<str>,
+  /// What the dot of a voice message no one has heard yet is called to what reads the tree.
+  pub not_heard: Arc<str>,
   /// The title of a video's error; the reason is under it.
   pub unplayable_video: Arc<str>,
   /// What each kind of [`MediaError`] is called.
@@ -205,7 +207,7 @@ pub struct MediaWords {
 
 impl MediaWords {
   /// The words in the order of the fields.
-  fn of(words: [&str; 51]) -> Self {
+  fn of(words: [&str; 52]) -> Self {
     let [
       audio_player,
       video_player,
@@ -245,6 +247,7 @@ impl MediaWords {
       on,
       off,
       live,
+      not_heard,
       unplayable_video,
       unsupported,
       not_found,
@@ -298,6 +301,7 @@ impl MediaWords {
       on,
       off,
       live,
+      not_heard,
       unplayable_video,
       unsupported,
       not_found,
@@ -354,6 +358,7 @@ impl MediaWords {
       "On",
       "Off",
       "LIVE",
+      "Not heard",
       "This video can't be played",
       "Unsupported format",
       "Not found",
@@ -412,6 +417,7 @@ impl MediaWords {
         "مفعّل",
         "معطّل",
         "مباشر",
+        "لم يُستمع إليه",
         "يتعذّر تشغيل هذا الفيديو",
         "تنسيق غير مدعوم",
         "غير موجود",
@@ -465,6 +471,7 @@ impl MediaWords {
         "פועל",
         "כבוי",
         "שידור חי",
+        "לא נשמע",
         "לא ניתן להפעיל את הסרטון הזה",
         "פורמט לא נתמך",
         "לא נמצא",
@@ -518,6 +525,7 @@ impl MediaWords {
         "Увімк.",
         "Вимк.",
         "НАЖИВО",
+        "Не прослухано",
         "Це відео не вдається відтворити",
         "Непідтримуваний формат",
         "Не знайдено",
@@ -571,6 +579,7 @@ impl MediaWords {
         "Ein",
         "Aus",
         "LIVE",
+        "Nicht angehört",
         "Dieses Video kann nicht abgespielt werden",
         "Nicht unterstütztes Format",
         "Nicht gefunden",
@@ -624,6 +633,7 @@ impl MediaWords {
         "Activé",
         "Désactivé",
         "EN DIRECT",
+        "Non écouté",
         "Impossible de lire cette vidéo",
         "Format non pris en charge",
         "Introuvable",
@@ -677,6 +687,7 @@ impl MediaWords {
         "Activado",
         "Desactivado",
         "EN DIRECTO",
+        "No escuchado",
         "No se puede reproducir este vídeo",
         "Formato no compatible",
         "No encontrado",
@@ -730,6 +741,7 @@ impl MediaWords {
         "Wł.",
         "Wył.",
         "NA ŻYWO",
+        "Nieodsłuchane",
         "Nie można odtworzyć tego filmu",
         "Nieobsługiwany format",
         "Nie znaleziono",

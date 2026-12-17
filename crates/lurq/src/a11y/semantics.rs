@@ -236,6 +236,11 @@ impl Semantics {
     self.description.as_deref()
   }
 
+  /// Its value said as a text, if one is.
+  pub fn get_value(&self) -> Option<&str> {
+    self.value.as_deref()
+  }
+
   /// Whether it is said to be hidden from assistive tools.
   pub fn is_hidden(&self) -> bool {
     self.hidden == Some(true)
