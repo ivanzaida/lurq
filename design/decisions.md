@@ -29,7 +29,7 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   be months of work redoing them. A typed role or state is checked by the compiler, a string is not. Desktop first
   because AccessKit covers it, and the text phase finishes #402 (`TextPattern2::GetCaretRange`); iOS needs an
   adapter of lurq's own unless AccessKit's has come out, and the web a mirror of the DOM.
-- **State.** Decided; the plan is [accessibility-plan.md](accessibility-plan.md). No work started.
+- **State.** Decided; the work, and its plan (`design/accessibility-plan.md`), on `feat/accessibility`.
 
 ## 2026-12-16
 
