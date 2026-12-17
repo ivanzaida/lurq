@@ -20,6 +20,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Current, HasPopup, Role, Semantics},
   app::{
     component::Component,
     ctx::{CollisionStrategy, Ctx, OutsidePress, Placement, Timeout},
@@ -1199,9 +1200,13 @@ impl NavigationMenuView {
       .flex_shrink(1.0)
       .part(&self.part(NavigationMenuPart::Bar))
       .focus_group(FocusGroup::horizontal().panel_row(true))
-      .describe("a11y_role", if self.landmark { "navigation" } else { "list" });
+      .semantics(Semantics::new(if self.landmark {
+        Role::Navigation
+      } else {
+        Role::List
+      }));
     if self.landmark {
-      bar = bar.describe("a11y_name", self.label.clone());
+      bar = bar.semantics(Semantics::none().name(self.label.clone()));
     }
     if let Some(id) = &self.id {
       bar = bar.id(id.clone());
@@ -1252,7 +1257,7 @@ impl NavigationMenuView {
     let mut button = pressable(&self.item_part(index, NavigationMenuPart::Item), disabled)
       .focusable(item.focusable)
       .align_items(Alignment::Center)
-      .describe("a11y_name", item.label.clone())
+      .semantics(Semantics::none().name(item.label.clone()))
       .focus_label(item.label.clone());
     if let Some(id) = self.item_id(index) {
       button = button.id(id);
@@ -1261,9 +1266,9 @@ impl NavigationMenuView {
       button = button.key(key.clone());
     }
     if item.panel.is_none() {
-      button = button.describe("a11y_role", "link");
+      button = button.semantics(Semantics::new(Role::Link));
       if item.current {
-        button = button.describe("a11y_current", "page");
+        button = button.semantics(Semantics::none().current(Current::Page));
       }
       if !disabled {
         button = button.on_click(self.choose(&item.on_select, item.href.as_ref()));
@@ -1271,11 +1276,11 @@ impl NavigationMenuView {
       return button;
     }
     let anchor = self.shared.kept(index).map_or_else(ElementRef::new, |kept| kept.anchor);
-    button = button
-      .ref_element(anchor)
-      .describe("a11y_role", "button")
-      .describe("a11y_expanded", if open { "true" } else { "false" })
-      .describe("a11y_controls", self.panel_id(index));
+    button = button.ref_element(anchor).semantics(
+      Semantics::new(Role::Button)
+        .expanded(open)
+        .controls(self.panel_id(index)),
+    );
     if disabled {
       return button;
     }
@@ -1403,14 +1408,13 @@ impl NavigationMenuView {
       .width(fill)
       .justify(Justify::Start)
       .align_items(Alignment::Start)
-      .describe("a11y_role", "link")
-      .describe("a11y_name", link.title.clone())
+      .semantics(Semantics::new(Role::Link).name(link.title.clone()))
       .focus_label(link.title.clone());
     if let Some(description) = &link.description {
-      button = button.describe("a11y_description", description.clone());
+      button = button.semantics(Semantics::none().description(description.clone()));
     }
     if link.current {
-      button = button.describe("a11y_current", "page");
+      button = button.semantics(Semantics::none().current(Current::Page));
     }
     // The focus goes to it as the panel opens from the keyboard, past what the panel features.
     if let Some(first) = first {
@@ -1469,7 +1473,7 @@ impl NavigationMenuView {
       .align_items(Alignment::Stretch)
       .part(&self.part(NavigationMenuPart::Panel))
       .focus_group(FocusGroup::vertical())
-      .describe("a11y_role", "group")
+      .semantics(Semantics::new(Role::Group))
       .id(self.panel_id(index));
     if let Some(featured) = featured {
       row = row.child(
@@ -1496,7 +1500,7 @@ impl NavigationMenuView {
       row = row.child(column);
     }
     if let Some(item) = self.items.get(index) {
-      row = row.describe("a11y_name", item.label.clone());
+      row = row.semantics(Semantics::none().name(item.label.clone()));
     }
     if let Some(kept) = self.shared.kept(index) {
       row = row.ref_element(kept.panel);
@@ -1610,10 +1614,12 @@ impl NavigationMenuView {
     let mut button = pressable(&recipe.part(NavigationMenuPart::Item), self.disabled)
       .align_items(Alignment::Center)
       .ref_element(shared.more.clone())
-      .describe("a11y_role", "button")
-      .describe("a11y_name", self.more_label.clone())
-      .describe("a11y_haspopup", "menu")
-      .describe("a11y_expanded", if open { "true" } else { "false" })
+      .semantics(
+        Semantics::new(Role::Button)
+          .name(self.more_label.clone())
+          .has_popup(HasPopup::Menu)
+          .expanded(open),
+      )
       .focus_label(self.more_label.clone())
       .on_click(move |_| press.update(|open| *open = !*open))
       .on_key_down(move |event: KeyboardEvent| {

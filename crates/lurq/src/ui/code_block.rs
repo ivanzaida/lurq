@@ -16,6 +16,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::{Ctx, Timeout},
@@ -1220,11 +1221,9 @@ impl CodeBlockView {
       .on_input(|event: TextInputEvent| event.prevent_default())
       // A stop of Tab wherever it is, as a control of the design system is.
       .tab_index(0)
-      .describe("a11y_role", "code")
-      .describe("a11y_name", self.name())
-      .describe("a11y_readonly", "true");
+      .semantics(Semantics::new(Role::Code).name(self.name()).read_only(true));
     if let Some(language) = &self.language {
-      input = input.describe("a11y_language", language.clone());
+      input = input.semantics(Semantics::none().language(language.clone()));
     }
     input = if self.wrap {
       input.width(Dimension::Pct(100.0))
@@ -1359,8 +1358,7 @@ impl CodeBlockView {
       (self.copy_label.clone(), icons::COPY)
     };
     let mut button = pressable(&part, false)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", name)
+      .semantics(Semantics::new(Role::Button).name(name))
       .child(glyph(&self.part(CodeBlockPart::CopyIcon), Name::from(icon), false))
       .on_click(self.copy());
     if let Some(id) = &self.id {
@@ -1379,9 +1377,7 @@ impl CodeBlockView {
       &self.show_less_text
     };
     let mut button = pressable(&part, false)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", text.clone())
-      .describe("a11y_expanded", if self.folded { "false" } else { "true" })
+      .semantics(Semantics::new(Role::Button).name(text.clone()).expanded(!self.folded))
       .on_click(self.fold_press());
     let chevron = || {
       let name = if self.folded {
@@ -1815,10 +1811,9 @@ impl CodeBlockView {
     let mut root = Column::new()
       .align_items(Alignment::Stretch)
       .part(&self.part(CodeBlockPart::Root))
-      .describe("a11y_role", "code")
-      .describe("a11y_name", self.name());
+      .semantics(Semantics::new(Role::Code).name(self.name()));
     if let Some(language) = &self.language {
-      root = root.describe("a11y_language", language.clone());
+      root = root.semantics(Semantics::none().language(language.clone()));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());

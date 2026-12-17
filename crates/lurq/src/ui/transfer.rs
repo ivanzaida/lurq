@@ -16,6 +16,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -770,7 +771,7 @@ impl TransferView {
     let button = button.build(self.theme());
     if held {
       button.decorate_root(|mut node| {
-        crate::node::NodeUpdate::describe(&mut node, Arc::from("a11y_disabled"), Arc::from("true"));
+        crate::node::NodeUpdate::semantics(&mut node, Semantics::none().disabled(true));
         node
       })
     } else {
@@ -831,12 +832,12 @@ impl TransferView {
           .child(target),
       )
     }
-    .describe("a11y_role", "group");
+    .semantics(Semantics::new(Role::Group));
     if let Some(label) = &self.label {
-      root = root.describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::none().name(label.clone()));
     }
     if self.disabled {
-      root = root.describe("a11y_disabled", "true");
+      root = root.semantics(Semantics::none().disabled(true));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());

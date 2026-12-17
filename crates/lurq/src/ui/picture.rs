@@ -11,6 +11,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   animation::Transition,
   app::{
     component::Component,
@@ -1952,8 +1953,7 @@ fn control(
 ) -> Element {
   let recipe = if on { &form.on_recipe } else { &form.recipe };
   let mut button = pressable(&recipe.part(PicturePart::Control), false)
-    .describe("a11y_role", "button")
-    .describe("a11y_name", Arc::<str>::from(label))
+    .semantics(Semantics::new(Role::Button).name(label))
     .child(glyph(&recipe.part(PicturePart::ControlIcon), Name::new(icon), false))
     .on_click(move |event: MouseEvent| {
       // The press is the button's, not the picture's it lies over.
@@ -2181,8 +2181,7 @@ impl PictureView {
             let part = form.part(PicturePart::Retry);
             let press = retry.clone();
             let mut button = pressable(&part, false)
-              .describe("a11y_role", "button")
-              .describe("a11y_name", words.retry.clone())
+              .semantics(Semantics::new(Role::Button).name(words.retry.clone()))
               .child(part.text(&words.retry).nowrap())
               .on_click(move |event: MouseEvent| {
                 event.stop_propagation();
@@ -2201,8 +2200,7 @@ impl PictureView {
               None => format!("{} {}", words.error_description, words.retry),
             };
             middle(form)
-              .describe("a11y_role", "button")
-              .describe("a11y_name", name)
+              .semantics(Semantics::new(Role::Button).name(name))
               .cursor(CursorIcon::Pointer)
               .on_click(move |event: MouseEvent| {
                 event.stop_propagation();
@@ -2561,9 +2559,9 @@ impl PictureView {
 
     let part = self.part(PicturePart::Root).forced(picture.forced);
     let role = match (picture.selectable, self.pressable) {
-      (true, _) => "checkbox",
-      (false, true) => "button",
-      (false, false) => "img",
+      (true, _) => Role::CheckBox,
+      (false, true) => Role::Button,
+      (false, false) => Role::Image,
     };
     // The box is what the pointer and the focus are in: the bar and the ring of the mark show by it.
     let mut root: Element = if self.pressable {
@@ -2619,18 +2617,15 @@ impl PictureView {
         }
       }
     }
-    match self.label() {
-      Some(label) => {
-        NodeUpdate::describe(node, Arc::from("a11y_role"), Arc::from(role));
-        NodeUpdate::describe(node, Arc::from("a11y_name"), label);
-      }
-      None if role != "img" => NodeUpdate::describe(node, Arc::from("a11y_role"), Arc::from(role)),
-      None => {}
-    }
+    let mut said = match self.label() {
+      Some(label) => Semantics::new(role).name(label),
+      None if role != Role::Image => Semantics::new(role),
+      None => Semantics::none(),
+    };
     if picture.selectable {
-      let checked = if picture.selected { "true" } else { "false" };
-      NodeUpdate::describe(node, Arc::from("a11y_checked"), Arc::from(checked));
+      said = said.checked(picture.selected);
     }
+    NodeUpdate::semantics(node, said);
     if let Some(id) = &picture.id {
       NodeUpdate::id(node, id.clone());
     }
@@ -2651,7 +2646,7 @@ impl PictureView {
     let mut figure = Column::new()
       .part(&self.part(PicturePart::Figure))
       .align_items(Alignment::Center)
-      .describe("a11y_role", "figure")
+      .semantics(Semantics::new(Role::Figure))
       .child(frame)
       .child(wrapped(&part, caption));
     if let Some(width) = self.picture.width.and_then(|width| width.resolve(self.theme())) {

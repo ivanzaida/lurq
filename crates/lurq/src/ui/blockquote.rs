@@ -8,6 +8,7 @@ use super::{
   theme::{Themed, current_breakpoint, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{BorderSize, PaletteColor, Theme, TypographyStyle},
   components::Column,
   layout::{Alignment, text_style::FontStyle},
@@ -189,9 +190,9 @@ impl BlockquoteView {
     let mut root = Column::new()
       .align_items(Alignment::Stretch)
       .part(&self.part(BlockquotePart::Root))
-      .describe("a11y_role", "blockquote");
+      .semantics(Semantics::new(Role::BlockQuote));
     if let Some(label) = &self.label {
-      root = root.describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::none().name(label.clone()));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());

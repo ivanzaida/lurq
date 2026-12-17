@@ -24,6 +24,7 @@ use super::{
   tip::{length, side_of},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::{CollisionStrategy, Ctx, OpenState, Overlay, Placement, Timeout},
@@ -747,7 +748,7 @@ impl TooltipView {
         .align_items(Alignment::Center)
         .part(&root)
         .overflow_visible()
-        .describe("a11y_role", "tooltip")
+        .semantics(Semantics::new(Role::ToolTip))
         .with_children(children)
         .into()
     } else {
@@ -755,7 +756,7 @@ impl TooltipView {
         .align_items(Alignment::Center)
         .part(&root)
         .overflow_visible()
-        .describe("a11y_role", "tooltip")
+        .semantics(Semantics::new(Role::ToolTip))
         .with_children(children)
         .into()
     };
@@ -1270,10 +1271,10 @@ impl Component for TooltipHost {
         .on_mouse_leave(leave.clone())
         .on_mouse_down(press.clone());
       if described {
-        NodeUpdate::describe(&mut node, Arc::from("a11y_description"), text.clone());
+        NodeUpdate::semantics(&mut node, Semantics::none().description(text.clone()));
       }
       if !named {
-        NodeUpdate::describe(&mut node, Arc::from("a11y_name"), text.clone());
+        NodeUpdate::semantics(&mut node, Semantics::none().name(text.clone()));
       }
       // The overlay is declared in the element: a layer is found among the children of a container.
       NodeUpdate::child(&mut node, overlay.lock().clone().into_node());

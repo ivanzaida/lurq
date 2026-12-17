@@ -9,6 +9,7 @@ use std::sync::{
 };
 
 use lurq::{
+  a11y::{Role, Semantics},
   app::ctx::Ctx,
   components::{Column, Outlet, ScrollVertical, TabItem, TabOutlet, TabOutletProps, Tabs},
   core::ElementRef,
@@ -131,7 +132,7 @@ fn routes(focus_page: Arc<AtomicBool>) -> Routes {
         .size(FILL, FILL)
         .ref_element(main.clone())
         .tab_index(-1)
-        .describe("a11y_role", "main");
+        .semantics(Semantics::new(Role::Main));
       // In a box of the tab's own, which the router names as the root of the routes' layout: the scroll keeps its
       // own name to what reads the tree.
       Column::new().size(FILL, FILL).child(page).into()

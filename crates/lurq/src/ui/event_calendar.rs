@@ -14,6 +14,7 @@ use super::{
   theme::{Themed, current_breakpoint, current_date_locale, current_theme},
 };
 use crate::{
+  a11y::{Current, Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -1110,7 +1111,7 @@ impl EventCalendarView {
     let mut row = Row::new()
       .align_items(Alignment::Stretch)
       .part(&self.part(EventCalendarPart::Weekdays))
-      .describe("a11y_role", "row");
+      .semantics(Semantics::new(Role::Row));
     for index in 0..7 {
       let day = Weekday::from_monday(self.first_day as i64 + index);
       if !self.weekends && day.days_from_monday() >= 5 {
@@ -1129,8 +1130,7 @@ impl EventCalendarView {
             Justify::Start
           })
           .part(&part)
-          .describe("a11y_role", "columnheader")
-          .describe("a11y_name", self.locale.weekday_name(day))
+          .semantics(Semantics::new(Role::ColumnHeader).name(self.locale.weekday_name(day)))
           .child(
             part
               .text(&self.locale.weekday_medium(day))
@@ -1190,8 +1190,7 @@ impl EventCalendarView {
     let mut pill = pressable(&part, self.disabled || event.disabled)
       .justify(Justify::Start)
       .align_items(Alignment::Center)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", event.title.clone())
+      .semantics(Semantics::new(Role::Button).name(event.title.clone()))
       .child(if self.period == EventCalendarPeriod::Day {
         // A text wraps in a column of the room it has, not in a row.
         Column::new()
@@ -1230,8 +1229,7 @@ impl EventCalendarView {
     pressable(&part, self.disabled)
       .justify(Justify::Start)
       .align_items(Alignment::Center)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", Arc::<str>::from(text.as_str()))
+      .semantics(Semantics::new(Role::Button).name(text.as_str()))
       .child(
         Row::new()
           .flex(1.0)
@@ -1312,11 +1310,13 @@ impl EventCalendarView {
       // Its events are stops of Tab of their own, after the day.
       .stops_inside(true)
       .part(&part)
-      .describe("a11y_role", "gridcell")
-      .describe("a11y_name", self.locale.day_label(date))
-      .describe("a11y_selected", if selected { "true" } else { "false" });
+      .semantics(
+        Semantics::new(Role::GridCell)
+          .name(self.locale.day_label(date))
+          .selected(selected),
+      );
     if date == self.today {
-      day = day.describe("a11y_current", "date");
+      day = day.semantics(Semantics::none().current(Current::Date));
     }
     if outside {
       day = day.tab_index(-1).key(format!("outside-{date}"));
@@ -1388,7 +1388,7 @@ impl EventCalendarView {
     let mut row = Row::new()
       .align_items(Alignment::Stretch)
       .part(&self.recipe_in(None, states).part(EventCalendarPart::Week))
-      .describe("a11y_role", "row");
+      .semantics(Semantics::new(Role::Row));
     for (index, date) in days.iter().enumerate() {
       row = row.child(self.day(*date, index + 1 == days.len()));
     }
@@ -1404,8 +1404,7 @@ impl EventCalendarView {
       .align_items(Alignment::Stretch)
       .part(&self.part(EventCalendarPart::Grid))
       .focus_group(FocusGroup::both().one_stop(true).wrap(false))
-      .describe("a11y_role", "grid")
-      .describe("a11y_name", self.title_text());
+      .semantics(Semantics::new(Role::Grid).name(self.title_text()));
     if self.period == EventCalendarPeriod::Month {
       grid = grid.child(self.weekdays());
     }
@@ -1434,7 +1433,7 @@ impl EventCalendarView {
       .clip()
       .part(&self.part(EventCalendarPart::Root));
     if let Some(label) = &self.label {
-      root = root.describe("a11y_role", "group").describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::new(Role::Group).name(label.clone()));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());

@@ -9,6 +9,7 @@ use super::{
   theme::{Themed, current_breakpoint, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{BorderSize, PaletteColor, RadiusSize, Theme, TypographyStyle},
   components::{Column, Row},
   layout::{Alignment, layout_kind::Justify},
@@ -402,9 +403,9 @@ impl BulletedListView {
       .align_items(Alignment::Stretch)
       .overflow_visible()
       .part(&self.part(BulletedListPart::Root))
-      .describe("a11y_role", "list");
+      .semantics(Semantics::new(Role::List));
     if let Some(label) = &self.label {
-      root = root.describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::none().name(label.clone()));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());
@@ -529,7 +530,7 @@ impl BulletedListView {
       .align_items(Alignment::Start)
       .overflow_visible()
       .part(&recipe.part(BulletedListPart::Item))
-      .describe("a11y_role", "listitem");
+      .semantics(Semantics::new(Role::ListItem));
     if let Some(id) = item.id {
       row = row.id(id);
     }

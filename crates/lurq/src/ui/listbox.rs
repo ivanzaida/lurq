@@ -17,6 +17,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -729,19 +730,19 @@ impl ListboxView {
   pub fn frame(&self) -> Column {
     let mut root = Column::new()
       .align_items(Alignment::Stretch)
-      .describe("a11y_role", "listbox")
+      .semantics(Semantics::new(Role::ListBox))
       .part(&self.part(ListboxPart::Root));
     if let Some(label) = &self.label {
-      root = root.describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::none().name(label.clone()));
     }
     if let Some(description) = &self.description {
-      root = root.describe("a11y_description", description.clone());
+      root = root.semantics(Semantics::none().description(description.clone()));
     }
     if self.multiple {
-      root = root.describe("a11y_multiselectable", "true");
+      root = root.semantics(Semantics::none().multiselectable(true));
     }
     if self.disabled {
-      root = root.describe("a11y_disabled", "true");
+      root = root.semantics(Semantics::none().disabled(true));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());
@@ -859,8 +860,7 @@ impl ListboxOption {
     Some(
       Row::new()
         .align_items(Alignment::Center)
-        .describe("a11y_role", "group")
-        .describe("a11y_name", label.clone())
+        .semantics(Semantics::new(Role::Group).name(label.clone()))
         .part(&part)
         .child(part.text(label).nowrap()),
     )
@@ -873,24 +873,26 @@ impl ListboxOption {
     let mut option = pressable(&self.part(ListboxPart::Option), self.disabled)
       .justify(Justify::Start)
       .align_items(Alignment::Center)
-      .describe("a11y_role", "option")
-      .describe("a11y_name", self.label.clone())
-      .describe("a11y_selected", if self.chosen { "true" } else { "false" })
-      .describe("a11y_posinset", self.position.0.to_string())
-      .describe("a11y_setsize", self.position.1.to_string())
+      .semantics(
+        Semantics::new(Role::Option)
+          .name(self.label.clone())
+          .selected(self.chosen)
+          .position_in_set(self.position.0 as i32)
+          .set_size(self.position.1 as i32),
+      )
       .focus_label(self.label.clone())
       .focus_entry(self.entry);
     if let Some(row) = self.row {
       option = option.focus_row(row);
     }
     if self.disabled {
-      option = option.describe("a11y_disabled", "true");
+      option = option.semantics(Semantics::none().disabled(true));
     }
     if let Some(detail) = &self.detail {
-      option = option.describe("a11y_description", detail.clone());
+      option = option.semantics(Semantics::none().description(detail.clone()));
     }
     if self.checkbox.is_some() {
-      option = option.describe("a11y_checked", if self.chosen { "true" } else { "false" });
+      option = option.semantics(Semantics::none().checked(self.chosen));
     }
     if let Some(pick) = self.pick.clone() {
       let (multiple, checks) = (self.multiple, self.checkbox.is_some());
@@ -1018,7 +1020,7 @@ impl ListboxOption {
       // that does.
       Some((label, detail)) => {
         if self.detail.is_none() && *text != *self.label {
-          option = option.describe("a11y_description", text.clone());
+          option = option.semantics(Semantics::none().description(text.clone()));
         }
         tooltip.when_cut(label).when_cut(detail).declared(option)
       }

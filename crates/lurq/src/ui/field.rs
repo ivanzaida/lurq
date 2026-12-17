@@ -122,11 +122,14 @@ as_they_are!(Button, ButtonGroup, Fab, Link, Toggle, Row, Column, Stack);
 /// what it is (its role) or takes the focus, so that a group is described and not each radio in it; on the root
 /// where there is none.
 fn described(control: Element, description: Arc<str>) -> Element {
-  use crate::node::{NodeUpdate, node::Node};
+  use crate::{
+    a11y::Semantics,
+    node::{NodeUpdate, node::Node},
+  };
   fn walk(node: &mut Node, description: &Arc<str>) -> bool {
     let says = node.said_semantics().get_role().is_some();
     if says || node.is_focusable() {
-      NodeUpdate::describe(node, Arc::from("a11y_description"), description.clone());
+      NodeUpdate::semantics(node, Semantics::none().description(description.clone()));
       return true;
     }
     let mut any = false;
@@ -137,7 +140,7 @@ fn described(control: Element, description: Arc<str>) -> Element {
   }
   control.decorate_root(move |mut node| {
     if !walk(&mut node, &description) {
-      NodeUpdate::describe(&mut node, Arc::from("a11y_description"), description.clone());
+      NodeUpdate::semantics(&mut node, Semantics::none().description(description.clone()));
     }
     node
   })

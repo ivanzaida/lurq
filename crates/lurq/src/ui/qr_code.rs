@@ -13,6 +13,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     theme::{BorderSize, PaletteColor, RadiusSize, Theme},
     window::Appearance,
@@ -471,9 +472,11 @@ impl QrCodeView {
       .align_items(Alignment::Center)
       .justify(Justify::Center)
       .snap_to_pixels(true)
-      .describe("a11y_role", "img")
-      .describe("a11y_name", self.label.clone())
-      .describe("a11y_description", self.text.clone())
+      .semantics(
+        Semantics::new(Role::Image)
+          .name(self.label.clone())
+          .description(self.text.clone()),
+      )
       .child(code);
     if let Some(fill) = self.light_fill(QrCodePart::Root) {
       root = root.background(fill);

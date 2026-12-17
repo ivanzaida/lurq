@@ -519,7 +519,9 @@ impl TextInput {
         state.set_document(selectable);
       }
     });
-    self.focusable(false).describe("a11y_role", "document")
+    self
+      .focusable(false)
+      .semantics(crate::a11y::Semantics::new(crate::a11y::Role::Document))
   }
 
   /// Says which bytes of a document's text ([`Self::document`]) are how it is shown and no part of what it says:
@@ -647,6 +649,7 @@ impl TextInput {
   #[cfg(feature = "markdown")]
   pub(crate) fn links(mut self, links: super::InputLinks) -> Self {
     use crate::{
+      a11y::{Role, Semantics},
       app::events::{MouseButton, MouseEvent},
       components::markdown::{LinkTooltip, MarkdownLink, MarkdownLinkPresentation, TooltipKey},
       node::{CursorIcon, EventHandler, Node, NodeUpdate, inline_link::InlineLink, node_kind::NodeKind},
@@ -741,12 +744,7 @@ impl TextInput {
               child.tab_index(0)
             };
             if let Some((_, open)) = summary {
-              NodeUpdate::describe(&mut child, "a11y_role".into(), "button".into());
-              NodeUpdate::describe(
-                &mut child,
-                "a11y_expanded".into(),
-                if open { "true" } else { "false" }.into(),
-              );
+              NodeUpdate::semantics(&mut child, Semantics::new(Role::Button).expanded(open));
             }
             let activate = EventHandler::new({
               let (state, aside, link, range) =

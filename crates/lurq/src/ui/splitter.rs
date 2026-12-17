@@ -20,6 +20,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{self, Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -91,10 +92,10 @@ names!(SplitterState {
 pub type SplitterOrientation = Orientation;
 
 /// The orientation of a splitter's dividers, as tooling is told it: a horizontal splitter's dividers stand upright.
-fn divider_orientation(orientation: Orientation) -> &'static str {
+fn divider_orientation(orientation: Orientation) -> a11y::Orientation {
   match orientation {
-    Orientation::Horizontal => "vertical",
-    Orientation::Vertical => "horizontal",
+    Orientation::Horizontal => a11y::Orientation::Vertical,
+    Orientation::Vertical => a11y::Orientation::Horizontal,
   }
 }
 
@@ -769,7 +770,7 @@ impl Panes {
   /// Keeps `sizes` in the signal, and tells tooling where each divider is now, with nothing rendered again.
   fn keep(&self, sizes: Vec<f32>) {
     for (handle, size) in self.handles.iter().zip(&sizes) {
-      handle.describe("a11y_valuenow", format!("{}", size.round()));
+      handle.semantics(Semantics::none().value_now(f64::from(size.round())));
     }
     if let Some(host) = &self.host {
       *host.written.lock() = Some(sizes.clone());
@@ -1239,8 +1240,7 @@ impl SplitterView {
       .ref_element(shared.handles[index].clone())
       .child(Row::new().part(&self.part(SplitterPart::Line)))
       .child(Row::new().part(&self.part(SplitterPart::Bar)))
-      .describe("a11y_role", "separator")
-      .describe("a11y_orientation", divider_orientation(self.orientation));
+      .semantics(Semantics::new(Role::Separator).orientation(divider_orientation(self.orientation)));
     if horizontal {
       handle = handle.offset(back, 0.0);
     } else {
@@ -1251,14 +1251,14 @@ impl SplitterView {
     }
     let spec = &self.specs[index];
     if let Some(label) = spec.label.clone().or_else(|| self.label.clone()) {
-      handle = handle.describe("a11y_name", label);
+      handle = handle.semantics(Semantics::none().name(label));
     }
     if let Some(size) = model.get(index) {
-      handle = handle.describe("a11y_valuenow", format!("{}", size.round()));
+      handle = handle.semantics(Semantics::none().value_now(f64::from(size.round())));
     }
-    handle = handle.describe("a11y_valuemin", format!("{}", spec.min.round()));
+    handle = handle.semantics(Semantics::none().value_min(f64::from(spec.min.round())));
     if spec.max.is_finite() {
-      handle = handle.describe("a11y_valuemax", format!("{}", spec.max.round()));
+      handle = handle.semantics(Semantics::none().value_max(f64::from(spec.max.round())));
     }
     if let Some(id) = &self.id {
       handle = handle.id(format!("{id}-divider-{index}"));

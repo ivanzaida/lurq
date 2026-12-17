@@ -468,58 +468,6 @@ pub(crate) mod words {
     Some(taken)
   }
 
-  /// Takes back what is said under `key`. Whether `key` is one of the semantics'.
-  pub(crate) fn unsay(semantics: &mut Semantics, key: &str) -> bool {
-    macro_rules! clear {
-      ($field:ident) => {{
-        semantics.$field = None;
-        true
-      }};
-    }
-    match key {
-      "a11y_role" => clear!(role),
-      "a11y_name" | "aria-label" => clear!(name),
-      "a11y_description" | "aria-description" => clear!(description),
-      "a11y_roledescription" => clear!(role_description),
-      "a11y_language" => clear!(language),
-      "a11y_hidden" => clear!(hidden),
-      "a11y_disabled" => clear!(disabled),
-      "a11y_disabled_reason" => clear!(disabled_reason),
-      "a11y_readonly" => clear!(read_only),
-      "a11y_required" => clear!(required),
-      "a11y_invalid" => clear!(invalid),
-      "a11y_busy" => clear!(busy),
-      "a11y_modal" => clear!(modal),
-      "a11y_multiline" => clear!(multiline),
-      "a11y_multiselectable" => clear!(multiselectable),
-      "a11y_checked" => clear!(checked),
-      "a11y_pressed" => clear!(pressed),
-      "a11y_expanded" => clear!(expanded),
-      "a11y_selected" => clear!(selected),
-      "a11y_current" => clear!(current),
-      "a11y_haspopup" => clear!(has_popup),
-      "a11y_orientation" => clear!(orientation),
-      "a11y_live" => clear!(live),
-      "a11y_sort" => clear!(sort),
-      "a11y_autocomplete" => clear!(autocomplete),
-      "a11y_value" => clear!(value),
-      "a11y_valuetext" => clear!(value_text),
-      "a11y_valuenow" => clear!(value_now),
-      "a11y_valuemin" => clear!(value_min),
-      "a11y_valuemax" => clear!(value_max),
-      "a11y_level" => clear!(level),
-      "a11y_posinset" => clear!(position_in_set),
-      "a11y_setsize" => clear!(set_size),
-      "a11y_rowindex" => clear!(row_index),
-      "a11y_rowcount" => clear!(row_count),
-      "a11y_colindex" => clear!(column_index),
-      "a11y_colcount" => clear!(column_count),
-      "a11y_controls" => clear!(controls),
-      "a11y_activedescendant" => clear!(active_descendant),
-      _ => false,
-    }
-  }
-
   fn word_of_bool(value: bool) -> Arc<str> {
     Arc::from(if value { "true" } else { "false" })
   }
@@ -723,8 +671,6 @@ mod tests {
     semantics.fill(Semantics::new(Role::MenuItem).name("Store").expanded(true));
     assert_eq!(semantics, Semantics::new(Role::Button).name("Save").expanded(true));
     semantics.merge(Semantics::none().name("Store"));
-    assert_eq!(semantics.get_name(), Some("Store"));
-    assert!(unsay(&mut semantics, "a11y_expanded"));
-    assert_eq!(semantics, Semantics::new(Role::Button).name("Store"));
+    assert_eq!(semantics, Semantics::new(Role::Button).name("Store").expanded(true));
   }
 }

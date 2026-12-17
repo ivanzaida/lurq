@@ -577,14 +577,15 @@ pub(crate) trait NodeUpdate {
   /// kept in every build.
   #[dynamic(skip = "what tooling is told, not a binding's")]
   fn describe(&mut self, name: Arc<str>, value: Arc<str>);
-  /// Takes back what the node said of itself to tooling under `name`. A no-op unless a tooling feature is enabled,
-  /// but for the node's semantics.
-  #[dynamic(skip = "what tooling is told, not a binding's")]
-  fn undescribe(&mut self, name: &str);
   /// What the node is to assistive tools: its role, name, state and value. What an earlier call said stands; this
   /// one adds what was not said.
   #[dynamic(skip = "the semantics are a type of their own")]
   fn semantics(&mut self, semantics: crate::a11y::Semantics);
+  /// What the node is to assistive tools, over what was said before: what this says stands, what it does not say
+  /// stays. For a component that makes a part another makes into something else (a list item into a row of a
+  /// sortable list).
+  #[dynamic(skip = "the semantics are a type of their own")]
+  fn semantics_over(&mut self, semantics: crate::a11y::Semantics);
   #[dynamic(skip = "children are the binding's elements")]
   fn child(&mut self, child: Node);
   fn id(&mut self, id: impl Into<Arc<str>>);
@@ -1470,24 +1471,22 @@ impl NodeUpdate for Node {
     let _ = (name, value);
   }
 
-  fn undescribe(&mut self, name: &str) {
-    if self.rare.semantics.is_some()
-      && let Some(semantics) = self.rare.semantics.as_mut()
-    {
-      crate::a11y::words::unsay(semantics, name);
-    }
-    #[cfg(any(feature = "devtools", feature = "mcp"))]
-    self.debug.debug_attrs.retain(|(said, _)| &**said != name);
-    #[cfg(not(any(feature = "devtools", feature = "mcp")))]
-    let _ = name;
-  }
-
   fn semantics(&mut self, semantics: crate::a11y::Semantics) {
     if semantics.is_empty() {
       return;
     }
     match &mut self.rare.semantics {
       Some(said) => said.fill(semantics),
+      None => self.rare.semantics = Some(Box::new(semantics)),
+    }
+  }
+
+  fn semantics_over(&mut self, semantics: crate::a11y::Semantics) {
+    if semantics.is_empty() {
+      return;
+    }
+    match &mut self.rare.semantics {
+      Some(said) => said.merge(semantics),
       None => self.rare.semantics = Some(Box::new(semantics)),
     }
   }
@@ -5798,10 +5797,7 @@ impl Node {
       .as_ref()
       .map(CoreElementRef::descriptions)
       .unwrap_or_default();
-    if !described
-      .iter()
-      .any(|(name, _)| crate::a11y::words::is_semantic(name))
-    {
+    if !described.iter().any(|(name, _)| crate::a11y::words::is_semantic(name)) {
       return match said {
         Some(said) => std::borrow::Cow::Borrowed(said),
         None => std::borrow::Cow::Borrowed(crate::a11y::Semantics::empty()),

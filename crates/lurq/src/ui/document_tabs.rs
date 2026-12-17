@@ -19,6 +19,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{HasPopup, Orientation, Role, Semantics},
   app::{
     component::Component,
     ctx::{Ctx, Placement},
@@ -1033,7 +1034,7 @@ impl DocumentTabsView {
     let mut button = components::Button::empty()
       .focusable(false)
       .part(&self.tab_part(index, DocumentTabsPart::Close))
-      .describe("a11y_name", format!("{} {}", self.words.close, entry.label))
+      .semantics(Semantics::none().name(format!("{} {}", self.words.close, entry.label)))
       .disabled(self.disabled || entry.disabled)
       .on_click(move |event: MouseEvent| {
         event.stop_propagation();
@@ -1077,9 +1078,11 @@ impl DocumentTabsView {
       .interaction_group(true)
       .focus_entry(entry.selected)
       .key(entry.key.clone())
-      .describe("a11y_role", "tab")
-      .describe("a11y_name", entry.label.clone())
-      .describe("a11y_selected", if entry.selected { "true" } else { "false" })
+      .semantics(
+        Semantics::new(Role::Tab)
+          .name(entry.label.clone())
+          .selected(entry.selected),
+      )
       .on_click(move |event: MouseEvent| {
         if event.button == MouseButton::Left {
           select();
@@ -1299,7 +1302,7 @@ impl DocumentTabsView {
     }
     let handlers = self.on_add.clone();
     let mut button = pressable(&self.part(DocumentTabsPart::Add), self.disabled)
-      .describe("a11y_name", self.words.add.clone())
+      .semantics(Semantics::none().name(self.words.add.clone()))
       .child(glyph(
         &self.part(DocumentTabsPart::AddIcon),
         Name::new(icons::PLUS),
@@ -1328,9 +1331,12 @@ impl DocumentTabsView {
     let label = self.part(DocumentTabsPart::MoreLabel);
     let mut button = pressable(&self.part(DocumentTabsPart::More), self.disabled)
       .ref_element(kept.anchor.clone())
-      .describe("a11y_name", self.words.more.clone())
-      .describe("a11y_haspopup", "menu")
-      .describe("a11y_expanded", if open.get() { "true" } else { "false" })
+      .semantics(
+        Semantics::none()
+          .name(self.words.more.clone())
+          .has_popup(HasPopup::Menu)
+          .expanded(open.get()),
+      )
       .child(label.text(&hidden.to_string()).nowrap().part(&label))
       .child(glyph(
         &self.part(DocumentTabsPart::MoreIcon),
@@ -1375,9 +1381,11 @@ impl DocumentTabsView {
       .flex(1.0)
       .align_items(Alignment::Stretch)
       .focus_group(FocusGroup::horizontal().activate(false).one_stop(true))
-      .describe("a11y_role", "tablist")
-      .describe("a11y_name", self.label.clone().unwrap_or_default())
-      .describe("a11y_orientation", "horizontal");
+      .semantics(
+        Semantics::new(Role::TabList)
+          .name(self.label.clone().unwrap_or_default())
+          .orientation(Orientation::Horizontal),
+      );
     for index in 0..self.tabs.len() {
       list = list.child(self.tab(index));
     }

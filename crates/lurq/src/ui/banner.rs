@@ -13,6 +13,7 @@ use super::{
   theme::{Themed, current_breakpoint, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{IconSize, MotionDuration, MotionEasing, PaletteColor, RadiusSize, Theme, TypographyStyle},
   components::{self, Column, Row},
   layout::{
@@ -107,7 +108,7 @@ pub struct Banner {
   open: bool,
   centered: bool,
   sticky: bool,
-  role: Option<Arc<str>>,
+  role: Option<Role>,
   label: Option<Arc<str>>,
   states: Vec<Name>,
   rules: Recipe,
@@ -196,8 +197,8 @@ impl Banner {
   }
 
   /// What it is to tooling that reads the tree, in place of its variant's.
-  pub fn role(mut self, role: &str) -> Self {
-    self.role = Some(Arc::from(role));
+  pub fn role(mut self, role: Role) -> Self {
+    self.role = Some(role);
     self
   }
 
@@ -292,7 +293,7 @@ impl Banner {
       open: self.open,
       centered: self.centered,
       sticky: self.sticky,
-      role: self.role.unwrap_or_else(|| Arc::from(tone.role())),
+      role: self.role.unwrap_or_else(|| tone.role()),
       label: self.label,
       close_button: !self.on_close.is_empty(),
       recipe: theme
@@ -330,7 +331,7 @@ pub struct BannerView {
   pub centered: bool,
   pub sticky: bool,
   /// What it is to tooling that reads the tree: `alert` or `status`, or what the app said.
-  pub role: Arc<str>,
+  pub role: Role,
   /// What it is called to tooling, where that is not its text.
   pub label: Option<Arc<str>>,
   /// Whether it has a close control: it was given a handler for it.
@@ -416,8 +417,9 @@ impl BannerView {
       .align_items(Alignment::Center)
       .justify(if self.centered { Justify::Center } else { Justify::Start })
       .part(&self.part(BannerPart::Panel))
-      .describe("a11y_role", self.role.clone())
-      .describe("a11y_name", self.label.clone().unwrap_or_else(|| self.text.clone()));
+      .semantics(Semantics::none().name(self.label.clone().unwrap_or_else(|| self.text.clone())));
+    // The role is the variant's, or the app's (`Alert`, `Status`).
+    panel = panel.semantics(Semantics::new(self.role));
     if let Some(icon) = self.icon() {
       panel = panel.child(icon);
     }

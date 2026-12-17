@@ -11,6 +11,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     ctx::{CollisionStrategy, Placement},
     events::MouseEvent,
@@ -677,8 +678,7 @@ impl TrayPopoverView {
           .width(Dimension::Pct(100.0))
           .align_items(Alignment::Center)
           .part(&self.part(TrayPopoverPart::Status))
-          .describe("a11y_role", "status")
-          .describe("a11y_name", status.clone())
+          .semantics(Semantics::new(Role::Status).name(status.clone()))
           .child(Row::new().flex_shrink(0.0).part(&self.part(TrayPopoverPart::StatusDot)))
           .child(one_line(&description, status)),
       );
@@ -691,7 +691,7 @@ impl TrayPopoverView {
     Row::new()
       .width(Dimension::Pct(100.0))
       .part(&self.part(TrayPopoverPart::Separator))
-      .describe("a11y_role", "separator")
+      .semantics(Semantics::new(Role::Separator))
       .child(
         Row::new()
           .width(Dimension::Pct(100.0))
@@ -782,8 +782,7 @@ impl TrayPopoverView {
       .justify(Justify::Start)
       .align_items(Alignment::Center)
       .focus_label(action.label.clone())
-      .describe("a11y_role", "menuitem")
-      .describe("a11y_name", action.label.clone())
+      .semantics(Semantics::new(Role::MenuItem).name(action.label.clone()))
       // Its label is in the row's style, and is no node of the row's part.
       .child(one_line(&part.clone().unnamed(), &action.label))
       .on_click(move |_: MouseEvent| {
@@ -795,7 +794,7 @@ impl TrayPopoverView {
         }
       });
     if action.disabled {
-      row = row.describe("a11y_disabled", "true");
+      row = row.semantics(Semantics::none().disabled(true));
     }
     if let Some(id) = action.id {
       row = row.id(id);
@@ -813,8 +812,10 @@ impl TrayPopoverView {
       .align_items(Alignment::Stretch)
       .part(&self.part(TrayPopoverPart::Panel))
       .focus_group(FocusGroup::vertical().wrap(false))
-      .describe("a11y_role", if self.anchored { "dialog" } else { "group" })
-      .describe("a11y_name", self.label.clone().unwrap_or_else(|| self.title.clone()));
+      .semantics(
+        Semantics::new(if self.anchored { Role::Dialog } else { Role::Group })
+          .name(self.label.clone().unwrap_or_else(|| self.title.clone())),
+      );
     if let Some(id) = &self.id {
       panel = panel.id(id.clone());
     }

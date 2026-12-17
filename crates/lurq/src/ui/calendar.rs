@@ -14,6 +14,7 @@ use super::{
   theme::{Themed, current_date_locale, current_theme},
 };
 use crate::{
+  a11y::{Current, Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -1252,7 +1253,7 @@ impl CalendarView {
   pub fn weekdays(&self) -> Row {
     let mut row = Row::new()
       .part(&self.part(CalendarPart::Weekdays))
-      .describe("a11y_role", "row");
+      .semantics(Semantics::new(Role::Row));
     if self.week_numbers {
       row = row.child(Row::new().part(&self.part(CalendarPart::WeekNumber)));
     }
@@ -1265,8 +1266,7 @@ impl CalendarView {
           .align_items(Alignment::Center)
           .justify(Justify::Center)
           .part(&part)
-          .describe("a11y_role", "columnheader")
-          .describe("a11y_name", self.locale.weekday_name(day))
+          .semantics(Semantics::new(Role::ColumnHeader).name(self.locale.weekday_name(day)))
           .child(part.text(&self.locale.weekday_short(day)).nowrap()),
       );
     }
@@ -1300,15 +1300,17 @@ impl CalendarView {
       .align_items(Alignment::Center)
       .disabled(self.disabled)
       .part(&part)
-      .describe("a11y_role", "gridcell")
-      .describe("a11y_name", self.locale.day_label(date))
-      .describe("a11y_selected", if selected { "true" } else { "false" })
+      .semantics(
+        Semantics::new(Role::GridCell)
+          .name(self.locale.day_label(date))
+          .selected(selected),
+      )
       .child(part.text(&date.day().to_string()).nowrap());
     if date == self.today {
-      day = day.describe("a11y_current", "date");
+      day = day.semantics(Semantics::none().current(Current::Date));
     }
     if !available {
-      day = day.describe("a11y_disabled", "true");
+      day = day.semantics(Semantics::none().disabled(true));
     }
     if states.contains(&CalendarState::OtherEnd) {
       day = day.describe("range_other_end", "true");
@@ -1368,7 +1370,7 @@ impl CalendarView {
   pub fn week(&self, days: &[Date; 7], month: YearMonth) -> Row {
     let mut row = Row::new()
       .part(&self.part(CalendarPart::Week))
-      .describe("a11y_role", "row");
+      .semantics(Semantics::new(Role::Row));
     if self.week_numbers {
       // The week's number is of its Thursday by ISO 8601, wherever the week starts.
       let thursday = days
@@ -1382,7 +1384,7 @@ impl CalendarView {
           .align_items(Alignment::Center)
           .justify(Justify::Center)
           .part(&part)
-          .describe("a11y_role", "rowheader")
+          .semantics(Semantics::new(Role::RowHeader))
           .child(part.text(&thursday.iso_week().1.to_string()).nowrap()),
       );
     }
@@ -1398,8 +1400,7 @@ impl CalendarView {
     let month = self.months[index];
     let mut grid = Column::new()
       .part(&self.part(CalendarPart::Grid))
-      .describe("a11y_role", "grid")
-      .describe("a11y_name", self.locale.month_title(month))
+      .semantics(Semantics::new(Role::Grid).name(self.locale.month_title(month)))
       .child(self.weekdays());
     for week in month.weeks(self.first_day) {
       grid = grid.child(self.week(&week, month));
@@ -1469,9 +1470,7 @@ impl CalendarView {
       }
     }
     if let Some(label) = &self.label {
-      panel = panel
-        .describe("a11y_role", "group")
-        .describe("a11y_name", label.clone());
+      panel = panel.semantics(Semantics::new(Role::Group).name(label.clone()));
     }
     if let Some(id) = &self.id {
       panel = panel.id(id.clone());

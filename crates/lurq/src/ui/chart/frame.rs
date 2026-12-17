@@ -16,6 +16,7 @@ use super::{
   default_value_text, series_color, step,
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -454,7 +455,7 @@ impl ChartFrame {
       return self.placed(
         Column::new()
           .width(wide)
-          .describe("a11y_busy", "true")
+          .semantics(Semantics::none().busy(true))
           .child(Skeleton::block(block, height).build(self.recipe.theme()))
           .into(),
       );
@@ -524,8 +525,7 @@ impl ChartFrame {
       // As large as the plot's box, whose height is the props' where they give one: over the part's.
       .width(Dimension::Pct(100.0))
       .height(Dimension::Pct(100.0))
-      .describe("a11y_role", "img")
-      .describe("a11y_name", self.name());
+      .semantics(Semantics::new(Role::Image).name(self.name()));
     if let Some(id) = &self.props.id {
       canvas = canvas.id(format!("{id}-plot"));
     }
@@ -549,7 +549,7 @@ impl ChartFrame {
         } else {
           format!("{}, {said}", tip.title)
         };
-        canvas = canvas.describe("a11y_value", said);
+        canvas = canvas.semantics(Semantics::none().value(said));
       }
     }
     let mut stack = Stack::new().width(wide).height(height).overflow_visible().child(canvas);
@@ -712,7 +712,7 @@ impl ChartFrame {
       .width(gutter)
       .height(height)
       .spacing(gap)
-      .describe("a11y_hidden", "true")
+      .semantics(Semantics::none().hidden(true))
       .with_children(labels.iter().map(|name| {
         Row::new()
           .flex_full(1.0, 1.0, Some(0.0))
@@ -822,10 +822,7 @@ impl ChartFrame {
           }
         }
       })
-      .describe(
-        "a11y_roledescription",
-        crate::ui::current_locale().data.chart_role.clone(),
-      )
+      .semantics(Semantics::none().role_description(crate::ui::current_locale().data.chart_role.clone()))
   }
 
   fn series_name(&self, series: usize) -> String {
@@ -859,7 +856,7 @@ impl ChartFrame {
     let mut row = Row::new()
       .part(&self.part(ChartPart::Axis))
       .width(Dimension::Pct(100.0))
-      .describe("a11y_hidden", "true");
+      .semantics(Semantics::none().hidden(true));
     // Under the plot, past the room of the ticks' numbers.
     let gutter = self.gutter(ChartArea {
       width: 0.0,
@@ -1094,10 +1091,9 @@ impl ChartView {
     let mut root = Column::new()
       .align_items(Alignment::Stretch)
       .part(&self.part(ChartPart::Root))
-      .describe("a11y_role", "figure")
-      .describe("a11y_name", self.name.clone());
+      .semantics(Semantics::new(Role::Figure).name(self.name.clone()));
     if let Some(description) = &self.description {
-      root = root.describe("a11y_description", description.clone());
+      root = root.semantics(Semantics::none().description(description.clone()));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());

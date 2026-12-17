@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use lurq::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -228,9 +229,7 @@ impl CheckboxPage {
         .spacing(8.0)
         .align_items(Alignment::Center)
         .rounded(RadiusSize::Sm)
-        .describe("a11y_role", "checkbox")
-        .describe("a11y_name", label.to_owned())
-        .describe("a11y_checked", if on { "true" } else { "false" })
+        .semantics(Semantics::new(Role::CheckBox).name(label.to_owned()).checked(on))
         .on_click(move |_| set.update(|on| *on = !*on))
         .child(Checkbox::new(label).checked(on).mark_only(true))
         .child(quiet(label, 14.0))
@@ -639,8 +638,7 @@ impl Component for CheckboxPage {
             ".mark_only(true)",
             &[
               "Row::new()",
-              "    .describe(\"a11y_role\", \"checkbox\")",
-              "    .describe(\"a11y_checked\", if bug { \"true\" } else { \"false\" })",
+              "    .semantics(Semantics::new(Role::CheckBox).checked(bug))",
               "    .on_click(move |_| toggle_bug())",
               "    .child(Checkbox::new(\"Bug\").checked(bug).mark_only(true))",
               "    .child(Text::new(\"Bug\"))",

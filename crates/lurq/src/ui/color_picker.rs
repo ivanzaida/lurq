@@ -21,6 +21,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     events::{DragEvent, KeyboardEvent, MouseButton, MouseButtonMask, MouseEvent},
     theme::{ControlSize, IconSize, OpacityLevel, PaletteColor, RadiusSize, ShadowStyle, Theme},
@@ -843,11 +844,9 @@ impl ColorPickerView {
   fn slider(&self, inner: Stack, slider: Slider, bounds: ElementRef, name: Arc<str>, said: String) -> Stack {
     let mut slider_node = inner
       .ref_element(bounds.clone())
-      .describe("a11y_role", "slider")
-      .describe("a11y_name", name)
-      .describe("a11y_valuetext", said);
+      .semantics(Semantics::new(Role::Slider).name(name).value_text(said));
     if self.disabled {
-      return slider_node.describe("a11y_disabled", "true");
+      return slider_node.semantics(Semantics::none().disabled(true));
     }
     // A press of it focuses it, as a press of the engine's slider does: its keys go on from there.
     slider_node = slider_node.tab_index(0).focuses(&bounds);
@@ -946,7 +945,7 @@ impl ColorPickerView {
       .size(width, height)
       .child(field)
       .child(circle)
-      .describe("a11y_valuenow", percent(self.hsv.s).to_string());
+      .semantics(Semantics::none().value_now(f64::from(percent(self.hsv.s))));
     area = self.slider(area, Slider::Area, self.model.kept.area.clone(), name, said);
     if let Some(id) = self.sub_id("area") {
       area = area.id(id);
@@ -1017,9 +1016,7 @@ impl ColorPickerView {
         self.words.hue.clone(),
         format!("{} {degrees}°", self.words.hue),
       )
-      .describe("a11y_valuenow", degrees.to_string())
-      .describe("a11y_valuemin", "0")
-      .describe("a11y_valuemax", "360");
+      .semantics(Semantics::none().range(f64::from(degrees), 0.0, 360.0));
     if let Some(id) = self.sub_id("hue") {
       rail = rail.id(id);
     }
@@ -1060,9 +1057,7 @@ impl ColorPickerView {
         self.words.alpha.clone(),
         format!("{} {alpha}%", self.words.alpha),
       )
-      .describe("a11y_valuenow", alpha.to_string())
-      .describe("a11y_valuemin", "0")
-      .describe("a11y_valuemax", "100");
+      .semantics(Semantics::none().range(f64::from(alpha), 0.0, 100.0));
     if let Some(id) = self.sub_id("alpha") {
       rail = rail.id(id);
     }
@@ -1107,8 +1102,7 @@ impl ColorPickerView {
     let (formats, current, format) = (self.formats.clone(), self.format, self.model.kept.format.clone());
     let mut button = pressable(&part, self.disabled)
       .flex_shrink(0.0)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", format!("{}: {}", self.words.format, self.format.name()))
+      .semantics(Semantics::new(Role::Button).name(format!("{}: {}", self.words.format, self.format.name())))
       .child(part.text(self.format.name()).nowrap().part(&part));
     if !self.disabled {
       button = button.on_click(move |_| {
@@ -1134,8 +1128,7 @@ impl ColorPickerView {
     let mut button = pressable(&part, self.disabled)
       .flex_shrink(0.0)
       .align_items(Alignment::Center)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", self.words.eyedropper.clone())
+      .semantics(Semantics::new(Role::Button).name(self.words.eyedropper.clone()))
       .child(
         Row::new()
           .part(&icon)
@@ -1319,11 +1312,11 @@ impl ColorPickerView {
     let mut root = Column::new()
       .align_items(Alignment::Start)
       .part(&self.part(ColorPickerPart::Root))
-      .describe("a11y_role", "group")
+      .semantics(Semantics::new(Role::Group))
       .child(self.area())
       .child(self.hue());
     if let Some(label) = &self.label {
-      root = root.describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::none().name(label.clone()));
     }
     if let Some(alpha) = self.alpha_rail() {
       root = root.child(alpha);

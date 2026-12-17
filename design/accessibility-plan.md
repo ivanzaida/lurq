@@ -55,7 +55,12 @@ Everything after it stands on it.
   set a value or a number, step, expand and collapse, scroll into view).
 - `ElementRefMut::semantics` says them again after a build, with nothing rendered again. An adapter has to learn
   of such a change without a pass: for phase 1.
-- Left: every component's `describe("a11y_*")` moved to `.semantics(..)`.
+- Every component of `ui` and `components`, and the gallery, says its semantics typed: about a thousand
+  `describe("a11y_*", ..)` moved to `.semantics(..)` (the same words to tooling; the suites pass as they did).
+  The roles and popups components passed as ARIA's words are typed too (`Alert::role`, `Banner::role`,
+  `Callout::role`, a text box's role, a select trigger's popup); a number input now says it is a spin button,
+  which its text box had always said over it. `NodeUpdate::semantics_over` says semantics over what a part said
+  of itself; `NodeUpdate::undescribe` is gone.
 
 ### Phase 1. Windows and macOS, through AccessKit
 

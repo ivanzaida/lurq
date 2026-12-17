@@ -14,6 +14,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::{CollisionStrategy, Ctx, Overlay, Placement},
@@ -819,7 +820,7 @@ impl SeekBarView {
       .part(&self.part(SeekBarPart::Track))
       .width(Dimension::Pct(100.0))
       .align_items(Alignment::Stretch)
-      .describe("a11y_hidden", "true")
+      .semantics(Semantics::none().hidden(true))
       .child(piece(SeekBarPart::Played).width(half))
       .child(middle)
       .child(piece(tail).width(half))
@@ -885,15 +886,14 @@ impl SeekBarView {
     .part(&self.part(SeekBarPart::Control))
     .width(Dimension::Pct(100.0))
     .height(Dimension::Pct(100.0))
-    .describe("a11y_role", "slider")
-    .describe("a11y_name", self.label.clone())
-    .describe(
-      "a11y_value",
-      if self.live {
-        "live".to_owned()
-      } else {
-        format!("{} of {}", self.time_text(self.position), self.time_text(self.duration))
-      },
+    .semantics(
+      Semantics::new(Role::Slider)
+        .name(self.label.clone())
+        .value(if self.live {
+          "live".to_owned()
+        } else {
+          format!("{} of {}", self.time_text(self.position), self.time_text(self.duration))
+        }),
     );
     if let (Some(tell), Some(anchor)) = (tell, &self.anchor) {
       let (anchor, duration, half) = (anchor.clone(), self.duration, self.thumb_width() / 2.0);
@@ -951,7 +951,7 @@ impl SeekBarView {
     let mut column = Column::new()
       .part(&self.part(SeekBarPart::Hover))
       .align_items(Alignment::Center)
-      .describe("a11y_hidden", "true");
+      .semantics(Semantics::none().hidden(true));
     if let Some(preview) = &self.preview {
       column = column.child(
         Stack::new().part(&self.part(SeekBarPart::Preview)).child(

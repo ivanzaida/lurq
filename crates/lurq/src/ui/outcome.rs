@@ -12,6 +12,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{BorderSize, PaletteColor, RadiusSize, Theme, TypographyStyle},
   components::{Column, Row},
   layout::{Alignment, layout_kind::Justify, text_style::FontWeight},
@@ -355,10 +356,9 @@ impl OutcomeView {
       .align_items(Alignment::Center)
       .justify(Justify::Center)
       .part(&self.part(OutcomePart::Root))
-      .describe("a11y_role", "status")
-      .describe("a11y_name", self.label.clone().unwrap_or_else(|| self.title.clone()));
+      .semantics(Semantics::new(Role::Status).name(self.label.clone().unwrap_or_else(|| self.title.clone())));
     if let Some(description) = &self.description {
-      root = root.describe("a11y_description", description.clone());
+      root = root.semantics(Semantics::none().description(description.clone()));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());

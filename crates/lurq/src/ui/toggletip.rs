@@ -17,6 +17,7 @@ use super::{
   tip::{Placed, arrow, arrow_size, frame, side_of, with_offset},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::{CollisionStrategy, Ctx, Placement},
@@ -493,7 +494,7 @@ impl ToggletipView {
     let mut panel = Column::new()
       .align_items(Alignment::Start)
       .part(&self.part(ToggletipPart::Panel).unnamed())
-      .describe("a11y_role", "status");
+      .semantics(Semantics::new(Role::Status));
     if let Some(text) = &self.text {
       let part = self.part(ToggletipPart::Label);
       let fill = Dimension::Pct(100.0);
@@ -704,11 +705,11 @@ impl Component for ToggletipHost {
     }
     // The button's own node is the anchor, so the engine knows it for the popup's trigger: a press of it is not
     // a press outside the panel.
-    let (anchor, expanded) = (self.anchor.clone(), if open { "true" } else { "false" });
+    let anchor = self.anchor.clone();
     // A decoration, so that a button that is a component has it on the root it renders, whenever it renders.
     let trigger = Element::from(trigger).decorate_root(move |mut node| {
       NodeUpdate::ref_element(&mut node, anchor.clone());
-      NodeUpdate::describe(&mut node, Arc::from("a11y_expanded"), Arc::from(expanded));
+      NodeUpdate::semantics(&mut node, Semantics::none().expanded(open));
       node
     });
 

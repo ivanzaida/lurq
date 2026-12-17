@@ -392,8 +392,9 @@ an alias.
   `cargo check -p gallery --target wasm32-unknown-unknown`. A value kept in a signal is `DevtoolsInspectable`
   with the gallery's check: the impl is written with no `cfg`, as every one in `ui` is (the trait is in every
   build), and `ui` has no `cfg(feature = "devtools")` or `perf_profile`; what a node says to tooling, but for
-  its semantics, is read through `NodeUpdate::undescribe` and `with_tooling!`. A node's semantics
-  (`.semantics(..)`) are kept in every build: assistive tools read them, not only tooling. At the merge every
+  its semantics, is read through `with_tooling!`. A node's semantics (`.semantics(..)`) are kept in every
+  build: assistive tools read them, not only tooling; `semantics_over(..)` says them over what a part said of
+  itself. At the merge every
   suite runs with `markdown,mcp`: the tests of what tooling reads (roles, names, `a11y_checked`) are behind
   `mcp`.
 - **What a batch may use now**: `FocusGroup::pages`, `shift_extends`, `panel_row`; `ColumnTracks` and

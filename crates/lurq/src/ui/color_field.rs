@@ -22,6 +22,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{HasPopup, Role, Semantics},
   app::{
     ctx::Placement,
     events::{KeyboardEvent, MouseEvent},
@@ -746,12 +747,11 @@ impl ColorFieldView {
       // Each build makes the text anew: the box keeps what is half typed while it has the focus.
       .keep_text_while_focused(true);
     let states = BoxStates {
-      role: Some("combobox"),
+      role: Some(Role::ComboBox),
       ..self.boxed.clone()
     };
-    let mut control = text_box::text_box_as(control, &states, Vec::new(), "combobox")
-      .describe("a11y_haspopup", "dialog")
-      .describe("a11y_expanded", if self.open { "true" } else { "false" });
+    let mut control = text_box::text_box_as(control, &states, Vec::new(), Role::ComboBox)
+      .semantics(Semantics::none().has_popup(HasPopup::Dialog).expanded(self.open));
     if let Some(placeholder) = &self.placeholder {
       control = control.placeholder(placeholder);
     }
@@ -801,8 +801,11 @@ impl ColorFieldView {
     let mut swatch = components::Button::empty()
       .focusable(false)
       .disabled(self.disabled || self.read_only)
-      .describe("a11y_name", self.words.swatch.clone())
-      .describe("a11y_haspopup", "dialog")
+      .semantics(
+        Semantics::none()
+          .name(self.words.swatch.clone())
+          .has_popup(HasPopup::Dialog),
+      )
       .child(inner)
       .on_click(move |_: MouseEvent| kept.toggle());
     if let Some(id) = self.sub_id("swatch") {
@@ -830,7 +833,7 @@ impl ColorFieldView {
       .part(&part)
       .focusable(false)
       .disabled(self.disabled || self.read_only)
-      .describe("a11y_name", self.words.trigger.clone())
+      .semantics(Semantics::none().name(self.words.trigger.clone()))
       .child(
         Row::new()
           .part(&icon)

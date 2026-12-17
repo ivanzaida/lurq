@@ -13,6 +13,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     Accelerator,
     component::Component,
@@ -734,23 +735,23 @@ impl ShortcutRecorderView {
       .align_items(Alignment::Center)
       .part(&self.part(ShortcutRecorderPart::Control))
       .ref_element(self.control.clone())
-      .describe("a11y_role", "button")
-      .describe("a11y_name", self.label.clone())
-      .describe("a11y_value", shortcut_text)
-      .describe("a11y_pressed", if self.recording { "true" } else { "false" });
+      .semantics(
+        Semantics::new(Role::Button)
+          .name(self.label.clone())
+          .value(shortcut_text)
+          .pressed(self.recording),
+      );
     if self.judgment == Some(Judgment::Invalid) {
-      control = control.describe("a11y_invalid", "true");
+      control = control.semantics(Semantics::none().invalid(true));
     }
     if let Some((_, why)) = &self.refused {
-      control = control
-        .describe("a11y_invalid", "true")
-        .describe("a11y_description", why.clone());
+      control = control.semantics(Semantics::none().invalid(true).description(why.clone()));
     }
     if self.read_only {
-      control = control.describe("a11y_readonly", "true");
+      control = control.semantics(Semantics::none().read_only(true));
     }
     if self.disabled {
-      control = control.describe("a11y_disabled", "true").disabled(true);
+      control = control.semantics(Semantics::none().disabled(true)).disabled(true);
     } else {
       control = control.tab_index(0);
     }
@@ -903,8 +904,7 @@ impl ShortcutRecorderView {
     Some(
       Row::new()
         .part(&part)
-        .describe("a11y_role", "button")
-        .describe("a11y_name", self.core.clear_label.clone())
+        .semantics(Semantics::new(Role::Button).name(self.core.clear_label.clone()))
         .on_click(move |_| set(None))
         .child(glyph(&part, Name::new(icons::CLOSE), false))
         .into(),

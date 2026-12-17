@@ -12,6 +12,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{
     BorderSize, ControlSize, IconSize, OpacityLevel, PaletteColor, RadiusSize, ShadowStyle, Theme, TypographyStyle,
   },
@@ -772,8 +773,7 @@ impl SelectView {
         .text_style(ink(theme, &value))
         .placeholder_style(ink(theme, &placeholder))
         .placeholder(&search.placeholder)
-        .describe("a11y_role", "searchbox")
-        .describe("a11y_name", search.placeholder.clone())
+        .semantics(Semantics::new(Role::SearchBox).name(search.placeholder.clone()))
         .min_width(0.0)
         .flex(1.0)
         // Held while the input is: what is typed is kept for the select while it is in the tree.
@@ -853,10 +853,10 @@ impl SelectView {
     NodeUpdate::tab_index(&mut node, 0);
     NodeUpdate::disabled(&mut node, self.disabled);
     if let Some(label) = &self.label {
-      NodeUpdate::describe(&mut node, Arc::from("a11y_name"), label.clone());
+      NodeUpdate::semantics(&mut node, Semantics::none().name(label.clone()));
     }
     if self.read_only {
-      NodeUpdate::describe(&mut node, Arc::from("a11y_readonly"), Arc::from("true"));
+      NodeUpdate::semantics(&mut node, Semantics::none().read_only(true));
     }
     #[cfg(feature = "form")]
     if let Some(name) = &self.name {

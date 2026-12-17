@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use lurq::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -101,9 +102,7 @@ impl RadioPage {
         .spacing(4.0)
         .rounded(RadiusSize::Md)
         .border(line())
-        .describe("a11y_role", "radio")
-        .describe("a11y_name", name.to_owned())
-        .describe("a11y_checked", if chosen { "true" } else { "false" })
+        .semantics(Semantics::new(Role::Radio).name(name.to_owned()).checked(chosen))
         .on_click(move |_| set.set(index))
         .child(
           Row::new()
@@ -624,8 +623,7 @@ impl Component for RadioPage {
             ".mark_only(true)",
             &[
               "Column::new()",
-              "    .describe(\"a11y_role\", \"radio\")",
-              "    .describe(\"a11y_checked\", if chosen { \"true\" } else { \"false\" })",
+              "    .semantics(Semantics::new(Role::Radio).checked(chosen))",
               "    .on_click(move |_| include.set(0))",
               "    .child(Row::new().child(Radio::new(\"Messages only\").selected(chosen).mark_only(true)).child(name))",
               "    .child(hint)",

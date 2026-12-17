@@ -29,6 +29,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -1509,8 +1510,7 @@ impl<'a> Builder<'a> {
     let mut root = Stack::new()
       .part(&root_part)
       .ref_element(self.kept.root.clone())
-      .describe("a11y_role", "group")
-      .describe("a11y_name", self.layout.label.clone())
+      .semantics(Semantics::new(Role::Group).name(self.layout.label.clone()))
       .child(column);
     if let Some(flyout) = self.flyout() {
       root = root.child(flyout);
@@ -1736,8 +1736,7 @@ impl<'a> Builder<'a> {
       .align_items(Alignment::Stretch)
       .ref_element(frame_ref.clone())
       .key(format!("dock-group-{first}"))
-      .describe("a11y_role", "group")
-      .describe("a11y_name", self.title(&shown))
+      .semantics(Semantics::new(Role::Group).name(self.title(&shown)))
       .child(bar)
       .child(body);
     // F6 and Shift+F6 go from the group with the focus to the next group, and back: the next render focuses its body.
@@ -1910,8 +1909,7 @@ impl<'a> Builder<'a> {
     let mut tabs = Row::new()
       .align_items(Alignment::Stretch)
       .height(Dimension::Pct(100.0))
-      .describe("a11y_role", "tablist")
-      .describe("a11y_name", self.layout.label.clone())
+      .semantics(Semantics::new(Role::TabList).name(self.layout.label.clone()))
       .focus_group(FocusGroup::horizontal());
     for panel in &group.panels {
       tabs = tabs.child(self.tab(panel, panel == shown));
@@ -1994,15 +1992,16 @@ impl<'a> Builder<'a> {
       .focusable(prepared.as_ref().is_none_or(|panel| panel.focusable))
       .align_items(Alignment::Center)
       .tab_index(if selected { 0 } else { -1 })
-      .describe("a11y_role", "tab")
-      .describe(
-        "a11y_name",
-        prepared
-          .as_ref()
-          .and_then(|prepared| prepared.label.clone())
-          .unwrap_or_else(|| title.clone()),
+      .semantics(
+        Semantics::new(Role::Tab)
+          .name(
+            prepared
+              .as_ref()
+              .and_then(|prepared| prepared.label.clone())
+              .unwrap_or_else(|| title.clone()),
+          )
+          .selected(selected),
       )
-      .describe("a11y_selected", if selected { "true" } else { "false" })
       .key(format!("dock-tab-{panel}"))
       .child(one_line(&label, &title.to_uppercase()));
     if let Some(count) = prepared.as_ref().and_then(|prepared| prepared.count) {
@@ -2067,9 +2066,7 @@ impl<'a> Builder<'a> {
       let (flyout, toggled) = (self.kept.flyout.clone(), panel.clone());
       let mut button = pressable(&button_part, false)
         .align_items(Alignment::Center)
-        .describe("a11y_role", "button")
-        .describe("a11y_name", self.title(&panel))
-        .describe("a11y_expanded", if selected { "true" } else { "false" })
+        .semantics(Semantics::new(Role::Button).name(self.title(&panel)).expanded(selected))
         .key(format!("dock-strip-{panel}"))
         .on_click(move |_| {
           let open = flyout.get_untracked().as_deref() == Some(toggled.as_str());
@@ -2087,8 +2084,7 @@ impl<'a> Builder<'a> {
       Column::new()
         .part(&part)
         .align_items(Alignment::Center)
-        .describe("a11y_role", "toolbar")
-        .describe("a11y_name", self.layout.words.strip.clone())
+        .semantics(Semantics::new(Role::ToolBar).name(self.layout.words.strip.clone()))
         .focus_group(FocusGroup::vertical())
         .with_children(buttons)
         .direction(around)
@@ -2097,8 +2093,7 @@ impl<'a> Builder<'a> {
       Row::new()
         .part(&part)
         .align_items(Alignment::Center)
-        .describe("a11y_role", "toolbar")
-        .describe("a11y_name", self.layout.words.strip.clone())
+        .semantics(Semantics::new(Role::ToolBar).name(self.layout.words.strip.clone()))
         .focus_group(FocusGroup::horizontal())
         .with_children(buttons)
         .direction(around)
@@ -2157,8 +2152,7 @@ impl<'a> Builder<'a> {
       .absolute(x, y, Dimension::Px(w), Dimension::Px(h))
       .align_items(Alignment::Stretch)
       .ref_element(at)
-      .describe("a11y_role", "dialog")
-      .describe("a11y_name", prepared.title.clone())
+      .semantics(Semantics::new(Role::Dialog).name(prepared.title.clone()))
       .key(format!("dock-flyout-{panel}"))
       .child(header.build(&self.theme))
       .child(

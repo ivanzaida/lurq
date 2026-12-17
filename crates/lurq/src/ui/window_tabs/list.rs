@@ -5,6 +5,7 @@ use std::sync::{Arc, atomic::Ordering};
 
 use super::{OpenChange, Place, WindowTabsMenu, WindowTabsOverflow, WindowTabsPart, WindowTabsView};
 use crate::{
+  a11y::{HasPopup, Semantics},
   app::{
     ctx::Placement,
     events::{KeyboardEvent, MouseEvent},
@@ -107,10 +108,13 @@ impl WindowTabsView {
     )
     .align_items(Alignment::Center)
     .ref_element(self.kept.anchor.clone())
-    .describe("a11y_name", self.words.more.clone())
-    .describe("a11y_description", says.clone())
-    .describe("a11y_haspopup", if all { "dialog" } else { "menu" })
-    .describe("a11y_expanded", if open { "true" } else { "false" })
+    .semantics(
+      Semantics::none()
+        .name(self.words.more.clone())
+        .description(says.clone())
+        .has_popup(if all { HasPopup::Dialog } else { HasPopup::Menu })
+        .expanded(open),
+    )
     // The title bar around the strip drags the window from a press: not from a press on the button.
     .on_mouse_down(|event: MouseEvent| event.stop_propagation())
     .child(label.text(&count.to_string()).nowrap().part(&label))

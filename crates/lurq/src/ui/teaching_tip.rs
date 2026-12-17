@@ -19,6 +19,7 @@ use super::{
   tip::{Placed, arrow, arrow_size, frame, side_of, with_offset},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::{CollisionStrategy, Ctx, Placement},
@@ -749,9 +750,9 @@ impl TeachingTipView {
     let mut panel = Column::new()
       .align_items(Alignment::Stretch)
       .part(&self.part(TeachingTipPart::Panel))
-      .describe("a11y_role", "dialog");
+      .semantics(Semantics::new(Role::Dialog));
     if let Some(label) = &self.label {
-      panel = panel.describe("a11y_name", label.clone());
+      panel = panel.semantics(Semantics::none().name(label.clone()));
     }
     if let Some(keys) = self.keys.clone() {
       panel = panel.on_key_down(move |event: KeyboardEvent| {

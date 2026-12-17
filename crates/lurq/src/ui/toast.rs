@@ -19,6 +19,7 @@ use super::{
   theme::{Themed, current_breakpoint, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   animation::{AnimatableProperty, Animation, Easing, Keyframes, KeyframesId, Transition},
   app::{
     component::{Component, DevtoolsInspectable},
@@ -554,8 +555,7 @@ impl ToastView {
     let part = self.part(ToastPart::Close);
     let side = part.rest().width.unwrap_or(Length::Icon(IconSize::Md));
     let mut close = pressable(&part, false)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", super::current_locale().common.close.clone())
+      .semantics(Semantics::new(Role::Button).name(super::current_locale().common.close.clone()))
       .child(Icon::new(icons::CLOSE).size(side).build(self.theme()));
     if !self.on_close.is_empty() {
       let handlers = self.on_close.clone();
@@ -627,8 +627,7 @@ impl ToastView {
     }
     let mut root = Column::new()
       .part(&self.part(ToastPart::Root))
-      .describe("a11y_role", "status")
-      .describe("a11y_name", self.label.clone().unwrap_or_else(|| self.title.clone()))
+      .semantics(Semantics::new(Role::Status).name(self.label.clone().unwrap_or_else(|| self.title.clone())))
       .child(content);
     if self.timer {
       root = root.child(self.timer());

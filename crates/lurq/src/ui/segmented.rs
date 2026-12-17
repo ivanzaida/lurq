@@ -12,6 +12,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -355,7 +356,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> SegmentedControl<T> {
     let mut root = Row::new()
       .part(&root_part)
       .focus_group(FocusGroup::horizontal().activate(true).one_stop(true))
-      .describe("a11y_role", "group");
+      .semantics(Semantics::new(Role::Group));
     // A mounted control with a thumb holds its segments in a row of their own, over which the thumb is placed.
     let mut held = thumbed.map(|slide| {
       let mut row = Row::new()
@@ -370,10 +371,10 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> SegmentedControl<T> {
       row
     });
     if let Some(label) = &self.label {
-      root = root.describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::none().name(label.clone()));
     }
     if self.invalid {
-      root = root.describe("a11y_invalid", "true");
+      root = root.semantics(Semantics::none().invalid(true));
     }
     // Each segment with what a press of it does, of no type of the app's.
     let handlers: Arc<[ChangeHandler<T>]> = self.on_change.into();
@@ -434,7 +435,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> SegmentedControl<T> {
         pressed = pressed.child(glyph(&part(SegmentedControlPart::Icon), name, false));
       }
       if segment.icon_only {
-        pressed = pressed.describe("a11y_name", segment.label.clone());
+        pressed = pressed.semantics(Semantics::none().name(segment.label.clone()));
       } else {
         let label = part(SegmentedControlPart::Label);
         pressed = pressed.child(label.text(&segment.label).nowrap().part(&label));

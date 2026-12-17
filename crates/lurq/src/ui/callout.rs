@@ -12,6 +12,7 @@ use super::{
   theme::{Themed, current_breakpoint, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{IconSize, PaletteColor, RadiusSize, Theme, TypographyStyle},
   components::{Column, Row},
   layout::{Alignment, text_style::FontWeight},
@@ -93,7 +94,7 @@ pub struct Callout {
   variant: Name,
   icon: Option<IconChoice>,
   bar: bool,
-  role: Option<Arc<str>>,
+  role: Option<Role>,
   label: Option<Arc<str>>,
   states: Vec<Name>,
   rules: Recipe,
@@ -166,9 +167,9 @@ impl Callout {
     self
   }
 
-  /// What it is to tooling that reads the tree, in place of a `note`.
-  pub fn role(mut self, role: &str) -> Self {
-    self.role = Some(Arc::from(role));
+  /// What it is to tooling that reads the tree, in place of a [`Role::Note`].
+  pub fn role(mut self, role: Role) -> Self {
+    self.role = Some(role);
     self
   }
 
@@ -226,7 +227,7 @@ impl Callout {
       variant: self.variant,
       icon: shown_icon(self.icon, tone.icon()),
       bar: self.bar,
-      role: self.role.unwrap_or_else(|| Arc::from("note")),
+      role: self.role.unwrap_or(Role::Note),
       label: self.label,
       recipe: theme
         .resolve::<Callout>(&case, Some(&self.rules))
@@ -260,7 +261,7 @@ pub struct CalloutView {
   pub icon: Option<Name>,
   pub bar: bool,
   /// What it is to tooling that reads the tree: a `note`, or what the app said.
-  pub role: Arc<str>,
+  pub role: Role,
   /// What it is called to tooling, where that is not its title.
   pub label: Option<Arc<str>>,
   /// The style of each part of this callout.
@@ -328,11 +329,10 @@ impl CalloutView {
     // The root is a row or a column: each is given the root's style, role, name, id and key alike.
     macro_rules! dressed {
       ($root:expr) => {{
-        let mut root = $root
-          .part(&self.part(CalloutPart::Root))
-          .describe("a11y_role", self.role.clone());
+        let mut root = $root.part(&self.part(CalloutPart::Root));
+        root = root.semantics(Semantics::new(self.role));
         if let Some(name) = self.label.as_ref().or(self.title.as_ref()) {
-          root = root.describe("a11y_name", name.clone());
+          root = root.semantics(Semantics::none().name(name.clone()));
         }
         if let Some(id) = &self.id {
           root = root.id(id.clone());

@@ -24,6 +24,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -1421,13 +1422,13 @@ impl TreeViewView {
           .typeahead(true)
           .wrap(false),
       )
-      .describe("a11y_role", "tree")
+      .semantics(Semantics::new(Role::Tree))
       .part(&self.part(TreeViewPart::Root));
     if let Some(label) = &self.label {
-      root = root.describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::none().name(label.clone()));
     }
     if self.multiple {
-      root = root.describe("a11y_multiselectable", "true");
+      root = root.semantics(Semantics::none().multiselectable(true));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());
@@ -1568,19 +1569,20 @@ impl TreeRow {
   /// press and Enter activate it; Space selects it. It is a tree item to what reads the tree of the window,
   /// at its level, among its siblings, open or not, selected or not.
   pub fn button(&self) -> components::Button {
-    let flag = |on: bool| if on { "true" } else { "false" };
     let mut row = pressable(&self.part(TreeViewPart::Row), self.disabled)
       .focusable(self.focusable)
       .justify(Justify::Start)
       .align_items(Alignment::Stretch)
       // The guides reach over the room between two rows.
       .overflow_visible()
-      .describe("a11y_role", "treeitem")
-      .describe("a11y_name", self.label.clone())
-      .describe("a11y_level", self.level.to_string())
-      .describe("a11y_posinset", self.position.0.to_string())
-      .describe("a11y_setsize", self.position.1.to_string())
-      .describe("a11y_selected", flag(self.selected))
+      .semantics(
+        Semantics::new(Role::TreeItem)
+          .name(self.label.clone())
+          .level(self.level as i32)
+          .position_in_set(self.position.0 as i32)
+          .set_size(self.position.1 as i32)
+          .selected(self.selected),
+      )
       .focus_label(self.label.clone())
       .focus_level(self.level)
       .focus_entry(self.entry)
@@ -1593,10 +1595,10 @@ impl TreeRow {
       row = row.autofocus(true);
     }
     if self.opens {
-      row = row.describe("a11y_expanded", flag(self.open));
+      row = row.semantics(Semantics::none().expanded(self.open));
     }
     if self.loading {
-      row = row.describe("a11y_busy", "true");
+      row = row.semantics(Semantics::none().busy(true));
     }
     if let Some(toggle) = self.toggle.clone() {
       row = row.focus_expanded(self.open, move |open| toggle(open));

@@ -15,6 +15,7 @@ use super::{
   tree_view::{TreeItem, second_press},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -735,13 +736,13 @@ impl ColumnViewView {
           .typeahead(true)
           .wrap(false),
       )
-      .describe("a11y_role", "group")
+      .semantics(Semantics::new(Role::Group))
       .part(&self.part(ColumnViewPart::Root));
     if let Some(label) = &self.label {
-      root = root.describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::none().name(label.clone()));
     }
     if self.disabled {
-      root = root.describe("a11y_disabled", "true");
+      root = root.semantics(Semantics::none().disabled(true));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());
@@ -856,13 +857,13 @@ impl ColumnViewColumn {
       .align_items(Alignment::Stretch)
       .flex_full(1.0, 0.0, Some(least))
       .min_width(least)
-      .describe("a11y_role", "listbox")
+      .semantics(Semantics::new(Role::ListBox))
       .part(&part)
       // The padding is inside the scroll, and the least width is the column's own.
       .padding(0.0)
       .child(ScrollVertical::new(padded).flex_full(1.0, 1.0, Some(0.0)).min_height(0.0));
     if let Some(label) = &self.label {
-      column = column.describe("a11y_name", label.clone());
+      column = column.semantics(Semantics::none().name(label.clone()));
     }
     if let Some(id) = &self.id {
       column = column.id(id.clone());
@@ -918,17 +919,18 @@ impl ColumnViewItem {
   /// A press chooses it, a double press and Enter activate it, and the arrows, Home and End take the choice from
   /// it. It is an option to what reads the tree, selected while it is on the path.
   pub fn button(&self) -> components::Button {
-    let flag = |on: bool| if on { "true" } else { "false" };
     let mut item = pressable(&self.part(ColumnViewPart::Item), self.disabled)
       .justify(Justify::Start)
       .align_items(Alignment::Center)
       .key(self.focus_key.clone())
-      .describe("a11y_role", "option")
-      .describe("a11y_name", self.label.clone())
-      .describe("a11y_level", self.level.to_string())
-      .describe("a11y_posinset", self.position.0.to_string())
-      .describe("a11y_setsize", self.position.1.to_string())
-      .describe("a11y_selected", flag(self.selected))
+      .semantics(
+        Semantics::new(Role::Option)
+          .name(self.label.clone())
+          .level(self.level as i32)
+          .position_in_set(self.position.0 as i32)
+          .set_size(self.position.1 as i32)
+          .selected(self.selected),
+      )
       .focus_label(self.label.clone())
       .focus_entry(self.entry)
       .interaction_group(true);
@@ -936,7 +938,7 @@ impl ColumnViewItem {
       item = item.autofocus(true);
     }
     if self.opens {
-      item = item.describe("a11y_expanded", flag(self.selected));
+      item = item.semantics(Semantics::none().expanded(self.selected));
     }
     if let Some(actions) = self.actions.clone() {
       let (press, index) = (actions.clone(), self.index);

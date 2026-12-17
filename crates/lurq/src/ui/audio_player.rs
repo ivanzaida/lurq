@@ -25,6 +25,7 @@ use super::{
   toggle::TogglePart,
 };
 use crate::{
+  a11y::{HasPopup, Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -1309,11 +1310,7 @@ impl AudioPlayer {
         toggle = toggle.id(id);
       }
       let mut repeat_element = toggle.build(theme);
-      crate::node::NodeUpdate::describe(
-        &mut *repeat_element.node,
-        Arc::from("a11y_value"),
-        Arc::from(repeat.as_str()),
-      );
+      crate::node::NodeUpdate::semantics(&mut *repeat_element.node, Semantics::none().value(repeat.as_str()));
       controls.repeat = Some(tip(&words.repeat, repeat_element));
 
       let rate = self.rate.value;
@@ -1331,8 +1328,10 @@ impl AudioPlayer {
         speed = speed.id(id);
       }
       let mut speed = speed.build(theme);
-      crate::node::NodeUpdate::describe(&mut *speed.node, Arc::from("a11y_name"), words.speed.clone());
-      crate::node::NodeUpdate::describe(&mut *speed.node, Arc::from("a11y_haspopup"), Arc::from("menu"));
+      crate::node::NodeUpdate::semantics(
+        &mut *speed.node,
+        Semantics::none().name(words.speed.clone()).has_popup(HasPopup::Menu),
+      );
       controls.speed = Some(tip(&words.speed, speed));
       if let Some((open, anchor)) = &kept.speed {
         let tell = self.rate.teller();
@@ -1391,7 +1390,7 @@ impl AudioPlayer {
       let tell = self.rate.teller();
       let text = audio_rate_text(rate);
       let mut badge = pressable(&part, false)
-        .describe("a11y_name", format!("{}: {text}", words.speed))
+        .semantics(Semantics::none().name(format!("{}: {text}", words.speed)))
         .on_click(move |_| tell(next))
         .child(part.text(&text).nowrap());
       if let Some(id) = self.child_id("rate") {
@@ -1654,7 +1653,7 @@ impl AudioPlayerView {
       .min_width(Dimension::Px(0.0))
       .align_items(Alignment::Center)
       .part(&self.part(AudioPlayerPart::Error))
-      .describe("a11y_role", "alert");
+      .semantics(Semantics::new(Role::Alert));
     if self.variant == AudioPlayerVariant::Full {
       said = said.child(glyph(
         &self.part(AudioPlayerPart::ErrorIcon),
@@ -1711,8 +1710,7 @@ impl AudioPlayerView {
       .height(8.0)
       .overflow_visible()
       .child(rail)
-      .describe("a11y_role", "progressbar")
-      .describe("a11y_valuenow", format!("{}", line.position.floor()));
+      .semantics(Semantics::new(Role::ProgressBar).value_now(line.position.floor()));
     if let Some(id) = &line.id {
       hit = hit.id(id.clone());
     }
@@ -1785,8 +1783,7 @@ impl AudioPlayerView {
   fn finish(&self, element: impl Into<Element>) -> Element {
     let mut element: Element = element.into();
     let node = &mut *element.node;
-    crate::node::NodeUpdate::describe(node, Arc::from("a11y_role"), Arc::from("group"));
-    crate::node::NodeUpdate::describe(node, Arc::from("a11y_name"), self.label.clone());
+    crate::node::NodeUpdate::semantics(node, Semantics::new(Role::Group).name(self.label.clone()));
     for (name, said) in &self.tooling {
       crate::node::NodeUpdate::describe(node, Arc::from(*name), said.clone());
     }
@@ -1880,7 +1877,7 @@ impl AudioPlayerView {
           root = root.child(
             Row::new()
               .part(&self.part(AudioPlayerPart::Dot))
-              .describe("a11y_name", "Not heard"),
+              .semantics(Semantics::none().name("Not heard")),
           );
         }
       }

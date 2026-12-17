@@ -22,6 +22,7 @@ use super::{
   tooltip::Tooltip,
 };
 use crate::{
+  a11y::{HasPopup, Orientation, Role, Semantics},
   animation::KeyframesId,
   app::{
     component::Component,
@@ -911,9 +912,10 @@ impl ActionBarView {
       button = button.id(format!("{id}-more"));
     }
     let mut element = button.build(self.theme());
-    NodeUpdate::describe(&mut *element.node, Arc::from("a11y_haspopup"), Arc::from("menu"));
-    let expanded = if more.open.get() { "true" } else { "false" };
-    NodeUpdate::describe(&mut *element.node, Arc::from("a11y_expanded"), Arc::from(expanded));
+    NodeUpdate::semantics(
+      &mut *element.node,
+      Semantics::none().has_popup(HasPopup::Menu).expanded(more.open.get()),
+    );
     NodeUpdate::ref_element(&mut *element.node, more.anchor.clone());
     let mut menu = Menu::new(more.open.clone(), more.anchor.clone())
       .label(&more.label)
@@ -948,9 +950,11 @@ impl ActionBarView {
       .align_items(Alignment::Center)
       .focus_group(FocusGroup::horizontal().one_stop(true))
       .key("action-bar")
-      .describe("a11y_role", "toolbar")
-      .describe("a11y_name", self.label.clone())
-      .describe("a11y_orientation", "horizontal")
+      .semantics(
+        Semantics::new(Role::ToolBar)
+          .name(self.label.clone())
+          .orientation(Orientation::Horizontal),
+      )
       .child(self.count());
     if !self.actions.is_empty() {
       bar = bar.child(self.separator());

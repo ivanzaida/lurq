@@ -13,6 +13,7 @@ use parking_lot::Mutex;
 
 use super::{LinkTooltip, MarkdownLink, MarkdownProps, TaskCallback, TooltipHover};
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{MarkdownInlineStyle, PaletteColor, TextMarkStyle, Theme, ThemeMarkdown, ThemeTextMarks},
   components::{
     Button, Column, InlineObject, InlineObjectKind, OBJECT_CHARACTER, ParagraphKind, ParagraphMarker, ParagraphStyles,
@@ -583,10 +584,7 @@ fn code_block(
 /// task's change it is a stop of Tab that a press and Space turn, and the app is told, which writes the change
 /// into its source; else it takes neither the pointer nor the focus, and says whether the task is done.
 fn task_box(index: usize, checked: bool, words: &str, told: Option<TaskCallback>) -> Element {
-  let mut over = Button::empty()
-    .describe("a11y_role", "checkbox")
-    .describe("a11y_checked", if checked { "true" } else { "false" })
-    .describe("a11y_name", Arc::<str>::from(words));
+  let mut over = Button::empty().semantics(Semantics::new(Role::CheckBox).checked(checked).name(words));
   match told {
     Some(told) => {
       over = over
@@ -597,7 +595,7 @@ fn task_box(index: usize, checked: bool, words: &str, told: Option<TaskCallback>
       over.into()
     }
     None => {
-      let mut element: Element = over.describe("a11y_readonly", "true").into();
+      let mut element: Element = over.semantics(Semantics::none().read_only(true)).into();
       NodeUpdate::inert(&mut *element.node, true);
       element
     }

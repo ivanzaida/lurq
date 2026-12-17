@@ -28,6 +28,7 @@ use super::{
   tooltip::Tooltip,
 };
 use crate::{
+  a11y::{Current, HasPopup, Role, Semantics},
   animation::Transition,
   app::{
     component::Component,
@@ -1033,9 +1034,9 @@ impl Build<'_> {
       })
       .overflow_visible()
       .part(&recipe.part(SidebarPart::Group))
-      .describe("a11y_role", "group");
+      .semantics(Semantics::new(Role::Group));
     if let Some(label) = &group.label {
-      root = root.describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::none().name(label.clone()));
     }
     if !self.collapsed && (group.label.is_some() || group.count.is_some() || group.action.is_some()) {
       root = root.child(self.group_label(group, &recipe, &key, open, collapsible, holds));
@@ -1103,9 +1104,7 @@ impl Build<'_> {
         .flex(1.0)
         .justify(Justify::Start)
         .align_items(Alignment::Center)
-        .describe("a11y_role", "button")
-        .describe("a11y_name", name.clone())
-        .describe("a11y_expanded", if open { "true" } else { "false" })
+        .semantics(Semantics::new(Role::Button).name(name.clone()).expanded(open))
         .focus_label(name)
         .focus_level(1)
         .focus_expanded(open, move |open| toggle.set(open))
@@ -1182,15 +1181,18 @@ impl Build<'_> {
         Justify::Start
       })
       .align_items(Alignment::Center)
-      .describe("a11y_role", if item.href.is_some() { "link" } else { "button" })
-      .describe("a11y_name", item.label.clone())
+      .semantics(Semantics::new(if item.href.is_some() { Role::Link } else { Role::Button }).name(item.label.clone()))
       // Typing in the list matches its name, not its count or its keys.
       .focus_label(item.label.clone())
       .focus_level(level);
     if selected {
       // Where it stands for the selected item it is the current page's place, not the page.
-      let current = if item.selected { "page" } else { "location" };
-      button = button.describe("a11y_current", current).focus_entry(true);
+      let current = if item.selected {
+        Current::Page
+      } else {
+        Current::Location
+      };
+      button = button.semantics(Semantics::none().current(current)).focus_entry(true);
     }
     if let Some(id) = &item.id {
       button = button.id(id.clone());
@@ -1219,8 +1221,7 @@ impl Build<'_> {
       }
       button = button
         .ref_element(anchor.clone())
-        .describe("a11y_haspopup", "menu")
-        .describe("a11y_expanded", if menu_open.get() { "true" } else { "false" });
+        .semantics(Semantics::none().has_popup(HasPopup::Menu).expanded(menu_open.get()));
       if !item.disabled {
         let (press, right) = (menu_open.clone(), menu_open.clone());
         button = button
@@ -1234,7 +1235,7 @@ impl Build<'_> {
       }
       menu = Some(self.menu(item, key, anchor, menu_open));
     } else if let Some(signal) = &open_signal {
-      button = button.describe("a11y_expanded", if open { "true" } else { "false" });
+      button = button.semantics(Semantics::none().expanded(open));
       if !item.disabled {
         let (press, keys) = (signal.clone(), signal.clone());
         let (choose, aside) = (choose.clone(), aside.clone());
@@ -1421,9 +1422,9 @@ fn nested(recipe: &ResolvedRecipe, open: bool, label: Option<&str>, children: Ve
     .clip()
     .presence()
     .part(&recipe.part(SidebarPart::Nested))
-    .describe("a11y_role", "group");
+    .semantics(Semantics::new(Role::Group));
   if let Some(label) = label {
-    panel = panel.describe("a11y_name", Arc::<str>::from(label));
+    panel = panel.semantics(Semantics::none().name(label));
   }
   if open {
     // Keyed, so that what it held is kept as it closes, only painted.
@@ -1568,8 +1569,7 @@ impl SidebarView {
     let mut root = Column::new()
       .align_items(self.alignment())
       .part(&self.part(SidebarPart::Root))
-      .describe("a11y_role", "navigation")
-      .describe("a11y_name", self.label.clone())
+      .semantics(Semantics::new(Role::Navigation).name(self.label.clone()))
       .with_children(children);
     if let Some(id) = &self.id {
       root = root.id(id.clone());
@@ -1847,8 +1847,7 @@ impl SidebarHeading {
         Justify::Start
       })
       .align_items(Alignment::Center)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", self.title.clone())
+      .semantics(Semantics::new(Role::Button).name(self.title.clone()))
       .with_children(children);
     for handler in self.on_click {
       button = button.on_click(handler);

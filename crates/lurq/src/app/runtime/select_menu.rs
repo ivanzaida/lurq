@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use super::{FocusTarget, Tree, clamp_overlay_position, find_node_by_id, overlay_position, resolve_overlay_collision};
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     ctx::{CollisionStrategy, Placement},
     events::{MouseButton, MouseEvent},
@@ -164,9 +165,9 @@ pub(super) fn build_select_menu(
   menu.set_tag_name("SelectMenu");
   menu.set_synthetic_role(SyntheticNodeRole::SelectMenu);
   // To what reads the tree, a listbox, which says which of its options the keys are on.
-  NodeUpdate::describe(&mut menu, Arc::from("a11y_role"), Arc::from("listbox"));
+  NodeUpdate::semantics(&mut menu, Semantics::new(Role::ListBox));
   if let Some(label) = state.highlighted().and_then(|index| labels.get(index)) {
-    NodeUpdate::describe(&mut menu, Arc::from("a11y_activedescendant"), label.clone());
+    NodeUpdate::semantics(&mut menu, Semantics::none().active_descendant(label.clone()));
   }
 
   let measured = measure(&menu);
@@ -463,20 +464,20 @@ fn option_row(
     row = row.min_height(SELECT_OPTION_ROW_HEIGHT);
   }
   row.set_tag_name("SelectOption");
-  let yes_no = |on: bool| Arc::from(if on { "true" } else { "false" });
-  NodeUpdate::describe(&mut row, Arc::from("a11y_role"), Arc::from("option"));
-  NodeUpdate::describe(&mut row, Arc::from("a11y_name"), Arc::from(label));
-  NodeUpdate::describe(&mut row, Arc::from("a11y_selected"), yes_no(option.selected));
+  NodeUpdate::semantics(
+    &mut row,
+    Semantics::new(Role::Option).name(label).selected(option.selected),
+  );
   // An option that says more in a tooltip is described by it to what reads the tree, and shows it beside the
   // list while the pointer rests on it: one that cannot be chosen too.
   if let Some(tooltip) = state.tooltip(index) {
-    NodeUpdate::describe(&mut row, Arc::from("a11y_description"), tooltip);
+    NodeUpdate::semantics(&mut row, Semantics::none().description(tooltip));
     let (came, left) = (state.clone(), state.clone());
     NodeUpdate::on_mouse_enter(&mut row, move || came.point_at(index));
     NodeUpdate::on_mouse_leave(&mut row, move || left.point_away(index));
   }
   if option.disabled {
-    NodeUpdate::describe(&mut row, Arc::from("a11y_disabled"), yes_no(true));
+    NodeUpdate::semantics(&mut row, Semantics::none().disabled(true));
     return row;
   }
 

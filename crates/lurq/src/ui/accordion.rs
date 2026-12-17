@@ -9,6 +9,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{BorderSize, OpacityLevel, PaletteColor, RadiusSize, Theme, TypographyStyle},
   components::Column,
   core::{Signal, SignalValue},
@@ -489,7 +490,7 @@ impl AccordionView {
       .overflow_visible()
       .part(&self.recipe.part(AccordionPart::Root));
     if let Some(label) = &self.label {
-      root = root.describe("a11y_role", "group").describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::new(Role::Group).name(label.clone()));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());

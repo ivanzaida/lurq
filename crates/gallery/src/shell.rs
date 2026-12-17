@@ -2,6 +2,7 @@
 //! that is shown.
 
 use lurq::{
+  a11y::{Role, Semantics},
   app::{
     ctx::Ctx,
     events::{EdgePanEvent, KeyboardEvent, ScreenEdge},
@@ -140,8 +141,7 @@ fn search_field(state: &Shell, roomy: bool) -> Row {
     .hovered(|style| style.border(Border::inside(BorderSize::Sm, PaletteColor::Ring)))
     .cursor(CursorIcon::Pointer)
     .tab_index(0)
-    .describe("a11y_role", "button")
-    .describe("a11y_name", "Search")
+    .semantics(Semantics::new(Role::Button).name("Search"))
     .on_click(move |_| open.set(true))
     .on_key_down(move |event: KeyboardEvent| {
       if event.focus_within && (event.key == "Enter" || event.key == " ") {

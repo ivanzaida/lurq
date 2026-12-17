@@ -10,6 +10,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{PaletteColor, Theme, TypographyStyle},
   components::{Column, Row},
   layout::{Alignment, layout_kind::Justify, text_style::FontWeight},
@@ -388,6 +389,11 @@ pub(crate) fn number(value: f64) -> String {
   if text == "-0" { "0".to_owned() } else { text.to_owned() }
 }
 
+/// `value` as it is said to assistive tools: with no more decimals than [`number`] writes.
+pub(crate) fn said_number(value: f64) -> f64 {
+  number(value).parse().unwrap_or(value)
+}
+
 /// A segment of a meter as a renderer sees it.
 pub struct MeterSegment {
   /// The tone of its part of the range.
@@ -488,16 +494,16 @@ impl MeterView {
     let mut root = Column::new()
       .align_items(Alignment::Stretch)
       .part(&self.part(MeterPart::Root))
-      .describe("a11y_role", "meter")
-      .describe("a11y_valuenow", number(self.value))
-      .describe("a11y_valuemin", number(self.min))
-      .describe("a11y_valuemax", number(self.max))
-      .describe("a11y_valuetext", self.value_text.clone());
+      .semantics(
+        Semantics::new(Role::Meter)
+          .range(said_number(self.value), said_number(self.min), said_number(self.max))
+          .value_text(self.value_text.clone()),
+      );
     if let Some(label) = &self.label {
-      root = root.describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::none().name(label.clone()));
     }
     if let Some(description) = &self.description {
-      root = root.describe("a11y_description", description.clone());
+      root = root.semantics(Semantics::none().description(description.clone()));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());

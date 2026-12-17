@@ -15,6 +15,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     events::{KeyboardEvent, MouseEvent},
     theme::{BorderSize, IconSize, PaletteColor, RadiusSize, ShadowStyle, Theme, TypographyStyle},
@@ -705,12 +706,12 @@ impl DialogView {
       .max_width(Dimension::Pct(100.0))
       .max_height(Dimension::Pct(100.0))
       .on_click(|event: MouseEvent| event.stop_propagation())
-      .describe("a11y_role", if self.alert { "alertdialog" } else { "dialog" });
+      .semantics(Semantics::new(if self.alert { Role::AlertDialog } else { Role::Dialog }));
     if let Some(name) = self.label.as_ref().or(self.title.as_ref()) {
-      panel = panel.describe("a11y_name", name.clone());
+      panel = panel.semantics(Semantics::none().name(name.clone()));
     }
     if let Some(description) = &self.described {
-      panel = panel.describe("a11y_description", description.clone());
+      panel = panel.semantics(Semantics::none().description(description.clone()));
     }
     if let Some(id) = &self.id {
       panel = panel.id(id.clone());

@@ -11,6 +11,7 @@ use super::{
   shared::fading,
 };
 use crate::{
+  a11y::{Role, Semantics},
   animation::Transition,
   app::{
     events::TextInputEvent,
@@ -130,8 +131,8 @@ pub(crate) struct BoxStates {
   pub fluid: bool,
   /// What the box is called to what reads the tree. A field gives it its label.
   pub label: Option<Arc<str>>,
-  /// What the box is to what reads the tree, in place of a `textbox`: a search field's `searchbox`.
-  pub role: Option<&'static str>,
+  /// What the box is to what reads the tree, in place of a text box: a search field's [`Role::SearchBox`].
+  pub role: Option<Role>,
   /// When the box is scrolled into view as it takes the focus.
   pub reveal_on_focus: crate::components::RevealOnFocus,
 }
@@ -361,31 +362,26 @@ pub(crate) type EditHandler = Arc<dyn Fn(&TextInputEvent) + Send + Sync>;
 /// the tree, called by its label and saying whether it is invalid and read only. A read-only one refuses every
 /// edit, and its handlers are not called; the others are called with each edit before it is made.
 pub(crate) fn text_box(control: TextInput, states: &BoxStates, handlers: Vec<EditHandler>) -> TextInput {
-  text_box_as(control, states, handlers, "textbox")
+  text_box_as(control, states, handlers, Role::TextBox)
 }
 
-/// [`text_box`], saying to what reads the tree that it is a `role` in place of a `textbox`: a `spinbutton`.
-pub(crate) fn text_box_as(
-  control: TextInput,
-  states: &BoxStates,
-  handlers: Vec<EditHandler>,
-  role: &'static str,
-) -> TextInput {
+/// [`text_box`], saying to what reads the tree that it is a `role` in place of a text box: a spin button.
+pub(crate) fn text_box_as(control: TextInput, states: &BoxStates, handlers: Vec<EditHandler>, role: Role) -> TextInput {
   let invalid = states.judgment() == Some(Judgment::Invalid);
+  // The box's own role (a field's: a search box, a picker's combo box) stands over `role`.
+  let said = Semantics::new(states.role.unwrap_or(role)).invalid(invalid);
   let mut control = control
     // A text input is a stop of Tab only in a form or with an index of its own; a control of the design system is
     // one wherever it is.
     .tab_index(0)
     .disabled(states.disabled)
     .reveal_on_focus(states.reveal_on_focus)
-    .describe("a11y_role", states.role.unwrap_or("textbox"))
-    .describe("a11y_role", role)
-    .describe("a11y_invalid", if invalid { "true" } else { "false" });
+    .semantics(said);
   if states.read_only {
-    control = control.describe("a11y_readonly", "true");
+    control = control.semantics(Semantics::none().read_only(true));
   }
   if let Some(label) = &states.label {
-    control = control.describe("a11y_name", label.clone());
+    control = control.semantics(Semantics::none().name(label.clone()));
   }
   let read_only = states.read_only;
   if read_only || !handlers.is_empty() {

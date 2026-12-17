@@ -21,6 +21,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     ctx::OutsidePress,
     events::{KeyboardEvent, MouseEvent, TextInputEvent},
@@ -1535,7 +1536,7 @@ pub(crate) fn finish(select: Element, trigger: &PartStyle, theme: &Theme, finish
   }
   NodeUpdate::disabled(&mut node, finish.disabled);
   if let Some(label) = finish.label {
-    NodeUpdate::describe(&mut node, Arc::from("a11y_name"), label.clone());
+    NodeUpdate::semantics(&mut node, Semantics::none().name(label.clone()));
   }
   #[cfg(feature = "form")]
   if let Some(name) = finish.name {
@@ -1606,8 +1607,7 @@ pub(crate) fn clear_control(
 ) -> Element {
   let side = icon.rest().width.unwrap_or(Length::Icon(IconSize::Sm));
   let mut control = pressable(part, disabled)
-    .describe("a11y_role", "button")
-    .describe("a11y_name", label.clone())
+    .semantics(Semantics::new(Role::Button).name(label.clone()))
     .flex_shrink(0.0)
     .child(Icon::new(icons::CLOSE).size(side).build(theme));
   if !disabled {

@@ -4,7 +4,7 @@
 use std::{hash::Hasher, sync::Arc};
 
 use super::{
-  meter::{MeterVariant, number},
+  meter::{MeterVariant, number, said_number},
   names,
   part_style::{FontFamily, PartStyle},
   recipe::{Case, Name, Recipe, ResolvedPart, ResolvedRecipe, Selector},
@@ -12,6 +12,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{PaletteColor, Theme, TypographyStyle},
   canvas::{ArcDirection, CanvasItem, LineCap},
   components::{Canvas, Column, Row, Stack},
@@ -427,13 +428,13 @@ impl GaugeView {
     let mut root = Column::new()
       .align_items(Alignment::Center)
       .part(&self.part(GaugePart::Root))
-      .describe("a11y_role", "meter")
-      .describe("a11y_valuenow", number(self.value))
-      .describe("a11y_valuemin", number(self.min))
-      .describe("a11y_valuemax", number(self.max))
-      .describe("a11y_valuetext", self.reading.clone());
+      .semantics(
+        Semantics::new(Role::Meter)
+          .range(said_number(self.value), said_number(self.min), said_number(self.max))
+          .value_text(self.reading.clone()),
+      );
     if let Some(label) = &self.label {
-      root = root.describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::none().name(label.clone()));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());

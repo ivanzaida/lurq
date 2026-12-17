@@ -12,6 +12,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     events::MouseEvent,
     theme::{BorderSize, OpacityLevel, PaletteColor, RadiusSize, ShadowStyle, Theme, TypographyStyle},
@@ -673,9 +674,9 @@ impl CardView {
       .align_items(Alignment::Stretch)
       // The controls in its action and its footer are stops of Tab of their own, after the card.
       .stops_inside(true)
-      .describe("a11y_role", "button");
+      .semantics(Semantics::new(Role::Button));
     if let Some(name) = self.name() {
-      root = root.describe("a11y_name", name);
+      root = root.semantics(Semantics::none().name(name));
     }
     if !self.disabled {
       for handler in &self.on_click {
@@ -698,9 +699,9 @@ impl CardView {
   pub fn read_root(&self) -> Column {
     let mut root = Column::new()
       .part(&self.part(CardPart::Root))
-      .describe("a11y_role", "group");
+      .semantics(Semantics::new(Role::Group));
     if let Some(name) = self.name() {
-      root = root.describe("a11y_name", name);
+      root = root.semantics(Semantics::none().name(name));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());

@@ -17,6 +17,7 @@ use super::{
   tooltip::Tooltip,
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     ctx::{CollisionStrategy, Ctx, Placement},
     theme::{IconSize, PaletteColor, RadiusSize, Theme, TypographyStyle},
@@ -388,9 +389,11 @@ impl InfoLabelView {
       .flex_shrink(0.0)
       .tab_index(0)
       .part(&part)
-      .describe("a11y_role", "img")
-      .describe("a11y_name", self.info_label.clone())
-      .describe("a11y_description", info.clone())
+      .semantics(
+        Semantics::new(Role::Image)
+          .name(self.info_label.clone())
+          .description(info.clone()),
+      )
       .child(Icon::new(self.icon).size(side).build(self.theme()));
     if let Some(id) = &self.id {
       mark = mark.id(format!("{id}-mark"));

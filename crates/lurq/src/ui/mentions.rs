@@ -16,6 +16,7 @@ use super::{
   token_input::{MENTION, Token, TokenInput, TokenInputPart, TokenInputView},
 };
 use crate::{
+  a11y::{HasPopup, Role, Semantics},
   app::{
     ctx::Placement,
     events::{KeyboardEvent, TextInputEvent},
@@ -809,8 +810,7 @@ impl MentionsView {
     let controller = self.controller.clone();
     control = control
       .on_mouse_down(move |_| controller.redraw())
-      .describe("a11y_haspopup", "listbox")
-      .describe("a11y_expanded", if self.open { "true" } else { "false" });
+      .semantics(Semantics::none().has_popup(HasPopup::ListBox).expanded(self.open));
     control
   }
 
@@ -837,9 +837,7 @@ impl MentionsView {
     let mut row = Row::new()
       .align_items(Alignment::Center)
       .focusable(false)
-      .describe("a11y_role", "option")
-      .describe("a11y_name", offer.label.clone())
-      .describe("a11y_selected", if active { "true" } else { "false" })
+      .semantics(Semantics::new(Role::Option).name(offer.label.clone()).selected(active))
       .part(&part);
     if offer.disabled {
       // The engine passes a disabled row by: no press reaches it, and the pointer does not light it.
@@ -900,7 +898,7 @@ impl MentionsView {
     let mut panel = Column::new()
       .align_items(Alignment::Stretch)
       .part(&self.part(MentionsPart::Panel))
-      .describe("a11y_role", "listbox");
+      .semantics(Semantics::new(Role::ListBox));
     for (index, offer) in offers.into_iter().enumerate() {
       panel = panel.child(self.item(index, offer));
     }

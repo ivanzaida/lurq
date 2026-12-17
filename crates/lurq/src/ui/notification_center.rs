@@ -10,6 +10,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{HasPopup, Role, Semantics},
   app::{
     ctx::{CollisionStrategy, Placement},
     theme::{
@@ -490,12 +491,7 @@ impl NotificationCenter {
     NodeUpdate::on_click(node, move |_: crate::app::events::MouseEvent| {
       open.update(|open| *open = !*open)
     });
-    NodeUpdate::describe(node, Arc::from("a11y_haspopup"), Arc::from("dialog"));
-    NodeUpdate::describe(
-      node,
-      Arc::from("a11y_expanded"),
-      Arc::from(if expanded { "true" } else { "false" }),
-    );
+    NodeUpdate::semantics(node, Semantics::none().has_popup(HasPopup::Dialog).expanded(expanded));
     Row::new().overflow_visible().child(trigger).child(popup).into()
   }
 }
@@ -623,7 +619,7 @@ impl NotificationCenterView {
       .align_items(Alignment::Center)
       .justify(Justify::Center)
       .part(&self.part(NotificationCenterPart::Empty))
-      .describe("a11y_role", "status");
+      .semantics(Semantics::new(Role::Status));
     match self.empty.take() {
       Some(empty) => held.child(empty).into(),
       None => {
@@ -653,8 +649,7 @@ impl NotificationCenterView {
     let mut rows = Column::new()
       .width(Dimension::Pct(100.0))
       .focus_group(FocusGroup::vertical().wrap(false).one_stop(true))
-      .describe("a11y_role", "list")
-      .describe("a11y_name", self.label.clone().unwrap_or_else(|| self.title.clone()));
+      .semantics(Semantics::new(Role::List).name(self.label.clone().unwrap_or_else(|| self.title.clone())));
     let mut forced = self.forced;
     let last = items.len().saturating_sub(1);
     for (index, item) in items.into_iter().enumerate() {
@@ -687,8 +682,7 @@ impl NotificationCenterView {
       .width(Dimension::Pct(100.0))
       .flex_shrink(0.0)
       .align_items(Alignment::Center)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", self.view_all_label.clone())
+      .semantics(Semantics::new(Role::Button).name(self.view_all_label.clone()))
       .child(super::shared::one_line(&part, &self.view_all_label))
       .on_click(move |_| handler());
     if let Some(id) = &self.id {
@@ -702,8 +696,7 @@ impl NotificationCenterView {
     let mut panel = Column::new()
       .align_items(Alignment::Stretch)
       .part(&self.part(NotificationCenterPart::Panel))
-      .describe("a11y_role", "dialog")
-      .describe("a11y_name", self.label.clone().unwrap_or_else(|| self.title.clone()));
+      .semantics(Semantics::new(Role::Dialog).name(self.label.clone().unwrap_or_else(|| self.title.clone())));
     if let Some(id) = &self.id {
       panel = panel.id(id.clone());
     }
