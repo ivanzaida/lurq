@@ -4981,10 +4981,9 @@ impl Node {
     self.text_content.as_deref()
   }
 
-  /// Text safe to expose through built-in inspectors. Layout/editing keep the
+  /// Text safe to expose through built-in inspectors and to assistive tools. Layout/editing keep the
   /// underlying value; inspector boundaries follow the input's mask instead,
   /// and show sensitive text as `REDACTED`.
-  #[cfg(any(feature = "mcp", feature = "devtools"))]
   pub(crate) fn inspection_text(&self) -> Option<String> {
     match self.node_kind() {
       NodeKind::TextInput { state, .. } if state.is_masked() => {

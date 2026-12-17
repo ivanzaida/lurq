@@ -333,7 +333,6 @@ impl TextInputState {
   /// Writes the app's value signal and reconciles caret/selection the same
   /// way any external signal write is reconciled; `on_input` handlers do not
   /// fire, matching a controlled update rather than a keystroke.
-  #[cfg(feature = "mcp")]
   pub(crate) fn set_value_external(&self, value: String) {
     self.value.set(value);
     self.sync_external_value();

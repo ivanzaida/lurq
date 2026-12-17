@@ -611,9 +611,8 @@ impl ElementRef {
     self.inner.read().unwrap().inert
   }
 
-  /// What [`ElementRefMut::describe`] said of the element. Read only by
-  /// tooling.
-  #[cfg(any(feature = "devtools", feature = "mcp"))]
+  /// What [`ElementRefMut::describe`] said of the element: read by tooling, and, for its semantics, by assistive
+  /// tools.
   pub(crate) fn descriptions(&self) -> Vec<(Arc<str>, Arc<str>)> {
     self.inner.read().unwrap().descriptions.clone()
   }

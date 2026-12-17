@@ -84,6 +84,7 @@ pub(crate) fn name(node: &Node) -> Option<String> {
 }
 
 /// What else is said of the element after its name: a field's description or error, a tooltip's text.
+#[cfg_attr(not(feature = "mcp"), allow(dead_code))]
 pub(crate) fn description(node: &Node) -> Option<String> {
   node.said_semantics().get_description().map(str::to_owned)
 }
@@ -100,6 +101,7 @@ pub(crate) fn can_invoke(node: &Node) -> bool {
 }
 
 /// Whether the pointer over the element does something: opens its tooltip, lights it.
+#[cfg_attr(not(feature = "mcp"), allow(dead_code))]
 pub(crate) fn can_hover(node: &Node) -> bool {
   !node.events.on_mouse_move.is_empty() || !node.events.on_mouse_enter.is_empty()
 }

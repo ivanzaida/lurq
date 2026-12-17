@@ -514,7 +514,6 @@ impl SliderState {
   /// Set the slider from outside the pointer/keyboard path (automation
   /// tooling); the value is snapped to the slider's range and step. Of a
   /// range, the thumb nearer the value moves to it.
-  #[cfg(feature = "mcp")]
   pub(crate) fn set_value_external(&self, value: f32) -> bool {
     let inner = self.inner.lock().unwrap();
     let value = snap_slider_value(value, inner.min, inner.max, inner.step);
@@ -528,7 +527,6 @@ impl SliderState {
 
   /// Sets both values of a range from outside the pointer/keyboard path, each snapped to the range and step and
   /// the two put in order. Returns `false` for a slider of one value, which has no second value to take.
-  #[cfg(feature = "mcp")]
   pub(crate) fn set_values_external(&self, low: f32, high: f32) -> bool {
     if !self.is_range() {
       return false;
