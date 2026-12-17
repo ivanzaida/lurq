@@ -1,0 +1,111 @@
+# Accessibility
+
+How lurq's windows become something a screen reader, a magnifier and other assistive tools can read and drive. The
+decisions behind it are in [decisions.md](decisions.md#2026-12-17) (2026-12-17); this is the work they lead to.
+
+## 1. Where it stands (2026-12-17)
+
+- **The semantics are there, for tooling alone.** Components say what they are on their nodes as strings:
+  `describe("a11y_role", ..)` and `describe("a11y_name", ..)` about 300 times each, about 60 roles in ARIA's words
+  (`button`, `dialog`, `listbox`, `slider`, `tab`, `grid` and the rest), and states and values (`a11y_expanded`,
+  `a11y_selected`, `a11y_checked`, `a11y_valuenow`/`min`/`max`/`text`, `a11y_disabled`, `a11y_invalid`,
+  `a11y_busy`), relations (`a11y_controls`, `a11y_activedescendant`) and live regions (`a11y_live`). The playbook
+  asks every component for `label(&str)`. This is the hook of the design system's plan (its section 9).
+- **Only the DevTools and the MCP server read them.** What a node is, where nothing was said (a button, a text
+  input, a checkbox), and its state are worked out in `mcp/tools/semantics.rs` and `inspect.rs`, behind `mcp`.
+- **Focus is there**: Tab and Shift+Tab, `focus_visible`, `inert`, `a11y_hidden`.
+- **Some of the system's settings are followed**: reduced motion, a high contrast theme. The theme has a
+  `text_scale`; whether it follows the system's text size is to be checked.
+- **Nothing reaches the system.** No UI Automation, NSAccessibility, UIAccessibility or DOM: Narrator, NVDA and
+  VoiceOver find an empty window. The one bridge is the hidden system caret of #402 on Windows.
+
+## 2. Phases
+
+### Phase 0. The semantic tree, in the engine
+
+Everything after it stands on it.
+
+- A node's semantics, typed: `Role` (an enum), name, description, states, value and range, relations, live. Worked
+  out in one place, from the node's kind and what its component said, always built, not behind `mcp`.
+- Components say it typed (`.role(Role::Button)`, `.expanded(true)`, ...), in place of `describe("a11y_*", ..)`.
+  The DevTools and the MCP server read the same semantics and show them in the words they show today, so their
+  tests and the agents that read them see no change.
+- A node keeps one id across renders, for as long as it is the same element: an adapter of the system names
+  nodes by it between updates. MCP's refs live only until the next snapshot, so this is to be checked first, and
+  is the phase's largest risk.
+- Updates are of what changed in a pass, not the whole tree.
+- What an assistive tool asks for (focus, the default action, set a value, increment and decrement, scroll into
+  view, expand and collapse) reaches the element the way MCP's `invoke` and `set_value` do now.
+- Tests: snapshots of the semantic tree, headless.
+
+**Built (2026-12-17, on `feat/accessibility`).**
+
+- `lurq::a11y`: `Role` (WAI-ARIA 1.2's roles, with `Text` and `Canvas` of lurq's own), `Semantics` and its enums
+  (`Toggled`, `HasPopup`, `Current`, `Live`, `Orientation`, `Sort`, `AutoComplete`). An element's
+  `.semantics(..)` and `NodeUpdate::semantics` keep them on the node in every build; `describe("a11y_*", ..)` is
+  read into the same semantics, and the DevTools and the MCP server show them in the words they did.
+- A node's id holds across renders already: ids are a counter never reused, and a render carries each one over
+  to the element that goes on (`Node::preserve_ids_from`, by place and by key). The semantic tree takes them as
+  they are.
+- `a11y::resolve` works out what a node does not say (role by kind, a button's name from its texts, a check
+  box's state, a slider's range, a select's being open); MCP reads it from there.
+- `Tree::accessibility_tree()` → `A11yTree` (boxes left out, hidden left out with what it holds, the children
+  of a button, a tab or a check box read as its name), `A11yTree::update_to` → `A11yUpdate` (the nodes that
+  changed, those gone, root and focus), and `Tree::perform_accessibility_action(id, A11yAction)` (focus, click,
+  set a value or a number, step, expand and collapse, scroll into view).
+- `ElementRefMut::semantics` says them again after a build, with nothing rendered again. An adapter has to learn
+  of such a change without a pass: for phase 1.
+- Left: every component's `describe("a11y_*")` moved to `.semantics(..)`.
+
+### Phase 1. Windows and macOS, through AccessKit
+
+- `accesskit_windows` (UI Automation) and `accesskit_macos` (NSAccessibility), driven from lurq's own shell.
+- The tree is built only once a tool asks for it (AccessKit's activation), so an app with no screen reader pays
+  nothing.
+- An adapter for each window, secondary windows too; bounds in the window's pixels, through scrolls and
+  transforms.
+- Checked with Narrator, NVDA, VoiceOver and Accessibility Insights, and by a UI Automation client in another
+  process, as the caret of #402 was.
+
+### Phase 2. Text
+
+- Text inputs, text areas, the rich text editor and the code editor, and static text, as AccessKit's text runs:
+  where each character is, from the glyph layout, with the caret and the selection.
+- That is UI Automation's `TextPattern` and `TextPattern2::GetCaretRange` (the rest of #402) and NSAccessibility's
+  text. The largest phase.
+
+### Phase 3. What is announced
+
+Live regions, toasts and notifications, a search's count. The words lurq says by itself here (a role's
+description and the like) are the locale's, as every word of lurq's is.
+
+### Phase 4. iOS
+
+The shell is lurq's own, so its view gives UIAccessibility its elements (`accessibilityElements`) from the same
+semantic tree; VoiceOver's gestures become the same actions, its escape (two fingers, a Z) closes a dialog.
+AccessKit lists an iOS adapter as planned: whether one has come out is checked when the phase starts.
+
+### Phase 5. Web
+
+A canvas says nothing to a screen reader. A hidden DOM of ARIA elements mirrors the semantic tree and its focus, as
+Flutter's web engine does. AccessKit has no web adapter.
+
+### Phase 6. Keeping it
+
+- A pass over the gallery's pages, as the narrow test is: every element that can be used has a role and a name and
+  is reached by the keyboard, the focus ring shows, the tokens' colours meet WCAG AA's contrast.
+- The playbook counts accessibility in what makes a component done.
+- The system's settings: its text size (Dynamic Type on iOS), high contrast as a theme, reduced transparency for
+  Liquid Glass.
+
+## 3. Order
+
+| Phase | Depends on | Size |
+| --- | --- | --- |
+| 0. Semantic tree | — | large: the core, and every component's `describe("a11y_*")` |
+| 1. Windows, macOS | 0 | medium |
+| 2. Text | 1 | large |
+| 3. Announcements | 1 | small |
+| 4. iOS | 0 (and 2 for its text) | medium to large |
+| 5. Web | 0 | medium to large |
+| 6. Keeping it | 1 | medium, then in every component's work |

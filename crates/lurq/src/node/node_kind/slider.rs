@@ -371,6 +371,12 @@ impl SliderState {
 
   /// The value as text, as tooling reads it; a range's two joined by a comma.
   #[cfg(any(feature = "form", feature = "mcp"))]
+  /// The ends of the slider's range: what its value runs from and to.
+  pub(crate) fn bounds(&self) -> (f32, f32) {
+    let inner = self.inner.lock().unwrap();
+    (inner.min, inner.max)
+  }
+
   pub(crate) fn value_string(&self) -> String {
     self.value_strings().join(",")
   }

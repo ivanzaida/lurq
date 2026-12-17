@@ -3060,6 +3060,13 @@ impl Tree {
     Some(ElementHandle { tree: self, node_id })
   }
 
+  /// A handle on the element with `node_id`, where it is in the tree: what the semantic tree names an element by.
+  pub(crate) fn element_handle_by_node_id(&mut self, node_id: NodeId) -> Option<ElementHandle<'_>> {
+    self.refresh_dirty_subtrees_settled();
+    find_node_by_id(self.root.as_ref()?, node_id)?;
+    Some(ElementHandle { tree: self, node_id })
+  }
+
   pub fn id_gen(&self) -> &IdGenerator {
     &self.id_gen
   }

@@ -797,6 +797,14 @@ impl ElementRefMut {
     }
   }
 
+  /// What the element is to assistive tools, over what it was built with (`.semantics(..)`) where this says it,
+  /// until it is said again. Nothing is rendered again: a splitter tells where its divider is after a drag so.
+  pub fn semantics(&self, semantics: crate::a11y::Semantics) {
+    for (name, value) in crate::a11y::words::said(&semantics) {
+      self.describe(name, value);
+    }
+  }
+
   /// Makes the element inert, or not, as `.inert(..)` does where it was built, with nothing rendered again: Tab and
   /// a focus group's keys pass by everything in it, no pointer reaches it, and the focus in it leaves at the next
   /// pass, which this asks for. Built inert, it stays inert whatever this says. A splitter makes a pane it closes

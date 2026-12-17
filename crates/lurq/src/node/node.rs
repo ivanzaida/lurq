@@ -572,12 +572,19 @@ type ScrollbarStyleCallback = Arc<dyn Fn(ScrollBarStyle) -> ScrollBarStyle + Sen
 #[lurq_macros::dynamic_table]
 pub(crate) trait NodeUpdate {
   /// Attach a semantic annotation surfaced to tooling (the devtools tree and
-  /// the MCP `lurq_read_tree`). A no-op unless a tooling feature is enabled.
+  /// the MCP `lurq_read_tree`). A no-op unless a tooling feature is enabled, but for what ARIA's words say
+  /// (`a11y_role`, `a11y_expanded`, ...): that is read into the node's [`Semantics`](crate::a11y::Semantics),
+  /// kept in every build.
   #[dynamic(skip = "what tooling is told, not a binding's")]
   fn describe(&mut self, name: Arc<str>, value: Arc<str>);
-  /// Takes back what the node said of itself to tooling under `name`. A no-op unless a tooling feature is enabled.
+  /// Takes back what the node said of itself to tooling under `name`. A no-op unless a tooling feature is enabled,
+  /// but for the node's semantics.
   #[dynamic(skip = "what tooling is told, not a binding's")]
   fn undescribe(&mut self, name: &str);
+  /// What the node is to assistive tools: its role, name, state and value. What an earlier call said stands; this
+  /// one adds what was not said.
+  #[dynamic(skip = "the semantics are a type of their own")]
+  fn semantics(&mut self, semantics: crate::a11y::Semantics);
   #[dynamic(skip = "children are the binding's elements")]
   fn child(&mut self, child: Node);
   fn id(&mut self, id: impl Into<Arc<str>>);
@@ -1241,6 +1248,8 @@ pub(crate) struct RareNode {
   pub(crate) form_name: Option<Arc<str>>,
   /// The glass the node's backdrop blur is blurred with, by its key; see `Node::backdrop_group`.
   pub(crate) backdrop_group: Option<u64>,
+  /// What the node says of itself to assistive tools; see `NodeUpdate::semantics`. Kept in every build.
+  pub(crate) semantics: Option<Box<crate::a11y::Semantics>>,
 }
 
 /// Whether any node of the process was ever disabled. Until one is, no tree
@@ -1446,6 +1455,15 @@ impl NodeUpdate for Node {
   }
 
   fn describe(&mut self, name: Arc<str>, value: Arc<str>) {
+    // What was said first stands, as tooling has always read it: the app's words of a component before the
+    // component's own.
+    if crate::a11y::words::is_semantic(&name) {
+      let mut said = crate::a11y::Semantics::default();
+      if crate::a11y::words::say(&mut said, &name, &value) == Some(true) {
+        NodeUpdate::semantics(self, said);
+        return;
+      }
+    }
     #[cfg(any(feature = "devtools", feature = "mcp"))]
     self.debug.debug_attrs.push((name, value));
     #[cfg(not(any(feature = "devtools", feature = "mcp")))]
@@ -1453,10 +1471,25 @@ impl NodeUpdate for Node {
   }
 
   fn undescribe(&mut self, name: &str) {
+    if self.rare.semantics.is_some()
+      && let Some(semantics) = self.rare.semantics.as_mut()
+    {
+      crate::a11y::words::unsay(semantics, name);
+    }
     #[cfg(any(feature = "devtools", feature = "mcp"))]
     self.debug.debug_attrs.retain(|(said, _)| &**said != name);
     #[cfg(not(any(feature = "devtools", feature = "mcp")))]
     let _ = name;
+  }
+
+  fn semantics(&mut self, semantics: crate::a11y::Semantics) {
+    if semantics.is_empty() {
+      return;
+    }
+    match &mut self.rare.semantics {
+      Some(said) => said.fill(semantics),
+      None => self.rare.semantics = Some(Box::new(semantics)),
+    }
   }
 
   fn child(&mut self, child: Node) {
@@ -5756,27 +5789,61 @@ impl Node {
     &self.debug.component_contexts_debug
   }
 
-  #[cfg(any(feature = "devtools", feature = "mcp"))]
-  #[allow(dead_code)]
-  pub fn debug_attrs(&self) -> std::borrow::Cow<'_, [(Arc<str>, Arc<str>)]> {
-    // What the node's ref says of it since it was built (`ElementRefMut::describe`) stands for what it was built
-    // with under the same name.
+  /// What the node says of itself to assistive tools: what it was built with (`semantics(..)`, or
+  /// `describe("a11y_*", ..)`), with what its ref said since (`ElementRefMut::describe`) over it. Not what is
+  /// worked out from what the node is: see `a11y::resolve`.
+  pub fn said_semantics(&self) -> std::borrow::Cow<'_, crate::a11y::Semantics> {
+    let said = self.rare.semantics.as_deref();
     let described = self
       .element_ref
       .as_ref()
       .map(CoreElementRef::descriptions)
       .unwrap_or_default();
-    if described.is_empty() {
+    if !described
+      .iter()
+      .any(|(name, _)| crate::a11y::words::is_semantic(name))
+    {
+      return match said {
+        Some(said) => std::borrow::Cow::Borrowed(said),
+        None => std::borrow::Cow::Borrowed(crate::a11y::Semantics::empty()),
+      };
+    }
+    let mut semantics = said.cloned().unwrap_or_default();
+    for (name, value) in &described {
+      crate::a11y::words::say(&mut semantics, name, value);
+    }
+    std::borrow::Cow::Owned(semantics)
+  }
+
+  #[cfg(any(feature = "devtools", feature = "mcp"))]
+  #[allow(dead_code)]
+  pub fn debug_attrs(&self) -> std::borrow::Cow<'_, [(Arc<str>, Arc<str>)]> {
+    // The semantics, in ARIA's words, then what else the node was built to say; what its ref says of it since it
+    // was built (`ElementRefMut::describe`) stands for what it was built with under the same name.
+    let described = self
+      .element_ref
+      .as_ref()
+      .map(CoreElementRef::descriptions)
+      .unwrap_or_default();
+    let semantics = self.said_semantics();
+    if described.is_empty() && semantics.is_empty() {
       return std::borrow::Cow::Borrowed(&self.debug.debug_attrs);
     }
-    let mut attrs: Vec<(Arc<str>, Arc<str>)> = self
-      .debug
-      .debug_attrs
-      .iter()
-      .filter(|(name, _)| !described.iter().any(|(said, _)| said == name))
-      .cloned()
-      .collect();
-    attrs.extend(described);
+    let mut attrs = crate::a11y::words::said(&semantics);
+    attrs.extend(
+      self
+        .debug
+        .debug_attrs
+        .iter()
+        .filter(|(name, _)| !described.iter().any(|(said, _)| said == name))
+        .cloned(),
+    );
+    let mut scratch = crate::a11y::Semantics::default();
+    attrs.extend(
+      described
+        .into_iter()
+        .filter(|(name, value)| crate::a11y::words::say(&mut scratch, name, value) != Some(true)),
+    );
     std::borrow::Cow::Owned(attrs)
   }
 

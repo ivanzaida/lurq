@@ -13,39 +13,7 @@ use crate::{
 /// box in the layout moved, turned and scaled by its own transform and those of what it is in, as hit testing
 /// has it. A box that is turned is the upright box around it.
 pub(super) fn locate_node(tree: &Tree, node_id: NodeId) -> Option<[f32; 4]> {
-  use crate::node::transform::Transform2D;
-
-  fn walk(
-    node: &Node,
-    layout: &LayoutResult,
-    abs: (f32, f32),
-    inherited: Transform2D,
-    node_id: NodeId,
-  ) -> Option<[f32; 4]> {
-    let composed = drawn_transform(node, layout, abs, inherited);
-    if node.node_id() == node_id {
-      return Some(transformed_box(
-        composed,
-        [abs.0, abs.1, layout.size.width, layout.size.height],
-      ));
-    }
-    for (index, child) in node.children().iter().enumerate() {
-      let child_layout = layout.children.get(index)?;
-      if let Some(found) = walk(
-        child,
-        &child_layout.result,
-        (abs.0 + child_layout.offset.x, abs.1 + child_layout.offset.y),
-        composed,
-        node_id,
-      ) {
-        return Some(found);
-      }
-    }
-    None
-  }
-  let root = tree.root()?;
-  let layout = tree.last_layout()?;
-  walk(root.node, layout, (0.0, 0.0), Transform2D::IDENTITY, node_id)
+  crate::a11y::tree::locate(tree, node_id)
 }
 
 /// The transform `node` and what is in it are drawn with: its own, about the middle of its box at `abs`, after
@@ -56,12 +24,7 @@ pub(super) fn drawn_transform(
   abs: (f32, f32),
   inherited: crate::node::transform::Transform2D,
 ) -> crate::node::transform::Transform2D {
-  let local = node.effective_transform();
-  if local.is_identity() {
-    return inherited;
-  }
-  let middle = [abs.0 + layout.size.width * 0.5, abs.1 + layout.size.height * 0.5];
-  inherited.then(&local.around_origin(middle))
+  crate::a11y::tree::drawn_transform(node, layout, abs, inherited)
 }
 
 /// Intersection of two `[x, y, width, height]` boxes; `None` when disjoint.
@@ -149,20 +112,8 @@ pub(super) fn visible_clip(tree: &Tree, node_id: NodeId) -> Visibility {
 }
 
 /// Axis-aligned box enclosing `[x, y, width, height]` after `transform`.
-pub(super) fn transformed_box(
-  transform: crate::node::transform::Transform2D,
-  [x, y, width, height]: [f32; 4],
-) -> [f32; 4] {
-  if transform.is_identity() {
-    return [x, y, width, height];
-  }
-  let corners = [(x, y), (x + width, y), (x, y + height), (x + width, y + height)]
-    .map(|(corner_x, corner_y)| transform.transform_point(corner_x, corner_y));
-  let left = corners.iter().map(|corner| corner.0).fold(f32::INFINITY, f32::min);
-  let top = corners.iter().map(|corner| corner.1).fold(f32::INFINITY, f32::min);
-  let right = corners.iter().map(|corner| corner.0).fold(f32::NEG_INFINITY, f32::max);
-  let bottom = corners.iter().map(|corner| corner.1).fold(f32::NEG_INFINITY, f32::max);
-  [left, top, right - left, bottom - top]
+pub(super) fn transformed_box(transform: crate::node::transform::Transform2D, bounds: [f32; 4]) -> [f32; 4] {
+  crate::a11y::tree::transformed_box(transform, bounds)
 }
 
 /// Whether a pointer at the window-logical point would hit `node` or one of

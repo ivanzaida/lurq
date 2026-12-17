@@ -90,35 +90,27 @@ pub(super) fn semantic_state(node: &Node) -> serde_json::Value {
   if node.style_state.is_focus_visible() {
     state.insert("focus_visible".into(), serde_json::json!(true));
   }
+  let said = node.said_semantics();
   // A control drawn of plain nodes (a design system's checkbox, radio or switch) says whether it is checked.
-  if let Some((_, checked)) = node
-    .debug_attrs()
-    .iter()
-    .find(|(key, _)| key.as_ref() == "a11y_checked")
-  {
-    let checked = match checked.as_ref() {
-      "true" => serde_json::json!(true),
-      "false" => serde_json::json!(false),
-      // "mixed": some of what it stands for is checked.
-      other => serde_json::json!(other),
+  if let Some(checked) = said.checked {
+    let checked = match checked {
+      crate::a11y::Toggled::True => serde_json::json!(true),
+      crate::a11y::Toggled::False => serde_json::json!(false),
+      // Some of what it stands for is checked.
+      crate::a11y::Toggled::Mixed => serde_json::json!("mixed"),
     };
     state.insert("checked".into(), checked);
   }
   // A tab of the design system says whether it is the selected one.
-  if let Some((_, selected)) = node
-    .debug_attrs()
-    .iter()
-    .find(|(key, _)| key.as_ref() == "a11y_selected")
-  {
-    state.insert("selected".into(), serde_json::json!(selected.as_ref() == "true"));
+  if let Some(selected) = said.selected {
+    state.insert("selected".into(), serde_json::json!(selected));
   }
   // A chip of the design system, a button that stays pressed, says whether it is.
-  if let Some((_, pressed)) = node
-    .debug_attrs()
-    .iter()
-    .find(|(key, _)| key.as_ref() == "a11y_pressed")
-  {
-    state.insert("pressed".into(), serde_json::json!(pressed.as_ref() == "true"));
+  if let Some(pressed) = said.pressed {
+    state.insert(
+      "pressed".into(),
+      serde_json::json!(pressed == crate::a11y::Toggled::True),
+    );
   }
   match node.node_kind() {
     NodeKind::TextInput { state: input, .. } if input.is_masked() => {

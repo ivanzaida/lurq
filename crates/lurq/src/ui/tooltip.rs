@@ -1258,13 +1258,11 @@ impl Component for TooltipHost {
     // A text that says itself whole in its tooltip is not described by it again; one with a hint is, by the hint.
     let described = tooltip.when_cut.is_empty() || tooltip.hint.is_some();
     let describe = move |node: Node| {
-      // Named by what it says of itself, or by a text in it: a button by its label. What tooling is told is kept
-      // only where there is tooling to tell.
-      let named = !crate::node::TOOLING
-        || node
-          .debug_attrs()
-          .iter()
-          .any(|(name, value)| &**name == "a11y_name" && !value.trim().is_empty())
+      // Named by what it says of itself, or by a text in it: a button by its label.
+      let named = node
+        .said_semantics()
+        .get_name()
+        .is_some_and(|name| !name.trim().is_empty())
         || says_something(&node);
       let mut node = node
         .ref_element(anchor.clone())

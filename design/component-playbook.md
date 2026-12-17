@@ -391,9 +391,11 @@ an alias.
   markdown,mcp --tests`, `cargo check -p gallery --features devtools,mcp` and
   `cargo check -p gallery --target wasm32-unknown-unknown`. A value kept in a signal is `DevtoolsInspectable`
   with the gallery's check: the impl is written with no `cfg`, as every one in `ui` is (the trait is in every
-  build), and `ui` has no `cfg(feature = "devtools")` or `perf_profile`; what a node says to tooling is read
-  through `node::TOOLING`, `NodeUpdate::undescribe` and `with_tooling!`. At the merge every suite runs with
-  `markdown,mcp`: the tests of what tooling reads (roles, names, `a11y_checked`) are behind `mcp`.
+  build), and `ui` has no `cfg(feature = "devtools")` or `perf_profile`; what a node says to tooling, but for
+  its semantics, is read through `NodeUpdate::undescribe` and `with_tooling!`. A node's semantics
+  (`.semantics(..)`) are kept in every build: assistive tools read them, not only tooling. At the merge every
+  suite runs with `markdown,mcp`: the tests of what tooling reads (roles, names, `a11y_checked`) are behind
+  `mcp`.
 - **What a batch may use now**: `FocusGroup::pages`, `shift_extends`, `panel_row`; `ColumnTracks` and
   `ScrollBoth::fill_width`; `KeyboardEvent::focus_key`; `core::Date`, `YearMonth`, `DateRange`, `DateLocale`;
   `Recipe::row_density`; `ui::Navbar`, `ui::NavigationMenu`, `ui::Table`, `ui::List`, `ui::ListItem`,
@@ -610,5 +612,8 @@ components of its own.
   `.focus_group(FocusGroup::..)` on what holds its items makes the runtime move the focus within it.
 - A builder has no `Ctx`: no signals, no element refs that outlive a render, no focus requests. State is the
   app's, given by `on(bool)` / a `Signal` and told back by a handler, as `Switch` and `ToggleGroup` do.
-- A press of the pointer reaches a node with `on_click`; `describe("a11y_role", ..)`, `"a11y_name"` and
-  `"a11y_checked"` say what the node is to tooling that reads the tree.
+- A press of the pointer reaches a node with `on_click`; `.semantics(Semantics::new(Role::CheckBox).name(..)
+  .checked(on))` (`lurq::a11y`) says what the node is to assistive tools and to tooling that reads the tree
+  (`a11y_role=checkbox`). Never `describe("a11y_*", ..)`: what is said is typed. A component with a part an
+  assistive tool takes (a button, a field, a list and its items) says its role, its name and its state, and
+  its page's tests read them (`a11y::A11yTree`, or `description("a11y_*")` of what tooling shows).
