@@ -5017,6 +5017,19 @@ impl LayoutEngine {
   /// lane ([`Self::text_input_scrollbar_lane`]) counted in its right side as
   /// layout counts it: inside it is the box the content is laid out and
   /// painted in.
+  /// Where a text input's text coordinates start in its box of `size`: a caret its state places at `(x, y)` is
+  /// drawn at this plus that, as the caret an input method is shown is
+  /// (`push_focused_text_input_ime_quads`).
+  pub(crate) fn text_input_text_origin(&self, node: &Node, state: &TextInputState, size: Size) -> (f32, f32) {
+    let padding = self.resolved_padding_for_size(node, size);
+    let content_height = (size.height - padding.top - padding.bottom).max(0.0);
+    let (band_top, _) = state.text_band();
+    (
+      padding.left,
+      padding.top + text_input_vertical_offset(state, content_height) + band_top,
+    )
+  }
+
   pub(crate) fn resolved_padding_for_size(&self, node: &Node, size: Size) -> ResolvedPadding {
     // Asked while the node is laid out and long after (a paint, a press): its direction is the one its layouts
     // are kept in, which the layout says as it begins.

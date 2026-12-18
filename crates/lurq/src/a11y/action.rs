@@ -32,6 +32,13 @@ pub enum A11yAction {
   Collapse,
   /// Bring it into view.
   ScrollIntoView,
+  /// Select a text input's text from `anchor` to `focus`, the caret; at one place, put the caret there.
+  SetSelection {
+    anchor: super::A11yTextPosition,
+    focus: super::A11yTextPosition,
+  },
+  /// Put this in place of a text input's selection, as typing it does.
+  ReplaceSelectedText(String),
 }
 
 fn find(node: &Node, id: NodeId) -> Option<&Node> {
@@ -86,8 +93,10 @@ impl Tree {
         }
       }
       A11yAction::SetValue(text) => match kind {
+        // As typing it in place of all there was does: the app hears it as input.
         Kind::TextBox(state) if !read_only => {
-          state.set_value_external(text);
+          state.select_all();
+          state.replace_selection_text(&text, &typed(id));
           self.request_render_for_assistive_tool();
           true
         }
@@ -109,6 +118,25 @@ impl Tree {
         }
         Kind::TextBox(state) if !read_only => {
           state.set_value_external(super::words::word_of_number(number).to_string());
+          self.request_render_for_assistive_tool();
+          true
+        }
+        _ => false,
+      },
+      A11yAction::SetSelection { anchor, focus } => match kind {
+        Kind::TextBox(state) => {
+          let text = super::A11yText::of(&state, (0.0, 0.0), crate::node::transform::Transform2D::IDENTITY);
+          let (value, shown) = (state.value(), state.caret_layout_text());
+          let at = |position| super::text::value_index(&value, &shown, text.index_of(position));
+          state.controller_select(at(anchor), at(focus));
+          self.request_render_for_assistive_tool();
+          true
+        }
+        _ => false,
+      },
+      A11yAction::ReplaceSelectedText(text) => match kind {
+        Kind::TextBox(state) if !read_only => {
+          state.replace_selection_text(&text, &typed(id));
           self.request_render_for_assistive_tool();
           true
         }
@@ -195,6 +223,11 @@ impl Tree {
       },
     }
   }
+}
+
+/// What an assistive tool's text is typed as: no key of the keyboard, at the element it is typed into.
+fn typed(id: NodeId) -> crate::app::events::KeyboardEvent {
+  crate::app::events::KeyboardEvent::new("", "", false, false, false, false, id)
 }
 
 enum Kind {

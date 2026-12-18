@@ -100,6 +100,29 @@ Everything after it stands on it.
 - That is UI Automation's `TextPattern` and `TextPattern2::GetCaretRange` (the rest of #402) and NSAccessibility's
   text. The largest phase.
 
+**Built (2026-12-18, on `feat/accessibility`).**
+
+- `a11y::A11yText` (`a11y/text.rs`): a text input's text as runs, one a line (a line longer than 255 characters,
+  AccessKit's most, goes on in the next run), built from the layout's caret positions (`TextInputState::
+  caret_table`): each character as the editor selects it (a grapheme), where it starts and how wide, the line's
+  break as its last character of no width, words starting after a space as the editor's Ctrl+arrows go, and the
+  run where it is drawn, from where the input's text starts in its box (`LayoutEngine::text_input_text_origin`,
+  the origin the input method's caret area is placed from). A password's runs are its mask's characters.
+- Its caret and selection are places among the runs (`A11yTextPosition`), from the input's bytes and back.
+- AccessKit's `TextRun` nodes under the input, with its `TextSelection`; `SetTextSelection` selects,
+  `ReplaceSelectedText` types in place of the selection, and a value set by a tool is typed in place of all there
+  was: the app hears all three through `on_input`, as it hears a person (phase 1 set the value with no
+  `on_input`).
+- Checked on Windows by UI Automation's `TextPattern` from another process, on the gallery's `/input`: the
+  document's text, the second word `big ` by word navigation, its rectangle and the document's inside the box
+  (12 logical pixels in: the padding), the selection set by `Select()` read back.
+- The caret, read over UI Automation's COM client (`comtypes`): the text pattern's selection where nothing is
+  selected is the caret, after `Hello `, its rectangle of no width the line's height inside the box. AccessKit's
+  Windows adapter gives `TextPattern` and not `TextPattern2`, so `GetCaretRange` finds nothing: a tool that asks
+  it falls back to the selection, or to the hidden system caret of #402 (`GetGUIThreadInfo`).
+- Not yet: lines that run right to left (a run's direction is always left to right); a text's runs outside text
+  inputs (static text is read by its name).
+
 ### Phase 3. What is announced
 
 Live regions, toasts and notifications, a search's count. The words lurq says by itself here (a role's

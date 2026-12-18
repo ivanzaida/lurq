@@ -3060,6 +3060,17 @@ impl Tree {
     Some(ElementHandle { tree: self, node_id })
   }
 
+  /// Where `state`'s text coordinates start in `node`'s box of `size`: see
+  /// [`LayoutEngine::text_input_text_origin`].
+  pub(crate) fn text_input_text_origin(
+    &self,
+    node: &Node,
+    state: &crate::node::node_kind::TextInputState,
+    size: crate::layout::Size,
+  ) -> (f32, f32) {
+    self.layout_engine.text_input_text_origin(node, state, size)
+  }
+
   /// A handle on the element with `node_id`, where it is in the tree: what the semantic tree names an element by.
   pub(crate) fn element_handle_by_node_id(&mut self, node_id: NodeId) -> Option<ElementHandle<'_>> {
     self.refresh_dirty_subtrees_settled();

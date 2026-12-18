@@ -4,7 +4,8 @@
 use accesskit as ak;
 
 use super::{
-  A11yAction, A11yNode, A11yUpdate, AutoComplete, Current, HasPopup, Live, Orientation, Role, Sort, Toggled,
+  A11yAction, A11yNode, A11yTextPosition, A11yUpdate, AutoComplete, Current, HasPopup, Live, Orientation, Role, Sort,
+  Toggled,
 };
 use crate::core::NodeId;
 
@@ -268,8 +269,81 @@ fn node_of(node: &A11yNode, root: bool, scale: f64) -> ak::Node {
   if !root {
     out.add_action(ak::Action::ScrollIntoView);
   }
-  out.set_children(node.children.iter().copied().map(id).collect::<Vec<_>>());
+  let mut children: Vec<ak::NodeId> = Vec::new();
+  if let Some(text) = &node.text {
+    // A text input's text is its runs, before what else it holds; its caret and selection are among them.
+    children.extend((0..text.runs.len()).map(|run| run_id(node.id, run)));
+    let position = |at: A11yTextPosition| ak::TextPosition {
+      node: run_id(node.id, at.run),
+      character_index: at.character,
+    };
+    out.set_text_selection(ak::TextSelection {
+      anchor: position(text.anchor),
+      focus: position(text.focus),
+    });
+    if node.actions.focus {
+      out.add_action(ak::Action::SetTextSelection);
+    }
+    if node.actions.set_value {
+      out.add_action(ak::Action::ReplaceSelectedText);
+    }
+  }
+  children.extend(node.children.iter().copied().map(id));
+  out.set_children(children);
   out
+}
+
+/// The id of a text input's `run`th run: one no node of lurq's has (theirs count up from 1), with the input's in
+/// it.
+fn run_id(input: NodeId, run: usize) -> ak::NodeId {
+  ak::NodeId(RUN | (input.value() << RUN_BITS) | run as u64)
+}
+
+const RUN: u64 = 1 << 63;
+const RUN_BITS: u32 = 20;
+
+/// The input and the run of `id`, where it is a run's.
+fn run_of(id: ak::NodeId) -> Option<(NodeId, usize)> {
+  (id.0 & RUN != 0).then(|| {
+    (
+      NodeId::from_value((id.0 & !RUN) >> RUN_BITS),
+      (id.0 & ((1 << RUN_BITS) - 1)) as usize,
+    )
+  })
+}
+
+/// `node`'s text runs, as AccessKit's nodes, their bounds in the window's physical pixels at `scale`.
+fn runs_of(node: &A11yNode, scale: f64) -> Vec<(ak::NodeId, ak::Node)> {
+  let Some(text) = &node.text else {
+    return Vec::new();
+  };
+  let scale32 = scale as f32;
+  let count = text.runs.len();
+  text
+    .runs
+    .iter()
+    .enumerate()
+    .map(|(at, run)| {
+      let mut out = ak::Node::new(ak::Role::TextRun);
+      out.set_value(run.text.as_str());
+      out.set_character_lengths(run.character_lengths.clone());
+      out.set_character_positions(run.positions.iter().map(|x| x * scale32).collect::<Vec<_>>());
+      out.set_character_widths(run.widths.iter().map(|width| width * scale32).collect::<Vec<_>>());
+      out.set_word_starts(run.word_starts.clone());
+      // The positions run from the left: AccessKit places nothing of a run whose direction it is not told.
+      out.set_text_direction(ak::TextDirection::LeftToRight);
+      let [x, y, width, height] = run.bounds.map(|value| f64::from(value) * scale);
+      out.set_bounds(ak::Rect::new(x, y, x + width, y + height));
+      // A line longer than a run holds goes on in the next.
+      if run.continues {
+        out.set_previous_on_line(run_id(node.id, at - 1));
+      }
+      if text.runs.get(at + 1).is_some_and(|next| next.continues) && at + 1 < count {
+        out.set_next_on_line(run_id(node.id, at + 1));
+      }
+      (run_id(node.id, at), out)
+    })
+    .collect()
 }
 
 /// `update` as AccessKit's, at the window's `scale`. `full` gives the tree's root with it: the first update an
@@ -279,7 +353,9 @@ pub(crate) fn tree_update(update: &A11yUpdate, scale: f64, full: bool) -> ak::Tr
   let nodes = update
     .nodes
     .iter()
-    .map(|node| (id(node.id), node_of(node, Some(node.id) == root, scale)))
+    .flat_map(|node| {
+      std::iter::once((id(node.id), node_of(node, Some(node.id) == root, scale))).chain(runs_of(node, scale))
+    })
     .collect();
   let root_id = root.map_or(ak::NodeId(0), id);
   ak::TreeUpdate {
@@ -307,6 +383,30 @@ pub(crate) fn action_of(request: &ak::ActionRequest) -> Option<(NodeId, A11yActi
     ak::Action::Expand => A11yAction::Expand,
     ak::Action::Collapse => A11yAction::Collapse,
     ak::Action::ScrollIntoView => A11yAction::ScrollIntoView,
+    ak::Action::ReplaceSelectedText => match &request.data {
+      Some(ak::ActionData::Value(text)) => A11yAction::ReplaceSelectedText(text.to_string()),
+      _ => return None,
+    },
+    ak::Action::SetTextSelection => match &request.data {
+      Some(ak::ActionData::SetTextSelection(selection)) => {
+        let (anchor_input, anchor) = run_of(selection.anchor.node)?;
+        let (focus_input, focus) = run_of(selection.focus.node)?;
+        if anchor_input != target || focus_input != target {
+          return None;
+        }
+        A11yAction::SetSelection {
+          anchor: A11yTextPosition {
+            run: anchor,
+            character: selection.anchor.character_index,
+          },
+          focus: A11yTextPosition {
+            run: focus,
+            character: selection.focus.character_index,
+          },
+        }
+      }
+      _ => return None,
+    },
     ak::Action::SetValue => match &request.data {
       Some(ak::ActionData::Value(text)) => A11yAction::SetValue(text.to_string()),
       Some(ak::ActionData::NumericValue(number)) => A11yAction::SetNumber(*number),
@@ -334,6 +434,7 @@ mod tests {
       focusable: false,
       actions: Actions::default(),
       children,
+      text: None,
     }
   }
 
@@ -395,6 +496,59 @@ mod tests {
     assert_eq!(update.focus, ak::NodeId(cell.value()));
     let (_, cell_node) = &update.nodes[0];
     assert_eq!((cell_node.row_index(), cell_node.column_index()), (Some(2), Some(0)));
+  }
+
+  #[test]
+  fn a_text_box_is_its_runs_with_the_caret_among_them() {
+    use crate::a11y::{A11yText, A11yTextPosition, A11yTextRun};
+    let ids = IdGenerator::new();
+    let (root, input) = (ids.next(), ids.next());
+    let mut text_box = node(input, Semantics::new(Role::TextBox), Vec::new());
+    let run = |text: &str, start, continues| A11yTextRun {
+      text: text.to_owned(),
+      start,
+      character_lengths: vec![1; text.len()],
+      positions: (0..text.len()).map(|at| at as f32 * 10.0).collect(),
+      widths: vec![10.0; text.len()],
+      word_starts: vec![0],
+      bounds: [5.0, 6.0, text.len() as f32 * 10.0, 20.0],
+      continues,
+    };
+    text_box.text = Some(A11yText {
+      runs: vec![run("ab", 0, false), run("cd", 2, true)],
+      anchor: A11yTextPosition { run: 0, character: 1 },
+      focus: A11yTextPosition { run: 1, character: 2 },
+    });
+    text_box.actions.focus = true;
+    let update = A11yUpdate {
+      nodes: vec![text_box],
+      removed: Vec::new(),
+      root: Some(root),
+      focus: Some(input),
+    };
+    let update = tree_update(&update, 2.0, false);
+    let (_, input_node) = update.nodes.iter().find(|(id, _)| id.0 == input.value()).unwrap();
+    let runs: Vec<_> = input_node.children().to_vec();
+    assert_eq!(runs.len(), 2);
+    assert_eq!(run_of(runs[1]), Some((input, 1)));
+    let selection = input_node.text_selection().unwrap();
+    assert_eq!((selection.anchor.node, selection.anchor.character_index), (runs[0], 1));
+    assert_eq!((selection.focus.node, selection.focus.character_index), (runs[1], 2));
+    assert!(input_node.supports_action(ak::Action::SetTextSelection));
+    let (_, second) = update.nodes.iter().find(|(id, _)| *id == runs[1]).unwrap();
+    assert_eq!(second.role(), ak::Role::TextRun);
+    assert_eq!(second.value(), Some("cd"));
+    assert_eq!(second.text_direction(), Some(ak::TextDirection::LeftToRight));
+    assert_eq!(
+      second.character_positions(),
+      Some(&[0.0, 20.0][..]),
+      "in physical pixels"
+    );
+    assert_eq!(
+      second.previous_on_line(),
+      Some(runs[0]),
+      "the line goes on from the first run"
+    );
   }
 
   #[test]

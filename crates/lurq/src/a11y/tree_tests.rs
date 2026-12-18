@@ -188,3 +188,114 @@ fn a_disabled_element_takes_no_action_but_the_focus_and_view() {
   assert_eq!(presses.load(Ordering::SeqCst), 0);
   assert!(tree.perform_accessibility_action(save, A11yAction::ScrollIntoView));
 }
+
+fn text_of(tree: &Tree, id: NodeId) -> super::A11yText {
+  tree
+    .accessibility_tree()
+    .get(id)
+    .unwrap()
+    .text
+    .clone()
+    .expect("a text input's text")
+}
+
+#[test]
+fn a_text_box_says_its_text_as_runs_with_its_words_and_where_each_character_is() {
+  let (tree, _app) =
+    mounted(Column::new().child(TextInput::new(Signal::new("Hello big world".into())).placeholder("Name")));
+  let name = id_of(&tree, Role::TextBox, "Name");
+  let text = text_of(&tree, name);
+  assert_eq!(text.runs.len(), 1);
+  let run = &text.runs[0];
+  assert_eq!(run.text, "Hello big world");
+  assert_eq!(run.character_lengths, vec![1; 15]);
+  assert_eq!(run.word_starts, [0, 6, 10]);
+  assert!(
+    run.positions.windows(2).all(|pair| pair[1] > pair[0]),
+    "{:?}",
+    run.positions
+  );
+  assert!(run.widths.iter().all(|width| *width > 0.0));
+  let input = tree.accessibility_tree().get(name).unwrap().bounds.unwrap();
+  // The glyphs' band may be taller than the box's line, about its middle: the run's middle is in the box.
+  let middle = run.bounds[1] + run.bounds[3] / 2.0;
+  assert!(
+    run.bounds[0] >= input[0] && (input[1]..input[1] + input[3]).contains(&middle),
+    "in the box: {:?} in {input:?}",
+    run.bounds
+  );
+}
+
+#[test]
+fn a_line_break_ends_its_line_and_the_next_line_is_a_run_of_its_own() {
+  let (tree, _app) = mounted(
+    Column::new().child(
+      TextInput::new(Signal::new("one\ntwo".into()))
+        .multiline()
+        .placeholder("Notes"),
+    ),
+  );
+  let text = text_of(&tree, id_of(&tree, Role::TextBox, "Notes"));
+  let runs: Vec<_> = text.runs.iter().map(|run| run.text.as_str()).collect();
+  assert_eq!(runs, ["one\n", "two"]);
+  assert_eq!(text.runs[0].widths.last(), Some(&0.0), "the break has no width");
+  assert!(
+    text.runs[1].bounds[1] > text.runs[0].bounds[1],
+    "the second line is under the first"
+  );
+}
+
+#[test]
+fn a_tool_selects_text_and_types_in_place_of_it_as_a_person_does() {
+  let value = Signal::new("Hello world".to_owned());
+  let heard = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+  let told = heard.clone();
+  let (mut tree, mut app) = mounted(
+    Column::new().child(
+      TextInput::new(value.clone())
+        .placeholder("Greeting")
+        .on_input(move |event: crate::app::events::TextInputEvent| told.lock().unwrap().push(event.new_value.clone())),
+    ),
+  );
+  let greeting = id_of(&tree, Role::TextBox, "Greeting");
+  let at = |character| super::A11yTextPosition { run: 0, character };
+  assert!(tree.perform_accessibility_action(
+    greeting,
+    A11yAction::SetSelection {
+      anchor: at(6),
+      focus: at(11)
+    }
+  ));
+  tree.pass_headless(&mut app);
+  let text = text_of(&tree, greeting);
+  assert_eq!((text.anchor, text.focus), (at(6), at(11)));
+
+  assert!(tree.perform_accessibility_action(greeting, A11yAction::ReplaceSelectedText("there".into())));
+  tree.pass_headless(&mut app);
+  assert_eq!(value.get_untracked(), "Hello there");
+  assert_eq!(text_of(&tree, greeting).focus, at(11), "the caret after what was typed");
+
+  assert!(tree.perform_accessibility_action(greeting, A11yAction::SetValue("Bye".into())));
+  tree.pass_headless(&mut app);
+  assert_eq!(value.get_untracked(), "Bye");
+  assert_eq!(
+    *heard.lock().unwrap(),
+    ["Hello there", "Bye"],
+    "the app hears both as input"
+  );
+}
+
+#[test]
+fn a_line_longer_than_a_run_holds_goes_on_in_the_next() {
+  let long = "word ".repeat(80);
+  let (tree, _app) = mounted(Column::new().child(TextInput::new(Signal::new(long.clone())).placeholder("Long")));
+  let text = text_of(&tree, id_of(&tree, Role::TextBox, "Long"));
+  assert!(text.runs.len() >= 2, "{} runs", text.runs.len());
+  assert!(text.runs.iter().all(|run| run.character_lengths.len() <= 255));
+  assert!(!text.runs[0].continues && text.runs[1].continues);
+  let joined: String = text.runs.iter().map(|run| run.text.as_str()).collect();
+  assert_eq!(joined, long);
+  // The place of a byte and the byte of a place agree, across the runs.
+  let place = text.position_of(300);
+  assert_eq!(text.index_of(place), 300);
+}

@@ -11,6 +11,7 @@ mod action;
 pub(crate) mod resolve;
 mod role;
 mod semantics;
+pub(crate) mod text;
 pub mod tree;
 #[cfg(test)]
 mod tree_tests;
@@ -32,4 +33,5 @@ pub(crate) fn said() -> u64 {
 pub use role::Role;
 pub(crate) use semantics::words;
 pub use semantics::{AutoComplete, Current, HasPopup, Live, Orientation, Semantics, Sort, Toggled};
+pub use text::{A11yText, A11yTextPosition, A11yTextRun};
 pub use tree::{A11yNode, A11yTree, A11yUpdate, Actions};

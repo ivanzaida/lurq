@@ -32,7 +32,8 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 - **State.** In work on `feat/accessibility`; the plan is [accessibility-plan.md](accessibility-plan.md). Phase 0
   (the semantic tree in the engine, every component's semantics typed) built 2026-12-17; phase 1 (AccessKit on
   Windows and macOS) built the same day, checked on Windows by a UI Automation client, compiled for macOS, not
-  yet run on a Mac or heard through a screen reader.
+  yet run on a Mac or heard through a screen reader; phase 2 (a text input's text as runs, its caret and
+  selection) built 2026-12-18, checked through UI Automation's text pattern.
 
 ## 2026-12-16
 

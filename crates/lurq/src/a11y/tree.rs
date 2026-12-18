@@ -41,6 +41,8 @@ pub struct A11yNode {
   pub actions: Actions,
   /// The elements in it, in order: what of its descendants is in the tree, with the boxes between left out.
   pub children: Vec<NodeId>,
+  /// A text input's text, by lines, with its caret and selection.
+  pub text: Option<super::A11yText>,
 }
 
 impl A11yNode {
@@ -204,12 +206,13 @@ fn actions_of(node: &Node, semantics: &Semantics) -> Actions {
   }
 }
 
-struct Builder {
+struct Builder<'t> {
+  tree: &'t Tree,
   nodes: HashMap<NodeId, A11yNode>,
   focused: Option<NodeId>,
 }
 
-impl Builder {
+impl Builder<'_> {
   /// Adds `node`'s elements to the tree: `node` itself where it is one, else what it holds; their ids go to `out`.
   fn visit(
     &mut self,
@@ -255,6 +258,14 @@ impl Builder {
     let id = node.node_id();
     let bounds = layout.map(|layout| transformed_box(drawn, [abs.0, abs.1, layout.size.width, layout.size.height]));
     let actions = actions_of(node, &semantics);
+    // A text input's text, from where its text is drawn in its box.
+    let text = match (node.node_kind(), layout) {
+      (crate::node::node_kind::NodeKind::TextInput { state, .. }, Some(layout)) => {
+        let (x, y) = self.tree.text_input_text_origin(node, state, layout.size);
+        Some(super::A11yText::of(state, (abs.0 + x, abs.1 + y), drawn))
+      }
+      _ => None,
+    };
     self.nodes.insert(
       id,
       A11yNode {
@@ -265,6 +276,7 @@ impl Builder {
         focusable: actions.focus,
         actions,
         children,
+        text,
       },
     );
     if node.style_state.is_focused() {
@@ -360,6 +372,7 @@ impl Tree {
     };
     let root = root.node;
     let mut builder = Builder {
+      tree: self,
       nodes: HashMap::new(),
       focused: None,
     };
@@ -399,6 +412,7 @@ impl Tree {
         focusable: actions.focus,
         actions,
         children,
+        text: None,
       },
     );
     if root.style_state.is_focused() {
