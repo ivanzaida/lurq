@@ -123,6 +123,15 @@ impl ToastVariant {
     Self::all().iter().copied().find(|variant| Name::from(*variant) == name)
   }
 
+  /// What a toast of the variant is to assistive tools: an alert, said at once, for a warning and for what could
+  /// not be done; a status, said when the reader is done, for the others.
+  pub fn role(self) -> Role {
+    match self {
+      Self::Warning | Self::Destructive => Role::Alert,
+      _ => Role::Status,
+    }
+  }
+
   /// The icon of the variant in the theme's set: none for a neutral toast.
   pub fn icon(self) -> Option<&'static str> {
     match self {
@@ -511,6 +520,11 @@ pub struct ToastView {
 }
 
 impl ToastView {
+  /// What it is to assistive tools: its variant's role; a status for a variant a theme adds.
+  fn role(&self) -> Role {
+    ToastVariant::named(self.variant).map_or(Role::Status, ToastVariant::role)
+  }
+
   /// The style of a part, as this toast is to be drawn.
   pub fn part(&self, part: impl Into<Name>) -> ResolvedPart {
     self.recipe.part(part).forced(self.forced)
@@ -627,7 +641,7 @@ impl ToastView {
     }
     let mut root = Column::new()
       .part(&self.part(ToastPart::Root))
-      .semantics(Semantics::new(Role::Status).name(self.label.clone().unwrap_or_else(|| self.title.clone())))
+      .semantics(Semantics::new(self.role()).name(self.label.clone().unwrap_or_else(|| self.title.clone())))
       .child(content);
     if self.timer {
       root = root.child(self.timer());

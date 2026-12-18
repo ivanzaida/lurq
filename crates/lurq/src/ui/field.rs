@@ -596,6 +596,7 @@ impl Field {
     .state(FieldState::Fluid, fluid)
     .state(FieldState::ControlEnd, self.control_end && !fluid);
     let judgment = Judgment::of(invalid, warning, valid);
+    let error = self.error.is_some();
     let description = self.error.or(self.description);
     let control = (self.control)(
       &InField {
@@ -621,6 +622,7 @@ impl Field {
       focus: ElementRef::new(),
       disabled: self.disabled,
       description,
+      error,
       required: self.required,
       optional: self.optional.filter(|_| !self.required),
       info,
@@ -664,6 +666,8 @@ pub struct FieldView {
   pub disabled: bool,
   /// What is under the control: the error where there is one, else the description.
   pub description: Option<Arc<str>>,
+  /// Whether what is under the control is the field's error: assistive tools say it as soon as it appears.
+  pub error: bool,
   pub required: bool,
   /// The words of the mark of a field that may be left empty, where it has the mark.
   pub optional: Option<Arc<str>>,
@@ -740,6 +744,15 @@ impl FieldView {
   /// What is under the control, where there is something: as wide as the
   /// field, a longer one going on to the next line.
   pub fn description(&self) -> Option<Row> {
+    let row = self.description_row()?;
+    // An error is said as it comes, and again as it changes; a description is read with the control.
+    Some(match self.error {
+      true => row.semantics(crate::a11y::Semantics::none().live(crate::a11y::Live::Polite)),
+      false => row,
+    })
+  }
+
+  fn description_row(&self) -> Option<Row> {
     let description = self.description.as_ref()?;
     let part = self.part(FieldPart::Description);
     if !self.description_actions.is_empty() {

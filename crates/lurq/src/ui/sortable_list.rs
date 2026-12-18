@@ -1165,6 +1165,12 @@ impl SortableRow {
       if let Some(select_all) = self.select_all.clone() {
         NodeUpdate::on_select_all(node, select_all_handler(select_all));
       }
+      // Where a row the keyboard moved now stands, for a screen reader's user: the focus stays on it, and says
+      // nothing new.
+      let (told, place_of) = (
+        super::theme::current_window(),
+        super::current_locale().common.place_of.clone(),
+      );
       NodeUpdate::on_key_down(node, move |event: KeyboardEvent| {
         // Escape puts dragged rows back where they were: the release tells nothing.
         if event.key == "Escape" {
@@ -1200,6 +1206,11 @@ impl SortableRow {
         tell(&rows, to);
         // Where the focused row stands once the app has moved them: by its own key, or by its place.
         let place = to + rows.iter().position(|row| *row == index).unwrap_or(0);
+        if let Some(window) = &told {
+          let (at, total) = ((place + 1).to_string(), count.to_string());
+          let said = crate::core::fill(&place_of, &[("at", &at), ("total", &total)]);
+          window.announce(said, crate::a11y::Live::Polite);
+        }
         let key = if keys[index].starts_with("row-") {
           Arc::from(format!("row-{place}"))
         } else {

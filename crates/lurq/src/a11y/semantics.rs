@@ -126,6 +126,25 @@ pub struct Semantics {
   pub(crate) active_descendant: Option<Arc<str>>,
 }
 
+/// What is said, read: a state, if one is said.
+macro_rules! getters {
+  ($($kind:ident $getter:ident: $field:ident $(-> $ty:ty)?;)+) => {
+    $(getters!(@one $kind $getter $field $($ty)?);)+
+  };
+  (@one copied $getter:ident $field:ident $ty:ty) => {
+    #[doc = concat!("What is said of `", stringify!($field), "`, if it is.")]
+    pub fn $getter(&self) -> Option<$ty> {
+      self.$field
+    }
+  };
+  (@one text $getter:ident $field:ident) => {
+    #[doc = concat!("What is said of `", stringify!($field), "`, if it is.")]
+    pub fn $getter(&self) -> Option<&str> {
+      self.$field.as_deref()
+    }
+  };
+}
+
 macro_rules! setters {
   ($($(#[$doc:meta])* $field:ident: $ty:ty => |$v:ident| $conv:expr;)+) => {
     $(
@@ -239,6 +258,44 @@ impl Semantics {
   /// Its value said as a text, if one is.
   pub fn get_value(&self) -> Option<&str> {
     self.value.as_deref()
+  }
+
+  getters! {
+    copied get_hidden: hidden -> bool;
+    copied get_disabled: disabled -> bool;
+    copied get_read_only: read_only -> bool;
+    copied get_required: required -> bool;
+    copied get_invalid: invalid -> bool;
+    copied get_busy: busy -> bool;
+    copied get_modal: modal -> bool;
+    copied get_multiline: multiline -> bool;
+    copied get_multiselectable: multiselectable -> bool;
+    copied get_checked: checked -> Toggled;
+    copied get_pressed: pressed -> Toggled;
+    copied get_expanded: expanded -> bool;
+    copied get_selected: selected -> bool;
+    copied get_current: current -> Current;
+    copied get_has_popup: has_popup -> HasPopup;
+    copied get_orientation: orientation -> Orientation;
+    copied get_live: live -> Live;
+    copied get_sort: sort -> Sort;
+    copied get_autocomplete: autocomplete -> AutoComplete;
+    copied get_value_now: value_now -> f64;
+    copied get_value_min: value_min -> f64;
+    copied get_value_max: value_max -> f64;
+    copied get_level: level -> i32;
+    copied get_position_in_set: position_in_set -> i32;
+    copied get_set_size: set_size -> i32;
+    copied get_row_index: row_index -> i32;
+    copied get_row_count: row_count -> i32;
+    copied get_column_index: column_index -> i32;
+    copied get_column_count: column_count -> i32;
+    text get_role_description: role_description;
+    text get_language: language;
+    text get_disabled_reason: disabled_reason;
+    text get_value_text: value_text;
+    text get_controls: controls;
+    text get_active_descendant: active_descendant;
   }
 
   /// Whether it is said to be hidden from assistive tools.

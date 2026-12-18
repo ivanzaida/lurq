@@ -299,3 +299,120 @@ fn a_line_longer_than_a_run_holds_goes_on_in_the_next() {
   let place = text.position_of(300);
   assert_eq!(text.index_of(place), 300);
 }
+
+#[test]
+fn an_alert_cuts_in_and_a_status_waits_its_turn() {
+  let (tree, _app) = mounted(
+    Column::new()
+      .child(Text::new("Could not connect").semantics(Semantics::new(Role::Alert)))
+      .child(Text::new("Saved").semantics(Semantics::new(Role::Status)))
+      .child(Text::new("Plain")),
+  );
+  let semantic = tree.accessibility_tree();
+  let live = |name: &str| {
+    semantic
+      .walk()
+      .into_iter()
+      .find(|node| node.name.as_deref() == Some(name))
+      .and_then(|node| node.semantics.live)
+  };
+  assert_eq!(live("Could not connect"), Some(super::Live::Assertive));
+  assert_eq!(live("Saved"), Some(super::Live::Polite));
+  assert_eq!(live("Plain"), None);
+}
+
+#[test]
+fn a_box_that_says_it_is_live_is_kept_and_what_comes_into_it_is_in_it() {
+  let (tree, _app) = mounted(
+    Column::new().child(
+      Row::new()
+        .semantics(Semantics::none().live(super::Live::Polite))
+        .child(Text::new("Enter an email")),
+    ),
+  );
+  let semantic = tree.accessibility_tree();
+  let region = semantic
+    .walk()
+    .into_iter()
+    .find(|node| node.semantics.live == Some(super::Live::Polite))
+    .expect("the live box is an element");
+  let text = semantic.get(region.children[0]).unwrap();
+  assert_eq!(text.name.as_deref(), Some("Enter an email"));
+}
+
+#[test]
+fn what_a_window_says_by_itself_is_a_status_that_comes_anew_each_time() {
+  let (mut tree, mut app) = mounted(Column::new().child(Button::new("Copy")));
+  let before = tree.accessibility_tree();
+  tree.window().announce("Copied", super::Live::Polite);
+  tree.pass_headless(&mut app);
+  let first = tree.accessibility_tree();
+  let said = |tree: &super::A11yTree| {
+    tree
+      .walk()
+      .into_iter()
+      .find(|node| node.name.as_deref() == Some("Copied"))
+      .map(|node| (node.id, node.semantics.live))
+  };
+  let (first_id, live) = said(&first).expect("a status that says it");
+  assert_eq!(live, Some(super::Live::Polite));
+  assert!(before.update_to(&first).nodes.iter().any(|node| node.id == first_id));
+
+  // The same words again are a status of their own: one that has just come, which a screen reader says again.
+  tree.window().announce("Copied", super::Live::Polite);
+  tree.pass_headless(&mut app);
+  let second = tree.accessibility_tree();
+  let (second_id, _) = said(&second).unwrap();
+  assert_ne!(second_id, first_id);
+  let update = first.update_to(&second);
+  assert!(update.removed.contains(&first_id) && update.nodes.iter().any(|node| node.id == second_id));
+}
+
+struct Written(std::sync::Mutex<Vec<String>>);
+
+impl crate::app::ClipboardWriter for Written {
+  fn write_text(&self, text: &str) -> bool {
+    self.0.lock().unwrap().push(text.to_owned());
+    true
+  }
+}
+
+/// A block of code built in a render, where it knows its window.
+struct Snippet;
+
+impl crate::app::component::Component for Snippet {
+  type Props = ();
+
+  fn create(_ctx: &mut crate::app::ctx::Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, _ctx: &mut crate::app::ctx::Ctx) -> impl Into<crate::node::Element> {
+    Column::new().child(crate::ui::CodeBlock::new("cargo run").language("sh"))
+  }
+}
+
+#[test]
+fn a_copied_code_block_says_so() {
+  let mut tree = Tree::new();
+  let mut app = App::new();
+  tree.resize(400, 300);
+  tree.mount_root::<Snippet>(&mut app, ());
+  tree.pass_headless(&mut app);
+  let written = Arc::new(Written(std::sync::Mutex::new(Vec::new())));
+  tree.set_clipboard_writer(Some(written.clone()));
+  let copy = id_of(&tree, Role::Button, "Copy code");
+  assert!(tree.perform_accessibility_action(copy, A11yAction::Click));
+  tree.pass_headless(&mut app);
+  tree.pass_headless(&mut app);
+  assert_eq!(*written.0.lock().unwrap(), ["cargo run"]);
+  let semantic = tree.accessibility_tree();
+  assert!(
+    semantic
+      .walk()
+      .into_iter()
+      .any(|node| node.role() == Some(Role::Status) && node.name.as_deref() == Some("Copied")),
+    "{}",
+    semantic.outline()
+  );
+}

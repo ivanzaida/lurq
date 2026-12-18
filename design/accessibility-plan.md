@@ -128,6 +128,24 @@ Everything after it stands on it.
 Live regions, toasts and notifications, a search's count. The words lurq says by itself here (a role's
 description and the like) are the locale's, as every word of lurq's is.
 
+**Built (2026-12-18, on `feat/accessibility`).**
+
+- An alert is live and cuts in, a status and a log are live and wait their turn, as ARIA's roles are, where an
+  element says no `live` of its own. A box that says it is live is an element of the tree (its content would
+  otherwise be lifted out of it and said by nothing). A control in a live region is not live itself: a toast says
+  its words, not "Close" after them.
+- `WindowHandle::announce(text, Live)` (and `Window::announce`): what is not shown is said, as a status of no size
+  at the window's corner; two of them in turn, so the same words said again are a status that has just come and
+  are said again.
+- A toast of a warning or of what could not be done is an alert (`ToastVariant::role`); a field's error under
+  it is a live region, its description is not; a copied block of code says the locale's `copied` (or
+  `copy_failed`, cutting in), mounted or not; a row a sortable list's keyboard moves says where it stands now
+  (`common.place_of`, "3 of 4"). The words of roles lurq names itself (a carousel's, a slide's, a chart's) were
+  the locale's already.
+- Checked on Windows by UI Automation's COM client listening for `LiveRegionChanged` in the gallery's window: a
+  toast shown by "Show toast" raises one, `Settings saved`, polite, and its close button none. The copy's
+  announcement is checked headless (a clipboard of the test's own).
+
 ### Phase 4. iOS
 
 The shell is lurq's own, so its view gives UIAccessibility its elements (`accessibilityElements`) from the same

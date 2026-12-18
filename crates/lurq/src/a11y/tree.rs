@@ -183,12 +183,13 @@ fn holds_its_name(role: Role) -> bool {
   )
 }
 
-/// Whether `node` is an element of the tree of itself, or a box whose content goes to what holds it.
-fn is_element(node: &Node, role: Option<Role>) -> bool {
-  match role {
-    Some(Role::Presentation | Role::Generic) => node.is_focusable(),
+/// Whether `node` is an element of the tree of itself, or a box whose content goes to what holds it. A box that
+/// says it is live is one: what comes into it is said, as it would not be from the box that holds it.
+fn is_element(node: &Node, semantics: &Semantics) -> bool {
+  match semantics.role {
+    Some(Role::Presentation | Role::Generic) => node.is_focusable() || semantics.live.is_some(),
     Some(_) => true,
-    None => node.is_focusable() || node.said_semantics().get_name().is_some(),
+    None => node.is_focusable() || node.said_semantics().get_name().is_some() || semantics.live.is_some(),
   }
 }
 
@@ -232,7 +233,7 @@ impl Builder<'_> {
       None => inherited,
     };
     let semantics = resolve::semantics(node);
-    let element = is_element(node, semantics.role);
+    let element = is_element(node, &semantics);
     let mut children = Vec::new();
     let leaf = element && semantics.role.is_some_and(holds_its_name);
     if !leaf {
@@ -285,6 +286,10 @@ impl Builder<'_> {
     out.push(id);
   }
 }
+
+/// The ids of what a window says by itself: none of lurq's nodes has one (theirs count up from 1), nor a text
+/// run (`accesskit::run_id`).
+const ANNOUNCEMENT: u64 = 1 << 62;
 
 /// The place among the root's children of the topmost open modal: the overlay host holds the base tree first,
 /// then its layers in the order they stack.
@@ -398,6 +403,25 @@ impl Tree {
         drawn,
         &mut children,
       );
+    }
+    // What the window said by itself is a status of no size at its corner: two of them in turn, so that what is
+    // said again is a status that has just come, which a screen reader says.
+    if let Some(said) = self.window().announcement() {
+      let id = NodeId::from_value(ANNOUNCEMENT | (said.seq & 1));
+      builder.nodes.insert(
+        id,
+        A11yNode {
+          id,
+          semantics: Semantics::new(Role::Status).live(said.live),
+          name: Some(said.text.to_string()),
+          bounds: Some([0.0, 0.0, 1.0, 1.0]),
+          focusable: false,
+          actions: Actions::default(),
+          children: Vec::new(),
+          text: None,
+        },
+      );
+      children.push(id);
     }
     let id = root.node_id();
     let semantics = resolve::semantics(root);

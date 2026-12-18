@@ -200,12 +200,16 @@ fn node_of(node: &A11yNode, root: bool, scale: f64) -> ak::Node {
       Orientation::Vertical => ak::Orientation::Vertical,
     });
   }
-  if let Some(live) = said.live {
-    out.set_live(match live {
+  match said.live {
+    Some(live) => out.set_live(match live {
       Live::Off => ak::Live::Off,
       Live::Polite => ak::Live::Polite,
       Live::Assertive => ak::Live::Assertive,
-    });
+    }),
+    // A control in a live region is not said as it comes: a toast says its words, not "Close" after them. It is
+    // found by Tab, as any control is.
+    None if node.actions.focus => out.set_live(ak::Live::Off),
+    None => {}
   }
   if let Some(sort) = said.sort {
     out.set_sort_direction(match sort {

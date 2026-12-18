@@ -131,6 +131,14 @@ pub(crate) fn semantics(node: &Node) -> Semantics {
   if resolved.disabled.is_none() && node.is_disabled() {
     resolved.disabled = Some(true);
   }
+  // What ARIA's roles are live by themselves: an alert cuts in, a status and a log wait their turn.
+  if resolved.live.is_none() {
+    resolved.live = match resolved.role {
+      Some(Role::Alert) => Some(super::Live::Assertive),
+      Some(Role::Status | Role::Log) => Some(super::Live::Polite),
+      _ => None,
+    };
+  }
   match node.node_kind() {
     NodeKind::Checkbox { state } if resolved.checked.is_none() => {
       resolved.checked = Some(Toggled::from(state.is_checked()));

@@ -439,6 +439,14 @@ pub(crate) enum WindowCommand {
 /// Reactive, per-window geometry handle held by the `Tree` and injected into
 /// its root `Ctx`. Reads through `ctx.window()` subscribe to changes via the
 /// version signal; the shell pushes resize/scale/move updates here.
+/// What a window said to assistive tools by itself ([`Window::announce`]), and how many times it had before.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Announcement {
+  pub(crate) seq: u64,
+  pub(crate) text: Arc<str>,
+  pub(crate) live: crate::a11y::Live,
+}
+
 #[derive(Clone)]
 pub struct Window {
   inner: Arc<RwLock<WindowInner>>,
@@ -525,6 +533,8 @@ struct WindowInner {
   title_bar_inset: f32,
   /// `None` until the shell creates the window or the app sets a title.
   title: Option<String>,
+  /// What was last said to assistive tools by itself ([`Window::announce`]).
+  announcement: Option<Announcement>,
   version: u64,
   commands: Vec<WindowCommand>,
   /// Registered by the shell once its event loop exists. Without it, a
@@ -613,6 +623,7 @@ impl Window {
         border_color: WindowBorderColor::Default,
         title_bar_inset: 0.0,
         title: None,
+        announcement: None,
         version: 0,
         commands: Vec::new(),
         waker: None,
@@ -974,6 +985,32 @@ impl Window {
 
   pub fn version(&self) -> u64 {
     self.inner.read().unwrap().version
+  }
+
+  /// Says `text` to assistive tools at once, as a screen reader's user hears what a person would see happen: "Copied",
+  /// "3 results", "Saved". [`Live::Polite`](crate::a11y::Live::Polite) waits for what is being said to end,
+  /// [`Live::Assertive`](crate::a11y::Live::Assertive) cuts in. Words of the app's locale. What is shown already
+  /// says itself where it is a live region (a toast, a status, a field's error); this is for what is not shown.
+  pub fn announce(&self, text: impl Into<Arc<str>>, live: crate::a11y::Live) {
+    let wake = {
+      let mut inner = self.inner.write().unwrap();
+      let seq = inner.announcement.as_ref().map_or(0, |said| said.seq + 1);
+      inner.announcement = Some(Announcement {
+        seq,
+        text: text.into(),
+        live,
+      });
+      inner.waker.clone()
+    };
+    crate::a11y::said_again();
+    if let Some(wake) = wake {
+      wake();
+    }
+  }
+
+  /// What was last said to assistive tools by itself.
+  pub(crate) fn announcement(&self) -> Option<Announcement> {
+    self.inner.read().unwrap().announcement.clone()
   }
 
   pub(crate) fn set_resolved_size(&self, width: f32, height: f32) {

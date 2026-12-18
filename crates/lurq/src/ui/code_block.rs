@@ -1289,18 +1289,24 @@ impl CodeBlockView {
       self.on_copy.clone(),
       self.shown_copied.clone(),
     );
+    let (said_copied, said_failed) = (self.copied_text.clone(), self.copy_failed_text.clone());
     move |_| {
-      match (&window, &copied) {
-        (Some(window), Some(copied)) => {
-          let copied = copied.clone();
-          window.request_copy_then(code.to_string(), move |written| {
+      if let Some(window) = &window {
+        let (copied, told) = (copied.clone(), window.clone());
+        let (said_copied, said_failed) = (said_copied.clone(), said_failed.clone());
+        window.request_copy_then(code.to_string(), move |written| {
+          // A check is all a person sees change, and only where the block is mounted: a screen reader's user hears
+          // it either way.
+          match written {
+            true => told.announce(said_copied, crate::a11y::Live::Polite),
+            false => told.announce(said_failed, crate::a11y::Live::Assertive),
+          }
+          if let Some(copied) = copied {
             copied.on.set(written);
             copied.failed.set(!written);
             copied.off.restart();
-          });
-        }
-        (Some(window), None) => window.request_copy(code.to_string()),
-        (None, _) => {}
+          }
+        });
       }
       for handler in &handlers {
         handler(&code);
