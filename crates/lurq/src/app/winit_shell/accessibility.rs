@@ -67,7 +67,7 @@ pub(super) struct Accessibility {
 
 impl Accessibility {
   /// An adapter for `window`, which must not have been shown yet: AccessKit takes a window before it is. `None`
-  /// for one shown already (a window opened without the focus is shown at once).
+  /// for one shown already (on a Mac, a window opened without the focus is shown at once).
   pub(super) fn attach(event_loop: &ActiveEventLoop, window: &Window, wake: WindowWaker) -> Option<Self> {
     if window.is_visible() == Some(true) {
       return None;

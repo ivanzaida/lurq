@@ -124,6 +124,9 @@ pub struct Semantics {
   pub(crate) column_count: Option<i32>,
   pub(crate) controls: Option<Arc<str>>,
   pub(crate) active_descendant: Option<Arc<str>>,
+  /// The item the keys are on while the focus stays in what opened its list (a combo box's highlighted option):
+  /// what `active_descendant` names, told from another of the same name. lurq's own, not one of ARIA's words.
+  pub(crate) active: Option<bool>,
 }
 
 /// What is said, read: a state, if one is said.
@@ -231,8 +234,15 @@ impl Semantics {
     column_count: i32 => |count| count;
     /// The ids of the elements it controls, separated by spaces: a tab's panel.
     controls: impl Into<Arc<str>> => |ids| ids.into();
-    /// The one of what it controls that is active while it keeps the focus: a combo box's option.
+    /// The one of what it controls that is active while it keeps the focus: a combo box's option, by its id or by
+    /// what it is called. A screen reader says it as the keys move, as if it had the focus.
     active_descendant: impl Into<Arc<str>> => |which| which.into();
+  }
+
+  /// Whether the keys are on this item while the focus stays in what opened its list.
+  pub(crate) fn active(mut self, active: bool) -> Self {
+    self.active = Some(active);
+    self
   }
 
   /// Its number in a range: where it is, and the range's ends.
@@ -370,7 +380,8 @@ impl Semantics {
       column_index,
       column_count,
       controls,
-      active_descendant
+      active_descendant,
+      active
     );
   }
 }

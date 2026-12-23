@@ -959,7 +959,12 @@ impl CommandPaletteView {
       .part(&part(MenuItemPart::Root))
       .hovered_style(Style::default())
       .active_style(Style::default())
-      .semantics(Semantics::new(Role::Option).name(command.label.clone()).selected(on));
+      .semantics(
+        Semantics::new(Role::Option)
+          .name(command.label.clone())
+          .selected(on)
+          .active(on),
+      );
     if command.disabled {
       root = root.semantics(Semantics::none().disabled(true));
     } else {

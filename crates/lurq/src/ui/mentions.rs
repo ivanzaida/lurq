@@ -811,6 +811,14 @@ impl MentionsView {
     control = control
       .on_mouse_down(move |_| controller.redraw())
       .semantics(Semantics::none().has_popup(HasPopup::ListBox).expanded(self.open));
+    // The offer the keys are on: the focus stays here.
+    if let Some(offer) = self
+      .offers
+      .get(self.active)
+      .filter(|offer| self.open && !offer.disabled)
+    {
+      control = control.semantics(Semantics::none().active_descendant(offer.label.clone()));
+    }
     control
   }
 
@@ -837,7 +845,12 @@ impl MentionsView {
     let mut row = Row::new()
       .align_items(Alignment::Center)
       .focusable(false)
-      .semantics(Semantics::new(Role::Option).name(offer.label.clone()).selected(active))
+      .semantics(
+        Semantics::new(Role::Option)
+          .name(offer.label.clone())
+          .selected(active)
+          .active(active),
+      )
       .part(&part);
     if offer.disabled {
       // The engine passes a disabled row by: no press reaches it, and the pointer does not light it.

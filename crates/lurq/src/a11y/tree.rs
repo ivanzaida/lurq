@@ -1,13 +1,13 @@
 //! A window's semantic tree: what assistive tools are given of it, node by node, and what changed of it since.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use super::{Role, Semantics, resolve};
 use crate::{
   app::Tree,
   core::NodeId,
   layout::layout_result::LayoutResult,
-  node::{node::Node, transform::Transform2D},
+  node::{SyntheticNodeRole, node::Node, node_kind::NodeKind, transform::Transform2D},
 };
 
 /// What an assistive tool can ask of an element.
@@ -43,6 +43,11 @@ pub struct A11yNode {
   pub children: Vec<NodeId>,
   /// A text input's text, by lines, with its caret and selection.
   pub text: Option<super::A11yText>,
+  /// The elements it controls, of those in the tree: a tab's panel, an open select's list.
+  pub controls: Vec<NodeId>,
+  /// Of the element that has the focus: the item the keys are on while it keeps the focus (a combo box's highlighted
+  /// option), where it is in the tree.
+  pub active_descendant: Option<NodeId>,
 }
 
 impl A11yNode {
@@ -183,6 +188,35 @@ fn holds_its_name(role: Role) -> bool {
   )
 }
 
+/// Whether `role` is one of what the keys go over in a list, a menu, a tree or a grid.
+fn is_item(role: Role) -> bool {
+  matches!(
+    role,
+    Role::Option
+      | Role::MenuItem
+      | Role::MenuItemCheckBox
+      | Role::MenuItemRadio
+      | Role::TreeItem
+      | Role::GridCell
+      | Role::Row
+  )
+}
+
+/// What the keys are on in `node`, where the focus is in it: the one it says is active, or the highlighted option of
+/// a select that is open.
+fn active_in(node: &Node, semantics: &Semantics) -> Option<Arc<str>> {
+  if let Some(active) = &semantics.active_descendant {
+    return Some(active.clone());
+  }
+  match node.node_kind() {
+    NodeKind::Select { state } if state.is_open() => {
+      let highlighted = state.highlighted()?;
+      state.labels().get(highlighted).cloned()
+    }
+    _ => None,
+  }
+}
+
 /// Whether `node` is an element of the tree of itself, or a box whose content goes to what holds it. A box that
 /// says it is live is one: what comes into it is said, as it would not be from the box that holds it.
 fn is_element(node: &Node, semantics: &Semantics) -> bool {
@@ -194,7 +228,6 @@ fn is_element(node: &Node, semantics: &Semantics) -> bool {
 }
 
 fn actions_of(node: &Node, semantics: &Semantics) -> Actions {
-  use crate::node::node_kind::NodeKind;
   let disabled = semantics.disabled == Some(true);
   let slider = matches!(node.node_kind(), NodeKind::Slider { .. });
   let text_box = matches!(node.node_kind(), NodeKind::TextInput { state, .. } if !state.is_document());
@@ -207,13 +240,109 @@ fn actions_of(node: &Node, semantics: &Semantics) -> Actions {
   }
 }
 
+/// A select that is typed in, as its input says it: a person is in the input, and finds there what the select is.
+struct Combobox {
+  semantics: Semantics,
+  name: Option<String>,
+  id: Option<String>,
+  open: bool,
+}
+
 struct Builder<'t> {
   tree: &'t Tree,
   nodes: HashMap<NodeId, A11yNode>,
   focused: Option<NodeId>,
+  /// The elements that have an id of the app's or of a component's, by it: what `controls` names.
+  named: HashMap<String, NodeId>,
+  /// What the nearest box around says is active in it, while its own is being visited.
+  active: Option<Arc<str>>,
+  /// What is active for the element that has the focus: what it says, or what the box around it does.
+  focused_active: Option<Arc<str>>,
+  /// The combobox around what is being visited, until its input is met: what it says, and its name.
+  combobox: Option<Combobox>,
+  /// The selects that are open, and the lists of options open over the window.
+  open_selects: Vec<NodeId>,
+  select_menus: Vec<NodeId>,
 }
 
-impl Builder<'_> {
+impl<'t> Builder<'t> {
+  fn new(tree: &'t Tree) -> Self {
+    Self {
+      tree,
+      nodes: HashMap::new(),
+      focused: None,
+      named: HashMap::new(),
+      active: None,
+      focused_active: None,
+      combobox: None,
+      open_selects: Vec::new(),
+      select_menus: Vec::new(),
+    }
+  }
+
+  /// Puts what the elements say of each other by name (an id, what an item is called) as the elements themselves,
+  /// once all of them are there. What is not in the tree is not said: an adapter takes no id it was not given.
+  fn relate(&mut self, order: &[NodeId]) {
+    let mut controls: Vec<(NodeId, Vec<NodeId>)> = self
+      .nodes
+      .values()
+      .filter_map(|node| Some((node.id, node.semantics.controls.as_deref()?)))
+      .map(|(id, ids)| {
+        (
+          id,
+          ids
+            .split_whitespace()
+            .filter_map(|word| self.named.get(word).copied())
+            .collect(),
+        )
+      })
+      .collect();
+    // An open select controls its list, which is in a layer over the window: one is open at a time.
+    if let ([select], [menu]) = (&*self.open_selects, &*self.select_menus) {
+      controls.push((*select, vec![*menu]));
+    }
+    for (id, controlled) in controls {
+      if let Some(node) = self.nodes.get_mut(&id) {
+        node.controls = controlled;
+      }
+    }
+    let (Some(focused), Some(active)) = (self.focused, self.focused_active.take()) else {
+      return;
+    };
+    let found = self.active_item(focused, &active, order);
+    if let Some(node) = self.nodes.get_mut(&focused) {
+      node.active_descendant = found;
+    }
+  }
+
+  /// The item `active` names for the element `focused`: by its id, else by what it is called, the one that says the
+  /// keys are on it first, and of several the first after `focused` in the tree's `order`, where its list is.
+  fn active_item(&self, focused: NodeId, active: &str, order: &[NodeId]) -> Option<NodeId> {
+    if let Some(id) = self.named.get(active).filter(|id| **id != focused) {
+      return Some(*id);
+    }
+    let from = order.iter().position(|id| *id == focused).unwrap_or(0);
+    let (before, after) = order.split_at(from);
+    let called = |id: &&NodeId| {
+      self
+        .nodes
+        .get(id)
+        .is_some_and(|node| node.name.as_deref() == Some(active) && node.role().is_some_and(is_item))
+    };
+    let on = |id: &&NodeId| {
+      self
+        .nodes
+        .get(id)
+        .is_some_and(|node| node.semantics.active == Some(true))
+    };
+    let inside = || after.iter().skip(1).chain(before);
+    inside()
+      .filter(called)
+      .find(on)
+      .or_else(|| inside().find(called))
+      .copied()
+  }
+
   /// Adds `node`'s elements to the tree: `node` itself where it is one, else what it holds; their ids go to `out`.
   fn visit(
     &mut self,
@@ -232,8 +361,40 @@ impl Builder<'_> {
       Some(layout) => drawn_transform(node, layout, abs, inherited),
       None => inherited,
     };
-    let semantics = resolve::semantics(node);
-    let element = is_element(node, &semantics);
+    let mut semantics = resolve::semantics(node);
+    let combobox = match node.node_kind() {
+      NodeKind::Select { state } if state.is_combobox() => {
+        self.combobox = Some(Combobox {
+          semantics: semantics.clone(),
+          name: resolve::name(node),
+          id: node.element_id().map(str::to_owned),
+          open: state.is_open(),
+        });
+        true
+      }
+      _ => false,
+    };
+    // The first input in a combobox is the combobox: it has the focus.
+    let input_of = match node.node_kind() {
+      NodeKind::TextInput { .. } => self.combobox.take(),
+      _ => None,
+    };
+    let mut name = None;
+    if let Some(combobox) = &input_of {
+      semantics.role = Some(Role::ComboBox);
+      semantics.fill(combobox.semantics.clone());
+      name = node
+        .said_semantics()
+        .get_name()
+        .map(str::to_owned)
+        .or_else(|| combobox.name.clone());
+    }
+    let element = !combobox && is_element(node, &semantics);
+    let around = self.active.clone();
+    if let Some(active) = active_in(node, &semantics) {
+      self.active = Some(active);
+    }
+    let active = self.active.clone();
     let mut children = Vec::new();
     let leaf = element && semantics.role.is_some_and(holds_its_name);
     if !leaf {
@@ -252,16 +413,31 @@ impl Builder<'_> {
         );
       }
     }
+    self.active = around;
     if !element {
       out.extend(children);
       return;
     }
     let id = node.node_id();
+    if let Some(name) = node.element_id() {
+      self.named.entry(name.to_owned()).or_insert(id);
+    }
+    if let Some(name) = input_of.as_ref().and_then(|combobox| combobox.id.clone()) {
+      self.named.entry(name).or_insert(id);
+    }
+    if input_of.as_ref().is_some_and(|combobox| combobox.open)
+      || matches!(node.node_kind(), NodeKind::Select { state } if state.is_open())
+    {
+      self.open_selects.push(id);
+    }
+    if node.has_synthetic_role(SyntheticNodeRole::SelectMenu) {
+      self.select_menus.push(id);
+    }
     let bounds = layout.map(|layout| transformed_box(drawn, [abs.0, abs.1, layout.size.width, layout.size.height]));
     let actions = actions_of(node, &semantics);
     // A text input's text, from where its text is drawn in its box.
     let text = match (node.node_kind(), layout) {
-      (crate::node::node_kind::NodeKind::TextInput { state, .. }, Some(layout)) => {
+      (NodeKind::TextInput { state, .. }, Some(layout)) => {
         let (x, y) = self.tree.text_input_text_origin(node, state, layout.size);
         Some(super::A11yText::of(state, (abs.0 + x, abs.1 + y), drawn))
       }
@@ -271,17 +447,20 @@ impl Builder<'_> {
       id,
       A11yNode {
         id,
-        name: resolve::name(node),
+        name: name.or_else(|| resolve::name(node)),
         semantics,
         bounds,
         focusable: actions.focus,
         actions,
         children,
         text,
+        controls: Vec::new(),
+        active_descendant: None,
       },
     );
     if node.style_state.is_focused() {
       self.focused = Some(id);
+      self.focused_active = active;
     }
     out.push(id);
   }
@@ -294,7 +473,6 @@ const ANNOUNCEMENT: u64 = 1 << 62;
 /// The place among the root's children of the topmost open modal: the overlay host holds the base tree first,
 /// then its layers in the order they stack.
 fn top_modal(root: &Node) -> Option<usize> {
-  use crate::node::SyntheticNodeRole;
   if !root.has_synthetic_role(SyntheticNodeRole::OverlayHost) {
     return None;
   }
@@ -376,11 +554,7 @@ impl Tree {
       return A11yTree::default();
     };
     let root = root.node;
-    let mut builder = Builder {
-      tree: self,
-      nodes: HashMap::new(),
-      focused: None,
-    };
+    let mut builder = Builder::new(self);
     let layout = self.last_layout();
     // The root is an element of the tree whatever it is: what holds the window's elements.
     let mut children = Vec::new();
@@ -419,6 +593,8 @@ impl Tree {
           actions: Actions::default(),
           children: Vec::new(),
           text: None,
+          controls: Vec::new(),
+          active_descendant: None,
         },
       );
       children.push(id);
@@ -437,15 +613,22 @@ impl Tree {
         actions,
         children,
         text: None,
+        controls: Vec::new(),
+        active_descendant: None,
       },
     );
     if root.style_state.is_focused() {
       builder.focused = Some(id);
     }
-    A11yTree {
+    let mut tree = A11yTree {
       root: Some(id),
       focus: builder.focused,
-      nodes: builder.nodes,
-    }
+      nodes: std::mem::take(&mut builder.nodes),
+    };
+    let order: Vec<NodeId> = tree.walk().into_iter().map(|node| node.id).collect();
+    builder.nodes = std::mem::take(&mut tree.nodes);
+    builder.relate(&order);
+    tree.nodes = builder.nodes;
+    tree
   }
 }

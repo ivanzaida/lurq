@@ -1269,9 +1269,12 @@ impl SplitterView {
       handle = handle.child(self.grip_part());
     }
     let spec = &self.specs[index];
-    if let Some(label) = spec.label.clone().or_else(|| self.label.clone()) {
-      handle = handle.semantics(Semantics::none().name(label));
-    }
+    let label = spec
+      .label
+      .clone()
+      .or_else(|| self.label.clone())
+      .unwrap_or_else(|| super::current_locale().navigation.resize.clone());
+    handle = handle.semantics(Semantics::none().name(label));
     if let Some(size) = model.get(index) {
       handle = handle.semantics(Semantics::none().value_now(f64::from(size.round())));
     }

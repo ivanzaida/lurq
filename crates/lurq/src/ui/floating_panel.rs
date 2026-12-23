@@ -1524,7 +1524,9 @@ impl FloatingPanelView {
       _ => 4.0,
     };
     let edge = |x: f32, edges: Edges, cursor: CursorIcon| {
+      // The pointer's way to what the grip does from the keyboard too: a tool is given the grip.
       let mut handle = pressable(&part, false)
+        .semantics(Semantics::none().hidden(true))
         .tab_index(-1)
         .absolute(x, 0.0, Dimension::Px(side), Dimension::Pct(100.0))
         .cursor(cursor);

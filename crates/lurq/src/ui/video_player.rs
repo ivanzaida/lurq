@@ -3838,7 +3838,10 @@ impl VideoPlayerView {
   /// The picture, and the poster over it while it shows. With the controls, a press plays and pauses and a double
   /// press asks for the whole screen.
   pub fn media(&self) -> Stack {
-    let mut layer = Self::layer().part(&self.part(VideoPlayerPart::Media));
+    // A press of the picture is the pointer's way to what the play button does: to a tool it is no button.
+    let mut layer = Self::layer()
+      .part(&self.part(VideoPlayerPart::Media))
+      .semantics(Semantics::new(Role::Presentation));
     if let Some(media) = &self.media {
       layer = layer.child(Self::layer().child(media.clone()));
     }

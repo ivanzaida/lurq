@@ -292,6 +292,12 @@ fn node_of(node: &A11yNode, root: bool, scale: f64) -> ak::Node {
       out.add_action(ak::Action::ReplaceSelectedText);
     }
   }
+  if !node.controls.is_empty() {
+    out.set_controls(node.controls.iter().copied().map(id).collect::<Vec<_>>());
+  }
+  if let Some(active) = node.active_descendant {
+    out.set_active_descendant(id(active));
+  }
   children.extend(node.children.iter().copied().map(id));
   out.set_children(children);
   out
@@ -334,8 +340,13 @@ fn runs_of(node: &A11yNode, scale: f64) -> Vec<(ak::NodeId, ak::Node)> {
       out.set_character_positions(run.positions.iter().map(|x| x * scale32).collect::<Vec<_>>());
       out.set_character_widths(run.widths.iter().map(|width| width * scale32).collect::<Vec<_>>());
       out.set_word_starts(run.word_starts.clone());
-      // The positions run from the left: AccessKit places nothing of a run whose direction it is not told.
-      out.set_text_direction(ak::TextDirection::LeftToRight);
+      // The positions run from the edge the run starts at: AccessKit places nothing of a run whose direction it is
+      // not told.
+      out.set_text_direction(if run.right_to_left {
+        ak::TextDirection::RightToLeft
+      } else {
+        ak::TextDirection::LeftToRight
+      });
       let [x, y, width, height] = run.bounds.map(|value| f64::from(value) * scale);
       out.set_bounds(ak::Rect::new(x, y, x + width, y + height));
       // A line longer than a run holds goes on in the next.
@@ -439,6 +450,8 @@ mod tests {
       actions: Actions::default(),
       children,
       text: None,
+      controls: Vec::new(),
+      active_descendant: None,
     }
   }
 
@@ -516,6 +529,7 @@ mod tests {
       widths: vec![10.0; text.len()],
       word_starts: vec![0],
       bounds: [5.0, 6.0, text.len() as f32 * 10.0, 20.0],
+      right_to_left: false,
       continues,
     };
     text_box.text = Some(A11yText {

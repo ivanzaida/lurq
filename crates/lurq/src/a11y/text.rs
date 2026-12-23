@@ -17,13 +17,16 @@ pub struct A11yTextRun {
   pub start: usize,
   /// How long each character is, in bytes: what is selected as one (a letter with its marks, an emoji).
   pub character_lengths: Vec<u8>,
-  /// Where each character starts and how wide it is, from the run's left edge, in logical pixels.
+  /// Where each character starts and how wide it is, from the edge the run starts at (its left, its right for one
+  /// that runs right to left), in logical pixels.
   pub positions: Vec<f32>,
   pub widths: Vec<f32>,
   /// The characters a word starts at: after a space, as the editor's Ctrl+arrows go.
   pub word_starts: Vec<u8>,
   /// Where it is drawn, in logical pixels of the window: `[x, y, width, height]`.
   pub bounds: [f32; 4],
+  /// Its characters run right to left, as Arabic and Hebrew do.
+  pub right_to_left: bool,
   /// It goes on from the run before it, on the same line.
   pub continues: bool,
 }
@@ -85,6 +88,8 @@ struct Character {
   len: usize,
   x: f32,
   width: f32,
+  /// The next character is at its left.
+  leftward: bool,
 }
 
 impl A11yText {
@@ -108,6 +113,7 @@ impl A11yText {
             len: end - start,
             x: x0.min(x1),
             width: (x1 - x0).abs(),
+            leftward: x1 < x0,
           }
         })
         .collect();
@@ -123,6 +129,7 @@ impl A11yText {
           len: break_len(&shown[end..]),
           x: end_x,
           width: 0.0,
+          leftward: false,
         });
       }
       // A character longer than a byte counts says nothing: AccessKit's lengths are bytes.
@@ -162,6 +169,10 @@ impl A11yText {
         } else {
           (left.min(end_x), right.max(end_x))
         };
+        // The way most of it runs: a line of one script is of one way, and a run has one.
+        let wide = chunk.iter().filter(|character| character.width > 0.0);
+        let leftward = wide.clone().filter(|character| character.leftward).count();
+        let right_to_left = leftward * 2 > wide.count();
         let mut word_starts = Vec::new();
         for (index, character) in chunk.iter().enumerate() {
           let this = shown[character.start..]
@@ -186,10 +197,20 @@ impl A11yText {
           text,
           start,
           character_lengths: chunk.iter().map(|character| character.len as u8).collect(),
-          positions: chunk.iter().map(|character| character.x - chunk_left).collect(),
+          positions: chunk
+            .iter()
+            .map(|character| {
+              if right_to_left {
+                chunk_right - character.x - character.width
+              } else {
+                character.x - chunk_left
+              }
+            })
+            .collect(),
           widths: chunk.iter().map(|character| character.width).collect(),
           word_starts,
           bounds,
+          right_to_left,
           continues: part > 0,
         });
       }
@@ -204,6 +225,7 @@ impl A11yText {
         widths: Vec::new(),
         word_starts: Vec::new(),
         bounds: crate::a11y::tree::transformed_box(transform, [origin.0, origin.1, 0.0, line_height.max(1.0)]),
+        right_to_left: false,
         continues: false,
       });
     }

@@ -70,8 +70,32 @@ pub(crate) fn texts_within(node: &Node, parts: &mut Vec<String>) {
   }
 }
 
-/// What the element is called: the name it says; a text input's placeholder; a text's or a link's words; a
-/// button's texts.
+/// Whether what is a `role` is called by the texts in it where it says no name: ARIA's roles named from their
+/// content, but for those that hold more than their own words (a row, a tree's item with its branch).
+fn named_by_its_texts(role: Role) -> bool {
+  matches!(
+    role,
+    Role::Button
+      | Role::Cell
+      | Role::CheckBox
+      | Role::ColumnHeader
+      | Role::GridCell
+      | Role::Heading
+      | Role::Link
+      | Role::MenuItem
+      | Role::MenuItemCheckBox
+      | Role::MenuItemRadio
+      | Role::Option
+      | Role::Radio
+      | Role::RowHeader
+      | Role::Switch
+      | Role::Tab
+      | Role::ToolTip
+  )
+}
+
+/// What the element is called: the name it says; a text input's or a select's placeholder; a text's or a link's
+/// words; the texts in a button, an option, a tab, a cell.
 pub(crate) fn name(node: &Node) -> Option<String> {
   if let Some(name) = node.said_semantics().get_name() {
     return Some(name.to_owned());
@@ -86,7 +110,11 @@ pub(crate) fn name(node: &Node) -> Option<String> {
   if let NodeKind::InlineLink { .. } = node.node_kind() {
     return node.inspection_text().filter(|text| !text.trim().is_empty());
   }
-  if role(node) == Some(Role::Button) {
+  // A select says what it is for while nothing is chosen, as a text input's placeholder does.
+  if let NodeKind::Select { state } = node.node_kind() {
+    return state.placeholder().map(|placeholder| placeholder.to_string());
+  }
+  if role(node).is_some_and(named_by_its_texts) {
     let mut parts = Vec::new();
     texts_within(node, &mut parts);
     let joined = parts.join(" ");
@@ -152,11 +180,20 @@ pub(crate) fn semantics(node: &Node) -> Semantics {
     NodeKind::Select { state } => {
       resolved.expanded.get_or_insert(state.is_open());
       resolved.has_popup.get_or_insert(super::HasPopup::ListBox);
+      if resolved.value.is_none() {
+        let chosen = state.selected_labels();
+        resolved.value = (!chosen.is_empty()).then(|| chosen.join(", ").into());
+      }
     }
     NodeKind::TextInput { state, .. } if !state.is_masked() && !state.is_document() && resolved.value.is_none() => {
       resolved.value = Some(state.value().into());
     }
     _ => {}
+  }
+  // What takes the focus and is no control of a kind (a panel, a surface that hears keys) is a group: what has the
+  // focus is always said to be something.
+  if resolved.role.is_none() && node.is_focusable() {
+    resolved.role = Some(Role::Group);
   }
   resolved
 }

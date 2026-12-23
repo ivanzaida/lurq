@@ -1715,7 +1715,11 @@ impl AudioPlayerView {
       .height(8.0)
       .overflow_visible()
       .child(rail)
-      .semantics(Semantics::new(Role::ProgressBar).value_now(line.position.floor()));
+      .semantics(
+        Semantics::new(Role::ProgressBar)
+          .name(super::current_locale().media.seek.clone())
+          .value_now(line.position.floor()),
+      );
     if let Some(id) = &line.id {
       hit = hit.id(id.clone());
     }

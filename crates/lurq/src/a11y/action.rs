@@ -48,6 +48,22 @@ fn find(node: &Node, id: NodeId) -> Option<&Node> {
   node.children().iter().find_map(|child| find(child, id))
 }
 
+/// The combobox whose input has `id`, if it is one's.
+fn combobox_of(node: &Node, id: NodeId) -> Option<crate::node::select_state::SelectState> {
+  for child in node.children() {
+    if let NodeKind::Select { state } = child.node_kind()
+      && state.is_combobox()
+      && find(child, id).is_some()
+    {
+      return Some(state.clone());
+    }
+    if let Some(found) = combobox_of(child, id) {
+      return Some(found);
+    }
+  }
+  None
+}
+
 impl Tree {
   /// Does what an assistive tool asks of the element with `id`. Whether it was done: `false` where the element is
   /// gone, disabled, or takes no such action.
@@ -56,6 +72,15 @@ impl Tree {
     let Some(node) = self.root().and_then(|root| find(root.node, id)) else {
       return false;
     };
+    // A combobox's input is the combobox to a tool (`tree::Combobox`): what opens and closes is the select it is in.
+    if matches!(action, A11yAction::Expand | A11yAction::Collapse)
+      && matches!(node.node_kind(), NodeKind::TextInput { .. })
+      && let Some(state) = self.root().and_then(|root| combobox_of(root.node, id))
+    {
+      state.set_open(action == A11yAction::Expand);
+      self.request_redraw();
+      return true;
+    }
     let semantics = resolve::semantics(node);
     let disabled = semantics.disabled == Some(true);
     if disabled && !matches!(action, A11yAction::Focus | A11yAction::ScrollIntoView) {

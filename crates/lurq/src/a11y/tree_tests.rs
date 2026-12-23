@@ -227,6 +227,43 @@ fn a_text_box_says_its_text_as_runs_with_its_words_and_where_each_character_is()
 }
 
 #[test]
+fn a_line_of_hebrew_runs_right_to_left_from_its_right_edge() {
+  let (tree, _app) = mounted(Column::new().child(TextInput::new(Signal::new("שלום עולם".into())).placeholder("Name")));
+  let text = text_of(&tree, id_of(&tree, Role::TextBox, "Name"));
+  let [run] = &text.runs[..] else {
+    panic!("one line: {:?}", text.runs);
+  };
+  assert!(run.right_to_left);
+  assert!(
+    run.positions[0].abs() < 0.5,
+    "the first at the right edge: {:?}",
+    run.positions
+  );
+  assert!(
+    run.positions.windows(2).all(|pair| pair[1] > pair[0]),
+    "{:?}",
+    run.positions
+  );
+}
+
+#[test]
+fn controls_names_elements_by_their_ids_and_only_those_in_the_tree() {
+  let (tree, _app) = mounted(
+    Column::new()
+      .child(Button::new("Menu").semantics(Semantics::none().controls("drawer gone")))
+      .child(
+        Column::new()
+          .id("drawer")
+          .semantics(Semantics::new(Role::Navigation).name("Pages"))
+          .child(Text::new("Home")),
+      ),
+  );
+  let semantic = tree.accessibility_tree();
+  let menu = semantic.get(id_of(&tree, Role::Button, "Menu")).unwrap();
+  assert_eq!(menu.controls, [id_of(&tree, Role::Navigation, "Pages")]);
+}
+
+#[test]
 fn a_line_break_ends_its_line_and_the_next_line_is_a_run_of_its_own() {
   let (tree, _app) = mounted(
     Column::new().child(

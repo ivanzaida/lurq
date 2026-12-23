@@ -466,7 +466,10 @@ fn option_row(
   row.set_tag_name("SelectOption");
   NodeUpdate::semantics(
     &mut row,
-    Semantics::new(Role::Option).name(label).selected(option.selected),
+    Semantics::new(Role::Option)
+      .name(label)
+      .selected(option.selected)
+      .active(option.highlighted),
   );
   // An option that says more in a tooltip is described by it to what reads the tree, and shows it beside the
   // list while the pointer rests on it: one that cannot be chosen too.

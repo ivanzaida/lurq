@@ -685,8 +685,9 @@ impl ManagedWindow {
     self.tree.window().record_initial_title(&attrs.title);
     // macOS set_visible(true) makes a window key even when it was created inactive.
     let show_after_first_present = attrs.visible && !self.start_without_focus;
-    // A window whose styles winit does not make it with is shown once they are set.
-    let show_once_made = attrs.visible && !show_after_first_present && native_traits::shown_once_made(&self.traits);
+    // On Windows a window that starts without the focus is made hidden too, and shown once it has its styles and
+    // what assistive tools read it through: winit shows one made inactive the first time without activating it.
+    let show_once_made = attrs.visible && !show_after_first_present && cfg!(windows);
     let attrs = if show_after_first_present || show_once_made {
       attrs.with_visible(false)
     } else {

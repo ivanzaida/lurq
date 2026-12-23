@@ -3,6 +3,7 @@
 mod accordion;
 mod action_bar;
 mod action_sheet;
+mod active_item;
 mod ai_label;
 mod alert;
 mod angle_slider;
@@ -167,9 +168,9 @@ mod scatter_chart;
 mod scroll_area;
 mod seek_bar;
 mod select;
+mod select_motion;
 mod select_options;
 mod select_search;
-mod select_motion;
 mod selection_marquee;
 mod separator;
 mod settings_card;

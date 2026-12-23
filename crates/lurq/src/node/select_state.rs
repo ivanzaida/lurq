@@ -435,6 +435,10 @@ impl SelectState {
     self.inner.lock().unwrap().multiple = multiple;
   }
 
+  pub(crate) fn placeholder(&self) -> Option<Arc<str>> {
+    self.inner.lock().unwrap().placeholder.clone()
+  }
+
   pub(crate) fn set_placeholder(&self, placeholder: Option<Arc<str>>) {
     self.inner.lock().unwrap().placeholder = placeholder;
   }

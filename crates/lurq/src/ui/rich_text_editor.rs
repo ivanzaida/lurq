@@ -2571,6 +2571,12 @@ impl RichTextEditorView {
       .rows(self.min_rows, self.max_rows)
       .part(&part)
       .semantics(Semantics::none().multiline(true));
+    // The offer of a link the keys are on: the focus stays in the text.
+    let offered = self.offers.get(self.active_offer).filter(|offer| !offer.is_disabled());
+    let input = match offered {
+      Some(offer) => input.semantics(Semantics::none().active_descendant(offer.label())),
+      None => input,
+    };
     let input = input.text_marks(self.text_marks());
     let mut input = text_box::text_box(input, &self.boxed, Vec::new());
     if let Some(placeholder) = &self.placeholder {
@@ -2803,7 +2809,12 @@ impl RichTextEditorView {
     let mut row = Row::new()
       .align_items(Alignment::Center)
       .focusable(false)
-      .semantics(Semantics::new(Role::Option).name(offer.label()).selected(active))
+      .semantics(
+        Semantics::new(Role::Option)
+          .name(offer.label())
+          .selected(active)
+          .active(active),
+      )
       .part(&part);
     if disabled {
       // The engine passes a disabled row by: no press reaches it, and the pointer does not light it.
