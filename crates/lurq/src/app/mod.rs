@@ -31,6 +31,8 @@ pub(crate) mod capture_test_engine;
 #[cfg(all(windows, feature = "raster", any(feature = "wgpu", feature = "dx12")))]
 pub(crate) mod card_read;
 pub mod component;
+#[cfg(all(windows, any(feature = "wgpu", feature = "dx12")))]
+pub(crate) mod composition;
 pub mod ctx;
 #[cfg(feature = "devtools")]
 pub mod devtools;
@@ -69,6 +71,10 @@ pub mod profiler;
 #[cfg(all(test, windows, feature = "screenshot", any(feature = "wgpu", feature = "dx12")))]
 mod readback_window;
 pub mod render_engine;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod render_thread;
+#[cfg(all(feature = "http", any(feature = "image", feature = "canvas")))]
+pub(crate) mod resource_decodes;
 pub mod runtime;
 #[cfg(all(test, windows, feature = "screenshot", any(feature = "wgpu", feature = "dx12")))]
 mod stroke_readback_tests;

@@ -87,6 +87,8 @@ mod ime;
 #[cfg(all(test, feature = "screenshot", feature = "raster"))]
 mod lost_engine_tests;
 mod navigation;
+#[cfg(all(test, feature = "screenshot", feature = "raster"))]
+mod transparent_window_tests;
 pub use ime::{AutofillPeer, KeyboardTraits, TextInputGeometry, TextInputSnapshot};
 #[cfg(test)]
 mod direction_tests;
@@ -130,7 +132,11 @@ pub use touch::TouchMomentum;
 pub use touch_pointer::TouchRoute;
 pub(crate) mod mouse_fingers;
 #[cfg(test)]
+mod overlay_copies_tests;
+#[cfg(test)]
 mod refresh_layout_tests;
+#[cfg(all(test, feature = "screenshot"))]
+mod rich_text_paint_tests;
 #[cfg(all(test, feature = "devtools"))]
 mod screenshot_blur_tests;
 mod scroll_into_view;
@@ -194,20 +200,37 @@ const SUPPRESSED_CLICK_INTERVAL: Duration = Duration::from_millis(250);
 const SUPPRESSED_CLICK_DISTANCE: f32 = 4.0;
 const TEXT_INPUT_CARET_BLINK_INTERVAL: Duration = Duration::from_millis(530);
 const PERF_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
+/// How long a pass waits for the render thread to finish the frame it draws, before the tree paints canvases.
+#[cfg(feature = "canvas")]
+const RENDER_SYNC_TIMEOUT: Duration = Duration::from_millis(250);
 const VIDEO_TIMELINE_SAMPLE_INTERVAL_MS: u64 = 1_000;
 const SLOW_FRAME_PASS_TIMELINE_THRESHOLD: Duration = Duration::from_millis(16);
 const PASS_BREAKDOWN_THRESHOLD: Duration = Duration::from_millis(45);
 const TRANSPARENT_COLOR: Color = Color::new(0, 0, 0, 0);
 
 /// The frame clear colour: the app root's background, with palette roles
+/// resolved through the theme ([`root_page_color`]). Root rect edges are
+/// anti-aliased against this colour, so clearing a dark app to white could
+/// show a light seam at the window edge.
+///
+/// A transparent window is cleared to nothing whatever its root is: the root's
+/// own rect paints its background, with its corners and its alpha, and what is
+/// under the window shows around and through it.
+fn root_clear_color(root: Option<&Node>, app: &App, transparent: bool) -> Color {
+  if transparent {
+    TRANSPARENT_COLOR
+  } else {
+    root_page_color(root, app)
+  }
+}
+
+/// The colour of the app's page: the root's background, with palette roles
 /// resolved through the theme. The synthetic overlay host that wraps the root
 /// while modals or overlays are mounted is skipped. A root without a
-/// resolvable background is cleared to the theme's `Background`: white in the
-/// light palette, so an app that paints no background of its own is dark when
-/// the theme is, under text that takes the theme's foreground. Root rect edges
-/// are anti-aliased against this colour, so clearing a dark app to white could
-/// show a light seam at the window edge.
-fn root_clear_color(root: Option<&Node>, app: &App) -> Color {
+/// resolvable background is the theme's `Background`: white in the light
+/// palette, so an app that paints no background of its own is dark when the
+/// theme is, under text that takes the theme's foreground.
+fn root_page_color(root: Option<&Node>, app: &App) -> Color {
   let base = match root {
     Some(host) if host.has_synthetic_role(SyntheticNodeRole::OverlayHost) => host.children.first(),
     root => root,
@@ -871,6 +894,8 @@ pub struct Tree {
   render_engine_replaced: Option<Instant>,
   /// Whether the window is lurq's own tooling (DevTools): its engines run none of the app's extensions.
   draws_tooling: bool,
+  /// Whether the window's engines draw on lurq's render thread (`set_render_thread`).
+  render_thread: bool,
   root: Option<Node>,
   root_component: Option<Box<dyn AnyRootComponent>>,
   root_ctx: Option<Ctx>,
@@ -1155,6 +1180,10 @@ pub struct Tree {
   /// Parked `lurq_wait` replies, resolved as this tree's frames complete.
   #[cfg(feature = "mcp")]
   pub(crate) mcp_wait_entries: Vec<crate::mcp::McpWaitEntry>,
+  /// MCP calls run again once their window is laid out (a `lurq_act` that met a tree rebuilt since its last
+  /// layout); on the root tree, which drains the calls.
+  #[cfg(feature = "mcp")]
+  pub(crate) mcp_deferred: Vec<crate::mcp::McpDeferredCall>,
   /// Set when an MCP call delivered held input (a `press`, a `move` while
   /// something is held, ...); the shell presents right after the drain, as it
   /// does from inside a real mouse-move stream.
@@ -1193,8 +1222,11 @@ pub(crate) struct SecondaryWindow {
   height: u32,
   /// Whether the OS window is created with native decorations.
   decorations: bool,
-  /// Whether the OS window is kept over the other windows of the desktop.
-  always_on_top: bool,
+  /// The OS window's ways with the desktop: transparent, hidden, kept on top, off the taskbar, never activated,
+  /// let the mouse through.
+  traits: crate::app::window::traits::WindowTraits,
+  /// Where the OS window is put, in physical pixels of the desktop; where the system puts it, without.
+  position: Option<(i32, i32)>,
   tree: Tree,
   open: bool,
   metadata: SecondaryWindowMetadata,
@@ -1228,7 +1260,8 @@ impl SecondaryWindow {
       width,
       height,
       decorations: true,
-      always_on_top: false,
+      traits: Default::default(),
+      position: None,
       tree,
       open: true,
       metadata: SecondaryWindowMetadata::default(),
@@ -1255,8 +1288,14 @@ impl SecondaryWindow {
     self
   }
 
-  fn with_always_on_top(mut self, always_on_top: bool) -> Self {
-    self.always_on_top = always_on_top;
+  fn with_traits(mut self, traits: crate::app::window::traits::WindowTraits) -> Self {
+    self.traits = traits;
+    self.tree.window().set_transparent(traits.transparent);
+    self
+  }
+
+  fn with_position(mut self, position: Option<(i32, i32)>) -> Self {
+    self.position = position;
     self
   }
 
@@ -1304,8 +1343,13 @@ impl SecondaryWindow {
   }
 
   #[cfg_attr(not(feature = "winit"), allow(dead_code))]
-  pub(crate) fn always_on_top(&self) -> bool {
-    self.always_on_top
+  pub(crate) fn traits(&self) -> crate::app::window::traits::WindowTraits {
+    self.traits
+  }
+
+  #[cfg_attr(not(feature = "winit"), allow(dead_code))]
+  pub(crate) fn position(&self) -> Option<(i32, i32)> {
+    self.position
   }
 
   pub(crate) fn tree(&self) -> &Tree {
@@ -1445,6 +1489,7 @@ impl Tree {
       render_engine_factory: None,
       render_engine_replaced: None,
       draws_tooling: false,
+      render_thread: false,
       root: None,
       root_component: None,
       root_ctx: None,
@@ -1611,6 +1656,8 @@ impl Tree {
       #[cfg(feature = "mcp")]
       mcp_wait_entries: Vec::new(),
       #[cfg(feature = "mcp")]
+      mcp_deferred: Vec::new(),
+      #[cfg(feature = "mcp")]
       mcp_input_present: false,
     };
     tree
@@ -1649,6 +1696,17 @@ impl Tree {
     }
     self.needs_redraw = true;
     self.pending_pass_reasons.layout_dirty = true;
+  }
+
+  /// Whether the frame is cleared to nothing: the window is transparent, and its engine presents with alpha, or
+  /// has not made its surface yet (an engine that cannot is told by its first frame, and the window is drawn
+  /// again on its page). Without an engine, a headless tree, as the window is.
+  pub(crate) fn clears_transparent(&self) -> bool {
+    self.window.transparent()
+      && self
+        .render_engine
+        .as_ref()
+        .is_none_or(|engine| engine.presents_alpha() != Some(false))
   }
 
   /// The reactive window handle for this tree's window. The shell pushes
@@ -2052,10 +2110,19 @@ impl Tree {
   #[cfg_attr(not(feature = "winit"), allow(dead_code))]
   pub(crate) fn next_timer_at(&self) -> Option<Instant> {
     let timers = self.root_ctx.as_ref().and_then(Ctx::next_timer_fire);
+    #[cfg(feature = "mcp")]
+    let deferred_call = self
+      .mcp_deferred
+      .iter()
+      .map(crate::mcp::McpDeferredCall::deadline)
+      .min();
+    #[cfg(not(feature = "mcp"))]
+    let deferred_call = None;
     timers
       .into_iter()
       .chain(crate::app::ctx::thread_work::next_timer_fire())
       .chain(self.next_press_repeat())
+      .chain(deferred_call)
       .min()
   }
 
@@ -2372,11 +2439,84 @@ impl Tree {
     if self.draws_tooling {
       engine.draws_tooling();
     }
+    self.on_render_thread(engine)
+  }
+
+  /// Lets the engine go of the window's surface, before the window is closed: an engine on the render thread waits
+  /// until it has. The next frame makes it again.
+  pub(crate) fn release_window_surface(&mut self) {
+    if let Some(engine) = &mut self.render_engine {
+      engine.release_window_surface();
+    }
+  }
+
+  /// `engine` on lurq's render thread when this tree draws there and the engine can be moved to it; else itself.
+  #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
+  fn on_render_thread(&self, mut engine: Box<dyn RenderEngine>) -> Box<dyn RenderEngine> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if self.render_thread
+      && let Some(taken) = engine.take_send()
+    {
+      return Box::new(crate::app::render_thread::ThreadedEngine::new(
+        taken,
+        self.window.loop_waker(),
+      ));
+    }
     engine
+  }
+
+  /// Whether the window's engine would draw a frame at once: one on the render thread is not ready while it draws
+  /// the frame before or waits for the display to take the next. The shell starts no pass and asks for no redraw
+  /// until it is; the engine wakes the loop then, and the inputs that came meanwhile go into that frame.
+  pub(crate) fn ready_for_frame(&self) -> bool {
+    self
+      .render_engine
+      .as_ref()
+      .is_none_or(|engine| engine.ready_for_frame())
+  }
+
+  /// Waits until the frames handed to this window's engine are drawn, for at most `timeout`.
+  #[cfg(test)]
+  pub(crate) fn finish_render_frames(&mut self, timeout: Duration) -> bool {
+    self
+      .render_engine
+      .as_mut()
+      .is_none_or(|engine| engine.finish_frames(timeout))
+  }
+
+  /// Whether this window, and the windows it opens, draw on a thread of lurq's own: the tree lays a frame out and
+  /// hands it over, and the render thread encodes, submits and presents it while this thread goes on to the next
+  /// input. The engines of every window are on one render thread, where they share their device. An engine that
+  /// cannot be moved there ([`RenderEngine::take_send`]) draws on this thread as before.
+  ///
+  /// Off for a tree; the winit shell turns it on for its windows on Windows (`LURQ_RENDER_THREAD=0` keeps them on
+  /// the UI thread). Told before the tree's engine is made, or the engine made with the tree's factory is made
+  /// again for it.
+  pub fn set_render_thread(&mut self, on: bool) {
+    if self.render_thread == on {
+      return;
+    }
+    self.render_thread = on;
+    for window in &mut self.secondary_windows {
+      window.tree.set_render_thread(on);
+    }
+    if self.render_engine.is_some()
+      && let Some(factory) = self.render_engine_factory.clone()
+    {
+      self.render_engine = None;
+      let mut engine = self.engine_of(&factory);
+      engine.resize(
+        self.viewport_physical.width as u32,
+        self.viewport_physical.height as u32,
+      );
+      self.render_engine = Some(engine);
+      self.request_redraw();
+    }
   }
 
   #[cfg_attr(not(feature = "devtools"), allow(dead_code))]
   fn apply_render_engine_factory_to_secondary(&self, window: &mut SecondaryWindow) {
+    window.tree.render_thread = self.render_thread;
     if window.open
       && window.tree.render_engine.is_none()
       && let Some(factory) = &self.render_engine_factory
@@ -2391,6 +2531,7 @@ impl Tree {
       return;
     };
     for window in &mut self.secondary_windows {
+      window.tree.render_thread = self.render_thread;
       if window.open {
         window.tree.render_engine = Some(window.tree.engine_of(&factory));
         window.tree.render_engine_factory = Some(factory.clone());
@@ -2436,9 +2577,9 @@ impl Tree {
       return false;
     }
     window.tree.profiling.set_open(false);
-    if let Some(engine) = &mut window.tree.render_engine {
-      engine.release_window_surface();
-    }
+    window.tree.release_window_surface();
+    // The window's handles name nothing once it is closed (`WindowHandle::raw_window_handle`).
+    window.tree.window().set_parent(None);
 
     #[cfg(feature = "devtools")]
     if self
@@ -2475,7 +2616,8 @@ impl Tree {
       self.push_secondary_window(
         SecondaryWindow::new(request.title, request.width, request.height, tree)
           .with_decorations(request.decorations)
-          .with_always_on_top(request.always_on_top)
+          .with_traits(request.traits)
+          .with_position(request.position)
           .with_name(request.name),
       );
       changed = true;
@@ -3168,6 +3310,18 @@ impl Tree {
 
   pub fn pass(&mut self, app: &mut App, surface: &(impl HasWindowHandle + HasDisplayHandle)) -> PassReport {
     self.replace_lost_render_engine();
+    if let Some(engine) = &mut self.render_engine {
+      // A frame the render thread could not draw, or after which its engine wants the next, is drawn again.
+      if engine.redraw_pending() {
+        self.needs_redraw = true;
+      }
+      // The app paints its canvases on this thread and the engine reads them as it draws: the frame being drawn
+      // is done before they are painted again.
+      #[cfg(feature = "canvas")]
+      if !self.canvas_registry.is_empty() {
+        engine.finish_frames(RENDER_SYNC_TIMEOUT);
+      }
+    }
     #[cfg(feature = "perf_profile")]
     let (_profile_start, _profile_phase) = self.profiling.begin_pass(self.frame_count + 1);
     #[cfg(feature = "perf_profile")]
@@ -3184,6 +3338,9 @@ impl Tree {
       crate::app::profile_support::frame_section!("pass");
       self.pass_inner(app, surface)
     };
+    // The registries of the design system's components let go of what their unmounted instances kept at the
+    // first build after this.
+    crate::ui::instances::pass_ended();
     // A tree with nothing to draw with is driven headless: no dialog of the system opens over it.
     self.window.note_drawn(self.render_engine.is_some());
     #[cfg(feature = "mcp")]
@@ -3398,7 +3555,7 @@ impl Tree {
       && self.render_engine.is_some()
       && let (Ok(window), Ok(display)) = (surface.window_handle(), surface.display_handle())
     {
-      let clear_color = root_clear_color(self.root.as_ref(), app);
+      let clear_color = root_clear_color(self.root.as_ref(), app, self.clears_transparent());
       self.try_render_cached_render_list(app, clear_color, window, display, report.reasons)
     } else {
       None
@@ -3508,7 +3665,7 @@ impl Tree {
     if self.render_engine.is_none() {
       return report;
     }
-    let clear_color = root_clear_color(self.root.as_ref(), app);
+    let clear_color = root_clear_color(self.root.as_ref(), app, self.clears_transparent());
 
     // A surface without handles (`pass_headless`) gets layout only.
     let (Ok(window), Ok(display)) = (surface.window_handle(), surface.display_handle()) else {
@@ -3657,10 +3814,23 @@ impl Tree {
     // Who is told that their glass turned, once the frame's commands are made.
     let mut glass_looks: Vec<(crate::layout::glass::GlassLookHandler, bool)> = Vec::new();
     let (glass_now, glass_frame) = (self.now(), self.frame_count);
-    // The window's own page says whether the app is a dark one: an app may paint a dark page over a light theme.
-    let dark_appearance = crate::layout::glass_tone::dark_page(clear_color);
+    // The window's own page says whether the app is a dark one: an app may paint a dark page over a light theme. A
+    // transparent window is cleared to nothing, and its page is its root's background or the theme's.
+    let page = if clear_color.a() == 0 {
+      root_page_color(self.root.as_ref(), app)
+    } else {
+      clear_color
+    };
+    let dark_appearance = crate::layout::glass_tone::dark_page(page);
+    // What a glass reads under it before anything is painted: the clear colour as the window shows it. An opaque
+    // surface shows a clear without alpha in its colour; a transparent window's nothing is the desktop, not known.
+    let shown_clear = if clear_color.a() == 0 && !self.clears_transparent() {
+      Color::new(clear_color.r(), clear_color.g(), clear_color.b(), 255)
+    } else {
+      clear_color
+    };
 
-    for (order, quad) in quads.iter().enumerate() {
+    for (order, quad) in quads.iter_mut().enumerate() {
       let scaled_clip = if quad.clip.active {
         quad.clip.scaled(scale)
       } else {
@@ -3698,6 +3868,14 @@ impl Tree {
       {
         continue;
       }
+
+      // A rich text's runs are taken out of its quad, which nothing reads after this, and scaled where they are:
+      // a copy of them would be a copy of their words.
+      let mut scaled_spans = match &mut quad.content {
+        QuadContent::RichText { spans, .. } => std::mem::take(spans),
+        _ => Vec::new(),
+      };
+      let quad = &*quad;
 
       match &quad.content {
         QuadContent::Rect { color, gradient } => {
@@ -3936,13 +4114,12 @@ impl Tree {
           }
         }
         QuadContent::RichText {
-          spans,
+          spans: _,
           wrap,
           vertical_align,
           transform_mode,
         } => {
           let glyph_start = glyphs.len();
-          let mut scaled_spans = spans.clone();
           for span in &mut scaled_spans {
             span.style.scale_pixels(scale);
           }
@@ -4027,7 +4204,7 @@ impl Tree {
             }
           }
           settle_text_glyph_clip(scaled_clip, text_box, &mut glyphs[glyph_start..]);
-          if let Some(shadow) = spans.first().and_then(|span| span.style.shadow) {
+          if let Some(shadow) = scaled_spans.first().and_then(|span| span.style.shadow) {
             append_text_shadow_glyphs(&mut glyphs, glyph_start, &shadow, scale);
           }
           if quad.opacity < 1.0 {
@@ -4160,7 +4337,7 @@ impl Tree {
           let mut tone = |backdrop: &crate::layout::backdrop::BackdropCmd, glass: &crate::layout::glass::GlassCmd| {
             let lightness = match surface.glass.follows {
               crate::layout::glass::GlassFollows::Backdrop => crate::layout::glass_tone::lightness_behind(
-                clear_color,
+                shown_clear,
                 &rects,
                 #[cfg(feature = "raster")]
                 &images,
@@ -4400,10 +4577,12 @@ impl Tree {
     #[cfg(feature = "perf_profile")]
     let _render_phase = self.profiling.context.phase(crate::app::profiler::Phase::Render);
     let scale_factor = self.scale_factor();
+    let transparent = self.window.transparent();
     let Some(render_engine) = &mut self.render_engine else {
       return report;
     };
     render_engine.set_scale_factor(scale_factor);
+    render_engine.set_transparent(transparent);
     #[cfg(feature = "canvas")]
     {
       let _canvas_start = profile_scope!();
@@ -4430,10 +4609,18 @@ impl Tree {
       self.needs_redraw = true;
       return report;
     }
-    // When the backend's present call returned: the CPU side of the present,
-    // which is all wgpu and DXGI's Present report.
+    // A transparent window whose engine found it cannot present with alpha is drawn again, on its page.
+    if list.clear_color.a() == 0 && self.window.transparent() && render_engine.presents_alpha() == Some(false) {
+      self.needs_redraw = true;
+    }
+    // When the backend's present call returned: the CPU side of the present, which is all wgpu and DXGI's Present
+    // report. A frame the render thread draws is presented later, and its sample waits for it.
     #[cfg(feature = "perf_profile")]
-    self.profiling.presented(Instant::now());
+    if render_engine.draws_later() {
+      self.profiling.render_deferred();
+    } else {
+      self.profiling.presented(Instant::now());
+    }
     report.rendered = true;
     if let Some(root) = self.root.as_ref() {
       root.clear_guards();
@@ -5612,6 +5799,7 @@ impl Tree {
 
   pub fn needs_redraw(&self) -> bool {
     self.needs_redraw
+      || self.render_engine.as_ref().is_some_and(|engine| engine.redraw_pending())
       || self.window.has_requests()
       || !self.pending_scroll_into_view.is_empty()
       || self.has_dirty_canvas()
@@ -7793,11 +7981,13 @@ impl Tree {
     let gpu_wall_start = Instant::now();
     let _gpu_start = profile_scope!();
     let scale_factor = self.scale_factor();
+    let transparent = self.window.transparent();
     let Some(render_engine) = &mut self.render_engine else {
       self.cached_render_list = Some(cached);
       return Some(false);
     };
     render_engine.set_scale_factor(scale_factor);
+    render_engine.set_transparent(transparent);
     #[cfg(feature = "perf_profile")]
     let _render_phase = self.profiling.context.phase(crate::app::profiler::Phase::Render);
     #[cfg(feature = "canvas")]
@@ -7832,8 +8022,16 @@ impl Tree {
       self.cached_render_list = Some(cached);
       return Some(false);
     }
+    // As in a full pass: a transparent window drawn by an engine without alpha is drawn again, on its page.
+    if cached.list.clear_color.a() == 0 && self.window.transparent() && render_engine.presents_alpha() == Some(false) {
+      self.needs_redraw = true;
+    }
     #[cfg(feature = "perf_profile")]
-    self.profiling.presented(Instant::now());
+    if render_engine.draws_later() {
+      self.profiling.render_deferred();
+    } else {
+      self.profiling.presented(Instant::now());
+    }
     let gpu_wall_dur = gpu_wall_start.elapsed();
     let _gpu_dur = profile_elapsed!(_gpu_start);
     #[cfg(feature = "perf_profile")]
@@ -8878,8 +9076,9 @@ impl Tree {
     layers.modals_before = std::mem::take(&mut self.modals_built);
     self.modals_met.clear();
     self.stack_modals_in_open_order(&mut base_overlay_index.overlays);
+    let mut dropdown_anchors = std::mem::take(&mut base_overlay_index.dropdown_anchors);
     let mut overlays = build_overlays_from_layout_index(
-      &base_overlay_index,
+      base_overlay_index,
       viewport,
       title_bar,
       glyph_engine,
@@ -8893,7 +9092,6 @@ impl Tree {
     );
 
     let old_origins = std::mem::take(&mut self.overlay_layer_origins);
-    let mut dropdown_anchors = std::mem::take(&mut base_overlay_index.dropdown_anchors);
     let leaving_origins = self.leaving_origins();
     let kept = old_parts.keep_modals(
       &mut overlays,
@@ -8939,7 +9137,7 @@ impl Tree {
         self.stack_modals_in_open_order(&mut overlay_layout_index.overlays);
         let nested_entries_start = layers.dismiss_entries.len();
         let nested = build_overlays_from_layout_index(
-          &overlay_layout_index,
+          overlay_layout_index,
           viewport,
           if overlay.has_synthetic_role(SyntheticNodeRole::WindowChromeLayer) {
             0.0
@@ -9120,11 +9318,11 @@ impl Tree {
   #[cfg(all(feature = "image", feature = "http"))]
   fn resolve_resource_images(&mut self, app: &mut App) -> bool {
     if let Some(root) = &mut self.root {
-      let changed = Self::resolve_resource_images_recursive(
-        root,
-        &app.shared.resource_loader.lock(),
-        &mut app.shared.image_resource_cache.lock(),
-      );
+      let mut image_cache = app.shared.image_resource_cache.lock();
+      let changed = Self::resolve_resource_images_recursive(root, &app.shared.resource_loader.lock(), &mut image_cache);
+      // The nodes hold what they show now: what none holds may go.
+      image_cache.settle();
+      drop(image_cache);
       if changed {
         self.needs_redraw = true;
       }
@@ -9138,7 +9336,7 @@ impl Tree {
   fn resolve_resource_images_recursive(
     node: &mut Node,
     loader: &crate::resources::ResourceLoader,
-    image_cache: &mut std::collections::HashMap<Arc<str>, crate::images::ImageData>,
+    image_cache: &mut super::resource_decodes::ResourceDecodes<crate::images::ImageData>,
   ) -> bool {
     #[cfg(test)]
     crate::core::layout_dirty::visit();
@@ -9199,29 +9397,37 @@ impl Tree {
   fn resolve_image_resource(
     key: &Arc<str>,
     loader: &crate::resources::ResourceLoader,
-    image_cache: &mut std::collections::HashMap<Arc<str>, crate::images::ImageData>,
+    image_cache: &mut super::resource_decodes::ResourceDecodes<crate::images::ImageData>,
   ) -> Option<crate::images::ImageData> {
     if let Some(img) = image_cache.get(key) {
-      return Some(img.clone());
+      return Some(img);
     }
 
     let crate::resources::LoadResourceResult::Loaded(bytes) = loader.load_resource(key, None) else {
       return None;
     };
 
-    let img = crate::images::ImageData::from_bytes(&bytes).ok()?;
-    image_cache.insert(key.clone(), img.clone());
-    Some(img)
+    match crate::images::ImageData::from_bytes(&bytes) {
+      Ok(img) => {
+        image_cache.insert(key.clone(), img.clone());
+        Some(img)
+      }
+      // Kept as failed: its bytes are gone once taken, and it would be loaded again at every pass.
+      Err(error) => {
+        loader.fail(key, crate::resources::ResourceError::Unknown(error.to_string()));
+        None
+      }
+    }
   }
 
   #[cfg(all(feature = "canvas", feature = "http"))]
   fn resolve_resource_svgs(&mut self, app: &mut App) -> bool {
     if let Some(root) = &mut self.root {
-      let changed = Self::resolve_resource_svgs_recursive(
-        root,
-        &app.shared.resource_loader.lock(),
-        &mut app.shared.svg_resource_cache.lock(),
-      );
+      let mut svg_cache = app.shared.svg_resource_cache.lock();
+      let changed = Self::resolve_resource_svgs_recursive(root, &app.shared.resource_loader.lock(), &mut svg_cache);
+      // The nodes hold what they show now: what none holds may go.
+      svg_cache.settle();
+      drop(svg_cache);
       if changed {
         self.needs_redraw = true;
       }
@@ -9235,7 +9441,7 @@ impl Tree {
   fn resolve_resource_svgs_recursive(
     node: &mut Node,
     loader: &crate::resources::ResourceLoader,
-    svg_cache: &mut std::collections::HashMap<Arc<str>, crate::svg::SvgData>,
+    svg_cache: &mut super::resource_decodes::ResourceDecodes<crate::svg::SvgData>,
   ) -> bool {
     #[cfg(test)]
     crate::core::layout_dirty::visit();
@@ -9270,10 +9476,10 @@ impl Tree {
   fn resolve_svg_resource(
     key: &Arc<str>,
     loader: &crate::resources::ResourceLoader,
-    svg_cache: &mut std::collections::HashMap<Arc<str>, crate::svg::SvgData>,
+    svg_cache: &mut super::resource_decodes::ResourceDecodes<crate::svg::SvgData>,
   ) -> Option<crate::svg::SvgData> {
     if let Some(svg) = svg_cache.get(key) {
-      return Some(svg.clone());
+      return Some(svg);
     }
 
     let crate::resources::LoadResourceResult::Loaded(bytes) = loader.load_resource(key, None) else {
@@ -9865,9 +10071,11 @@ fn preserve_overlay_reuse_at(overlay: &mut Node, old_parts: &mut OverlayHostReus
   }
 }
 
+/// The layers of what `index` found. It is taken whole: each overlay's layer is built of the copy of its
+/// declaration the index holds, and not of a copy of that.
 #[allow(clippy::too_many_arguments)]
 fn build_overlays_from_layout_index(
-  index: &OverlayLayoutIndex,
+  index: OverlayLayoutIndex,
   viewport: Size,
   title_bar: f32,
   glyph_engine: &mut crate::app::glyph_engine::GlyphEngine,
@@ -9879,10 +10087,15 @@ fn build_overlays_from_layout_index(
   layers: &mut OverlayLayers,
   #[cfg(feature = "perf_profile")] profiling: &mut crate::app::profiler::producer::WindowProfiler,
 ) -> Vec<Node> {
-  let mut overlays = Vec::new();
+  let OverlayLayoutIndex {
+    elements,
+    overlays: records,
+    ..
+  } = index;
+  let mut overlays = Vec::with_capacity(records.len());
 
-  for record in &index.overlays {
-    match record.clone() {
+  for record in records {
+    match record {
       OverlayLayoutRecord::SelectMenu {
         reuse_key,
         origin,
@@ -9970,7 +10183,7 @@ fn build_overlays_from_layout_index(
         // Under the title bar the app draws, as the window's content is: an overlay with no room above its anchor
         // below the bar flips below it, as it does at the window's edge.
         spec.clear[0] = spec.clear[0].max(title_bar);
-        let Some(anchor) = find_element_record(index, &spec.anchor) else {
+        let Some(anchor) = find_element_record(&elements, &spec.anchor) else {
           continue;
         };
         // Hidden or drawn, it is open: it moves the focus when it opens, not when its anchor comes back. One
@@ -10007,7 +10220,7 @@ fn build_overlays_from_layout_index(
           Some(frame) => {
             let element = frame.element();
             // An element of another layer is not in the index: its box as it was last laid out.
-            let laid_out = find_element_record(index, element)
+            let laid_out = find_element_record(&elements, element)
               .map(|record| record.rect)
               .or_else(|| element.is_attached().then(|| element.bounds()));
             frame.rect(anchor, laid_out, spec.placement)
@@ -10064,7 +10277,7 @@ fn build_overlays_from_layout_index(
         // A modal over an element scrolled out of view is hidden like an
         // overlay whose anchor is.
         if let ModalTarget::Element(target) = &spec.target
-          && find_element_record(index, target).is_some_and(|record| !record.visible)
+          && find_element_record(&elements, target).is_some_and(|record| !record.visible)
         {
           let dismiss = HiddenDismiss {
             open: spec.open_signal.clone(),
@@ -10079,7 +10292,7 @@ fn build_overlays_from_layout_index(
           ModalTarget::Element(target) => Some(target.clone()),
           _ => None,
         };
-        let target = match modal_target_rect_from_index(&spec, parent, viewport, title_bar, index) {
+        let target = match modal_target_rect_from_index(&spec, parent, viewport, title_bar, &elements) {
           Some(target) if target.width > 0.0 && target.height > 0.0 => target,
           _ => continue,
         };
@@ -10139,11 +10352,11 @@ fn set_overlay_reuse_key(node: &mut Node, key: Option<&str>) {
   }
 }
 
-fn find_element_record<'a>(index: &'a OverlayLayoutIndex, target: &OwnedElementRef) -> Option<&'a ElementLayoutRecord> {
-  index
-    .elements
-    .iter()
-    .find(|record| record.element_ref.same_handle(target))
+fn find_element_record<'a>(
+  elements: &'a [ElementLayoutRecord],
+  target: &OwnedElementRef,
+) -> Option<&'a ElementLayoutRecord> {
+  elements.iter().find(|record| record.element_ref.same_handle(target))
 }
 
 fn modal_target_rect_from_index(
@@ -10151,7 +10364,7 @@ fn modal_target_rect_from_index(
   parent: ElementRect,
   viewport: Size,
   title_bar: f32,
-  index: &OverlayLayoutIndex,
+  elements: &[ElementLayoutRecord],
 ) -> Option<ElementRect> {
   match &spec.target {
     ModalTarget::Parent => Some(parent),
@@ -10165,7 +10378,7 @@ fn modal_target_rect_from_index(
       width: viewport.width,
       height: viewport.height - title_bar,
     }),
-    ModalTarget::Element(target) => find_element_record(index, target).map(|record| record.rect),
+    ModalTarget::Element(target) => find_element_record(elements, target).map(|record| record.rect),
   }
 }
 
@@ -13863,6 +14076,78 @@ mod layout_tracking_tests {
     let result = tree.bench_layout_only_shared(&mut app, false).unwrap();
     assert_eq!(result.children[1].result.children[0].result.size, Size::new(2.0, 3.0));
     assert_eq!(result.children[1].result.children[1].result.size, Size::new(4.0, 5.0));
+  }
+
+  #[cfg(all(feature = "image", feature = "http"))]
+  #[test]
+  fn a_resource_that_is_no_image_is_kept_as_failed() {
+    use crate::resources::{LoadResourceResult, ResourceLoader};
+    let dir = std::env::temp_dir().join(format!("lurq-no-image-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("broken.png"), b"not an image").unwrap();
+    let mut loader = ResourceLoader::new();
+    loader.set_root(dir.clone());
+    let key: Arc<str> = Arc::from("broken.png");
+    let mut cache = super::super::resource_decodes::ResourceDecodes::new(1, usize::MAX);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    // Asked for at each pass, until its bytes arrive and do not decode.
+    loop {
+      assert!(Tree::resolve_image_resource(&key, &loader, &mut cache).is_none());
+      if matches!(loader.get(&key), Some(LoadResourceResult::Error(_))) {
+        break;
+      }
+      assert!(std::time::Instant::now() < deadline, "it is never kept as failed");
+      std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    std::fs::remove_dir_all(&dir).ok();
+  }
+
+  #[cfg(all(feature = "image", feature = "canvas", feature = "http"))]
+  #[test]
+  fn resource_decodes_no_node_shows_are_let_go_of() {
+    use super::super::resource_decodes::{UNUSED_RESOURCE_IMAGES, UNUSED_RESOURCE_SVGS};
+    let mut app = App::new();
+    let mut tree = Tree::new();
+    tree.resize(400, 400);
+    let shown = 3;
+    // Each page shows its own images and SVGs, as a gallery paged through does.
+    for page in 0..200 {
+      let mut nodes = Vec::new();
+      for index in 0..shown {
+        let (image, svg) = (format!("image-{page}-{index}"), format!("svg-{page}-{index}"));
+        app.shared.image_resource_cache.lock().insert(
+          Arc::from(image.as_str()),
+          crate::images::ImageData::from_rgba(vec![255; 24], 2, 3),
+        );
+        app.shared.svg_resource_cache.lock().insert(
+          Arc::from(svg.as_str()),
+          crate::svg::SvgData::from_str(&format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}"/>"#,
+            page + 1,
+            index + 1
+          )),
+        );
+        nodes.push(Node::resource_image(&image));
+        nodes.push(Node::resource_svg(&svg));
+      }
+      tree.set_root(crate::node::Element::from_node(Node::column(
+        0.0,
+        crate::layout::Alignment::Start,
+        nodes,
+      )));
+      assert!(tree.resolve_resource_images(&mut app));
+      assert!(tree.resolve_resource_svgs(&mut app));
+    }
+    assert!(app.shared.image_resource_cache.lock().len() <= shown + UNUSED_RESOURCE_IMAGES);
+    assert!(app.shared.svg_resource_cache.lock().len() <= shown + UNUSED_RESOURCE_SVGS);
+    // What the page shows is kept: built again, it is not decoded again.
+    let root = tree.root.as_ref().unwrap();
+    assert!(matches!(root.children[0].node_kind(), NodeKind::Image { .. }));
+    assert!(
+      app.shared.image_resource_cache.lock().get("image-199-0").is_some(),
+      "a shown image was let go of"
+    );
+    assert!(app.shared.svg_resource_cache.lock().get("svg-199-0").is_some());
   }
 
   #[cfg(feature = "image")]

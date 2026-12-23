@@ -16,7 +16,7 @@ use lurq::{
   node::{Element, color::Color},
   ui::{
     DateField, DatePicker, DateRangePicker, DropZone, Field, FileUpload, KeyPlatform, Listbox, ListboxPart,
-    MonthPicker, PasswordInput, Rating, ShortcutRecorder, TimeField, TimePicker, YearPicker, icons,
+    MonthPicker, Orientation, PasswordInput, Rating, ShortcutRecorder, TimeField, TimePicker, YearPicker, icons,
   },
 };
 
@@ -342,4 +342,33 @@ fn a_fields_error_is_a_live_region_and_its_description_is_not() {
   assert_eq!(live_of(&error, "Enter an email"), Some(lurq::a11y::Live::Polite));
   let described = mounted(|| Field::new("Email", Rating::new(Signal::new(0.0))).description("Used to sign in"));
   assert_eq!(live_of(&described, "Used to sign in"), None);
+}
+
+/// A field with its label beside a switch, rendered again and again, keeps none of the refs of its renders once its
+/// window is gone: the label's own observer read the label through the ref it observed, which kept them both.
+#[cfg(debug_assertions)]
+#[test]
+fn a_field_with_its_label_beside_keeps_no_ref_once_its_window_is_gone() {
+  use lurq::core::element_ref::refs_alive_made_on_this_thread as alive;
+
+  let before = alive();
+  let other = Signal::new(0);
+  let mut stage = Stage::new({
+    let other = other.clone();
+    move |_| {
+      let _ = other.get();
+      Column::new()
+        .size(600.0, 300.0)
+        .child(
+          Field::new("Notifications", lurq::ui::Switch::new("Pause").id("switch")).orientation(Orientation::Horizontal),
+        )
+        .into()
+    }
+  });
+  for render in 1..=5 {
+    other.set(render);
+    stage.pass();
+  }
+  drop(stage);
+  assert_eq!(alive(), before);
 }

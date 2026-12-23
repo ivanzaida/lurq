@@ -332,7 +332,7 @@ fn told_once(told: Told) -> (Arc<()>, bool) {
     if let Some(alive) = all.get(&told).and_then(Weak::upgrade) {
       return (alive, false);
     }
-    all.retain(|_, alive| alive.strong_count() > 0);
+    super::instances::prune_as_it_grows(&mut all, |alive| alive.strong_count() > 0);
     let alive = Arc::new(());
     all.insert(told, Arc::downgrade(&alive));
     (alive, true)
@@ -363,7 +363,7 @@ fn range_held(binding: usize, now: Range) -> (Arc<Mutex<Range>>, Option<Range>) 
       let before = std::mem::replace(&mut *held.lock().unwrap(), now);
       return (held, Some(before));
     }
-    ranges.retain(|_, held| held.strong_count() > 0);
+    super::instances::prune_as_it_grows(&mut ranges, |held| held.strong_count() > 0);
     let held = Arc::new(Mutex::new(now));
     ranges.insert(binding, Arc::downgrade(&held));
     (held, None)

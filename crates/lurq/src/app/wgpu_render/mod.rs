@@ -503,6 +503,12 @@ pub struct WgpuRenderEngine {
   own_device: bool,
   /// The window's physical pixels to one logical pixel, which the extensions are told.
   scale_factor: f32,
+  /// Whether what the frame leaves undrawn shows what is under the window; see `RenderEngine::set_transparent`.
+  transparent: bool,
+  /// Where a transparent window's frames go on Windows: the visual its surface was made on. Kept as long as the
+  /// surface is.
+  #[cfg(windows)]
+  composition: Option<crate::app::composition::WindowComposition>,
   /// The errors of the app's own calls on the device that no extension was told of yet.
   untold: app_errors::Untold,
   /// Whether the device is lost: the card was reset or taken away.
@@ -527,6 +533,9 @@ pub struct WgpuRenderEngine {
   device: Option<wgpu::Device>,
   queue: Option<wgpu::Queue>,
   requested_present_mode: wgpu::PresentMode,
+  /// The swapchain was waited on ahead of the next frame ([`RenderEngine::frame_slot_taken`]): its acquire does
+  /// not wait again. The frame latency object counts what it signals, and a second wait would last a refresh more.
+  frame_slot_waited: bool,
   quad_pipeline: Option<wgpu::RenderPipeline>,
   glyph_pipeline: Option<wgpu::RenderPipeline>,
   #[cfg(feature = "raster")]
@@ -1122,6 +1131,9 @@ impl WgpuRenderEngine {
       prepared: None,
       own_device: false,
       scale_factor: 1.0,
+      transparent: false,
+      #[cfg(windows)]
+      composition: None,
       untold: app_errors::Untold::default(),
       lost: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
       device_wait: 0,
@@ -1137,6 +1149,7 @@ impl WgpuRenderEngine {
       device: None,
       queue: None,
       requested_present_mode: wgpu::PresentMode::Fifo,
+      frame_slot_waited: false,
       quad_pipeline: None,
       glyph_pipeline: None,
       #[cfg(feature = "raster")]
@@ -1496,6 +1509,11 @@ impl WgpuRenderEngine {
 
     self.surface_config = None;
     self.surface = None;
+    #[cfg(windows)]
+    {
+      self.composition = None;
+    }
+    self.frame_slot_waited = false;
     self.surface_format = None;
     #[cfg(feature = "canvas")]
     {
@@ -1508,7 +1526,14 @@ impl WgpuRenderEngine {
     self.adapter = None;
   }
 
-  fn create_surface(&self, window: WindowHandle<'_>, display: DisplayHandle<'_>) -> wgpu::Surface<'static> {
+  /// The window's surface. `drawing` is the backend of the device that draws to it, where there is one already
+  /// (one given, the app's other windows', or this engine's from before).
+  fn create_surface(
+    &mut self,
+    window: WindowHandle<'_>,
+    display: DisplayHandle<'_>,
+    drawing: Option<wgpu::Backend>,
+  ) -> wgpu::Surface<'static> {
     // The page's canvas has its surface since the device was asked for.
     #[cfg(target_arch = "wasm32")]
     if let Some(surface) = self
@@ -1518,9 +1543,73 @@ impl WgpuRenderEngine {
     {
       return surface;
     }
+    #[cfg(windows)]
+    if let Some(surface) = self.create_composition_surface(window, drawing) {
+      return surface;
+    }
+    #[cfg(not(windows))]
+    let _ = drawing;
     let handles = WindowDisplayPair { window, display };
     let surface_target = unsafe { wgpu::SurfaceTargetUnsafe::from_display_and_window(&handles, &handles) }.unwrap();
     unsafe { self.instance.as_ref().unwrap().create_surface_unsafe(surface_target) }.unwrap()
+  }
+
+  /// A transparent window's surface on Windows, under Direct3D 12: on a visual of the window's composition, which
+  /// takes the frame's alpha, where a surface made for the window's `HWND` is opaque. `None` for any other window,
+  /// and where the composition cannot be made: the window is then drawn opaque, on its page (`presents_alpha`).
+  #[cfg(windows)]
+  fn create_composition_surface(
+    &mut self,
+    window: WindowHandle<'_>,
+    drawing: Option<wgpu::Backend>,
+  ) -> Option<wgpu::Surface<'static>> {
+    self.composition = None;
+    // A visual's surface is Direct3D 12's alone: a device of another backend has nothing to draw to it with.
+    let dx12 = match drawing {
+      Some(backend) => backend == wgpu::Backend::Dx12,
+      None => self.request.backends.contains(WgpuBackends::DX12),
+    };
+    if !self.transparent || !dx12 {
+      return None;
+    }
+    let raw_window_handle::RawWindowHandle::Win32(handle) = window.as_raw() else {
+      return None;
+    };
+    let hwnd = windows::Win32::Foundation::HWND(handle.hwnd.get() as *mut _);
+    let composition = match crate::app::composition::WindowComposition::new(hwnd) {
+      Ok(composition) => composition,
+      Err(error) => {
+        tracing::warn!(target: "lurq::render", %error, "a transparent window's composition was not made; it is drawn opaque");
+        return None;
+      }
+    };
+    // Safety: the visual is a live `IDCompositionVisual`, which the surface holds a reference to.
+    let surface = unsafe {
+      self
+        .instance
+        .as_ref()?
+        .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CompositionVisual(composition.visual_raw()))
+    };
+    match surface {
+      Ok(surface) => {
+        self.composition = Some(composition);
+        Some(surface)
+      }
+      Err(error) => {
+        tracing::warn!(target: "lurq::render", %error, "a transparent window's surface was not made; it is drawn opaque");
+        None
+      }
+    }
+  }
+
+  /// Tells the compositor of the swap chain wgpu set on the visual as it configured the surface.
+  fn surface_configured(&self) {
+    #[cfg(windows)]
+    if let Some(composition) = &self.composition
+      && let Err(error) = composition.commit()
+    {
+      tracing::warn!(target: "lurq::render", %error, "a transparent window's frames were not given to the compositor");
+    }
   }
 
   fn configure_surface(
@@ -1560,7 +1649,7 @@ impl WgpuRenderEngine {
       width: self.width.max(1),
       height: self.height.max(1),
       present_mode: supported_present_mode(self.requested_present_mode, &caps.present_modes),
-      alpha_mode: caps.alpha_modes[0],
+      alpha_mode: surface_alpha_mode(&caps.alpha_modes, self.transparent),
       view_formats: if target_format == format {
         vec![]
       } else {
@@ -1571,6 +1660,8 @@ impl WgpuRenderEngine {
     };
     surface.configure(device, &config);
     self.surface = Some(surface);
+    self.surface_configured();
+    self.frame_slot_waited = false;
     self.surface_config = Some(config);
     self.surface_format = Some(format);
     target_format
@@ -1594,6 +1685,7 @@ impl WgpuRenderEngine {
       config.height = self.height;
       surface.configure(device, config);
     }
+    self.surface_configured();
     // A window of another size has other pixels behind its glass.
     if let Some(compositor) = self.layer_compositor.as_mut() {
       compositor.forget_backdrops();
@@ -1731,7 +1823,12 @@ impl WgpuRenderEngine {
         None => self.request.instance(),
       });
     }
-    let surface = self.create_surface(window, display);
+    let drawing = given
+      .as_ref()
+      .map(|made| &made.adapter)
+      .or(self.adapter.as_ref())
+      .map(|adapter| adapter.get_info().backend);
+    let surface = self.create_surface(window, display, drawing);
     // A device of another window whose card cannot draw to this one's: this window asks for one of its own.
     #[cfg(not(target_arch = "wasm32"))]
     if shared
@@ -2326,31 +2423,44 @@ fn supported_present_mode(requested: wgpu::PresentMode, supported: &[wgpu::Prese
   }
 }
 
-/// Waits until a DX12 swap chain is ready for the next frame, before `get_current_texture`.
+/// wgpu-core's own frame timeout for `get_current_texture`.
+const FRAME_LATENCY_WAIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Waits until a DX12 swap chain is ready for the next frame, before `get_current_texture`, for at most
+/// `timeout`. Returns whether it is: false on a timeout, on other backends, and when the surface has no swap
+/// chain yet.
 ///
 /// With wgpu's default `Dx12UseFrameLatencyWaitableObject::Wait`, `get_current_texture` waits on the
 /// swap chain's frame latency object while it holds the device's fence lock. That wait lasts until
 /// vblank, and `Queue::submit` needs the same lock, so no other thread can submit work meanwhile.
 /// The instance is created with `DontWait`, and this waits on the same object with no wgpu lock held.
-/// It does nothing on other backends, or when the surface has no swap chain yet.
-fn wait_for_frame_latency(surface: &wgpu::Surface<'_>) {
+fn wait_for_frame_latency(surface: &wgpu::Surface<'_>, timeout: std::time::Duration) -> bool {
   #[cfg(windows)]
   {
-    use windows::Win32::System::Threading::WaitForSingleObject;
+    use windows::Win32::{Foundation::WAIT_OBJECT_0, System::Threading::WaitForSingleObject};
 
-    // wgpu-core's own frame timeout for `get_current_texture`.
-    const FRAME_LATENCY_WAIT_TIMEOUT_MS: u32 = 1000;
-
-    // SAFETY: the HAL surface is only read. The handle belongs to the swap chain, which lurq
-    // reconfigures only on this thread, so it stays open through the wait below.
-    let handle = unsafe { surface.as_hal::<wgpu::hal::api::Dx12>() }.and_then(|hal| unsafe { hal.waitable_handle() });
-    if let Some(handle) = handle {
+    if let Some(handle) = frame_latency_waitable(surface) {
+      let timeout = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
       // SAFETY: `handle` is the swap chain's frame latency waitable object, a valid handle.
-      unsafe { WaitForSingleObject(handle, FRAME_LATENCY_WAIT_TIMEOUT_MS) };
+      return unsafe { WaitForSingleObject(handle, timeout) } == WAIT_OBJECT_0;
     }
+    false
   }
   #[cfg(not(windows))]
-  let _ = surface;
+  {
+    let _ = (surface, timeout);
+    false
+  }
+}
+
+/// The swap chain's frame latency waitable object, on DX12.
+///
+/// The handle belongs to the swap chain, which lurq reconfigures only on the thread that draws with it, so it stays
+/// open through a wait there.
+#[cfg(windows)]
+fn frame_latency_waitable(surface: &wgpu::Surface<'_>) -> Option<windows::Win32::Foundation::HANDLE> {
+  // SAFETY: the HAL surface is only read.
+  unsafe { surface.as_hal::<wgpu::hal::api::Dx12>() }.and_then(|hal| unsafe { hal.waitable_handle() })
 }
 
 struct WindowDisplayPair<'a> {
@@ -2475,6 +2585,13 @@ mod extension_tests {
 }
 
 impl RenderEngine for WgpuRenderEngine {
+  // In a browser the engine holds the page canvas's surface in an `Rc` and is not `Send`: it draws where it is made,
+  // as the trait's default says, and a browser has no render thread of lurq's.
+  #[cfg(not(target_arch = "wasm32"))]
+  fn take_send(&mut self) -> Option<Box<dyn RenderEngine + Send>> {
+    Some(Box::new(std::mem::replace(self, Self::new())))
+  }
+
   fn profile_backend(&self) -> &'static str {
     "wgpu"
   }
@@ -2504,6 +2621,16 @@ impl RenderEngine for WgpuRenderEngine {
 
   fn set_scale_factor(&mut self, scale_factor: f32) {
     self.scale_factor = scale_factor;
+  }
+
+  fn set_transparent(&mut self, transparent: bool) {
+    self.transparent = transparent;
+  }
+
+  fn presents_alpha(&self) -> Option<bool> {
+    use wgpu::CompositeAlphaMode::{Inherit, PostMultiplied, PreMultiplied};
+    let config = self.surface_config.as_ref()?;
+    Some(matches!(config.alpha_mode, PreMultiplied | PostMultiplied | Inherit))
   }
 
   fn draws_tooling(&mut self) {
@@ -2589,6 +2716,7 @@ impl RenderEngine for WgpuRenderEngine {
         .retain(|key, _| live_images.contains(&key.image_id));
     }
 
+    let frame_slot_waited = std::mem::take(&mut self.frame_slot_waited);
     let device = self.device.as_ref().unwrap();
     let queue = self.queue.as_ref().unwrap();
     let surface = self.surface.as_ref().unwrap();
@@ -2602,7 +2730,9 @@ impl RenderEngine for WgpuRenderEngine {
       .profile_context
       .as_ref()
       .map(|context| context.phase(crate::app::profiler::Phase::RenderAcquire));
-    wait_for_frame_latency(surface);
+    if !frame_slot_waited {
+      wait_for_frame_latency(surface, FRAME_LATENCY_WAIT_TIMEOUT);
+    }
     let output = match surface.get_current_texture() {
       wgpu::CurrentSurfaceTexture::Success(texture) | wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
         FrameTarget::Surface(texture)
@@ -2613,7 +2743,8 @@ impl RenderEngine for WgpuRenderEngine {
       // (and stays stalled) while resizing.
       wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
         surface.configure(device, config);
-        wait_for_frame_latency(surface);
+        self.surface_configured();
+        wait_for_frame_latency(surface, FRAME_LATENCY_WAIT_TIMEOUT);
         match surface.get_current_texture() {
           wgpu::CurrentSurfaceTexture::Success(texture) | wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
             FrameTarget::Surface(texture)
@@ -3972,11 +4103,18 @@ impl RenderEngine for WgpuRenderEngine {
     #[cfg(feature = "perf_profile")]
     drop(_encode_phase);
 
+    // A frame presented with alpha is premultiplied: see `frame_capture::finish_capture`.
+    #[cfg(feature = "screenshot")]
+    let premultiplied = self.transparent && config.alpha_mode != wgpu::CompositeAlphaMode::Opaque;
     #[cfg(feature = "screenshot")]
     let frame_capture = self
       .pending_frame_capture
       .take()
-      .and_then(|capture| encode_wgpu_frame_capture(device, &mut encoder, window_texture, config.format, capture));
+      .and_then(|capture| encode_wgpu_frame_capture(device, &mut encoder, window_texture, config.format, capture))
+      .map(|mut readback| {
+        readback.premultiplied = premultiplied;
+        readback
+      });
     if let Some(proxy) = surface_proxy {
       proxy.put_onto(&mut encoder, &view);
     }
@@ -4084,6 +4222,25 @@ impl RenderEngine for WgpuRenderEngine {
     self.device_is_lost() || self.card_is_back
   }
 
+  #[cfg(windows)]
+  fn frame_slot_waitable(&self) -> Option<std::os::windows::io::RawHandle> {
+    if self.frame_slot_waited {
+      return None;
+    }
+    // See `frame_latency_waitable`: the surface is reconfigured only on the thread that draws with it.
+    self
+      .surface
+      .as_ref()
+      .and_then(frame_latency_waitable)
+      .map(|handle| handle.0)
+  }
+
+  fn frame_slot_taken(&mut self) {
+    if self.surface.is_some() {
+      self.frame_slot_waited = true;
+    }
+  }
+
   fn release_window_surface(&mut self) {
     let _own = app_errors::OwnWork::begin();
     if let Some(device) = &self.device {
@@ -4091,6 +4248,11 @@ impl RenderEngine for WgpuRenderEngine {
     }
     self.surface_config = None;
     self.surface = None;
+    #[cfg(windows)]
+    {
+      self.composition = None;
+    }
+    self.frame_slot_waited = false;
   }
 
   fn wants_redraw(&self) -> bool {
@@ -4136,6 +4298,8 @@ struct WgpuFrameCaptureReadback {
   format: wgpu::TextureFormat,
   padded_bytes_per_row: u32,
   capture: RenderFrameCapture,
+  /// Whether the frame's colour is premultiplied by its alpha: a transparent window's.
+  premultiplied: bool,
 }
 
 #[cfg(feature = "screenshot")]
@@ -4195,7 +4359,7 @@ impl WgpuFrameCaptureReadback {
       drop(data);
       self.buffer.unmap();
 
-      crate::app::frame_capture::finish_capture(pixels, &self.capture);
+      crate::app::frame_capture::finish_capture(pixels, &self.capture, self.premultiplied);
     });
   }
 }
@@ -4252,6 +4416,7 @@ fn encode_wgpu_frame_capture(
   );
 
   Some(WgpuFrameCaptureReadback {
+    premultiplied: false,
     buffer,
     format,
     padded_bytes_per_row,
@@ -4828,10 +4993,17 @@ fn write_rgba_texture_data(queue: &wgpu::Queue, texture: &wgpu::Texture, width: 
 /// The shader of a picture of three planes: the NV12 one, with the two of color read from two textures.
 #[cfg(feature = "raster")]
 fn i420_shader_source() -> String {
-  let nv12 = concat!(
+  i420_from_nv12(concat!(
     include_str!("shaders/image_nv12.wgsl"),
     include_str!("shaders/yuv.wgsl")
-  );
+  ))
+}
+
+/// The I420 shader made of the NV12 one's source. A checkout may hold that source with CRLF line ends (Git's
+/// `core.autocrlf` on Windows): its lines are read as LF ones, or the parts replaced below are not found in it.
+#[cfg(feature = "raster")]
+fn i420_from_nv12(nv12: &str) -> String {
+  let nv12 = nv12.replace("\r\n", "\n");
   let bindings = "@group(0) @binding(2) var uv_tex: texture_2d<f32>;\n@group(0) @binding(3) var img_sampler: sampler;";
   let sample = "let uv = textureSample(uv_tex, img_sampler, in.uv).rg;";
   assert!(
@@ -5039,6 +5211,48 @@ fn write_nv12_image_textures(
 /// mixes encoded values like CSS instead of linear light.
 fn render_target_format(surface_format: wgpu::TextureFormat) -> wgpu::TextureFormat {
   surface_format.remove_srgb_suffix()
+}
+
+/// How the surface's alpha is taken. An opaque window's is the surface's first. A transparent window's frame is
+/// premultiplied (it is cleared to nothing and drawn over with `ALPHA_BLENDING`, whose colour over nothing is the
+/// premultiplied colour): it is presented so where the surface lets it, else as the platform takes alpha from a
+/// window (`Inherit`), else as straight alpha, which keeps the frame's alpha at least.
+fn surface_alpha_mode(modes: &[wgpu::CompositeAlphaMode], transparent: bool) -> wgpu::CompositeAlphaMode {
+  use wgpu::CompositeAlphaMode::{Inherit, PostMultiplied, PreMultiplied};
+  let first = modes.first().copied().unwrap_or(wgpu::CompositeAlphaMode::Opaque);
+  if !transparent {
+    return first;
+  }
+  [PreMultiplied, Inherit, PostMultiplied]
+    .into_iter()
+    .find(|mode| modes.contains(mode))
+    .unwrap_or(first)
+}
+
+#[cfg(test)]
+mod alpha_mode_tests {
+  use wgpu::CompositeAlphaMode::{Auto, Inherit, Opaque, PostMultiplied, PreMultiplied};
+
+  use super::surface_alpha_mode;
+
+  #[test]
+  fn an_opaque_window_takes_the_surfaces_first_mode() {
+    assert_eq!(surface_alpha_mode(&[Opaque], false), Opaque);
+    assert_eq!(surface_alpha_mode(&[Auto, Opaque, PreMultiplied], false), Auto);
+  }
+
+  #[test]
+  fn a_transparent_window_is_presented_premultiplied_where_the_surface_lets_it() {
+    // A composition swap chain on Windows.
+    assert_eq!(
+      surface_alpha_mode(&[Auto, Inherit, Opaque, PostMultiplied, PreMultiplied], true),
+      PreMultiplied
+    );
+    assert_eq!(surface_alpha_mode(&[Opaque, Inherit], true), Inherit);
+    assert_eq!(surface_alpha_mode(&[Opaque, PostMultiplied], true), PostMultiplied);
+    // A window's own swap chain takes no alpha: it stays opaque.
+    assert_eq!(surface_alpha_mode(&[Opaque], true), Opaque);
+  }
 }
 
 /// The clear value for the non-sRGB render target: the colour's sRGB channels.

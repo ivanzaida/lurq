@@ -437,8 +437,16 @@ impl ModalSpec {
   }
 }
 
+#[cfg(test)]
+thread_local! {
+  /// How many times an overlay's declaration was copied with all it holds, on this thread.
+  pub(crate) static OVERLAY_COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl OverlaySpec {
   pub(crate) fn clone_for_reuse(&self) -> Self {
+    #[cfg(test)]
+    OVERLAY_COPIES.with(|copies| copies.set(copies.get() + 1));
     self.clone_with_node(self.node.clone_for_reuse())
   }
 
@@ -920,6 +928,21 @@ struct TimerInner {
   /// Wakes the event loop when the timer gets a new fire time, so a shell that waits for the earliest timer learns
   /// about it; `None` outside a window.
   wake: Option<WindowWaker>,
+  #[cfg(debug_assertions)]
+  _live: crate::core::live::Live,
+}
+
+#[cfg(debug_assertions)]
+thread_local! {
+  static TIMERS_MADE_HERE: Arc<std::sync::atomic::AtomicUsize> = Arc::default();
+}
+
+/// The timeouts and intervals made on this thread that are still alive: a test of what a component keeps counts
+/// them. Only in a build with debug assertions; for lurq's tests, and not an API.
+#[doc(hidden)]
+#[cfg(debug_assertions)]
+pub fn timers_alive_made_on_this_thread() -> usize {
+  crate::core::live::alive(&TIMERS_MADE_HERE)
 }
 
 impl Timeout {
@@ -972,6 +995,11 @@ impl Interval {
   pub fn is_active(&self) -> bool {
     self.timer.is_active()
   }
+
+  /// The time between two fires from the next start or restart on; a running interval keeps its next fire time.
+  pub(crate) fn set_duration(&self, duration: Duration) {
+    self.timer.inner.lock().duration = duration;
+  }
 }
 
 thread_local! {
@@ -1017,6 +1045,8 @@ impl Timer {
         next_fire: None,
         callback: Arc::new(callback),
         wake,
+        #[cfg(debug_assertions)]
+        _live: crate::core::live::Live::new(&TIMERS_MADE_HERE),
       })),
     }
   }
@@ -1098,7 +1128,9 @@ struct ElementRequests {
   /// The focus is to go on as Tab would from where it is, or was, and back where nothing follows: see
   /// [`FocusHandle::focus_onward`].
   focus_onward: bool,
-  scroll_into_view: Option<ElementRef>,
+  /// The elements to scroll into view, in the order they were asked for: two parts of a window may each ask in
+  /// one pass (a side bar for its selected item, a strip of tabs for its tab), and each is shown.
+  scroll_into_view: Vec<ElementRef>,
   /// An element to scroll to the start of what scrolls it.
   scroll_into_view_start: Option<ElementRef>,
   /// A range of a text to scroll into view, in bytes of its content.
@@ -1318,6 +1350,9 @@ pub struct Ctx {
   subtree_dirty: Arc<AtomicBool>,
   dirty_child_slots: Arc<Mutex<Vec<u64>>>,
   ancestor_dirty_slots: Vec<DirtyAncestor>,
+  /// For a `for_each` group or item, the component whose render builds it: what it reads or makes is marked on that
+  /// component, since its closure runs only in that render.
+  rendered_by: Option<RenderOwner>,
   batch: Arc<BatchState>,
   props: Option<Box<dyn Any + Send>>,
   #[cfg(feature = "devtools")]
@@ -1373,6 +1408,8 @@ pub struct Ctx {
   element_ref_cursor: usize,
   future_cursor: usize,
   watch_handles: Vec<Box<dyn Any + Send + Sync>>,
+  /// The component's subscriptions to the reactive contexts it made or read, one to each, dropped with it.
+  context_subscriptions: Vec<crate::core::context::ContextSubscription>,
   render_watch_handles: Vec<Box<dyn Any + Send + Sync>>,
   effects: Vec<Effect>,
   timers: Vec<Timer>,
@@ -1413,6 +1450,14 @@ struct DirtyAncestor {
   subtree_dirty: Arc<AtomicBool>,
   dirty_child_slots: Arc<Mutex<Vec<u64>>>,
   child_slot_id: u64,
+}
+
+/// The flags a component is marked dirty by, kept by the `for_each` groups and items its render builds.
+#[derive(Clone)]
+struct RenderOwner {
+  dirty: Arc<AtomicBool>,
+  subtree_dirty: Arc<AtomicBool>,
+  ancestor_dirty_slots: Vec<DirtyAncestor>,
 }
 
 #[cfg(feature = "devtools")]
@@ -1947,6 +1992,7 @@ impl Ctx {
       subtree_dirty: Arc::new(AtomicBool::new(true)),
       dirty_child_slots: Arc::new(Mutex::new(Vec::new())),
       ancestor_dirty_slots: Vec::new(),
+      rendered_by: None,
       batch: Arc::new(BatchState::default()),
       props: None,
       #[cfg(feature = "devtools")]
@@ -1986,6 +2032,7 @@ impl Ctx {
       element_ref_cursor: 0,
       future_cursor: 0,
       watch_handles: Vec::new(),
+      context_subscriptions: Vec::new(),
       render_watch_handles: Vec::new(),
       effects: Vec::new(),
       timers: Vec::new(),
@@ -2104,6 +2151,16 @@ impl Ctx {
     }
   }
 
+  /// The component whose render builds this context's output: this one, or, for a `for_each` group or item, the
+  /// component that called `for_each`.
+  fn render_owner(&self) -> RenderOwner {
+    self.rendered_by.clone().unwrap_or_else(|| RenderOwner {
+      dirty: self.dirty.clone(),
+      subtree_dirty: self.subtree_dirty.clone(),
+      ancestor_dirty_slots: self.ancestor_dirty_slots.clone(),
+    })
+  }
+
   fn inherit_dirty_ancestors_from(&mut self, parent: &Ctx, slot_id: u64) {
     self.ancestor_dirty_slots = parent.ancestor_dirty_slots.clone();
     self.ancestor_dirty_slots.push(DirtyAncestor {
@@ -2169,9 +2226,13 @@ impl Ctx {
     &self,
     #[cfg(feature = "perf_profile")] source: crate::app::profiler::RenderSource,
   ) -> impl Fn() + Send + Sync + 'static {
-    let dirty = self.dirty.clone();
-    let subtree_dirty = self.subtree_dirty.clone();
-    let ancestor_dirty_slots = self.ancestor_dirty_slots.clone();
+    // A `for_each` group or item has no render of its own (`ForEachSlot` renders nothing): what it depends on
+    // renders the component whose render runs its closure.
+    let RenderOwner {
+      dirty,
+      subtree_dirty,
+      ancestor_dirty_slots,
+    } = self.render_owner();
     let batch = self.batch.clone();
     #[cfg(feature = "perf_profile")]
     let component = self.component_name;
@@ -2689,10 +2750,7 @@ impl Ctx {
     #[cfg(feature = "devtools")]
     ctx.inspect_with(move |value: &T| record_context_value(&held, &history, inspected(value)));
     self.store_context(ctx.clone());
-    ctx.subscribe(self.dirty_notifier(
-      #[cfg(feature = "perf_profile")]
-      crate::app::profiler::detail::source_of::<T>(crate::app::profiler::RenderTrigger::Context),
-    ));
+    self.follow_context(&ctx);
     ctx
   }
 
@@ -2701,11 +2759,22 @@ impl Ctx {
     self.note_consumed(std::any::type_name::<ReactiveContext<T>>(), true);
     self.note_context_read(TypeId::of::<ReactiveContext<T>>());
     let ctx = self.context_map.get::<ReactiveContext<T>>()?;
-    ctx.subscribe(self.dirty_notifier(
+    self.follow_context(&ctx);
+    Some(ctx)
+  }
+
+  /// Renders the component again on each change of `context`, from the first time it is made or read here on, for
+  /// as long as the component is mounted: once, however many renders read it.
+  fn follow_context<T: Clone + std::hash::Hash + Send + Sync + 'static>(&mut self, context: &ReactiveContext<T>) {
+    let address = context.address();
+    if self.context_subscriptions.iter().any(|kept| kept.is_to(address)) {
+      return;
+    }
+    let subscription = context.subscribe(self.dirty_notifier(
       #[cfg(feature = "perf_profile")]
       crate::app::profiler::detail::source_of::<T>(crate::app::profiler::RenderTrigger::Context),
     ));
-    Some(ctx)
+    self.context_subscriptions.push(subscription);
   }
 
   /// Takes the contexts `parent` passes down, keeping the values this
@@ -3130,14 +3199,16 @@ impl Ctx {
   /// drawn at the new position.
   ///
   /// The ref may be attached by the render that follows this call. Requests
-  /// for refs absent from that tree are ignored. The last request wins.
+  /// for refs absent from that tree are ignored. Every request of a pass is
+  /// resolved, in the order they were made: two parts of a window each show
+  /// their own, and where two ask of one container the last has the last word.
   ///
   /// Inside a [`VirtualizedList`](crate::components::VirtualizedList) this
   /// reaches elements of mounted rows only; reveal a row that may be outside
   /// the rendered window with
   /// [`VirtualizedList::reveal_key`](crate::components::VirtualizedList::reveal_key).
   pub fn scroll_into_view(&self, element: &ElementRef) {
-    self.element_requests.lock().scroll_into_view = Some(element.clone());
+    self.element_requests.lock().scroll_into_view.push(element.clone());
     self.wake_window();
   }
 
@@ -3193,7 +3264,7 @@ impl Ctx {
   pub(crate) fn has_element_request(&self) -> bool {
     let requests = self.element_requests.lock();
     requests.focus.is_some()
-      || requests.scroll_into_view.is_some()
+      || !requests.scroll_into_view.is_empty()
       || requests.scroll_into_view_start.is_some()
       || requests.scroll_range_into_view.is_some()
       || requests.blur
@@ -3394,8 +3465,8 @@ impl Ctx {
     self.element_requests.lock().focus.take()
   }
 
-  pub(crate) fn take_scroll_into_view_request(&self) -> Option<ElementRef> {
-    self.element_requests.lock().scroll_into_view.take()
+  pub(crate) fn take_scroll_into_view_requests(&self) -> Vec<ElementRef> {
+    std::mem::take(&mut self.element_requests.lock().scroll_into_view)
   }
 
   pub(crate) fn take_scroll_into_view_start_request(&self) -> Option<ElementRef> {
@@ -3771,6 +3842,7 @@ impl Ctx {
       let slot_id = next_component_slot_id();
       let mut group_ctx = Ctx::new();
       group_ctx.inherit_dirty_ancestors_from(self, slot_id);
+      group_ctx.rendered_by = Some(self.render_owner());
       group_ctx.batch = self.batch.clone();
       group_ctx.theme = self.theme.clone();
       group_ctx.direction = self.direction;
@@ -3874,6 +3946,7 @@ impl Ctx {
     let slot_id = next_component_slot_id();
     let mut child_ctx = Ctx::new();
     child_ctx.inherit_dirty_ancestors_from(self, slot_id);
+    child_ctx.rendered_by = Some(self.render_owner());
     child_ctx.batch = self.batch.clone();
     child_ctx.theme = self.theme.clone();
     child_ctx.direction = self.direction;

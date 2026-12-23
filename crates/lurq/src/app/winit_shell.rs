@@ -24,7 +24,7 @@ use crate::{
     runtime::{PassReport, SecondaryWindow, SecondaryWindowMetadata, finger},
     window::{
       CloseRequestSource, WindowBorderColor, WindowCommand, WindowCornerRadius, WindowIcon, WindowResizeDirection,
-      resize::SizeReporter,
+      resize::SizeReporter, traits::WindowTraits,
     },
   },
   node::{CursorIcon, color::Color},
@@ -49,11 +49,16 @@ mod loop_wait;
 #[cfg(test)]
 mod loop_wait_tests;
 #[cfg(target_os = "macos")]
+mod macos_caret;
+#[cfg(target_os = "macos")]
 mod macos_controls;
 #[cfg(target_os = "macos")]
 mod macos_urls;
 mod native_resize;
+mod native_traits;
 mod notched_wheel;
+#[cfg(windows)]
+mod system_caret;
 #[cfg(test)]
 mod touch_delivery_tests;
 mod trackpad_gestures;
@@ -65,6 +70,8 @@ mod web_drop;
 mod web_text;
 #[cfg(any(target_arch = "wasm32", test))]
 mod web_wheel;
+#[cfg(windows)]
+mod window_styles;
 
 use file_drag::FileDragShell;
 use frame_pacing::PresentedFrame;
@@ -78,6 +85,9 @@ const WINIT_BREAKDOWN_THRESHOLD: Duration = Duration::from_millis(45);
 /// drags and hover restyles; vsync usually paces harder — this guards the
 /// vsync-off case).
 const INTERACTION_PRESENT_INTERVAL: Duration = Duration::from_millis(7);
+/// The most passes a window is drawn in, hidden, before it is first shown: one, and one more each time what the
+/// pass asked of the window (a `resize` from what its root measured) made it another size.
+const PASSES_BEFORE_SHOWN: usize = 3;
 /// The pixels a wheel scrolls for one line, which is what winit tells a notch as on a desktop.
 const WHEEL_LINE: f32 = 40.0;
 
@@ -92,12 +102,27 @@ pub struct WinitWindow {
   // optimizations kept a copy of the whole on the stack at each step.
   tree: Box<Tree>,
   attrs: WindowAttributes,
+  traits: WindowTraits,
   start_without_focus: bool,
   corner_radius: Option<WindowCornerRadius>,
+  render_thread: bool,
   on_tick: Option<TickFn>,
   on_paint: Option<PaintFn>,
   on_position_changed: Option<PositionChangedFn>,
   on_size_changed: Option<SizeChangedFn>,
+}
+
+/// The windows draw on lurq's render thread on Windows (`Tree::set_render_thread`), unless the app said otherwise
+/// ([`WinitWindow::with_render_thread`]) or `LURQ_RENDER_THREAD` is `0`. Elsewhere they draw on the UI thread: macOS
+/// and iOS ask for their views on the main thread when a surface is made of them, which the render thread does not
+/// do yet.
+fn draw_on_render_thread(tree: &mut Tree, wanted: bool) {
+  #[cfg(target_os = "windows")]
+  if wanted && std::env::var_os("LURQ_RENDER_THREAD").is_none_or(|value| value != "0") {
+    tree.set_render_thread(true);
+  }
+  #[cfg(not(target_os = "windows"))]
+  let _ = (tree, wanted);
 }
 
 impl WinitWindow {
@@ -106,13 +131,24 @@ impl WinitWindow {
       app,
       tree: Box::new(tree),
       attrs: WindowAttributes::default(),
+      traits: WindowTraits::default(),
       start_without_focus: false,
       corner_radius: None,
+      render_thread: true,
       on_tick: None,
       on_paint: None,
       on_position_changed: None,
       on_size_changed: None,
     }
+  }
+
+  /// Whether the windows draw on lurq's render thread, on by default where there is one (Windows): the UI thread
+  /// lays a frame out and hands it over, and the render thread encodes, submits and presents it while the UI thread
+  /// goes on to the next input. `false` keeps them on the UI thread, for an app whose own render engine or frame
+  /// extension must stay there. `LURQ_RENDER_THREAD=0` turns it off as well, for a build that did not.
+  pub fn with_render_thread(mut self, on: bool) -> Self {
+    self.render_thread = on;
+    self
   }
 
   pub fn with_title(mut self, title: &str) -> Self {
@@ -188,8 +224,54 @@ impl WinitWindow {
     })
   }
 
+  /// Makes the window show what is under it wherever the app draws nothing: a shaped window, a panel with
+  /// rounded corners and a shadow the app draws, an overlay. The frame is cleared to nothing, the root's own
+  /// background is painted with its corners and its alpha, and the frame is presented with its alpha.
+  ///
+  /// On Windows the frames go to the compositor through DirectComposition, with lurq's renderers (`wgpu` under
+  /// Direct3D 12, and `dx12`). On macOS and Linux it is
+  /// as the system's compositor and the GPU's surface allow. Usually with `with_decorations(false)`: the system's
+  /// frame and title bar stay opaque.
   pub fn with_transparent(mut self, transparent: bool) -> Self {
-    self.attrs = self.attrs.with_transparent(transparent);
+    self.traits.transparent = transparent;
+    self.tree.window().set_transparent(transparent);
+    self
+  }
+
+  /// Whether the window is shown as the app starts; `true` unless told. A window made hidden is shown with
+  /// [`WindowHandle::set_visible`](crate::app::window::WindowHandle::set_visible): a tray app's window, an overlay
+  /// shown when it has something to show. Its tree is built and runs while it is hidden.
+  pub fn with_visible(mut self, visible: bool) -> Self {
+    self.traits.visible = visible;
+    self
+  }
+
+  /// Keeps the window over the other windows of the desktop, those of other apps among them, whether or not it
+  /// has the focus; see [`WindowHandle::set_always_on_top`](crate::app::window::WindowHandle::set_always_on_top).
+  pub fn with_always_on_top(mut self, always_on_top: bool) -> Self {
+    self.traits.always_on_top = always_on_top;
+    self
+  }
+
+  /// Leaves the window off the taskbar and out of the windows Alt+Tab goes through; see
+  /// [`WindowHandle::set_skip_taskbar`](crate::app::window::WindowHandle::set_skip_taskbar). On Windows only.
+  pub fn with_skip_taskbar(mut self, skip_taskbar: bool) -> Self {
+    self.traits.skip_taskbar = skip_taskbar;
+    self
+  }
+
+  /// Makes the window one that never takes the focus, as it is shown or pressed; see
+  /// [`WindowHandle::set_no_activate`](crate::app::window::WindowHandle::set_no_activate). It starts without the
+  /// focus too. On Windows only.
+  pub fn with_no_activate(mut self, no_activate: bool) -> Self {
+    self.traits.no_activate = no_activate;
+    self
+  }
+
+  /// Lets the mouse through the window to what is under it; see
+  /// [`WindowHandle::set_click_through`](crate::app::window::WindowHandle::set_click_through).
+  pub fn with_click_through(mut self, click_through: bool) -> Self {
+    self.traits.click_through = click_through;
     self
   }
 
@@ -278,7 +360,7 @@ impl WinitWindow {
     } else {
       self.app.emulated().or_else(crate::app::Device::from_env)
     };
-    let mut attrs = self.attrs;
+    let mut attrs = native_traits::with_traits(self.attrs, &self.traits);
     if let Some(device) = &device {
       if self.app.emulated().is_none() {
         self.app.emulate(device.clone());
@@ -287,8 +369,9 @@ impl WinitWindow {
       self.tree.window().set_safe_area(device.safe_area);
       tracing::info!(target: "lurq::emulate", "emulating a {} of {}x{}", device.name, device.size.0, device.size.1);
     }
-    let tree = self.tree;
+    let mut tree = self.tree;
     tree.window().attach_shell(waker.clone());
+    draw_on_render_thread(&mut tree, self.render_thread);
     #[cfg(feature = "mcp")]
     tree.set_mcp_waker(waker.clone());
     // A paste's text comes from the browser a turn later; see `clipboard::web`.
@@ -316,6 +399,7 @@ impl WinitWindow {
         self.on_size_changed,
         true,
       )
+      .with_traits(self.traits)
       .emulating(device.is_some()),
       secondaries,
       loop_cadence: WinitLoopCadence::new(Instant::now()),
@@ -349,6 +433,8 @@ struct ManagedWindow {
   cursor: CursorIcon,
   modifiers: ModifiersState,
   attrs: Option<WindowAttributes>,
+  /// The window's ways with the desktop, as the app last said them.
+  traits: WindowTraits,
   start_without_focus: bool,
   corner_radius: Option<WindowCornerRadius>,
   on_tick: Option<TickFn>,
@@ -435,6 +521,7 @@ impl ManagedWindow {
       cursor: CursorIcon::Default,
       modifiers: ModifiersState::empty(),
       attrs: Some(attrs),
+      traits: WindowTraits::default(),
       start_without_focus,
       corner_radius,
       on_tick,
@@ -489,6 +576,12 @@ impl ManagedWindow {
 
   fn window_id(&self) -> Option<WindowId> {
     self.window.as_ref().map(Window::id)
+  }
+
+  /// The window's ways with the desktop it is made with.
+  fn with_traits(mut self, traits: WindowTraits) -> Self {
+    self.traits = traits;
+    self
   }
 
   /// Makes the mouse the fingers of an emulated phone, where `emulating`.
@@ -592,7 +685,9 @@ impl ManagedWindow {
     self.tree.window().record_initial_title(&attrs.title);
     // macOS set_visible(true) makes a window key even when it was created inactive.
     let show_after_first_present = attrs.visible && !self.start_without_focus;
-    let attrs = if show_after_first_present {
+    // A window whose styles winit does not make it with is shown once they are set.
+    let show_once_made = attrs.visible && !show_after_first_present && native_traits::shown_once_made(&self.traits);
+    let attrs = if show_after_first_present || show_once_made {
       attrs.with_visible(false)
     } else {
       attrs
@@ -611,6 +706,10 @@ impl ManagedWindow {
       self.pen_pointer = web::PenPointer::watch(&window);
       self.web_text = web_text::WebText::new(&window, self.tree.window().loop_waker());
       self.web_drop = web_drop::WebDrop::new(&window, self.tree.window().loop_waker());
+    }
+    native_traits::made(&window, &self.traits);
+    if show_once_made {
+      window.set_visible(true);
     }
     if let Some(radius) = self.corner_radius {
       set_corner_radius(&window, radius);
@@ -644,8 +743,8 @@ impl ManagedWindow {
       self.tree.set_window_position(position.x, position.y);
       self.notify_position_changed(position.x, position.y);
     }
-    // A dialog of the system opened over this window is modal to it; see `files::FileDialog`.
-    #[cfg(windows)]
+    // The window's handles: what a dialog of the system opened over it is modal to (`files::FileDialog`), and
+    // what the app reads (`WindowHandle::raw_window_handle`).
     self
       .tree
       .window()
@@ -660,8 +759,23 @@ impl ManagedWindow {
     macos_controls::draw_lights_in_screenshots(&window, &mut self.tree);
     self.window = Some(window);
     self.sync_window_state();
-    let presented = show_after_first_present && self.present_now(app, true);
+    // What the root asked of its window as it was made (`move_to`, `resize` in its `create`) is done before the
+    // window is seen; see `ManagedSecondaryWindow::create_window`.
+    self.apply_window_commands(event_loop);
+    self.sync_window_state();
+    let mut presented = false;
     if show_after_first_present {
+      for _ in 0..PASSES_BEFORE_SHOWN {
+        let size = self.window.as_ref().map(surface_size);
+        presented = self.present_now(app, true);
+        self.apply_window_commands(event_loop);
+        self.sync_window_state();
+        if self.window.as_ref().map(surface_size) == size {
+          break;
+        }
+        // Made another size by what the pass asked: the frame is drawn again, at that size.
+        presented = false;
+      }
       if let Some(window) = &self.window {
         window.set_visible(true);
       }
@@ -715,8 +829,10 @@ impl ManagedWindow {
           if self.close_exits {
             event_loop.exit();
           } else {
+            // The render thread lets go of the window's surface before the window goes: a frame it still draws
+            // would present to a window that is no more.
+            self.tree.release_window_surface();
             self.window = None;
-            #[cfg(windows)]
             self.tree.window().set_parent(None);
             self.frames.settle();
             closed = true;
@@ -788,6 +904,9 @@ impl ManagedWindow {
           }
           self.tree.window().set_corner_radius(radius);
         }
+        WindowCommand::SetTrait(change) => {
+          self.traits = native_traits::change(self.window.as_ref(), self.traits, change);
+        }
         WindowCommand::Move { x, y } => {
           if let Some(window) = &self.window {
             window.set_outer_position(PhysicalPosition::new(x, y));
@@ -851,7 +970,8 @@ impl ManagedWindow {
   }
 
   fn check_redraw(&mut self) {
-    if self.tree.needs_redraw() {
+    // A window whose render thread is not ready yet is asked for its frame when it is: see `present_now`.
+    if self.tree.needs_redraw() && self.tree.ready_for_frame() {
       self.request_redraw();
     }
     if let Some(window) = &self.window {
@@ -873,6 +993,12 @@ impl ManagedWindow {
   }
 
   fn present_now(&mut self, app: &mut App, request_followup_redraw: bool) -> bool {
+    self.present(app, request_followup_redraw, true)
+  }
+
+  /// Runs a pass and presents its frame. `may_put_off`: the pass waits until the window's render thread is ready
+  /// for the frame (see below); an input of an MCP call has a pass of its own at once.
+  fn present(&mut self, app: &mut App, request_followup_redraw: bool, may_put_off: bool) -> bool {
     if let Some(w) = &self.window {
       let started_at = Instant::now();
       let setup_started_at = Instant::now();
@@ -916,6 +1042,13 @@ impl ManagedWindow {
         if let Some(status_bar_tap) = &mut self.status_bar_tap {
           status_bar_tap.set_height(f64::from(safe_area.top));
         }
+      }
+      // The render thread still draws the frame before, or waits for the display to take the next: the pass is
+      // put off until it can be shown at once, and the inputs that come meanwhile go into it. The render thread
+      // wakes the loop then, which asks for the frame again.
+      if may_put_off && !self.tree.ready_for_frame() {
+        self.frames.settle();
+        return false;
       }
       self.frames.settle();
       #[cfg(feature = "perf_profile")]
@@ -1222,6 +1355,10 @@ impl ManagedWindow {
       }
       WindowEvent::Focused(focused) => {
         self.tree.window().set_focused(focused);
+        // The thread's system caret goes with the focus: given up at once when it is lost.
+        if let Some(window) = &self.window {
+          self.ime.apply(window, &self.tree);
+        }
         // A window that takes focus may be coming back from the system's settings.
         if focused {
           sync_system_motion(app);
@@ -1448,6 +1585,8 @@ struct ManagedSecondaryWindow {
   cursor: CursorIcon,
   modifiers: ModifiersState,
   attrs: Option<WindowAttributes>,
+  /// The window's ways with the desktop, as the app last said them.
+  traits: WindowTraits,
   close_requested: bool,
   frames: FrameSource,
   ime: ime::ImeSync,
@@ -1512,17 +1651,20 @@ impl ManagedSecondaryWindow {
       cursor_pos: (0.0, 0.0),
       cursor: CursorIcon::Default,
       modifiers: ModifiersState::empty(),
-      attrs: Some(
-        WindowAttributes::default()
-          .with_title(secondary.title())
-          .with_decorations(secondary.decorations())
-          .with_window_level(if secondary.always_on_top() {
-            winit::window::WindowLevel::AlwaysOnTop
-          } else {
-            winit::window::WindowLevel::Normal
-          })
-          .with_inner_size(winit::dpi::LogicalSize::new(secondary.width(), secondary.height())),
-      ),
+      attrs: Some({
+        let attrs = native_traits::with_traits(
+          WindowAttributes::default()
+            .with_title(secondary.title())
+            .with_decorations(secondary.decorations())
+            .with_inner_size(winit::dpi::LogicalSize::new(secondary.width(), secondary.height())),
+          &secondary.traits(),
+        );
+        match secondary.position() {
+          Some((x, y)) => attrs.with_position(Position::Physical(PhysicalPosition::new(x, y))),
+          None => attrs,
+        }
+      }),
+      traits: secondary.traits(),
       close_requested: false,
       frames: FrameSource::default(),
       ime: ime::ImeSync::default(),
@@ -1581,6 +1723,7 @@ impl ManagedSecondaryWindow {
     {
       self.accessibility = accessibility::Accessibility::attach(event_loop, &window, tree.window().loop_waker());
     }
+    native_traits::made(&window, &self.traits);
     let size = surface_size(&window);
     let metadata = secondary_window_metadata(&window);
     tree.set_scale_factor(window.scale_factor() as f32);
@@ -1588,7 +1731,6 @@ impl ManagedSecondaryWindow {
     if let Ok(position) = window.outer_position() {
       tree.set_window_position(position.x, position.y);
     }
-    #[cfg(windows)]
     tree
       .window()
       .set_parent(crate::app::window::parent::ParentWindow::of(&window));
@@ -1605,8 +1747,29 @@ impl ManagedSecondaryWindow {
       ios::join_other_scene(view);
     }
     self.sync_window_state(tree);
-    let presented = show_after_first_present && self.present_now(app, tree);
-    if show_after_first_present && let Some(window) = &self.window {
+    // What the tree asks of its window before it is seen is done before it is seen: what its root asked as it was
+    // made (`move_to`, `resize` in its `create`), and what its first passes ask (a root that measures its content,
+    // then fits the window to it and places it). The window is never seen where the system puts a new one, nor at
+    // the size it was opened with (#408).
+    let mut closed = self.apply_window_commands(tree);
+    let mut presented = false;
+    if show_after_first_present && !closed {
+      for _ in 0..PASSES_BEFORE_SHOWN {
+        let size = self.window.as_ref().map(surface_size);
+        presented = self.present_now(app, tree);
+        closed |= self.apply_window_commands(tree);
+        if closed || self.window.as_ref().map(surface_size) == size {
+          break;
+        }
+        // Made another size by what the pass asked: the frame is drawn again, at that size.
+        presented = false;
+      }
+    }
+    // A window closed before it was seen is never shown.
+    if show_after_first_present
+      && !closed
+      && let Some(window) = &self.window
+    {
       window.set_visible(true);
     }
     if !presented {
@@ -1707,6 +1870,9 @@ impl ManagedSecondaryWindow {
           }
           tree.window().set_corner_radius(radius);
         }
+        WindowCommand::SetTrait(change) => {
+          self.traits = native_traits::change(self.window.as_ref(), self.traits, change);
+        }
         WindowCommand::Move { x, y } => {
           if let Some(window) = &self.window {
             window.set_outer_position(PhysicalPosition::new(x, y));
@@ -1766,7 +1932,8 @@ impl ManagedSecondaryWindow {
   }
 
   fn check_redraw(&mut self, tree: &Tree) {
-    if tree.needs_redraw() {
+    // See the main window's `check_redraw`.
+    if tree.needs_redraw() && tree.ready_for_frame() {
       self.request_redraw();
     }
     if let Some(window) = &self.window {
@@ -1783,6 +1950,11 @@ impl ManagedSecondaryWindow {
   }
 
   fn present_now(&mut self, app: &mut App, tree: &mut Tree) -> bool {
+    self.present(app, tree, true)
+  }
+
+  /// See the main window's `present`.
+  fn present(&mut self, app: &mut App, tree: &mut Tree, may_put_off: bool) -> bool {
     if let Some(w) = &self.window {
       let size = surface_size(w);
       tree.set_scale_factor(w.scale_factor() as f32);
@@ -1800,6 +1972,11 @@ impl ManagedSecondaryWindow {
           left,
           keyboard: 0.0,
         });
+      }
+      // See the main window's `present_now`.
+      if may_put_off && !tree.ready_for_frame() {
+        self.frames.settle();
+        return false;
       }
       self.frames.settle();
       let started = Instant::now();
@@ -1892,6 +2069,9 @@ impl ManagedSecondaryWindow {
       }
       WindowEvent::Focused(focused) => {
         tree.window().set_focused(focused);
+        if let Some(window) = &self.window {
+          self.ime.apply(window, tree);
+        }
         if focused {
           sync_system_motion(app);
         }
@@ -2265,7 +2445,6 @@ impl WinitHandler {
     let index = self.secondaries[position].index();
     #[cfg(target_os = "ios")]
     self.secondaries[position].leave_scene();
-    #[cfg(windows)]
     if let Some(secondary) = self.main.tree.secondary_window(index) {
       secondary.tree().window().set_parent(None);
     }
@@ -2319,7 +2498,7 @@ impl WinitHandler {
   fn present_mcp_input(&mut self, event_loop: &ActiveEventLoop) {
     if self.main.tree.take_mcp_input_present()
       && self.main.tree.needs_redraw()
-      && self.main.present_now(&mut self.app, false)
+      && self.main.present(&mut self.app, false, false)
     {
       self.main.apply_window_commands(event_loop);
     }
@@ -2330,7 +2509,7 @@ impl WinitHandler {
       };
       let tree = secondary.tree_mut();
       if tree.take_mcp_input_present() && tree.needs_redraw() {
-        self.secondaries[position].present_now(&mut self.app, tree);
+        self.secondaries[position].present(&mut self.app, tree, false);
       }
     }
   }
@@ -2710,6 +2889,8 @@ impl ApplicationHandler for WinitHandler {
         let secondary_window = &mut self.secondaries[position];
         secondary_window.tick(secondary.tree_mut());
         closed = secondary_window.apply_window_commands(secondary.tree_mut());
+        // Or it was closed before it was shown, as it was made (`create_window`).
+        closed |= secondary_window.close_requested();
         // The person closed the window's scene, or its display was unplugged.
         #[cfg(target_os = "ios")]
         {
@@ -2742,11 +2923,12 @@ impl ApplicationHandler for WinitHandler {
         .main
         .tree
         .secondary_window(secondary_window.index())
-        .is_some_and(|secondary| secondary.tree().has_continuous_redraw_video())
+        .is_some_and(|secondary| secondary.tree().has_continuous_redraw_video() && secondary.tree().ready_for_frame())
     });
     // A video's frames wake the loop as they come: it waits for them, and turns again at once only for a frame or
-    // a redraw that is still to be presented.
-    let main_has_continuous_video = self.main.video_to_present(now);
+    // a redraw that is still to be presented, and that the window's render thread is ready for (it wakes the loop
+    // when it is).
+    let main_has_continuous_video = self.main.video_to_present(now) && self.main.tree.ready_for_frame();
     let has_continuous_video = main_has_continuous_video || secondary_has_continuous_video;
     let redraw_pending =
       self.main.frames.pending() || self.secondaries.iter().any(|secondary| secondary.frames.pending());
@@ -2800,7 +2982,14 @@ impl ApplicationHandler for WinitHandler {
       },
       now,
     );
-    event_loop.set_control_flow(wait.control_flow());
+    // A loop told to exit in this turn (the main window's `close()`, from its commands above) does not wait: winit
+    // on Windows waits for the next message after `about_to_wait` before it looks whether it is to exit, and with
+    // nothing more to come it would wait for ever, the app's windows still on the screen.
+    event_loop.set_control_flow(if event_loop.exiting() {
+      winit::event_loop::ControlFlow::Poll
+    } else {
+      wait.control_flow()
+    });
     let control_flow = wait.name();
     self.loop_cadence.record(
       now,
@@ -3472,6 +3661,219 @@ mod native_window_tests {
     assert_ne!(icon_handle(&window, ICON_BIG), 0);
 
     runtime_title_reaches_the_os_window(window);
+
+    a_click_through_window_has_its_layer(&event_loop);
+
+    first_seen_where_its_root_put_it(event_loop);
+  }
+
+  /// The alpha of the window's layer, `None` while it has none.
+  fn layer_alpha(window: &Window) -> Option<u8> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetLayeredWindowAttributes, LAYERED_WINDOW_ATTRIBUTES_FLAGS};
+    let RawWindowHandle::Win32(handle) = window.window_handle().expect("window handle").as_raw() else {
+      panic!("not a Win32 window");
+    };
+    let hwnd = HWND(handle.hwnd.get() as *mut std::ffi::c_void);
+    let (mut key, mut alpha, mut flags) = (Default::default(), 0u8, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
+    // SAFETY: `hwnd` is the test's own live window; this only reads it.
+    unsafe { GetLayeredWindowAttributes(hwnd, Some(&mut key), Some(&mut alpha), Some(&mut flags)) }
+      .is_ok()
+      .then_some(alpha)
+  }
+
+  /// A window that lets the mouse through is layered, and is given its layer: with none the system shows no frame
+  /// of it, or, hidden and shown again, the one it had before it was hidden (#410). The layer stays as it is hidden
+  /// and shown, and is given again as it lets the mouse through again, which winit made it lose.
+  fn a_click_through_window_has_its_layer(event_loop: &EventLoop<()>) {
+    use crate::app::window::traits::{WindowTraitChange, WindowTraits};
+    let traits = WindowTraits {
+      visible: false,
+      click_through: true,
+      skip_taskbar: true,
+      no_activate: true,
+      ..WindowTraits::default()
+    };
+    // Off every screen, off the taskbar and never activated: shown, it is seen by no one.
+    let attributes = native_traits::with_traits(
+      WindowAttributes::default()
+        .with_decorations(false)
+        .with_position(PhysicalPosition::new(-20_000, -20_000))
+        .with_inner_size(winit::dpi::PhysicalSize::new(40, 20)),
+      &traits,
+    );
+    #[allow(deprecated)]
+    let window = event_loop.create_window(attributes).expect("hidden test window");
+    native_traits::made(&window, &traits);
+    assert_eq!(layer_alpha(&window), Some(255), "made to let the mouse through");
+
+    window.set_visible(true);
+    window.set_visible(false);
+    window.set_visible(true);
+    assert_eq!(layer_alpha(&window), Some(255), "hidden and shown again");
+
+    let taking = native_traits::change(Some(&window), traits, WindowTraitChange::ClickThrough(false));
+    assert_eq!(layer_alpha(&window), None, "it takes the mouse: it is not layered");
+    native_traits::change(Some(&window), taking, WindowTraitChange::ClickThrough(true));
+    assert_eq!(layer_alpha(&window), Some(255), "it lets the mouse through again");
+  }
+
+  /// Where a window was, and how large its client area, as the system first showed it.
+  #[derive(Clone, Copy, Debug, PartialEq)]
+  struct Shown {
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+  }
+
+  thread_local! {
+    static SHOWN: std::cell::RefCell<Vec<Shown>> = const { std::cell::RefCell::new(Vec::new()) };
+  }
+
+  /// Hears each window of this thread the system shows, as it shows it: before anything is seen.
+  unsafe extern "system" fn hear_shown(
+    code: i32,
+    wparam: windows::Win32::Foundation::WPARAM,
+    lparam: windows::Win32::Foundation::LPARAM,
+  ) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::{
+      Foundation::RECT,
+      UI::WindowsAndMessaging::{
+        CWPRETSTRUCT, CallNextHookEx, GetClientRect, SWP_SHOWWINDOW, WINDOWPOS, WM_WINDOWPOSCHANGED,
+      },
+    };
+    if code >= 0 {
+      // SAFETY: a `WH_CALLWNDPROCRET` hook's `lparam` is a `CWPRETSTRUCT`, and a `WM_WINDOWPOSCHANGED`'s a `WINDOWPOS`.
+      let message = unsafe { &*(lparam.0 as *const CWPRETSTRUCT) };
+      if message.message == WM_WINDOWPOSCHANGED {
+        let position = unsafe { &*(message.lParam.0 as *const WINDOWPOS) };
+        if position.flags.contains(SWP_SHOWWINDOW) {
+          let mut client = RECT::default();
+          // SAFETY: the window is alive: the system is telling it it was shown.
+          let _ = unsafe { GetClientRect(message.hwnd, &mut client) };
+          SHOWN.with_borrow_mut(|shown| {
+            shown.push(Shown {
+              x: position.x,
+              y: position.y,
+              width: client.right - client.left,
+              height: client.bottom - client.top,
+            })
+          });
+        }
+      }
+    }
+    // SAFETY: passing the message on, as a hook does.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+  }
+
+  /// What the window's tree is built with.
+  type Build = Box<dyn FnOnce(&mut App, &mut Tree) + Send>;
+
+  /// Opens a secondary window with the tree `build` makes, and hears where and how large it is first shown.
+  struct OpenAPlacedWindow {
+    build: Option<Build>,
+    shown: Vec<Shown>,
+  }
+
+  impl winit::application::ApplicationHandler for OpenAPlacedWindow {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+      use windows::Win32::{
+        System::Threading::GetCurrentThreadId,
+        UI::WindowsAndMessaging::{SetWindowsHookExW, UnhookWindowsHookEx, WH_CALLWNDPROCRET},
+      };
+      let Some(build) = self.build.take() else {
+        return;
+      };
+      let mut app = App::new();
+      let mut root = Tree::new();
+      app
+        .window_opener()
+        .open_with(crate::app::WindowOptions::new("Placed", 200, 120).undecorated(), build);
+      root.apply_secondary_window_requests(&mut app);
+      let secondary = root.secondary_window_mut(0).expect("opened secondary window");
+      let mut managed = ManagedSecondaryWindow::new(0, secondary);
+      SHOWN.with_borrow_mut(Vec::clear);
+      // SAFETY: a hook of this thread's own, taken off before the call returns.
+      let hook = unsafe { SetWindowsHookExW(WH_CALLWNDPROCRET, Some(hear_shown), None, GetCurrentThreadId()) }
+        .expect("a hook of the thread's windows");
+      managed.create_window(event_loop, &mut app, secondary.tree_mut());
+      // SAFETY: the hook set above.
+      let _ = unsafe { UnhookWindowsHookEx(hook) };
+      self.shown = SHOWN.with_borrow_mut(std::mem::take);
+      managed.window = None;
+      event_loop.exit();
+    }
+
+    fn window_event(&mut self, _: &ActiveEventLoop, _: winit::window::WindowId, _: WindowEvent) {}
+  }
+
+  /// Where and how large the window `build` makes the tree of is first shown.
+  fn first_shown(
+    event_loop: &mut EventLoop<()>,
+    build: impl FnOnce(&mut App, &mut Tree) + Send + 'static,
+  ) -> Vec<Shown> {
+    use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
+    let mut opener = OpenAPlacedWindow {
+      build: Some(Box::new(build)),
+      shown: Vec::new(),
+    };
+    event_loop.run_app_on_demand(&mut opener).expect("event loop");
+    opener.shown
+  }
+
+  /// A root that fits its window to its content and places it once its content is measured, as a panel that
+  /// sits over a tray icon does: in its first pass, from the observer of its content's rect.
+  struct FitsItsContent {
+    content: crate::core::ElementRef,
+  }
+
+  impl crate::app::component::Component for FitsItsContent {
+    type Props = ();
+
+    fn create(ctx: &mut crate::app::ctx::Ctx) -> Self {
+      let window = ctx.window();
+      let placed = std::sync::atomic::AtomicBool::new(false);
+      let content = crate::core::ElementRef::new();
+      content.observe_rect(move |_| {
+        if !placed.swap(true, std::sync::atomic::Ordering::Relaxed) {
+          window.resize(260, 140);
+          window.move_to(321, 234);
+        }
+      });
+      Self { content }
+    }
+
+    fn render(&self, _ctx: &mut crate::app::ctx::Ctx) -> impl Into<crate::node::Element> {
+      crate::components::Column::new()
+        .child(crate::components::Rect::new(100.0, 50.0).ref_element(self.content.clone()))
+    }
+  }
+
+  /// A window is first seen where, and as large as, its tree asked for, and not for a frame where the system puts
+  /// a new window, nor at the size it was opened with (#408): what its root asked as it was made, and what it asked
+  /// in its first pass, once it had measured its content.
+  fn first_seen_where_its_root_put_it(mut event_loop: EventLoop<()>) {
+    let placed = Shown {
+      x: 321,
+      y: 234,
+      width: 260,
+      height: 140,
+    };
+    let shown = first_shown(&mut event_loop, |_, tree| {
+      tree.window().handle().move_to(321, 234);
+      tree.window().handle().resize(260, 140);
+    });
+    assert_eq!(
+      shown.first(),
+      Some(&placed),
+      "asked in `create`; every time it was shown: {shown:?}"
+    );
+    let shown = first_shown(&mut event_loop, |app, tree| tree.mount_root::<FitsItsContent>(app, ()));
+    assert_eq!(
+      shown.first(),
+      Some(&placed),
+      "asked in its first pass; every time it was shown: {shown:?}"
+    );
   }
 
   /// `WindowHandle::set_title` is applied by the shell to the live window.

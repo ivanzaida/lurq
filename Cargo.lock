@@ -2257,7 +2257,7 @@ dependencies = [
 
 [[package]]
 name = "lurq"
-version = "0.83.0"
+version = "0.85.1"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -2332,7 +2332,7 @@ dependencies = [
 
 [[package]]
 name = "lurq_js"
-version = "0.83.0"
+version = "0.85.1"
 dependencies = [
  "lurq",
  "lurq_js_macros",

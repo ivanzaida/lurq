@@ -80,6 +80,20 @@ pub trait RenderEngine {
   /// The window's physical pixels to one logical pixel (1.5 at a scale of 150%), told by the tree before each
   /// frame.
   fn set_scale_factor(&mut self, _scale_factor: f32) {}
+  /// Whether what the frame leaves undrawn shows what is under the window: the window was made transparent. The
+  /// engine presents with alpha, premultiplied, where the platform lets it; the frame's clear colour is nothing.
+  /// Told by the tree before each frame; it is the same for the life of
+  /// the window, and an engine reads it as it makes its surface.
+  fn set_transparent(&mut self, _transparent: bool) {}
+  /// Whether the window's frames are presented with their alpha: `Some(true)` for a surface that takes it,
+  /// `Some(false)` for an opaque one (the window is not transparent, the platform or the backend gives no surface
+  /// with alpha, or the composition could not be made), and `None` until the surface is made. It may be asked
+  /// before the engine is told the window is transparent. The tree clears a transparent window's frame to nothing only
+  /// while it is not `Some(false)`, and to the window's page otherwise, which an opaque surface shows. An engine that
+  /// does not say is taken to present no alpha.
+  fn presents_alpha(&self) -> Option<bool> {
+    Some(false)
+  }
   /// The engine draws a window of lurq's own tooling (DevTools), not one of the app's: it runs none of the app's
   /// additions to its frames (a `WgpuFrameExtension`). Told once, as the tree is given the engine.
   fn draws_tooling(&mut self) {}
@@ -120,6 +134,57 @@ pub trait RenderEngine {
   fn wants_redraw(&self) -> bool {
     false
   }
+
+  /// This engine, taken out to draw on a thread of its own (see [`Tree::set_render_thread`](
+  /// crate::app::runtime::Tree::set_render_thread)), with an engine that was never used left in its place; `None`
+  /// for one that draws where it is made. lurq's engines can be taken; one of an app's own draws on the UI thread
+  /// unless it says so.
+  fn take_send(&mut self) -> Option<Box<dyn RenderEngine + Send>> {
+    None
+  }
+
+  /// Waits until every frame given to the engine is drawn. An engine that draws as it is told has nothing to wait
+  /// for; one that draws on a thread of its own returns once that thread is done with them, or after `timeout`.
+  /// Returns whether nothing is left to draw.
+  fn finish_frames(&mut self, _timeout: std::time::Duration) -> bool {
+    true
+  }
+
+  /// Whether the frames given to the engine are drawn after [`render`](Self::render) returns, on a thread of their
+  /// own: `render` then says the frame was handed over, and its present comes later.
+  fn draws_later(&self) -> bool {
+    false
+  }
+
+  /// Whether the engine asks for another frame since it last drew: one that draws on a thread of its own could
+  /// not draw a frame it was given, or found that it wants the next one, after the tree last asked
+  /// [`wants_redraw`](Self::wants_redraw).
+  fn redraw_pending(&self) -> bool {
+    false
+  }
+
+  /// Whether a frame given to the engine now would be drawn at once. One that draws on a thread of its own is not
+  /// ready while it draws the frame before or waits for the display to take the next; the tree's pass is then put
+  /// off, and the engine wakes the window's loop once it is ready (the loop asks for the frame again).
+  fn ready_for_frame(&self) -> bool {
+    true
+  }
+
+  /// What the system signals when the window's swapchain can take a frame without waiting: a DXGI swapchain's frame
+  /// latency waitable object. The render thread waits on the objects of all its windows at once, and tells the
+  /// engine when its was signalled ([`frame_slot_taken`](Self::frame_slot_taken)). None: the engine cannot tell, or
+  /// its slot is taken already, and it is ready at once.
+  ///
+  /// The handle stays open until the engine is next called on the thread that draws with it.
+  #[cfg(windows)]
+  fn frame_slot_waitable(&self) -> Option<std::os::windows::io::RawHandle> {
+    None
+  }
+
+  /// The render thread waited on the [`frame_slot_waitable`](Self::frame_slot_waitable) and it was signalled: the
+  /// acquire of the next frame does not wait on it again. The object counts what it signals, and a second wait
+  /// would last a refresh more.
+  fn frame_slot_taken(&mut self) {}
 
   #[cfg(feature = "perf_profile")]
   fn last_profile(&self) -> Option<RenderProfile> {
