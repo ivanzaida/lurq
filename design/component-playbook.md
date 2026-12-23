@@ -618,3 +618,7 @@ components of its own.
   (`a11y_role=checkbox`). Never `describe("a11y_*", ..)`: what is said is typed. A component with a part an
   assistive tool takes (a button, a field, a list and its items) says its role, its name and its state, and
   its page's tests read them (`a11y::A11yTree`, or `description("a11y_*")` of what tooling shows).
+- Everything that can be used is spoken: `cargo test -p gallery spoken` reads the semantic tree of every page
+  (`NARROW_PAGES=/<path>` for one) and fails for a control with no role or no name. A component whose keys move
+  through a list while the focus stays elsewhere says the item they are on (`active_descendant`) on what has the
+  focus.

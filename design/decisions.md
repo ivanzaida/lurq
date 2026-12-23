@@ -115,7 +115,8 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   Windows and macOS) built the same day, checked on Windows by a UI Automation client, compiled for macOS, not
   yet run on a Mac or heard through a screen reader; phase 2 (a text input's text as runs, its caret and
   selection) built 2026-12-18, checked through UI Automation's text pattern; phase 3 (live regions and
-  `announce`) built the same day, checked by UI Automation's live region events.
+  `announce`) built the same day, checked by UI Automation's live region events. The item the keys are on in a
+  list whose focus is elsewhere, and the gallery's audit of roles and names (of phase 6), built 2026-12-23.
 
 ## 2026-12-16
 

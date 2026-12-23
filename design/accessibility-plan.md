@@ -89,9 +89,13 @@ Everything after it stands on it.
   boxes, spin buttons, tabs) with their names and values, bounds where MCP has them; `ValuePattern.SetValue` on
   a text box reached the app's value and its focus. `cargo check` for `aarch64-apple-darwin` passes; nothing has
   run on a Mac, and no screen reader has been heard yet (Narrator, NVDA, VoiceOver).
-- Not yet: a window shown at once, without the focus, has no adapter (AccessKit takes a window before it is
-  shown); a value set by a tool reaches the field's signal as an app's write does, and fires no `on_input`;
-  `a11y_controls` and `a11y_activedescendant` are not given (they name ids and labels, not nodes).
+- `controls` and `active_descendant` are given as elements (2026-12-23): an id, or what an item is called, is
+  looked for once the tree is built, and what is not in the tree is not said. The element with the focus has the
+  item the keys are on, so a screen reader says each option of a select, a combobox, a command palette, mentions
+  and a rich text editor's links as the keys come to it. Of two items of one name, the one the component marks is
+  meant. A combobox is one element, its input, with the select's name and state.
+- On Windows a window opened without the focus has its adapter too (2026-12-23): it is made hidden, and shown
+  without being activated. On a Mac it has none yet: showing a hidden window there gives it the focus.
 
 ### Phase 2. Text
 
@@ -120,8 +124,9 @@ Everything after it stands on it.
   selected is the caret, after `Hello `, its rectangle of no width the line's height inside the box. AccessKit's
   Windows adapter gives `TextPattern` and not `TextPattern2`, so `GetCaretRange` finds nothing: a tool that asks
   it falls back to the selection, or to the hidden system caret of #402 (`GetGUIThreadInfo`).
-- Not yet: lines that run right to left (a run's direction is always left to right); a text's runs outside text
-  inputs (static text is read by its name).
+- A line that runs right to left is a run of that direction (2026-12-23).
+- Not yet: a line of both directions is one run, of the direction most of it has, so the place of some of its
+  characters is not exact; a text's runs outside text inputs (static text is read by its name).
 
 ### Phase 3. What is announced
 
@@ -162,9 +167,20 @@ Flutter's web engine does. AccessKit has no web adapter.
 
 - A pass over the gallery's pages, as the narrow test is: every element that can be used has a role and a name and
   is reached by the keyboard, the focus ring shows, the tokens' colours meet WCAG AA's contrast.
+  Of these, roles and names are built (2026-12-23, below); the keyboard's reach, the ring and the contrast are not.
 - The playbook counts accessibility in what makes a component done.
 - The system's settings: its text size (Dynamic Type on iOS), high contrast as a theme, reduced transparency for
   Liquid Glass.
+
+**Built of it (2026-12-23, on `feat/accessibility`).** `cargo test -p gallery spoken` reads the semantic tree of
+every page of the gallery and fails for a control with no role or no name. A field, a slider or a cell with no name
+is let by: the gallery shows them bare for their look, and the app that uses one names it. What it found first:
+
+- a select never said what is chosen in it; it is its value now, and its placeholder is its name where it has none;
+- only a button was named by its texts: an option, a tab, a link, a menu item, a heading and a cell are too;
+- what takes the focus and says no role was nothing: it is a group;
+- a video's picture was a button with no name beside the play button; the edges of a floating panel were two more
+  beside its grip; a splitter's divider and an audio player's line had no name.
 
 ## 3. Order
 

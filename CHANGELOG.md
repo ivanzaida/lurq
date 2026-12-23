@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Added:
+
+- **Screen readers and other assistive tools read and drive lurq's windows on Windows and macOS**, through AccessKit: the elements of a window with their roles, names, states, values and bounds, a text input's text with its caret and selection, and what changes. Nothing is built until a tool asks. See the docs' Accessibility page.
+- **`lurq::a11y`: `Role`, `Semantics` and `.semantics(..)`** say what an element is, typed, in every build. `describe("a11y_*", ..)` is read into the same semantics, which were kept only with `mcp` or `devtools` before.
+- **`Tree::accessibility_tree()` and `Tree::perform_accessibility_action(..)`**: the semantic tree with no window, for tests.
+- **`WindowHandle::announce(text, Live)`** says what is not shown. Toasts of warnings and failures, a field's error, a copied code block and a row moved by the keyboard are said by themselves.
+
+Fixed:
+
+- **lurq builds for macOS and iOS again.** The render engine can move to the render thread since 0.84.0, and CoreVideo's texture of a video frame was not `Send`.
+
 ## 0.85.1 — 2026-12-22
 
 Changed:
