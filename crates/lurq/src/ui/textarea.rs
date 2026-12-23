@@ -11,6 +11,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::Semantics,
   app::{
     events::TextInputEvent,
     theme::{PaletteColor, Theme, TypographyStyle},
@@ -421,7 +422,7 @@ impl TextareaView {
       .multiline()
       .rows(self.min_rows, self.max_rows)
       .part(&self.part(TextareaPart::Control))
-      .describe("a11y_multiline", "true");
+      .semantics(Semantics::none().multiline(true));
     let mut input = text_box::text_box(input, &self.boxed, self.on_input.clone());
     if let Some(placeholder) = &self.placeholder {
       input = input.placeholder(placeholder);

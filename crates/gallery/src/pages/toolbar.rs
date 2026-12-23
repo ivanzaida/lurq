@@ -246,7 +246,7 @@ impl ToolbarPage {
               .playground
               .select(1, &sizes, &self.size.get(), move |index| set_size.set(index)),
           ),
-          prop("label", "&str", field(&self.label)),
+          prop("label", "&str", field("label", &self.label)),
           divider(),
           flag("overflow", &self.overflow),
           prop(

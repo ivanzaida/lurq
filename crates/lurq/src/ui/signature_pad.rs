@@ -15,6 +15,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -924,17 +925,15 @@ impl SignaturePadView {
     let mut root = Stack::new()
       .stack_align(StackAlignment::TopStart)
       .part(&self.part(SignaturePadPart::Root))
-      .describe("a11y_role", "img")
-      .describe("a11y_name", self.label.clone())
-      .describe("a11y_description", said);
+      .semantics(Semantics::new(Role::Image).name(self.label.clone()).description(said));
     if self.read_only {
-      root = root.describe("a11y_readonly", "true");
+      root = root.semantics(Semantics::none().read_only(true));
     }
     if self.disabled {
-      root = root.describe("a11y_disabled", "true");
+      root = root.semantics(Semantics::none().disabled(true));
     }
     if self.invalid {
-      root = root.describe("a11y_invalid", "true");
+      root = root.semantics(Semantics::none().invalid(true));
     }
     if let Some(live) = &self.live {
       let (undo, redo, clear) = self.takers(live);

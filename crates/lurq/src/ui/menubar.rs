@@ -13,6 +13,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{HasPopup, Role, Semantics},
   app::{
     events::KeyboardEvent,
     theme::{BorderSize, OpacityLevel, PaletteColor, RadiusSize, Theme, TypographyStyle},
@@ -516,9 +517,9 @@ impl MenubarView {
           .follow_pointer(true)
           .menu_row(true),
       )
-      .describe("a11y_role", "menubar");
+      .semantics(Semantics::new(Role::MenuBar));
     if let Some(label) = &self.label {
-      bar = bar.describe("a11y_name", label.clone());
+      bar = bar.semantics(Semantics::none().name(label.clone()));
     }
     // The handlers hold what the bar keeps while it is in the tree, disabled or not.
     {
@@ -573,10 +574,12 @@ impl MenubarView {
     let open = self.open == Some(index);
     let mut title = pressable(&self.item_part(index, MenubarPart::Item), disabled)
       .ref_element(self.anchor(index))
-      .describe("a11y_role", "menuitem")
-      .describe("a11y_name", menu.title.clone())
-      .describe("a11y_haspopup", "menu")
-      .describe("a11y_expanded", if open { "true" } else { "false" })
+      .semantics(
+        Semantics::new(Role::MenuItem)
+          .name(menu.title.clone())
+          .has_popup(HasPopup::Menu)
+          .expanded(open),
+      )
       // A letter typed on the bar goes to the title that starts with it.
       .focus_label(menu.title.clone());
     if !disabled {

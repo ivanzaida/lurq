@@ -8,6 +8,7 @@ use super::super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{BorderSize, PaletteColor, RadiusSize, ShadowStyle, Theme, TypographyStyle},
   components::{Column, Row},
   layout::{Alignment, text_style::FontWeight},
@@ -218,8 +219,7 @@ impl ChartTooltipView {
     let mut panel = Column::new()
       .part(&self.part(ChartTooltipPart::Panel))
       .align_items(Alignment::Stretch)
-      .describe("a11y_role", "tooltip")
-      .describe("a11y_name", self.title.clone())
+      .semantics(Semantics::new(Role::ToolTip).name(self.title.clone()))
       .child(
         self
           .part(ChartTooltipPart::Title)

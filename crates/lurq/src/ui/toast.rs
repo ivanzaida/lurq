@@ -19,6 +19,7 @@ use super::{
   theme::{Themed, current_breakpoint, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   animation::{AnimatableProperty, Animation, Easing, Keyframes, KeyframesId, Transition},
   app::{
     component::{Component, DevtoolsInspectable},
@@ -120,6 +121,15 @@ impl ToastVariant {
   /// The variant called `name`, where it is one of these: a variant a theme adds is none of them.
   pub fn named(name: Name) -> Option<Self> {
     Self::all().iter().copied().find(|variant| Name::from(*variant) == name)
+  }
+
+  /// What a toast of the variant is to assistive tools: an alert, said at once, for a warning and for what could
+  /// not be done; a status, said when the reader is done, for the others.
+  pub fn role(self) -> Role {
+    match self {
+      Self::Warning | Self::Destructive => Role::Alert,
+      _ => Role::Status,
+    }
   }
 
   /// The icon of the variant in the theme's set: none for a neutral toast.
@@ -510,6 +520,16 @@ pub struct ToastView {
 }
 
 impl ToastView {
+  /// What it is to assistive tools: its variant's role; a status for a variant a theme adds.
+  fn role(&self) -> Role {
+    ToastVariant::named(self.variant).map_or(Role::Status, ToastVariant::role)
+  }
+
+  /// What it is called: its label, or its title.
+  fn name(&self) -> Arc<str> {
+    self.label.clone().unwrap_or_else(|| self.title.clone())
+  }
+
   /// The style of a part, as this toast is to be drawn.
   pub fn part(&self, part: impl Into<Name>) -> ResolvedPart {
     self.recipe.part(part).forced(self.forced)
@@ -524,12 +544,14 @@ impl ToastView {
     self.icon.map(|icon| glyph(&self.part(ToastPart::Icon), icon, false))
   }
 
-  /// The title over the description.
+  /// The title over the description: what is said as the toast comes. The live region is this and not the toast,
+  /// since a screen reader says all that is in one, and would say "Close, button" after the words.
   pub fn text(&self) -> Column {
     let title = self.part(ToastPart::Title);
     let mut text = Column::new()
       .flex(1.0)
       .part(&self.part(ToastPart::Text))
+      .semantics(Semantics::new(self.role()).name(self.name()))
       .child(wrapping(&title, &self.title));
     if let Some(description) = &self.description {
       text = text.child(wrapping(&self.part(ToastPart::Description), description));
@@ -554,8 +576,7 @@ impl ToastView {
     let part = self.part(ToastPart::Close);
     let side = part.rest().width.unwrap_or(Length::Icon(IconSize::Md));
     let mut close = pressable(&part, false)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", super::current_locale().common.close.clone())
+      .semantics(Semantics::new(Role::Button).name(super::current_locale().common.close.clone()))
       .child(Icon::new(icons::CLOSE).size(side).build(self.theme()));
     if !self.on_close.is_empty() {
       let handlers = self.on_close.clone();
@@ -606,7 +627,8 @@ impl ToastView {
 
   /// How the default renderer builds a toast: its icon, its text, its action
   /// and its close control side by side, and its timer under them. It is a
-  /// status to what reads the tree, called by its title.
+  /// group to what reads the tree, called by its title, with its text a status or
+  /// an alert in it.
   pub fn render(self) -> Element {
     let mut content = Row::new()
       .align_items(if self.action.is_some() {
@@ -627,8 +649,7 @@ impl ToastView {
     }
     let mut root = Column::new()
       .part(&self.part(ToastPart::Root))
-      .describe("a11y_role", "status")
-      .describe("a11y_name", self.label.clone().unwrap_or_else(|| self.title.clone()))
+      .semantics(Semantics::new(Role::Group).name(self.name()))
       .child(content);
     if self.timer {
       root = root.child(self.timer());

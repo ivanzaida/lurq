@@ -18,6 +18,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::{Ctx, Interval, Timeout},
@@ -873,12 +874,11 @@ impl CarouselView {
         .part(&self.part(CarouselPart::Slide))
         .align_items(Alignment::Stretch)
         .padding_end(carousel.gap)
-        .describe("a11y_role", "group")
-        .describe(
-          "a11y_roledescription",
-          super::current_locale().navigation.slide_role.clone(),
+        .semantics(
+          Semantics::new(Role::Group)
+            .role_description(super::current_locale().navigation.slide_role.clone())
+            .name(carousel.name_of(at + 1, count)),
         )
-        .describe("a11y_name", carousel.name_of(at + 1, count))
         .child(slide.clone());
       if self.step > 0.0 {
         room = room.width(self.step);
@@ -941,16 +941,17 @@ impl CarouselView {
       .part(&self.part(CarouselPart::Dots))
       .align_items(Alignment::Center)
       .focus_group(FocusGroup::horizontal().one_stop(true))
-      .describe("a11y_role", "tablist")
-      .describe("a11y_name", carousel.words.label.clone());
+      .semantics(Semantics::new(Role::TabList).name(carousel.words.label.clone()));
     for at in 0..self.places {
       let current = at == self.index;
       let recipe = if current { &self.current } else { &self.recipe };
       let turn = self.turn.clone();
       let mut dot = pressable(&recipe.part(CarouselPart::Dot), carousel.disabled)
-        .describe("a11y_role", "tab")
-        .describe("a11y_name", carousel.name_of(at + 1, carousel.slides.len()))
-        .describe("a11y_selected", if current { "true" } else { "false" })
+        .semantics(
+          Semantics::new(Role::Tab)
+            .name(carousel.name_of(at + 1, carousel.slides.len()))
+            .selected(current),
+        )
         .child({
           let mark = Row::new().part(&recipe.part(CarouselPart::DotMark));
           match self.id(&format!("dot-{at}-mark")) {
@@ -988,12 +989,11 @@ impl CarouselView {
       .max_width(full)
       .align_items(Alignment::Center)
       .ref_element(self.root.clone())
-      .describe("a11y_role", "region")
-      .describe(
-        "a11y_roledescription",
-        super::current_locale().navigation.carousel_role.clone(),
+      .semantics(
+        Semantics::new(Role::Region)
+          .role_description(super::current_locale().navigation.carousel_role.clone())
+          .name(carousel.words.label.clone()),
       )
-      .describe("a11y_name", carousel.words.label.clone())
       .child(track)
       .with_children(self.dots());
     if let Some(id) = &carousel.id {

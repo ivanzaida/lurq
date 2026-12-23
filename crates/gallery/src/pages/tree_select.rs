@@ -252,7 +252,7 @@ impl TreeSelectPage {
         "TreeSelectSize",
         crate::kit::segmented(&SIZES, &size, move |size| set_size.set(size)),
       ),
-      prop("placeholder", "&str", field(&self.placeholder)),
+      prop("placeholder", "&str", field("placeholder", &self.placeholder)),
       divider(),
     ];
     // The path is what a select of one says: of any number the trigger says their labels.

@@ -162,8 +162,8 @@ impl ToggletipPage {
         code,
         tree,
         controls: vec![
-          prop("label", "&str", field(&self.label)),
-          prop("text", "&str", field(&self.text)),
+          prop("label", "&str", field("label", &self.label)),
+          prop("text", "&str", field("text", &self.text)),
           prop(
             "placement",
             "Placement",

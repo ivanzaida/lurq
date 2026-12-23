@@ -242,7 +242,7 @@ impl MultiSelectPage {
               .playground
               .select(0, &presets, &preset, move |index| to_value.set(owned(VALUES[index].1))),
           ),
-          prop("placeholder", "&str", field(&self.placeholder)),
+          prop("placeholder", "&str", field("placeholder", &self.placeholder)),
           prop(
             "size",
             "ComboboxSize",

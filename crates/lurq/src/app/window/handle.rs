@@ -36,6 +36,11 @@ impl WindowHandle {
     self.info
   }
 
+  /// Says `text` to assistive tools at once: see [`Window::announce`](super::Window::announce).
+  pub fn announce(&self, text: impl Into<Arc<str>>, live: crate::a11y::Live) {
+    self.window.announce(text, live);
+  }
+
   /// Runs `callback` once in each frame this window draws, in step with its display, for as long as it returns
   /// `true`, as [`Ctx::on_frame`](crate::app::ctx::Ctx::on_frame) does for a component: for code that is not a
   /// component's, such as a game loop the app keeps beside its tree. The window keeps it until it stops (it returns

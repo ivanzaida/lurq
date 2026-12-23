@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use super::{Content, EditorKind, Geometry, TableCell, TableColumn, TablePart, in_tracks, lead_cell};
 use crate::{
+  a11y::{Role, Semantics},
   components::Row,
   layout::{Alignment, column_tracks::ColumnTracks, layout_kind::Sticky},
   node::{BackgroundColor, Element},
@@ -200,8 +201,7 @@ impl TableSummary {
       .spacing(0.0)
       .align_items(Alignment::Stretch)
       .column_tracks(&self.tracks)
-      .describe("a11y_role", "row")
-      .describe("a11y_name", self.name.clone());
+      .semantics(Semantics::new(Role::Row).name(self.name.clone()));
     if self.position.is_none() {
       row = row.sticky(Sticky::bottom(0.0)).key("summary");
     } else {

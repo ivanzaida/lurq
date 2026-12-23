@@ -42,10 +42,6 @@ pub(crate) mod text_selection;
 pub mod transform;
 pub(crate) mod typeset;
 
-/// Whether what a node says of itself to tooling (`NodeUpdate::describe`) is kept: with the `devtools` or the `mcp`
-/// feature. Without either a component skips the work of saying it.
-pub(crate) const TOOLING: bool = cfg!(any(feature = "devtools", feature = "mcp"));
-
 /// The statements given, kept with the `devtools` or the `mcp` feature and nothing without either: what reads what a
 /// node says of itself to tooling where only such a build has it.
 #[allow(unused_macros)]

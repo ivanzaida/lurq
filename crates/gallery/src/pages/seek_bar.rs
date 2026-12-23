@@ -334,7 +334,7 @@ impl SeekBarPage {
             "SeekBarSize",
             self.playground.select(2, &SIZES, &size, move |next| set_size.set(next)),
           ),
-          prop("label", "&str", field(&self.label)),
+          prop("label", "&str", field("label", &self.label)),
           divider(),
           flag("buffered", &self.buffered),
           flag("chapters", &self.chapters),

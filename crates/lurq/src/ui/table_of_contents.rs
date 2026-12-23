@@ -13,6 +13,7 @@ use super::{
   theme::{Themed, current_breakpoint, current_theme},
 };
 use crate::{
+  a11y::{Current, Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -506,9 +507,9 @@ impl TableOfContentsView {
       .align_items(Alignment::Stretch)
       .focus_group(FocusGroup::vertical().one_stop(true).wrap(false))
       .part(&self.part(TableOfContentsPart::Root))
-      .describe("a11y_role", "navigation");
+      .semantics(Semantics::new(Role::Navigation));
     if !name.is_empty() {
-      root = root.describe("a11y_name", name);
+      root = root.semantics(Semantics::none().name(name));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());
@@ -557,10 +558,9 @@ impl TableOfContentsView {
       .justify(Justify::Start)
       .align_items(Alignment::Center)
       .focus_entry(current)
-      .describe("a11y_role", "link")
-      .describe("a11y_name", entry.label.clone());
+      .semantics(Semantics::new(Role::Link).name(entry.label.clone()));
     if current {
-      row = row.describe("a11y_current", "location");
+      row = row.semantics(Semantics::none().current(Current::Location));
     }
     // An entry of a level under the first is set in by the indent for each level over it.
     if entry.level > 1

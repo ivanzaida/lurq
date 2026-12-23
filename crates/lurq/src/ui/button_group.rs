@@ -9,6 +9,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{BorderSize, PaletteColor, RadiusSize, Theme},
   components::Row,
   layout::Alignment,
@@ -253,9 +254,9 @@ impl ButtonGroup {
       // The line between two of them is as high as they are.
       .align_items(Alignment::Stretch)
       .overflow_visible()
-      .describe("a11y_role", "group");
+      .semantics(Semantics::new(Role::Group));
     if let Some(label) = &self.label {
-      root = root.describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::none().name(label.clone()));
     }
     for (index, mut button) in self.items.into_iter().enumerate() {
       if index > 0 && separated {

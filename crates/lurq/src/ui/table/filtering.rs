@@ -18,6 +18,7 @@ use super::{
   ColumnFilter, HostState, TableHeader, TablePart, TableView, TextMatch, glyph, icons,
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::ctx::Placement,
   components::{Column, Row, ScrollVertical},
   core::{Date, ElementRef, Signal},
@@ -560,7 +561,7 @@ impl TableView {
       .align_items(Alignment::Center)
       .column_tracks(&self.tracks)
       .sticky(Sticky::top(header))
-      .describe("a11y_role", "row");
+      .semantics(Semantics::new(Role::Row));
     if self.pinned_start {
       row = row.padding_start(0.0);
     }

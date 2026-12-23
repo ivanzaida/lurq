@@ -12,6 +12,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   animation::Transition,
   app::theme::{BorderSize, MotionDuration, MotionEasing, PaletteColor, Theme},
   components::{Column, Row, ScrollVertical},
@@ -433,9 +434,9 @@ impl DrawerView {
           .clip()
           .presence()
           .part(&part)
-          .describe("a11y_role", "complementary");
+          .semantics(Semantics::new(Role::Complementary));
         if let Some(label) = &self.label {
-          root = root.describe("a11y_name", label.clone());
+          root = root.semantics(Semantics::none().name(label.clone()));
         }
         if let Some(key) = &self.key {
           root = root.key(key.clone());

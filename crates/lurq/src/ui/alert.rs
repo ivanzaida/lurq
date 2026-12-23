@@ -13,6 +13,7 @@ use super::{
   theme::{Themed, current_breakpoint, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{BorderSize, IconSize, PaletteColor, RadiusSize, Theme, TypographyStyle},
   components::{self, Column, Row},
   layout::{Alignment, layout_kind::Justify, text_style::FontWeight},
@@ -89,10 +90,10 @@ impl AlertVariant {
   /// What a message of the variant is to tooling that reads the tree: an
   /// `alert`, which a screen reader says at once, for a warning and for what
   /// went wrong; a `status`, said when the reader is done, for the others.
-  pub fn role(self) -> &'static str {
+  pub fn role(self) -> Role {
     match self {
-      Self::Warning | Self::Destructive => "alert",
-      _ => "status",
+      Self::Warning | Self::Destructive => Role::Alert,
+      _ => Role::Status,
     }
   }
 }
@@ -116,8 +117,7 @@ pub(crate) fn wrapping(part: &ResolvedPart, content: &str) -> Column {
 pub(crate) fn close_control(part: &ResolvedPart, handlers: &[Arc<dyn Fn() + Send + Sync>]) -> components::Button {
   let side = part.rest().width.unwrap_or(Length::Icon(IconSize::Md));
   let mut close = pressable(part, false)
-    .describe("a11y_role", "button")
-    .describe("a11y_name", super::current_locale().common.close.clone())
+    .semantics(Semantics::new(Role::Button).name(super::current_locale().common.close.clone()))
     .child(Icon::new(icons::CLOSE).size(side).build(part.theme()));
   if !handlers.is_empty() {
     let handlers = handlers.to_vec();
@@ -272,7 +272,7 @@ pub struct Alert {
   compact: bool,
   actions_end: bool,
   body: Vec<Element>,
-  role: Option<Arc<str>>,
+  role: Option<Role>,
   label: Option<Arc<str>>,
   states: Vec<Name>,
   rules: Recipe,
@@ -413,10 +413,10 @@ impl Alert {
   }
 
   /// What it is to tooling that reads the tree, in place of its variant's:
-  /// `"status"` for a warning that is no news, `"alert"` for an informative
-  /// one that is urgent.
-  pub fn role(mut self, role: &str) -> Self {
-    self.role = Some(Arc::from(role));
+  /// [`Role::Status`] for a warning that is no news, [`Role::Alert`] for an
+  /// informative one that is urgent.
+  pub fn role(mut self, role: Role) -> Self {
+    self.role = Some(role);
     self
   }
 
@@ -513,7 +513,7 @@ impl Alert {
       compact: self.compact,
       actions_end: self.actions_end,
       body: self.body,
-      role: self.role.unwrap_or_else(|| Arc::from(tone.role())),
+      role: self.role.unwrap_or_else(|| tone.role()),
       label: self.label,
       close_button: !self.on_close.is_empty(),
       recipe: theme
@@ -560,8 +560,8 @@ pub struct AlertView {
   pub actions_end: bool,
   /// What the app put under the description.
   pub body: Vec<Element>,
-  /// What it is to tooling that reads the tree: `alert` or `status`, or what the app said.
-  pub role: Arc<str>,
+  /// What it is to tooling that reads the tree: [`Role::Alert`] or [`Role::Status`], or what the app said.
+  pub role: Role,
   /// What it is called to tooling, where that is not its title.
   pub label: Option<Arc<str>>,
   /// Whether it has a close control: it was given a handler for it.
@@ -593,6 +593,11 @@ impl AlertView {
   /// stacked, or compact.
   pub fn actions_under(&self) -> bool {
     self.stacked || self.compact
+  }
+
+  /// What it is to tooling: its role and its name.
+  fn semantics(&self) -> Semantics {
+    Semantics::new(self.role).name(self.name())
   }
 
   /// What it is called to tooling: its label, its title, or its description
@@ -718,8 +723,7 @@ impl AlertView {
       let mut root = Column::new()
         .align_items(Alignment::Stretch)
         .part(&self.part(AlertPart::Root))
-        .describe("a11y_role", self.role.clone())
-        .describe("a11y_name", self.name())
+        .semantics(self.semantics())
         .child(self.head());
       if rest {
         root = root.child(self.text());
@@ -744,8 +748,7 @@ impl AlertView {
     let mut root = Row::new()
       .align_items(if centered { Alignment::Center } else { Alignment::Start })
       .part(&self.part(AlertPart::Root))
-      .describe("a11y_role", self.role.clone())
-      .describe("a11y_name", self.name());
+      .semantics(self.semantics());
     if let Some(icon) = self.icon() {
       root = root.child(icon);
     }

@@ -23,6 +23,7 @@ use super::{
   tooltip::Tooltip,
 };
 use crate::{
+  a11y::{HasPopup, Orientation, Role, Semantics},
   app::{
     component::Component,
     ctx::{Ctx, Placement},
@@ -1196,9 +1197,10 @@ impl Component for ToolbarHost {
         button = button.id(format!("{id}-more"));
       }
       let mut element = button.build(&theme);
-      NodeUpdate::describe(&mut *element.node, Arc::from("a11y_haspopup"), Arc::from("menu"));
-      let expanded = if self.open.get() { "true" } else { "false" };
-      NodeUpdate::describe(&mut *element.node, Arc::from("a11y_expanded"), Arc::from(expanded));
+      NodeUpdate::semantics(
+        &mut *element.node,
+        Semantics::none().has_popup(HasPopup::Menu).expanded(self.open.get()),
+      );
       mark_stops(&mut element.node, &mut next, last, &self.last);
       // The menu hangs from the button, and its tooltip is anchored to it too.
       NodeUpdate::ref_element(&mut *element.node, self.anchor.clone());
@@ -1396,9 +1398,11 @@ impl ToolbarView {
       .part(&root)
       .align_items(across)
       .focus_group(FocusGroup::horizontal().one_stop(true))
-      .describe("a11y_role", "toolbar")
-      .describe("a11y_name", self.label.clone().unwrap_or_default())
-      .describe("a11y_orientation", "horizontal");
+      .semantics(
+        Semantics::new(Role::ToolBar)
+          .name(self.label.clone().unwrap_or_default())
+          .orientation(Orientation::Horizontal),
+      );
     // The controls are a line of their own, which is as wide as the bar while what stays in it has room there,
     // and as wide as what stays where it has not: the bar then scrolls sideways to it, and nothing is past it.
     let mut line = Row::new().spacing(gap).align_items(across).overflow_visible();

@@ -199,7 +199,7 @@ impl ScrollAreaPage {
               .playground
               .select(0, &kinds, &self.scrollbars.get(), move |index| pick.set(index)),
           ),
-          prop("label", "&str", field(&self.label)),
+          prop("label", "&str", field("label", &self.label)),
           divider(),
           flag("gutter", &self.gutter),
         ],

@@ -157,7 +157,7 @@ impl BulletedListPage {
     };
     let choose = self.mark.clone();
     let mut controls = vec![
-      prop("new", "items", field(&self.first)),
+      prop("new", "items", field("new", &self.first)),
       prop(
         "marker",
         "BulletedListMarker",
@@ -175,12 +175,12 @@ impl BulletedListPage {
       ),
     ];
     if numbered {
-      controls.push(prop("start", "u64", field(&self.start)));
+      controls.push(prop("start", "u64", field("start", &self.start)));
     }
     controls.extend([
       flag("item · list", &self.nested),
       flag("a long item", &self.long),
-      prop("label", "&str", field(&self.label)),
+      prop("label", "&str", field("label", &self.label)),
     ]);
     self.playground.card(
       ctx,

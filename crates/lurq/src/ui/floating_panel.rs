@@ -17,6 +17,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{HasPopup, Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -56,8 +57,7 @@ pub(super) fn header_button(
 ) -> components::Button {
   pressable(part, false)
     .align_items(Alignment::Center)
-    .describe("a11y_role", "button")
-    .describe("a11y_name", label.clone())
+    .semantics(Semantics::new(Role::Button).name(label.clone()))
     .on_click(move |_| on_click())
     .child(Icon::new(icon.clone()).size(IconSize::Sm).build(part.theme()))
 }
@@ -73,8 +73,7 @@ fn header_menu(part: &ResolvedPart, label: &Arc<str>, menu: HeaderMenu) -> Eleme
     Arc::new(move || toggle.update(|open| *open = !*open)),
   )
   .ref_element(anchor.clone())
-  .describe("a11y_haspopup", "menu")
-  .describe("a11y_expanded", if menu.open.get() { "true" } else { "false" });
+  .semantics(Semantics::none().has_popup(HasPopup::Menu).expanded(menu.open.get()));
   Column::new()
     .overflow_visible()
     .child(button)
@@ -344,9 +343,11 @@ impl PanelHeaderView {
       .flex(1.0)
       .min_width(0.0)
       .part(&part)
-      .describe("a11y_role", "heading")
-      .describe("a11y_name", self.title.clone())
-      .describe("a11y_level", self.level.to_string())
+      .semantics(
+        Semantics::new(Role::Heading)
+          .name(self.title.clone())
+          .level(self.level as i32),
+      )
       .child(one_line(&part, &self.title.to_uppercase()))
       .into()
   }
@@ -1272,9 +1273,11 @@ impl FloatingPanelView {
     let part = self.part(FloatingPanelPart::Grip);
     let mut grip = pressable(&part, false)
       .align_items(Alignment::Center)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", format!("{} {}", self.core.move_label, self.title))
-      .describe("a11y_description", super::current_locale().navigation.move_hint.clone())
+      .semantics(
+        Semantics::new(Role::Button)
+          .name(format!("{} {}", self.core.move_label, self.title))
+          .description(super::current_locale().navigation.move_hint.clone()),
+      )
       .child(glyph(&part, Name::new(icons::GRIP_VERTICAL), false));
     if self.own.mounted {
       let (mover, position, docked) = (self.mover(), self.position, self.core.docked.clone());
@@ -1384,7 +1387,7 @@ impl FloatingPanelView {
           }
         }),
       )
-      .describe("a11y_expanded", if now { "true" } else { "false" });
+      .semantics(Semantics::none().expanded(now));
       if let Some(id) = self.id_of("collapse") {
         collapse = collapse.id(id);
       }
@@ -1458,11 +1461,10 @@ impl FloatingPanelView {
       bottom: true,
     };
     let mut grip = pressable(&part, false)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", format!("{} {}", self.core.resize_label, self.title))
-      .describe(
-        "a11y_description",
-        super::current_locale().navigation.resize_hint.clone(),
+      .semantics(
+        Semantics::new(Role::Button)
+          .name(format!("{} {}", self.core.resize_label, self.title))
+          .description(super::current_locale().navigation.resize_hint.clone()),
       )
       .child(glyph(&part, Name::new(icons::GRIP), false));
     grip = self.resize_handle(grip, edges);
@@ -1522,7 +1524,9 @@ impl FloatingPanelView {
       _ => 4.0,
     };
     let edge = |x: f32, edges: Edges, cursor: CursorIcon| {
+      // The pointer's way to what the grip does from the keyboard too: a tool is given the grip.
       let mut handle = pressable(&part, false)
+        .semantics(Semantics::none().hidden(true))
         .tab_index(-1)
         .absolute(x, 0.0, Dimension::Px(side), Dimension::Pct(100.0))
         .cursor(cursor);
@@ -1571,11 +1575,7 @@ impl FloatingPanelView {
       .part(&self.part(FloatingPanelPart::Root))
       .ref_element(self.own.panel.clone())
       .absolute_position(x, y)
-      .describe("a11y_role", "dialog")
-      .describe(
-        "a11y_name",
-        self.core.label.clone().unwrap_or_else(|| self.title.clone()),
-      );
+      .semantics(Semantics::new(Role::Dialog).name(self.core.label.clone().unwrap_or_else(|| self.title.clone())));
     if let Some((width, height)) = self.size {
       root = root.width(width);
       if self.open {

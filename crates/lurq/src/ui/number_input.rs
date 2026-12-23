@@ -17,6 +17,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     events::{KeyboardEvent, TextInputEvent},
     theme::{ControlSize, OpacityLevel, PaletteColor, RadiusSize, Theme},
@@ -1135,17 +1136,19 @@ impl NumberInputView {
       .keyboard(keyboard)
       // Each build makes the text anew: the control keeps what is half typed while it has the focus.
       .keep_text_while_focused(true);
-    let mut control = text_box::text_box_as(control, &self.boxed, vec![typed], "spinbutton");
+    let mut control = text_box::text_box_as(control, &self.boxed, vec![typed], Role::SpinButton);
     if let Some(value) = self.value {
-      control = control
-        .describe("a11y_valuenow", value.to_string())
-        .describe("a11y_valuetext", self.model.display(Some(value)));
+      control = control.semantics(
+        Semantics::none()
+          .value_now(value)
+          .value_text(self.model.display(Some(value))),
+      );
     }
     if let Some(min) = self.min {
-      control = control.describe("a11y_valuemin", min.to_string());
+      control = control.semantics(Semantics::none().value_min(min));
     }
     if let Some(max) = self.max {
-      control = control.describe("a11y_valuemax", max.to_string());
+      control = control.semantics(Semantics::none().value_max(max));
     }
     if let Some(placeholder) = &self.placeholder {
       control = control.placeholder(placeholder);
@@ -1280,9 +1283,7 @@ impl NumberInputView {
           }
         }
       })
-      .describe("a11y_role", "button")
-      .describe("a11y_name", name)
-      .describe("a11y_disabled", if disabled { "true" } else { "false" })
+      .semantics(Semantics::new(Role::Button).name(name).disabled(disabled))
       .child(
         Row::new()
           .part(&icon_part)

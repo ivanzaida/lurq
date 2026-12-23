@@ -19,6 +19,7 @@ use super::{
   theme::{Themed, current_date_locale, current_theme},
 };
 use crate::{
+  a11y::{HasPopup, Role, Semantics},
   app::{
     component::Component,
     ctx::{CollisionStrategy, Ctx, Placement},
@@ -529,7 +530,7 @@ impl<V: FieldValue<Time>> TimePicker<V> {
       }));
     input.boxed = self.boxed.clone();
     // The box says what it is to what reads the tree: a combobox that opens a dialog.
-    input.boxed.role = Some("combobox");
+    input.boxed.role = Some(crate::a11y::Role::ComboBox);
     if let Some(placeholder) = &self.placeholder {
       input = input.placeholder(placeholder);
     }
@@ -839,8 +840,7 @@ impl TimePickerView {
       .control()
       // Each build makes the text anew: the field keeps what is half typed while it has the focus.
       .keep_text_while_focused(true)
-      .describe("a11y_haspopup", "dialog")
-      .describe("a11y_expanded", if self.open { "true" } else { "false" })
+      .semantics(Semantics::none().has_popup(HasPopup::Dialog).expanded(self.open))
       .on_key_down(move |event: KeyboardEvent| {
         if !event.focus_within || event.ctrl || event.meta || event.composing {
           return;
@@ -880,12 +880,12 @@ impl TimePickerView {
       .part(&part)
       .focusable(false)
       .disabled(self.disabled || self.read_only)
-      .describe(
-        "a11y_name",
-        self.trigger_label.clone().unwrap_or_else(|| self.choose_name()),
+      .semantics(
+        Semantics::none()
+          .name(self.trigger_label.clone().unwrap_or_else(|| self.choose_name()))
+          .has_popup(HasPopup::Dialog)
+          .expanded(self.open),
       )
-      .describe("a11y_haspopup", "dialog")
-      .describe("a11y_expanded", if self.open { "true" } else { "false" })
       .child(
         Row::new()
           .part(&glyph)
@@ -948,9 +948,7 @@ impl TimePickerView {
       .key(suffix.clone())
       .focus_entry(selected)
       .autofocus(selected && column == ColumnKind::Hour && !self.inline)
-      .describe("a11y_role", "option")
-      .describe("a11y_name", label.clone())
-      .describe("a11y_selected", if selected { "true" } else { "false" })
+      .semantics(Semantics::new(Role::Option).name(label.clone()).selected(selected))
       .child(part.text(&label).nowrap())
       .on_click(move |_: MouseEvent| model.choose(column, number, cycle));
     if let Some(id) = self.id_of(&suffix) {
@@ -977,8 +975,7 @@ impl TimePickerView {
       .align_items(Alignment::Stretch)
       .spacing(self.gap(TimePickerPart::Column))
       .focus_group(FocusGroup::vertical().one_stop(true).wrap(false))
-      .describe("a11y_role", "listbox")
-      .describe("a11y_name", label)
+      .semantics(Semantics::new(Role::ListBox).name(label))
       .with_children(items);
     let item = match self
       .part(TimePickerPart::Item)
@@ -1104,8 +1101,7 @@ impl TimePickerView {
       let mut panel = Column::new()
         .align_items(Alignment::Stretch)
         .part(&recipe.part(PopoverPart::Panel))
-        .describe("a11y_role", "dialog")
-        .describe("a11y_name", name)
+        .semantics(Semantics::new(Role::Dialog).name(name))
         .child(
           Column::new()
             .align_items(Alignment::Stretch)

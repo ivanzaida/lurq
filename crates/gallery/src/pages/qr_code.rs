@@ -119,7 +119,7 @@ impl QrCodePage {
     };
     let (to_level, to_length, to_quiet) = (self.level.clone(), self.length.clone(), self.quiet.clone());
     let controls = vec![
-      prop("text", "&str", field(&self.text)),
+      prop("text", "&str", field("text", &self.text)),
       prop(
         "level",
         "QrLevel",

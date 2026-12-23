@@ -178,7 +178,7 @@ impl WaveformPage {
         "impl Into<f64>",
         self.playground.select(2, &STEPS, &step, move |next| set_step.set(next)),
       ));
-      controls.push(prop("label", "&str", field(&self.label)));
+      controls.push(prop("label", "&str", field("label", &self.label)));
     }
     controls.push(divider());
     controls.push(flag("unheard", &self.unheard));

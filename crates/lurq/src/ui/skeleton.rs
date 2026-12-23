@@ -10,6 +10,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   animation::{AnimatableProperty, AnimatableValue, Animation, Easing, Keyframes, KeyframesId, StepPosition},
   app::theme::{PaletteColor, RadiusSize, Theme},
   components::{Column, Row, Stack},
@@ -343,8 +344,7 @@ impl Skeleton {
   /// stand for, said once.
   pub fn status(label: &str, content: impl Into<Element>) -> Column {
     Column::new()
-      .describe("a11y_role", "status")
-      .describe("a11y_name", label)
+      .semantics(Semantics::new(Role::Status).name(label))
       .child(content)
   }
 

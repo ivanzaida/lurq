@@ -383,7 +383,7 @@ impl ButtonPage {
           pill.set(on)
         }),
       ),
-      prop("label", "&str", field(&self.label)),
+      prop("label", "&str", field("label", &self.label)),
       prop(
         "icon",
         "impl Into<Name>",

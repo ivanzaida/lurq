@@ -10,6 +10,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{HasPopup, Role, Semantics},
   app::{
     ctx::{CollisionStrategy, OutsidePress, Placement},
     theme::{
@@ -472,11 +473,9 @@ impl Popover {
       NodeUpdate::on_click(&mut node, move |_: crate::app::events::MouseEvent| {
         open.update(|open| *open = !*open)
       });
-      NodeUpdate::describe(&mut node, Arc::from("a11y_haspopup"), Arc::from("dialog"));
-      NodeUpdate::describe(
+      NodeUpdate::semantics(
         &mut node,
-        Arc::from("a11y_expanded"),
-        Arc::from(if expanded { "true" } else { "false" }),
+        Semantics::none().has_popup(HasPopup::Dialog).expanded(expanded),
       );
       node
     });
@@ -545,12 +544,16 @@ impl PopoverView {
     let mut panel = Column::new()
       .align_items(Alignment::Stretch)
       .part(&self.part(PopoverPart::Panel))
-      .describe("a11y_role", if self.alert { "alertdialog" } else { "dialog" });
+      .semantics(Semantics::new(if self.alert {
+        Role::AlertDialog
+      } else {
+        Role::Dialog
+      }));
     if let Some(name) = self.label.as_ref().or(self.title.as_ref()) {
-      panel = panel.describe("a11y_name", name.clone());
+      panel = panel.semantics(Semantics::none().name(name.clone()));
     }
     if let Some(description) = &self.described {
-      panel = panel.describe("a11y_description", description.clone());
+      panel = panel.semantics(Semantics::none().description(description.clone()));
     }
     if let Some(id) = &self.id {
       panel = panel.id(id.clone());

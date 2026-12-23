@@ -3,13 +3,14 @@
 use std::{sync::Arc, time::Duration};
 
 use super::{
-  meter::number,
+  meter::said_number,
   names,
   part_style::{Length, PartTransition},
   recipe::{Case, Name, Recipe, ResolvedPart, ResolvedRecipe},
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   animation::{AnimatableProperty, AnimatableValue, Animation, Easing, Keyframes, KeyframesId, Transition},
   app::theme::{MotionDuration, PaletteColor, RadiusSize, Theme, TypographyStyle},
   components::{Row, Stack},
@@ -494,7 +495,11 @@ impl ProgressView {
   /// The root in the style of its part, saying what it is to tooling that reads the tree, with nothing in it yet.
   pub fn root(&self) -> crate::components::Column {
     let mut root = crate::components::Column::new().part(&self.part(ProgressPart::Root));
-    root = describe(root, self.label.as_deref(), self.description.as_deref(), &self.amount);
+    root = root.semantics(semantics(
+      self.label.as_deref(),
+      self.description.as_deref(),
+      &self.amount,
+    ));
     if let Some(id) = &self.id {
       root = root.id(id.clone());
     }
@@ -592,44 +597,24 @@ impl ProgressView {
   }
 }
 
-/// `node` said to be a progress bar to tooling that reads the tree: called `label` and described by `description`,
-/// with its value, its least, its greatest and the value's text written as a [`Meter`](super::Meter) writes them,
-/// and no value while it does not know it.
-fn describe<N: Describe>(node: N, label: Option<&str>, description: Option<&str>, amount: &Amount) -> N {
-  let mut node = node.describe_as("a11y_role", "progressbar");
+/// What a progress bar is to tooling that reads the tree: called `label` and described by `description`, with its
+/// value, its least, its greatest and the value's text written as a [`Meter`](super::Meter) writes them, and no
+/// value while it does not know it.
+fn semantics(label: Option<&str>, description: Option<&str>, amount: &Amount) -> Semantics {
+  let mut said = Semantics::new(Role::ProgressBar);
   if let Some(label) = label {
-    node = node.describe_as("a11y_name", label);
+    said = said.name(label);
   }
   if let Some(description) = description {
-    node = node.describe_as("a11y_description", description);
+    said = said.description(description);
   }
   if let Some(value) = amount.value() {
-    node = node
-      .describe_as("a11y_valuenow", &number(value))
-      .describe_as("a11y_valuemin", &number(amount.min))
-      .describe_as("a11y_valuemax", &number(amount.max));
+    said = said.range(said_number(value), said_number(amount.min), said_number(amount.max));
     if let Some(text) = amount.text() {
-      node = node.describe_as("a11y_valuetext", &text);
+      said = said.value_text(text);
     }
   }
-  node
-}
-
-/// What [`describe`] annotates: a column or a stack.
-trait Describe: Sized {
-  fn describe_as(self, name: &str, value: &str) -> Self;
-}
-
-impl Describe for crate::components::Column {
-  fn describe_as(self, name: &str, value: &str) -> Self {
-    self.describe(name, value)
-  }
-}
-
-impl Describe for Stack {
-  fn describe_as(self, name: &str, value: &str) -> Self {
-    self.describe(name, value)
-  }
+  said
 }
 
 impl crate::ui::Styled for Progress {
@@ -966,7 +951,7 @@ impl RingProgressView {
     let mut root = Stack::new()
       .stack_align(StackAlignment::Center)
       .part(&self.part(RingProgressPart::Root));
-    root = describe(root, self.label.as_deref(), None, &self.amount);
+    root = root.semantics(semantics(self.label.as_deref(), None, &self.amount));
     if let Some(id) = &self.id {
       root = root.id(id.clone());
     }

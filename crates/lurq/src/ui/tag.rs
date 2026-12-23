@@ -11,6 +11,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     events::{KeyboardEvent, MouseEvent},
     theme::{BorderSize, IconSize, OpacityLevel, PaletteColor, RadiusSize, Theme, TypographyStyle},
@@ -444,8 +445,7 @@ impl TagView {
       .width
       .unwrap_or(Length::Icon(IconSize::Sm));
     let mut remove = tab_stop(pressable(&part, self.disabled), self.tab_stop)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", self.remove_label.clone())
+      .semantics(Semantics::new(Role::Button).name(self.remove_label.clone()))
       .child(Icon::new(icons::CLOSE).size(side).build(self.theme()));
     if let Some(id) = &self.id {
       remove = remove.id(format!("{id}-remove"));

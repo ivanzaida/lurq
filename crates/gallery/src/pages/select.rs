@@ -229,7 +229,7 @@ impl SelectPage {
               move |value| to_value.set(value),
             ),
           ),
-          prop("placeholder", "&str", field(&self.placeholder)),
+          prop("placeholder", "&str", field("placeholder", &self.placeholder)),
           prop(
             "size",
             "SelectSize",

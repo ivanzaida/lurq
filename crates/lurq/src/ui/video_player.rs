@@ -22,6 +22,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{HasPopup, Role, Semantics},
   animation::Transition,
   app::{
     component::Component,
@@ -2203,8 +2204,7 @@ fn in_its_window(mut player: VideoPlayer, theme: &Theme) -> VideoPlayer {
   let (title, button) = (recipe.part(VideoPlayerPart::Title), recipe.part(VideoPlayerPart::Retry));
   let back = player.picture_in_picture.teller();
   let mut leave = pressable(&button, false)
-    .describe("a11y_role", "button")
-    .describe("a11y_name", player.words.back.clone())
+    .semantics(Semantics::new(Role::Button).name(player.words.back.clone()))
     .child(button.text(&player.words.back).nowrap())
     .on_click(move |_| back(false));
   if let Some(id) = &player.id {
@@ -2288,8 +2288,7 @@ impl Component for PictureWindow {
     let recipe = parts(&player, &theme, VideoPlayerSize::Md);
     let leave = player.picture_in_picture.teller();
     let back = pressable(&recipe.part(VideoPlayerPart::Control), false)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", player.words.back.clone())
+      .semantics(Semantics::new(Role::Button).name(player.words.back.clone()))
       .child(glyph(
         &recipe.part(VideoPlayerPart::ControlIcon),
         Name::new(icons::PICTURE_IN_PICTURE),
@@ -2608,8 +2607,7 @@ impl Make<'_, '_> {
     let recipe = if on { self.on_recipe } else { self.recipe };
     let part = recipe.part(VideoPlayerPart::Control).forced(self.player.forced);
     let mut button = pressable(&part, false)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", Arc::<str>::from(label))
+      .semantics(Semantics::new(Role::Button).name(label))
       .child(glyph(
         &recipe.part(VideoPlayerPart::ControlIcon),
         Name::new(icon),
@@ -2633,11 +2631,7 @@ impl Make<'_, '_> {
     press: Action,
   ) -> Element {
     let mut element = self.control(suffix, icon, label, keys, on, press);
-    crate::node::NodeUpdate::describe(
-      &mut *element.node,
-      Arc::from("a11y_pressed"),
-      Arc::from(if on { "true" } else { "false" }),
-    );
+    crate::node::NodeUpdate::semantics(&mut *element.node, Semantics::none().pressed(on));
     element
   }
 
@@ -2898,8 +2892,7 @@ impl Make<'_, '_> {
         let part = recipe.part(VideoPlayerPart::Speed).forced(self.player.forced);
         let words = format!("{}×", self.player.rate.value);
         let mut button = pressable(&part, false)
-          .describe("a11y_role", "button")
-          .describe("a11y_name", Arc::<str>::from(label))
+          .semantics(Semantics::new(Role::Button).name(label))
           .child(part.text(&words).nowrap())
           .on_click(move |_| press());
         if let Some(id) = self.id(suffix) {
@@ -2908,12 +2901,9 @@ impl Make<'_, '_> {
         self.tip(button.into(), label, "")
       }
     };
-    let node = &mut *element.node;
-    crate::node::NodeUpdate::describe(node, Arc::from("a11y_haspopup"), Arc::from("menu"));
-    crate::node::NodeUpdate::describe(
-      node,
-      Arc::from("a11y_expanded"),
-      Arc::from(if is_open { "true" } else { "false" }),
+    crate::node::NodeUpdate::semantics(
+      &mut *element.node,
+      Semantics::none().has_popup(HasPopup::Menu).expanded(is_open),
     );
     element
   }
@@ -3139,8 +3129,7 @@ impl Make<'_, '_> {
     let recipe = if on { self.on_recipe } else { self.recipe };
     let part = recipe.part(button).forced(self.player.forced);
     let mut made = pressable(&part, false)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", Arc::<str>::from(label))
+      .semantics(Semantics::new(Role::Button).name(label))
       .child(glyph(&recipe.part(glyph_of), Name::new(icon), false))
       .on_click(move |_| press());
     if let Some(id) = self.id(suffix) {
@@ -3275,8 +3264,7 @@ impl Make<'_, '_> {
       let part = recipe.part(VideoPlayerPart::Pill).forced(player.forced);
       let poke = poke.clone();
       let mut pill = pressable(&part, false)
-        .describe("a11y_role", "button")
-        .describe("a11y_name", player.words.speed.clone())
+        .semantics(Semantics::new(Role::Button).name(player.words.speed.clone()))
         .child(part.text(&format!("{}×", player.rate.value)).nowrap())
         .on_click(move |_| {
           open.update(|open| *open = !*open);
@@ -3358,7 +3346,7 @@ impl Make<'_, '_> {
         .size(Dimension::Pct(100.0), Dimension::Pct(100.0))
         .justify(if forward { Justify::End } else { Justify::Start })
         .pointer_events_none()
-        .describe("a11y_hidden", "true")
+        .semantics(Semantics::none().hidden(true))
         .child(ellipse)
         .into(),
     )
@@ -3547,7 +3535,7 @@ impl Make<'_, '_> {
         Column::new()
           .part(&part)
           .align_items(Alignment::Center)
-          .describe("a11y_role", "alert")
+          .semantics(Semantics::new(Role::Alert))
           .child(glyph(
             &self.part(VideoPlayerPart::ErrorIcon),
             Name::new(icons::ALERT_CIRCLE),
@@ -3560,8 +3548,7 @@ impl Make<'_, '_> {
     if player.waiting {
       return Some(
         Row::new()
-          .describe("a11y_role", "progressbar")
-          .describe("a11y_busy", "true")
+          .semantics(Semantics::new(Role::ProgressBar).busy(true))
           .child(glyph(
             &self.part(VideoPlayerPart::Spinner),
             Name::new(icons::SPINNER),
@@ -3601,8 +3588,7 @@ impl Make<'_, '_> {
     let part = self.part(VideoPlayerPart::Retry);
     let handlers = player.on_retry.clone();
     let mut button = pressable(&part, false)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", player.words.retry.clone())
+      .semantics(Semantics::new(Role::Button).name(player.words.retry.clone()))
       .child(part.text(&player.words.retry).nowrap())
       .on_click(move |_| {
         for handler in &handlers {
@@ -3811,8 +3797,7 @@ impl VideoPlayerView {
       .part(&self.part(VideoPlayerPart::Root))
       .focusable(true)
       .tab_index(-1)
-      .describe("a11y_role", "group")
-      .describe("a11y_name", self.label.clone());
+      .semantics(Semantics::new(Role::Group).name(self.label.clone()));
     for (name, said) in &self.tooling {
       root = root.describe(*name, said.clone());
     }
@@ -3853,7 +3838,10 @@ impl VideoPlayerView {
   /// The picture, and the poster over it while it shows. With the controls, a press plays and pauses and a double
   /// press asks for the whole screen.
   pub fn media(&self) -> Stack {
-    let mut layer = Self::layer().part(&self.part(VideoPlayerPart::Media));
+    // A press of the picture is the pointer's way to what the play button does: to a tool it is no button.
+    let mut layer = Self::layer()
+      .part(&self.part(VideoPlayerPart::Media))
+      .semantics(Semantics::new(Role::Presentation));
     if let Some(media) = &self.media {
       layer = layer.child(Self::layer().child(media.clone()));
     }

@@ -386,8 +386,8 @@ impl LinkPreviewPage {
         "LinkPreviewVariant",
         segmented_fill(&variants, &self.variant.get(), move |index| to_variant.set(index)),
       ),
-      prop("title", "&str", field(&self.title)),
-      prop("description", "&str", field(&self.description)),
+      prop("title", "&str", field("title", &self.title)),
+      prop("description", "&str", field("description", &self.description)),
       divider(),
       flag("image / icon", &self.pictures),
       flag("on_open", &self.decides),
@@ -397,7 +397,7 @@ impl LinkPreviewPage {
       flag("fetch for real", &self.real),
     ];
     if real {
-      controls.push(prop("url", "&str", field(&self.address)));
+      controls.push(prop("url", "&str", field("url", &self.address)));
     }
     let reset = {
       let (page, variant) = (self.page.clone(), self.variant.clone());

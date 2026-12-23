@@ -14,6 +14,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{HasPopup, Orientation, Role, Semantics},
   app::{
     ctx::CollisionStrategy,
     events::{KeyboardEvent, LongPressEvent, MouseButton, MouseEvent},
@@ -485,10 +486,9 @@ impl ContextMenuView {
       .align_items(Alignment::Stretch)
       .part(&self.part(ContextMenuPart::Bar))
       .focus_group(FocusGroup::horizontal().one_stop(true).follow_pointer(true))
-      .describe("a11y_role", "menu")
-      .describe("a11y_orientation", "horizontal");
+      .semantics(Semantics::new(Role::Menu).orientation(Orientation::Horizontal));
     if let Some(label) = &self.label {
-      panel = panel.describe("a11y_name", label.clone());
+      panel = panel.semantics(Semantics::none().name(label.clone()));
     }
     if let Some(id) = &self.id {
       panel = panel.id(id.clone());
@@ -610,7 +610,7 @@ impl ContextMenuView {
         open(None);
       }
     });
-    NodeUpdate::describe(&mut node, Arc::from("a11y_haspopup"), Arc::from("menu"));
+    NodeUpdate::semantics(&mut node, Semantics::none().has_popup(HasPopup::Menu));
     // The layer is declared in the element: a layer is found among the children of a container.
     NodeUpdate::child(&mut node, menu.lock().unwrap().clone().into_node());
     node

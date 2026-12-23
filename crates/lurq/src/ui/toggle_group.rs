@@ -12,6 +12,7 @@ use super::{
   toggle::{Toggle, TogglePart},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{BorderSize, PaletteColor, RadiusSize, Theme},
   components::{Column, Row},
   core::{Signal, SignalValue},
@@ -442,12 +443,12 @@ impl Toggles {
         .into()
     };
     let node = &mut *root.node;
-    NodeUpdate::describe(node, Arc::from("a11y_role"), Arc::from("group"));
+    NodeUpdate::semantics(node, Semantics::new(Role::Group));
     if let Some(label) = self.label {
-      NodeUpdate::describe(node, Arc::from("a11y_name"), label);
+      NodeUpdate::semantics(node, Semantics::none().name(label));
     }
     if self.invalid {
-      NodeUpdate::describe(node, Arc::from("a11y_invalid"), Arc::from("true"));
+      NodeUpdate::semantics(node, Semantics::none().invalid(true));
     }
     if let Some(id) = self.id {
       NodeUpdate::id(node, id);

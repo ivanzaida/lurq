@@ -13,6 +13,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   animation::{AnimatableProperty, AnimatableValue, Keyframes, KeyframesId},
   app::{
     ctx::Ctx,
@@ -626,9 +627,9 @@ impl SheetView {
       .max_width(Dimension::Pct(100.0))
       .max_height(Dimension::Pct(100.0))
       .on_click(|event: MouseEvent| event.stop_propagation())
-      .describe("a11y_role", "dialog");
+      .semantics(Semantics::new(Role::Dialog));
     if let Some(name) = self.name() {
-      panel = panel.describe("a11y_name", name);
+      panel = panel.semantics(Semantics::none().name(name));
     }
     if let Some(id) = &self.id {
       panel = panel.id(id.clone());
@@ -973,14 +974,14 @@ impl SheetView {
       .width(Dimension::Pct(100.0))
       .part(&spacing(&panel))
       .with_children(contents)
-      .describe("a11y_role", "dialog");
+      .semantics(Semantics::new(Role::Dialog));
     content = if fits_content {
       content.max_height(Dimension::Pct(100.0))
     } else {
       content.height(Dimension::Pct(100.0))
     };
     if let Some(name) = self.name() {
-      content = content.describe("a11y_name", name);
+      content = content.semantics(Semantics::none().name(name));
     }
     if let Some(id) = &self.id {
       content = content.id(id.clone());

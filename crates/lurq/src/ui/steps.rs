@@ -12,6 +12,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Current, Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -985,10 +986,10 @@ impl StepsView {
           .flex_shrink(if horizontal { 1.0 } else { 0.0 })
           .shrink_limit(ShrinkLimit::ContentFirst)
           .min_width(Dimension::Px(least))
-          .describe("a11y_name", name)
+          .semantics(Semantics::none().name(name))
           .with_children(content);
         if current {
-          holder = holder.describe("a11y_current", "step");
+          holder = holder.semantics(Semantics::none().current(Current::Step));
         }
         if let Some(id) = id {
           holder = holder.id(id);
@@ -1003,7 +1004,11 @@ impl StepsView {
       let mut button = pressable(&part, false)
         .focusable(step.step.focusable)
         .justify(Justify::Start)
-        .describe("a11y_role", if step.pressable { "button" } else { "listitem" })
+        .semantics(Semantics::new(if step.pressable {
+          Role::Button
+        } else {
+          Role::ListItem
+        }))
         .focus_entry(Some(index) == self.entry());
       if step.pressable
         && let Some(select) = self.select.clone()
@@ -1012,7 +1017,7 @@ impl StepsView {
       }
       dressed!(button)
     } else {
-      dressed!(Row::new().part(&part).describe("a11y_role", "listitem"))
+      dressed!(Row::new().part(&part).semantics(Semantics::new(Role::ListItem)))
     }
   }
 
@@ -1053,11 +1058,13 @@ impl StepsView {
     let mut root = Column::new()
       .part(&self.part(StepsPart::Root))
       .align_items(Alignment::Stretch)
-      .describe("a11y_role", "progressbar")
-      .describe("a11y_valuemin", "0")
-      .describe("a11y_valuemax", count.to_string())
-      .describe("a11y_valuenow", self.current.min(count).to_string())
-      .describe("a11y_valuetext", said.clone())
+      .semantics(
+        Semantics::new(Role::ProgressBar)
+          .value_min(0.0)
+          .value_max(count as f64)
+          .value_now(self.current.min(count) as f64)
+          .value_text(said.clone()),
+      )
       .child(segments)
       .child(
         Row::new().min_width(Dimension::Px(0.0)).child(
@@ -1071,7 +1078,7 @@ impl StepsView {
         ),
       );
     if let Some(label) = self.label.clone() {
-      root = root.describe("a11y_name", label);
+      root = root.semantics(Semantics::none().name(label));
     }
     if let Some(id) = self.id.clone() {
       root = root.id(id);
@@ -1139,13 +1146,13 @@ impl StepsView {
         let mut holder = $holder
           .part(&root)
           .overflow_visible()
-          .describe("a11y_role", "list")
+          .semantics(Semantics::new(Role::List))
           .with_children(children);
         if self.interactive() {
           holder = holder.focus_group(keys);
         }
         if let Some(label) = self.label.clone() {
-          holder = holder.describe("a11y_name", label);
+          holder = holder.semantics(Semantics::none().name(label));
         }
         if let Some(id) = self.id.clone() {
           holder = holder.id(id);

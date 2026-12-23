@@ -20,6 +20,7 @@ use super::{
   tooltip::Tooltip,
 };
 use crate::{
+  a11y::{self, HasPopup, Role, Semantics},
   app::{
     component::Component,
     ctx::{Ctx, Placement},
@@ -1419,9 +1420,11 @@ impl TabsView {
         .focus_entry(entry.selected)
         .on_click(move |_| select())
     }
-    .describe("a11y_role", "tab")
-    .describe("a11y_name", entry.label.clone())
-    .describe("a11y_selected", if entry.selected { "true" } else { "false" });
+    .semantics(
+      Semantics::new(Role::Tab)
+        .name(entry.label.clone())
+        .selected(entry.selected),
+    );
     if !entry.focusable {
       tab = tab.focusable(false);
     }
@@ -1446,7 +1449,9 @@ impl TabsView {
       let style = part(TabsPart::Count);
       tab = tab.child(Row::new().part(&style).child(style.text(count).nowrap()));
     } else if entry.count_pending {
-      tab = tab.child(self.count_bone(index)).describe("a11y_busy", "true");
+      tab = tab
+        .child(self.count_bone(index))
+        .semantics(Semantics::none().busy(true));
     }
     if let Some(badge) = &entry.badge {
       let style = part(TabsPart::Badge);
@@ -1459,7 +1464,7 @@ impl TabsView {
       tab = tab.child(glyph(&part(TabsPart::TrailingIcon), name, false));
     }
     if let Some(reason) = &entry.reason {
-      tab = tab.describe("a11y_description", reason.clone());
+      tab = tab.semantics(Semantics::none().description(reason.clone()));
     }
     if let Some(id) = &entry.id {
       tab = tab.id(id.clone());
@@ -1580,7 +1585,7 @@ impl TabsView {
         Row::new()
           .height(0.0)
           .clip()
-          .describe("a11y_hidden", "true")
+          .semantics(Semantics::none().hidden(true))
           .child(selected.text(&entry.label).nowrap()),
       )
   }
@@ -1721,7 +1726,11 @@ impl TabsView {
       children.push(self.tail(&end));
     }
     let part = self.part(TabsPart::List);
-    let orientation = if self.vertical() { "vertical" } else { "horizontal" };
+    let orientation = if self.vertical() {
+      a11y::Orientation::Vertical
+    } else {
+      a11y::Orientation::Horizontal
+    };
     let name = self.label.clone().unwrap_or_default();
     if self.vertical() {
       let mut list = Column::new()
@@ -1729,9 +1738,7 @@ impl TabsView {
         .align_items(Alignment::Stretch)
         .focus_group(group)
         .overflow_visible()
-        .describe("a11y_role", "tablist")
-        .describe("a11y_name", name)
-        .describe("a11y_orientation", orientation);
+        .semantics(Semantics::new(Role::TabList).name(name).orientation(orientation));
       if let Some(at) = self.list_ref_of() {
         list = list.ref_element(at);
       }
@@ -1744,9 +1751,7 @@ impl TabsView {
         .part(&part)
         .align_items(Alignment::Center)
         .focus_group(group)
-        .describe("a11y_role", "tablist")
-        .describe("a11y_name", name)
-        .describe("a11y_orientation", orientation);
+        .semantics(Semantics::new(Role::TabList).name(name).orientation(orientation));
       // A ring outside a tab is drawn past the list, and the line under the selected tab over the list's own.
       // In a list that scrolls the room it scrolls in cuts both off, and its tabs have their rings inside.
       list = list.overflow_visible();
@@ -1787,8 +1792,7 @@ impl TabsView {
       .part(&self.part(TabsPart::Panel))
       .tab_index(0)
       .key(format!("tab-panel-{index}"))
-      .describe("a11y_role", "tabpanel")
-      .describe("a11y_name", entry.label.clone())
+      .semantics(Semantics::new(Role::TabPanel).name(entry.label.clone()))
       .child(build());
     panel = if self.vertical() {
       panel.flex(1.0)
@@ -1815,7 +1819,7 @@ impl TabsView {
           .part(TabsPart::ScrollButton)
           .keyed(if back { "back" } else { "on" }),
       )
-      .describe("a11y_name", name)
+      .semantics(Semantics::none().name(name))
       .child(glyph(
         &self.part(TabsPart::ScrollIcon).keyed(if back { "back" } else { "on" }),
         Name::new(icon),
@@ -1845,9 +1849,12 @@ impl TabsView {
     };
     let mut button = tab_stop(pressable(&self.part(TabsPart::More), self.disabled), self.tab_stop)
       .ref_element(overflow.anchor.clone())
-      .describe("a11y_name", name)
-      .describe("a11y_haspopup", "menu")
-      .describe("a11y_expanded", if open.get() { "true" } else { "false" })
+      .semantics(
+        Semantics::none()
+          .name(name)
+          .has_popup(HasPopup::Menu)
+          .expanded(open.get()),
+      )
       .child(label.text(&says).nowrap().part(&label))
       .child(glyph(
         &self.part(TabsPart::MoreIcon),

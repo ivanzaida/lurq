@@ -10,6 +10,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{BorderSize, IconSize, PaletteColor, RadiusSize, Theme, TypographyStyle},
   components::{Row, Stack, TextOverflow},
   core::ElementRef,
@@ -441,8 +442,7 @@ impl BadgeView {
       .align_items(Alignment::Center)
       .justify(Justify::Center)
       .part(&self.part(BadgePart::Root))
-      .describe("a11y_role", "status")
-      .describe("a11y_name", self.name());
+      .semantics(Semantics::new(Role::Status).name(self.name()));
     if let Some(id) = &self.id {
       root = root.id(id.clone());
     }

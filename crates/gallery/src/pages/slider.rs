@@ -168,7 +168,7 @@ impl SliderPage {
         code,
         tree,
         controls: vec![
-          prop("label", "&str", field(&self.label)),
+          prop("label", "&str", field("label", &self.label)),
           prop(
             "min",
             "impl Into<f64>",

@@ -16,6 +16,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     events::MouseEvent,
     theme::{BorderSize, Density, IconSize, OpacityLevel, PaletteColor, RadiusSize, Theme, TypographyStyle},
@@ -631,8 +632,8 @@ impl ListItem {
       recipe,
       indicator,
       toggle: match &self.lead {
-        Some(Lead::Checkbox(on)) => Some(("checkbox", *on)),
-        Some(Lead::Radio(on)) => Some(("radio", *on)),
+        Some(Lead::Checkbox(on)) => Some((Role::CheckBox, *on)),
+        Some(Lead::Radio(on)) => Some((Role::Radio, *on)),
         _ => None,
       },
       lead: self.lead,
@@ -727,7 +728,7 @@ pub struct ListItemView {
   pub indicator: Option<ResolvedRecipe>,
   /// What the row is to tooling where it is a checkbox or a radio, and whether it is checked: kept apart from what
   /// stands before the text, which `leading` takes.
-  toggle: Option<(&'static str, bool)>,
+  toggle: Option<(Role, bool)>,
   lead: Option<Lead>,
   trailing: Option<Element>,
   /// Whether what stands after the text stands at the top of the row, on the title's line.
@@ -793,7 +794,6 @@ impl ListItemView {
   /// neither where it is not. Its title is what typeahead in a list reads.
   pub fn root(&self, children: Vec<Element>) -> Element {
     let part = self.part(ListItemPart::Root);
-    let flag = |on: bool| if on { "true" } else { "false" };
     // What is before and after the text stands at the top of a row told to, by the title, or in its middle.
     let across = if self.trailing_at_top {
       Alignment::Start
@@ -803,17 +803,16 @@ impl ListItemView {
     let Some(press) = self.press.clone() else {
       let mut row = Row::new()
         .align_items(across)
-        .describe("a11y_role", "listitem")
-        .describe("a11y_name", self.title.clone())
+        .semantics(Semantics::new(Role::ListItem).name(self.title.clone()))
         .part(&part);
       if self.pending() {
-        row = row.describe("a11y_busy", "true");
+        row = row.semantics(Semantics::none().busy(true));
       }
       if self.selected {
-        row = row.describe("a11y_selected", "true");
+        row = row.semantics(Semantics::none().selected(true));
       }
       if self.disabled {
-        row = row.describe("a11y_disabled", "true");
+        row = row.semantics(Semantics::none().disabled(true));
       }
       if let Some(id) = &self.id {
         row = row.id(id.clone());
@@ -828,8 +827,8 @@ impl ListItemView {
     };
     let role = match self.toggle {
       Some((role, _)) => role,
-      None if self.link => "link",
-      None => "button",
+      None if self.link => Role::Link,
+      None => Role::Button,
     };
     // Ahead of the press, which a press that asks for the row aside does not reach.
     let mut row = opens_aside(tab_stop(pressable(&part, self.disabled), self.tab_stop), &self.aside)
@@ -837,26 +836,25 @@ impl ListItemView {
       .align_items(across)
       // What the app put at the row's end is a stop of Tab of its own, after the row.
       .stops_inside(true)
-      .describe("a11y_role", role)
-      .describe("a11y_name", self.title.clone())
+      .semantics(Semantics::new(role).name(self.title.clone()))
       .focus_label(self.title.clone())
       .on_click(move |event: MouseEvent| press(&event));
     if let Some(description) = self.description.as_ref().filter(|_| !self.description_pending) {
-      row = row.describe("a11y_description", description.clone());
+      row = row.semantics(Semantics::none().description(description.clone()));
     }
     if self.pending() {
-      row = row.describe("a11y_busy", "true");
+      row = row.semantics(Semantics::none().busy(true));
     }
     match self.toggle {
-      Some((_, on)) => row = row.describe("a11y_checked", flag(on)),
-      None if self.selected => row = row.describe("a11y_selected", "true"),
+      Some((_, on)) => row = row.semantics(Semantics::none().checked(on)),
+      None if self.selected => row = row.semantics(Semantics::none().selected(true)),
       None => {}
     }
     if let Some(open) = self.expands {
-      row = row.describe("a11y_expanded", flag(open));
+      row = row.semantics(Semantics::none().expanded(open));
     }
     if self.disabled {
-      row = row.describe("a11y_disabled", "true");
+      row = row.semantics(Semantics::none().disabled(true));
     }
     if let Some(id) = &self.id {
       row = row.id(id.clone());
@@ -1685,10 +1683,10 @@ impl ListView {
   pub fn root(&self) -> Column {
     let mut root = Column::new()
       .align_items(Alignment::Stretch)
-      .describe("a11y_role", "list")
+      .semantics(Semantics::new(Role::List))
       .part(&self.part(ListPart::Root));
     if let Some(name) = self.label.as_ref().or(self.title.as_ref()) {
-      root = root.describe("a11y_name", name.clone());
+      root = root.semantics(Semantics::none().name(name.clone()));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());

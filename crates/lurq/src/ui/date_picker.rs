@@ -19,6 +19,7 @@ use super::{
   theme::{Themed, current_date_locale, current_theme},
 };
 use crate::{
+  a11y::{HasPopup, Role, Semantics},
   app::{
     component::Component,
     ctx::{CollisionStrategy, Ctx, Placement},
@@ -373,7 +374,7 @@ impl<V: Picked> Picker<V> {
       .rules(&recipe.rules_for(DatePickerPart::Control, InputPart::Control));
     input.boxed = self.boxed.clone();
     // The box says what it is to what reads the tree: a combobox that opens a dialog.
-    input.boxed.role = Some("combobox");
+    input.boxed.role = Some(crate::a11y::Role::ComboBox);
     if let Some(placeholder) = &self.placeholder {
       input = input.placeholder(placeholder);
     }
@@ -662,8 +663,7 @@ impl<V: Picked> PickerView<V> {
       .control()
       // Each build makes the text anew: the field keeps what is half typed while it has the focus.
       .keep_text_while_focused(true)
-      .describe("a11y_haspopup", "dialog")
-      .describe("a11y_expanded", if self.open { "true" } else { "false" })
+      .semantics(Semantics::none().has_popup(HasPopup::Dialog).expanded(self.open))
       .on_key_down(move |event: KeyboardEvent| {
         if !event.focus_within || event.ctrl || event.meta || event.composing {
           return;
@@ -759,9 +759,12 @@ impl<V: Picked> PickerView<V> {
       // calendar, and a choice gives the focus back to the field, the first thing in the anchor that takes it.
       .focusable(false)
       .disabled(self.disabled || self.read_only)
-      .describe("a11y_name", self.trigger_name())
-      .describe("a11y_haspopup", "dialog")
-      .describe("a11y_expanded", if self.open { "true" } else { "false" })
+      .semantics(
+        Semantics::none()
+          .name(self.trigger_name())
+          .has_popup(HasPopup::Dialog)
+          .expanded(self.open),
+      )
       .child(self.glyph(DatePickerPart::TriggerIcon, icon))
       .on_click(move |_: MouseEvent| model.toggle());
     if let Some(id) = &self.id {
@@ -782,12 +785,13 @@ impl<V: Picked> PickerView<V> {
       .align_items(Alignment::Center)
       .part(&self.part(DatePickerPart::Clear))
       .focusable(false)
-      .describe(
-        "a11y_name",
-        self
-          .clear_label
-          .clone()
-          .unwrap_or_else(|| Arc::from(self.locale.clear_label())),
+      .semantics(
+        Semantics::none().name(
+          self
+            .clear_label
+            .clone()
+            .unwrap_or_else(|| Arc::from(self.locale.clear_label())),
+        ),
       )
       .child(self.glyph(DatePickerPart::ClearIcon, icons::CLOSE))
       .on_click(move |_: MouseEvent| {
@@ -939,8 +943,7 @@ impl<V: Picked> PickerView<V> {
       let mut panel = Column::new()
         .align_items(Alignment::Stretch)
         .part(&recipe.part(PopoverPart::Panel))
-        .describe("a11y_role", "dialog")
-        .describe("a11y_name", self.panel_name())
+        .semantics(Semantics::new(Role::Dialog).name(self.panel_name()))
         .child(
           Column::new()
             .align_items(Alignment::Stretch)

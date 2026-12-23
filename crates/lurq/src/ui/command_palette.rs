@@ -14,6 +14,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{AutoComplete, Role, Semantics},
   app::{
     events::{KeyboardEvent, MouseEvent, TextInputEvent},
     theme::{BorderSize, IconSize, PaletteColor, RadiusSize, ShadowStyle, Theme, TypographyStyle},
@@ -758,8 +759,7 @@ impl CommandPaletteView {
       .max_width(Dimension::Pct(100.0))
       .max_height(Dimension::Pct(100.0))
       .on_click(|event: MouseEvent| event.stop_propagation())
-      .describe("a11y_role", "dialog")
-      .describe("a11y_name", self.label.clone().unwrap_or_else(|| self.placeholder.clone()));
+      .semantics(Semantics::new(Role::Dialog).name(self.label.clone().unwrap_or_else(|| self.placeholder.clone())));
     if let Some(id) = &self.id {
       panel = panel.id(id.clone());
     }
@@ -817,13 +817,15 @@ impl CommandPaletteView {
     let keys = self.keys();
     let mut control = view
       .control()
-      .describe("a11y_role", "combobox")
-      .describe("a11y_expanded", "true")
-      .describe("a11y_autocomplete", "list")
+      .semantics(
+        Semantics::new(Role::ComboBox)
+          .expanded(true)
+          .autocomplete(AutoComplete::List),
+      )
       .on_key_down(keys);
     // The option the keys are on, by its label: the focus stays here.
     if let Some(row) = self.highlighted {
-      control = control.describe("a11y_activedescendant", self.command(row).label.clone());
+      control = control.semantics(Semantics::none().active_descendant(self.command(row).label.clone()));
     }
     view.render_with_end(control, None).into()
   }
@@ -957,11 +959,14 @@ impl CommandPaletteView {
       .part(&part(MenuItemPart::Root))
       .hovered_style(Style::default())
       .active_style(Style::default())
-      .describe("a11y_role", "option")
-      .describe("a11y_name", command.label.clone())
-      .describe("a11y_selected", if on { "true" } else { "false" });
+      .semantics(
+        Semantics::new(Role::Option)
+          .name(command.label.clone())
+          .selected(on)
+          .active(on),
+      );
     if command.disabled {
-      root = root.describe("a11y_disabled", "true");
+      root = root.semantics(Semantics::none().disabled(true));
     } else {
       let highlight = self.highlight.clone();
       root = root.on_mouse_enter(move || {
@@ -1044,7 +1049,7 @@ impl CommandPaletteView {
     Row::new()
       .align_items(Alignment::Center)
       .part(&part)
-      .describe("a11y_role", "status")
+      .semantics(Semantics::new(Role::Status))
       .child(
         Spinner::new()
           .decorative(true)
@@ -1062,7 +1067,7 @@ impl CommandPaletteView {
     let mut list = Column::new()
       .align_items(Alignment::Stretch)
       .part(&self.part(CommandPalettePart::List))
-      .describe("a11y_role", "listbox");
+      .semantics(Semantics::new(Role::ListBox));
     let mut group = None;
     for row in 0..self.shown() {
       let at = self.shown[row].0;

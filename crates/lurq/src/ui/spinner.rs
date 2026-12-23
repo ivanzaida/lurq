@@ -14,6 +14,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   animation::{AnimatableProperty, Animation, Easing, Keyframes, KeyframesId},
   app::theme::{IconSize, MotionDuration, MotionEasing, PaletteColor, RadiusSize, Theme, TypographyStyle},
   components::{Column, Grid, Row},
@@ -475,7 +476,7 @@ impl SpinnerView {
       root = root.child(label);
     }
     if !self.decorative {
-      root = root.describe("a11y_role", "status").describe("a11y_name", self.name());
+      root = root.semantics(Semantics::new(Role::Status).name(self.name()));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());
@@ -1053,10 +1054,9 @@ impl PageLoaderView {
       .align_items(Alignment::Center)
       .justify(Justify::Center)
       .part(&self.part(PageLoaderPart::Root))
-      .describe("a11y_role", "status")
-      .describe("a11y_name", self.title.clone());
+      .semantics(Semantics::new(Role::Status).name(self.title.clone()));
     if let Some(description) = &self.description {
-      root = root.describe("a11y_description", description.clone());
+      root = root.semantics(Semantics::none().description(description.clone()));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());

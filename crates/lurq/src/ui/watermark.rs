@@ -9,6 +9,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::Semantics,
   app::theme::{PaletteColor, Theme, TypographyStyle},
   components::{Stack, Text},
   layout::{Repeat, StackAlignment, text_style::FontWeight},
@@ -297,7 +298,7 @@ impl WatermarkView {
       .absolute(0.0, 0.0, full, full)
       .pointer_events_none()
       .repeat(Repeat::new().gap(self.gap.0, self.gap.1).stagger(self.stagger))
-      .describe("a11y_hidden", "true")
+      .semantics(Semantics::none().hidden(true))
       .child(self.mark());
     if let Some(id) = &self.id {
       layer = layer.id(format!("{id}-layer"));

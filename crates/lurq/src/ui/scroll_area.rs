@@ -10,6 +10,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{BorderSize, PaletteColor, Theme},
   components::{Column, Row, ScrollBoth, ScrollHorizontal, ScrollVertical},
   layout::{
@@ -404,8 +405,7 @@ impl ScrollAreaView {
         if let Some(label) = &self.label {
           scroll = scroll
             .tab_index(0)
-            .describe("a11y_role", "region")
-            .describe("a11y_name", label.clone());
+            .semantics(Semantics::new(Role::Region).name(label.clone()));
         }
         if let Some(id) = &self.id {
           scroll = scroll.id(id.clone());

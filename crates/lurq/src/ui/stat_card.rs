@@ -12,6 +12,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     events::MouseEvent,
     theme::{BorderSize, PaletteColor, RadiusSize, ShadowStyle, Theme, TypographyStyle},
@@ -429,9 +430,7 @@ impl StatCardView {
       let mut root = Column::new()
         .align_items(Alignment::Stretch)
         .part(&part)
-        .describe("a11y_role", "group")
-        .describe("a11y_name", self.label.clone())
-        .describe("a11y_description", said);
+        .semantics(Semantics::new(Role::Group).name(self.label.clone()).description(said));
       if let Some(id) = &self.id {
         root = root.id(id.clone());
       }
@@ -444,9 +443,7 @@ impl StatCardView {
     let mut button = pressable(&part, false)
       .justify(Justify::Start)
       .align_items(Alignment::Stretch)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", self.label.clone())
-      .describe("a11y_description", said)
+      .semantics(Semantics::new(Role::Button).name(self.label.clone()).description(said))
       .on_click(move |event: MouseEvent| {
         for handler in &handlers {
           handler.call(&event);

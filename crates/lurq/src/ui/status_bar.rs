@@ -11,6 +11,7 @@ use super::{
   tooltip::Tooltip,
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     ctx::{Ctx, Placement},
     theme::{BorderSize, OpacityLevel, PaletteColor, RadiusSize, Theme, TypographyStyle},
@@ -527,7 +528,7 @@ impl StatusBarView {
       let mut row = Row::new()
         .part(&part(StatusBarPart::Item))
         .align_items(Alignment::Center)
-        .describe("a11y_name", item.label.clone());
+        .semantics(Semantics::none().name(item.label.clone()));
       for child in children {
         row = row.child(child);
       }
@@ -543,14 +544,14 @@ impl StatusBarView {
     let mut button = pressable(&part(StatusBarPart::Item), item.disabled)
       .focusable(item.focusable)
       .focus_entry(forced.is_some())
-      .describe("a11y_name", item.label.clone())
+      .semantics(Semantics::none().name(item.label.clone()))
       .on_click(move |_| {
         for handler in &handlers {
           handler();
         }
       });
     if let Some(progress) = item.progress {
-      button = button.describe("a11y_valuenow", format!("{}", (progress * 100.0).round()));
+      button = button.semantics(Semantics::none().value_now((progress * 100.0).round()));
     }
     for child in children {
       button = button.child(child);
@@ -585,8 +586,7 @@ impl StatusBarView {
       .part(&self.part(StatusBarPart::Root))
       .align_items(Alignment::Stretch)
       .focus_group(FocusGroup::horizontal().one_stop(true))
-      .describe("a11y_role", "status")
-      .describe("a11y_name", self.label.clone().unwrap_or_default());
+      .semantics(Semantics::new(Role::Status).name(self.label.clone().unwrap_or_default()));
     let split = self
       .entries
       .iter()

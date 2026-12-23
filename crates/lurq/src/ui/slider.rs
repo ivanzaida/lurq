@@ -11,6 +11,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{OpacityLevel, PaletteColor, RadiusSize, Theme},
   components,
   core::{Signal, SignalValue},
@@ -597,7 +598,7 @@ impl SliderView {
       .tab_index(0)
       .disabled(self.disabled)
       .part(&self.part(SliderPart::Root))
-      .describe("a11y_role", "slider");
+      .semantics(Semantics::new(Role::Slider));
     if let Some(length) = self.length {
       slider = match self.orientation {
         SliderOrientation::Horizontal => slider.width(length),
@@ -605,7 +606,7 @@ impl SliderView {
       };
     }
     if let Some(label) = &self.label {
-      slider = slider.describe("a11y_name", label.clone());
+      slider = slider.semantics(Semantics::none().name(label.clone()));
     }
     #[cfg(feature = "form")]
     if let Some(name) = &self.name {

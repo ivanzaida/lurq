@@ -225,7 +225,7 @@ impl CascaderPage {
         "CascaderSize",
         crate::kit::segmented(&SIZES, &size, move |size| set_size.set(size)),
       ),
-      prop("placeholder", "&str", field(&self.placeholder)),
+      prop("placeholder", "&str", field("placeholder", &self.placeholder)),
       divider(),
       flag("path", &self.path),
       flag("leaves_only", &self.leaves_only),

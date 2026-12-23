@@ -333,6 +333,11 @@ struct CvMetalTexture {
   ptr: CVMetalTextureRef,
 }
 
+// SAFETY: the texture is owned here alone, nothing is called on it but its release, and Core Foundation counts
+// references atomically: an engine that moves to another thread may release it there.
+#[cfg(all(feature = "raster", any(target_os = "macos", target_os = "ios")))]
+unsafe impl Send for CvMetalTexture {}
+
 #[cfg(all(feature = "raster", any(target_os = "macos", target_os = "ios")))]
 impl Drop for CvMetalTexture {
   fn drop(&mut self) {

@@ -22,8 +22,9 @@ default = ["winit", "wgpu", "clipboard", "file_dialog", "image", "canvas", "form
 
 # --- The window and the GPU ---
 
-# The window, its events and its loop (`lurq::app::WinitWindow`).
-winit = ["dep:winit"]
+# The window, its events and its loop (`lurq::app::WinitWindow`), and what it is to assistive tools through
+# AccessKit (UI Automation on Windows, NSAccessibility on macOS).
+winit = ["dep:winit", "dep:accesskit", "dep:accesskit_winit"]
 # The GPU renderer: Vulkan, Metal, Direct3D 12 or WebGPU, as wgpu picks. On Windows it has Direct3D 11 to read the
 # frames of a decoder that is on another card than the one it draws on.
 wgpu = [
@@ -204,6 +205,12 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["r
 arboard = { version = "3", optional = true }
 # The store of a desktop and a phone, a file (`persistent_storage`); a page keeps it in `localStorage`.
 redb = { version = "4.1.0", optional = true }
+
+# A window's semantic tree (`lurq::a11y`), given to the system's assistive tools: UI Automation on Windows,
+# NSAccessibility on macOS. iOS is a phase of its own (design/accessibility-plan.md); Linux is not supported.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+accesskit = { version = "0.25", optional = true }
+accesskit_winit = { version = "0.34", optional = true, default-features = false, features = ["rwh_06"] }
 
 # The browser: the page's canvas, its clipboard, and the promises a GPU device comes from.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

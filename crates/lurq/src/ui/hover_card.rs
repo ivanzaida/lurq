@@ -19,6 +19,7 @@ use super::{
   tip::{Placed, arrow, arrow_size, frame, holds_children, length, put, side_of, with_offset},
 };
 use crate::{
+  a11y::{HasPopup, Role, Semantics},
   app::{
     component::Component,
     ctx::{CollisionStrategy, Ctx, Overlay, Placement, Timeout},
@@ -533,9 +534,9 @@ impl HoverCardView {
     let mut panel = Row::new()
       .align_items(Alignment::Start)
       .part(&self.part(HoverCardPart::Panel))
-      .describe("a11y_role", if self.controls { "dialog" } else { "tooltip" });
+      .semantics(Semantics::new(if self.controls { Role::Dialog } else { Role::ToolTip }));
     if let Some(label) = &self.label {
-      panel = panel.describe("a11y_name", label.clone());
+      panel = panel.semantics(Semantics::none().name(label.clone()));
     }
     if let Some(media) = self.media.take() {
       panel = panel.child(
@@ -935,12 +936,14 @@ impl Component for HoverCardHost {
         .ref_element(anchor.clone())
         .on_mouse_enter(enter.clone())
         .on_mouse_leave(leave.clone());
+      let mut said = Semantics::none();
       if let Some(text) = &described {
-        NodeUpdate::describe(&mut node, Arc::from("a11y_description"), text.clone());
+        said = said.description(text.clone());
       }
       if controls {
-        NodeUpdate::describe(&mut node, Arc::from("a11y_haspopup"), Arc::from("dialog"));
+        said = said.has_popup(HasPopup::Dialog);
       }
+      NodeUpdate::semantics(&mut node, said);
       // The overlay is declared in the element: a layer is found among the children of a container.
       NodeUpdate::child(&mut node, overlay.lock().clone().into_node());
       node

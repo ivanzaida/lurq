@@ -231,7 +231,7 @@ impl StatusLabelPage {
     let (to_variant, to_size) = (self.variant.clone(), self.size.clone());
     let (to_icon, to_motion) = (self.icon.clone(), self.motion.clone());
     let controls = vec![
-      prop("label", "&str", field(&self.text)),
+      prop("label", "&str", field("label", &self.text)),
       prop(
         "variant",
         "StatusLabelVariant",

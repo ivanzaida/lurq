@@ -24,6 +24,7 @@ use super::{
   tip::{length, side_of},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::{CollisionStrategy, Ctx, OpenState, Overlay, Placement, Timeout},
@@ -747,7 +748,7 @@ impl TooltipView {
         .align_items(Alignment::Center)
         .part(&root)
         .overflow_visible()
-        .describe("a11y_role", "tooltip")
+        .semantics(Semantics::new(Role::ToolTip))
         .with_children(children)
         .into()
     } else {
@@ -755,7 +756,7 @@ impl TooltipView {
         .align_items(Alignment::Center)
         .part(&root)
         .overflow_visible()
-        .describe("a11y_role", "tooltip")
+        .semantics(Semantics::new(Role::ToolTip))
         .with_children(children)
         .into()
     };
@@ -1258,13 +1259,11 @@ impl Component for TooltipHost {
     // A text that says itself whole in its tooltip is not described by it again; one with a hint is, by the hint.
     let described = tooltip.when_cut.is_empty() || tooltip.hint.is_some();
     let describe = move |node: Node| {
-      // Named by what it says of itself, or by a text in it: a button by its label. What tooling is told is kept
-      // only where there is tooling to tell.
-      let named = !crate::node::TOOLING
-        || node
-          .debug_attrs()
-          .iter()
-          .any(|(name, value)| &**name == "a11y_name" && !value.trim().is_empty())
+      // Named by what it says of itself, or by a text in it: a button by its label.
+      let named = node
+        .said_semantics()
+        .get_name()
+        .is_some_and(|name| !name.trim().is_empty())
         || says_something(&node);
       let mut node = node
         .ref_element(anchor.clone())
@@ -1272,10 +1271,10 @@ impl Component for TooltipHost {
         .on_mouse_leave(leave.clone())
         .on_mouse_down(press.clone());
       if described {
-        NodeUpdate::describe(&mut node, Arc::from("a11y_description"), text.clone());
+        NodeUpdate::semantics(&mut node, Semantics::none().description(text.clone()));
       }
       if !named {
-        NodeUpdate::describe(&mut node, Arc::from("a11y_name"), text.clone());
+        NodeUpdate::semantics(&mut node, Semantics::none().name(text.clone()));
       }
       // The overlay is declared in the element: a layer is found among the children of a container.
       NodeUpdate::child(&mut node, overlay.lock().clone().into_node());

@@ -11,6 +11,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{OpacityLevel, PaletteColor, RadiusSize, Theme},
   components::{self, Row, Stack},
   core::Signal,
@@ -350,7 +351,7 @@ impl WaveformView {
         .width(Dimension::Pct(100.0))
         .justify(Justify::SpaceBetween)
         .align_items(Alignment::Center)
-        .describe("a11y_hidden", "true"),
+        .semantics(Semantics::none().hidden(true)),
       |row, (index, peak)| {
         let part = if index < played { &played_bar } else { &bar };
         let peak = if peak.is_finite() { peak.clamp(0.0, 1.0) } else { 0.0 };
@@ -382,9 +383,11 @@ impl WaveformView {
     .height(height)
     .track_style(clear().height(height))
     .thumb_style(clear().size(0.0, 0.0))
-    .describe("a11y_role", "slider")
-    .describe("a11y_name", self.label.clone())
-    .describe("a11y_value", format!("{}%", (self.progress * 100.0).round()));
+    .semantics(
+      Semantics::new(Role::Slider)
+        .name(self.label.clone())
+        .value(format!("{}%", (self.progress * 100.0).round())),
+    );
     if let Some(id) = &self.id {
       slider = slider.id(id.clone());
     }

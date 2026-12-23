@@ -10,6 +10,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -451,9 +452,14 @@ impl<V: RatingValue> From<Rating<V>> for Element {
   }
 }
 
-/// A number of stars as tooling reads it: `3`, `3.5`, `3.7`.
+/// A number of stars as it is said: to two decimals at most.
+fn rounded(stars: f64) -> f64 {
+  (stars * 100.0).round() / 100.0
+}
+
+/// A number of stars as a person reads it: `3`, `3.5`, `3.7`.
 fn number(stars: f64) -> String {
-  let rounded = (stars * 100.0).round() / 100.0;
+  let rounded = rounded(stars);
   if rounded.fract() == 0.0 {
     format!("{}", rounded as i64)
   } else {
@@ -650,20 +656,22 @@ impl RatingView {
       .overflow_visible()
       .part(&self.part(RatingPart::Root))
       .ref_element(self.root.clone())
-      .describe("a11y_role", "slider")
-      .describe("a11y_name", self.label.clone())
-      .describe("a11y_valuemin", number(if self.clearable { 0.0 } else { self.step }))
-      .describe("a11y_valuemax", self.max.to_string())
-      .describe("a11y_valuenow", number(self.stars.unwrap_or(0.0)))
-      .describe("a11y_valuetext", text);
+      .semantics(
+        Semantics::new(Role::Slider)
+          .name(self.label.clone())
+          .value_min(rounded(if self.clearable { 0.0 } else { self.step }))
+          .value_max(f64::from(self.max))
+          .value_now(rounded(self.stars.unwrap_or(0.0)))
+          .value_text(text),
+      );
     if self.read_only {
-      root = root.describe("a11y_readonly", "true");
+      root = root.semantics(Semantics::none().read_only(true));
     }
     if self.disabled {
-      root = root.describe("a11y_disabled", "true");
+      root = root.semantics(Semantics::none().disabled(true));
     }
     if self.invalid {
-      root = root.describe("a11y_invalid", "true");
+      root = root.semantics(Semantics::none().invalid(true));
     }
     if let Some(set) = self.setter() {
       root = root.tab_index(0);

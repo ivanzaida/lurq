@@ -10,6 +10,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     events::{DragEvent, KeyboardEvent, MouseButtonMask},
     theme::{OpacityLevel, PaletteColor, RadiusSize, Theme},
@@ -346,6 +347,13 @@ fn decimals_of(step: f64) -> usize {
     .unwrap_or(3)
 }
 
+/// An angle as it is said: to nine decimals at most, as [`number`] writes it to tooling.
+fn said(angle: f64) -> f64 {
+  let said = (angle * 1e9).round() / 1e9;
+  // No `-0`.
+  if said == 0.0 { 0.0 } else { said }
+}
+
 /// An angle with `decimals` decimals at most, with no zeros at its end: `45`, `22.5`, `-90`.
 fn number(angle: f64, decimals: usize) -> String {
   let written = format!("{angle:.decimals$}");
@@ -671,14 +679,14 @@ impl AngleSliderView {
       .overflow_visible()
       .part(&self.part(AngleSliderPart::Root))
       .ref_element(self.model.root.clone())
-      .describe("a11y_role", "slider")
-      .describe("a11y_name", self.label.clone())
-      .describe("a11y_valuemin", number(self.min, 9))
-      .describe("a11y_valuemax", number(self.max, 9))
-      .describe("a11y_valuenow", number(self.angle, 9))
-      .describe("a11y_valuetext", text);
+      .semantics(
+        Semantics::new(Role::Slider)
+          .name(self.label.clone())
+          .range(said(self.angle), said(self.min), said(self.max))
+          .value_text(text),
+      );
     if self.disabled {
-      root = root.describe("a11y_disabled", "true");
+      root = root.semantics(Semantics::none().disabled(true));
     } else {
       let (press, drag, release, keys) = (
         self.model.clone(),

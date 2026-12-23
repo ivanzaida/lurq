@@ -4,6 +4,7 @@
 use std::{ops::Range, sync::Arc};
 
 use lurq::{
+  a11y::Semantics,
   app::{component::Component, ctx::Ctx, events::KeyboardEvent},
   components::{Column, Row, ScrollVertical, Stack},
   core::{ElementRef, Signal},
@@ -158,7 +159,7 @@ fn view(search: &Search, bar: Element, text: Element, height: f32, focus: &Eleme
     .padding(16.0)
     .tab_index(0)
     .ref_element(focus.clone())
-    .describe("a11y_name", "Document")
+    .semantics(Semantics::none().name("Document"))
     .child(text);
   Stack::new()
     .size(FILL, height)
@@ -326,7 +327,7 @@ impl FindBarPage {
               .playground
               .select(0, &COUNTS, &count, move |count| set_count.set(count)),
           ),
-          prop("label", "&str", field(&self.label)),
+          prop("label", "&str", field("label", &self.label)),
           divider(),
           flag("options", &self.options),
           flag("replace", &self.replacing),

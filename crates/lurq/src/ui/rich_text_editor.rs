@@ -28,6 +28,7 @@ use super::{
   toolbar::{Toolbar, ToolbarItem, ToolbarPart},
 };
 use crate::{
+  a11y::{Live, Role, Semantics},
   app::{
     component::Component,
     ctx::{Ctx, Placement},
@@ -2105,7 +2106,7 @@ impl RichTextEditorView {
       .part(&part)
       .ref_element(self.kept.read_box.clone())
       .tab_index(0)
-      .describe("a11y_readonly", "true")
+      .semantics(Semantics::none().read_only(true))
       .cursor(CursorIcon::Default)
       .min_height(self.min_rows as f32 * row + padded)
       .on_mouse_down({
@@ -2569,7 +2570,13 @@ impl RichTextEditorView {
       .multiline()
       .rows(self.min_rows, self.max_rows)
       .part(&part)
-      .describe("a11y_multiline", "true");
+      .semantics(Semantics::none().multiline(true));
+    // The offer of a link the keys are on: the focus stays in the text.
+    let offered = self.offers.get(self.active_offer).filter(|offer| !offer.is_disabled());
+    let input = match offered {
+      Some(offer) => input.semantics(Semantics::none().active_descendant(offer.label())),
+      None => input,
+    };
     let input = input.text_marks(self.text_marks());
     let mut input = text_box::text_box(input, &self.boxed, Vec::new());
     if let Some(placeholder) = &self.placeholder {
@@ -2802,9 +2809,12 @@ impl RichTextEditorView {
     let mut row = Row::new()
       .align_items(Alignment::Center)
       .focusable(false)
-      .describe("a11y_role", "option")
-      .describe("a11y_name", offer.label())
-      .describe("a11y_selected", if active { "true" } else { "false" })
+      .semantics(
+        Semantics::new(Role::Option)
+          .name(offer.label())
+          .selected(active)
+          .active(active),
+      )
       .part(&part);
     if disabled {
       // The engine passes a disabled row by: no press reaches it, and the pointer does not light it.
@@ -2873,7 +2883,7 @@ impl RichTextEditorView {
     let mut panel = Column::new()
       .align_items(Alignment::Stretch)
       .part(&self.part(RichTextEditorPart::OfferPanel))
-      .describe("a11y_role", "listbox");
+      .semantics(Semantics::new(Role::ListBox));
     for (index, offer) in self.offers.iter().enumerate() {
       panel = panel.child(self.offer(index, offer));
     }
@@ -2998,7 +3008,7 @@ impl RichTextEditorView {
       Row::new()
     });
     let mut count = Row::new()
-      .describe("a11y_live", "polite")
+      .semantics(Semantics::none().live(Live::Polite))
       .child(text.text(&(self.words.count)(self.word_count)).nowrap().part(&text));
     if let Some(id) = self.sub_id("count") {
       count = count.id(id);
@@ -3011,9 +3021,9 @@ impl RichTextEditorView {
     let mut root = Column::new()
       .align_items(Alignment::Stretch)
       .part(&self.part(RichTextEditorPart::Root))
-      .describe("a11y_role", "group");
+      .semantics(Semantics::new(Role::Group));
     if let Some(label) = self.boxed.label.as_ref().or(self.words.label.as_ref()) {
-      root = root.describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::none().name(label.clone()));
     }
     // In a form the editor's value is the document as Markdown, under its name.
     #[cfg(feature = "form")]

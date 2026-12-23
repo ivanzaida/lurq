@@ -180,3 +180,41 @@ fn arabic_and_hebrew_have_their_words_and_say_nothing_of_the_direction() {
   assert_eq!(arabic.dates.first_day, lurq::core::Weekday::Saturday);
   assert_eq!(hebrew.dates.first_day, lurq::core::Weekday::Sunday);
 }
+
+#[test]
+fn what_a_voice_message_and_a_seek_bar_say_to_assistive_tools_is_in_the_apps_locale() {
+  use lurq::{
+    a11y::Role,
+    ui::{AudioPlayer, AudioPlayerVariant, SeekBar},
+  };
+  let (stage, _app) = in_locale("uk", || {
+    Column::new()
+      .child(
+        AudioPlayer::controlled(0.0, 42.0, |_| {})
+          .variant(AudioPlayerVariant::Voice)
+          .peaks(&[0.3, 0.8, 0.5])
+          .unheard(true)
+          .build(&lurq::ui::current_theme()),
+      )
+      .child(SeekBar::controlled(65.0, 250.0, |_| {}))
+      .child(SeekBar::controlled(0.0, 0.0, |_| {}).live(true))
+      .into()
+  });
+  let tree = stage.tree.accessibility_tree();
+  let nodes = tree.walk();
+  assert!(
+    nodes.iter().any(|node| node.name.as_deref() == Some("Не прослухано")),
+    "the dot of a voice message no one has heard:\n{}",
+    tree.outline()
+  );
+  let values: Vec<_> = nodes
+    .iter()
+    .filter(|node| node.role() == Some(Role::Slider))
+    .filter_map(|node| node.semantics.get_value())
+    .collect();
+  assert!(
+    values.contains(&"1:05 з 4:10"),
+    "where it is among the whole: {values:?}"
+  );
+  assert!(values.contains(&"НАЖИВО"), "what is live: {values:?}");
+}

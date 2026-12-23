@@ -148,7 +148,7 @@ impl SeparatorPage {
             "SeparatorOrientation",
             crate::kit::segmented_fill(&orientations, &self.orientation.get(), move |index| choose.set(index)),
           ),
-          prop("label", "&str", field(&self.label)),
+          prop("label", "&str", field("label", &self.label)),
           divider(),
           flag("decorative", &self.decorative),
         ],

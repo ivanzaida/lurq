@@ -359,6 +359,7 @@ impl Played {
       .rounded(RadiusSize::Md)
       .background(PaletteColor::Chart1)
       .cursor(CursorIcon::Pointer)
+      .semantics(lurq::a11y::Semantics::none().name("Play again"))
       .animation(self.animation(palette));
     if self.property == 1 {
       tile = tile.relative(0.0, 0.0);
