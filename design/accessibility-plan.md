@@ -148,7 +148,9 @@ description and the like) are the locale's, as every word of lurq's is.
   (`common.place_of`, "3 of 4"). The words of roles lurq names itself (a carousel's, a slide's, a chart's) were
   the locale's already.
 - Checked on Windows by UI Automation's COM client listening for `LiveRegionChanged` in the gallery's window: a
-  toast shown by "Show toast" raises one, `Settings saved`, polite, and its close button none. The copy's
+  toast shown by "Show toast" raises one, `Settings saved`, polite, and its close button none. Narrator said
+  "Close, button" after the words all the same (heard 2026-12-23): it reads all a live region holds. A toast's text
+  is the live region now, and the toast a group around it and its controls. The copy's
   announcement is checked headless (a clipboard of the test's own).
 
 ### Phase 4. iOS

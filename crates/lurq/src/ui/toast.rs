@@ -525,6 +525,11 @@ impl ToastView {
     ToastVariant::named(self.variant).map_or(Role::Status, ToastVariant::role)
   }
 
+  /// What it is called: its label, or its title.
+  fn name(&self) -> Arc<str> {
+    self.label.clone().unwrap_or_else(|| self.title.clone())
+  }
+
   /// The style of a part, as this toast is to be drawn.
   pub fn part(&self, part: impl Into<Name>) -> ResolvedPart {
     self.recipe.part(part).forced(self.forced)
@@ -539,12 +544,14 @@ impl ToastView {
     self.icon.map(|icon| glyph(&self.part(ToastPart::Icon), icon, false))
   }
 
-  /// The title over the description.
+  /// The title over the description: what is said as the toast comes. The live region is this and not the toast,
+  /// since a screen reader says all that is in one, and would say "Close, button" after the words.
   pub fn text(&self) -> Column {
     let title = self.part(ToastPart::Title);
     let mut text = Column::new()
       .flex(1.0)
       .part(&self.part(ToastPart::Text))
+      .semantics(Semantics::new(self.role()).name(self.name()))
       .child(wrapping(&title, &self.title));
     if let Some(description) = &self.description {
       text = text.child(wrapping(&self.part(ToastPart::Description), description));
@@ -620,7 +627,8 @@ impl ToastView {
 
   /// How the default renderer builds a toast: its icon, its text, its action
   /// and its close control side by side, and its timer under them. It is a
-  /// status to what reads the tree, called by its title.
+  /// group to what reads the tree, called by its title, with its text a status or
+  /// an alert in it.
   pub fn render(self) -> Element {
     let mut content = Row::new()
       .align_items(if self.action.is_some() {
@@ -641,7 +649,7 @@ impl ToastView {
     }
     let mut root = Column::new()
       .part(&self.part(ToastPart::Root))
-      .semantics(Semantics::new(self.role()).name(self.label.clone().unwrap_or_else(|| self.title.clone())))
+      .semantics(Semantics::new(Role::Group).name(self.name()))
       .child(content);
     if self.timer {
       root = root.child(self.timer());
