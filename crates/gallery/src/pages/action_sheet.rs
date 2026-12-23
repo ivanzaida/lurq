@@ -113,7 +113,7 @@ impl ActionSheetPage {
         code,
         tree,
         controls: vec![
-          prop("title", "&str", field(&self.title)),
+          prop("title", "&str", field("title", &self.title)),
           divider(),
           prop(
             "items",

@@ -226,8 +226,8 @@ impl PasswordInputPage {
         code,
         tree,
         controls: vec![
-          prop("value", "Signal<String>", field(&self.value)),
-          prop("placeholder", "&str", field(&self.placeholder)),
+          prop("value", "Signal<String>", field("value", &self.value)),
+          prop("placeholder", "&str", field("placeholder", &self.placeholder)),
           prop(
             "strength",
             "Option<PasswordStrength>",

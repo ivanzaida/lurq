@@ -226,7 +226,7 @@ impl ProgressPage {
             self.playground.select(1, &SIZES, &size, move |next| set_size.set(next)),
           ),
           divider(),
-          prop("label", "&str", field(&self.label)),
+          prop("label", "&str", field("label", &self.label)),
           flag("show_value", &self.show_value),
           flag("top_bar", &self.top_bar),
           divider(),

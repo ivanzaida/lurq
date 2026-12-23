@@ -221,8 +221,8 @@ impl InputGroupPage {
         code,
         tree,
         controls: vec![
-          prop("input", "Input", field(&self.value)),
-          prop("placeholder", "&str", field(&self.placeholder)),
+          prop("input", "Input", field("input", &self.value)),
+          prop("placeholder", "&str", field("placeholder", &self.placeholder)),
           prop(
             "leading",
             "impl Into<InputAddon>",

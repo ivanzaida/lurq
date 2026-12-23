@@ -197,7 +197,7 @@ impl ActionBarPage {
         code,
         tree,
         controls: vec![
-          prop("count_text", "&str", field(&self.text)),
+          prop("count_text", "&str", field("count_text", &self.text)),
           prop(
             "side",
             "ActionBarSide",

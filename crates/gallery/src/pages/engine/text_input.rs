@@ -322,7 +322,7 @@ impl TextInputPage {
         code,
         tree,
         controls: vec![
-          prop("placeholder", "&str", text_field(&self.placeholder)),
+          prop("placeholder", "&str", text_field("placeholder", &self.placeholder)),
           prop(
             "single_line / multiline",
             "how it lays its lines out",

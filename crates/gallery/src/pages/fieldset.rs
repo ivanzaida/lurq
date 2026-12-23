@@ -199,7 +199,7 @@ impl FieldsetPage {
         code,
         tree,
         controls: vec![
-          prop("legend", "&str", field(&self.legend)),
+          prop("legend", "&str", field("legend", &self.legend)),
           prop(
             "variant",
             "FieldsetVariant",

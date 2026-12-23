@@ -152,7 +152,7 @@ impl BannerPage {
         code,
         tree,
         controls: vec![
-          prop("new", "&str", field(&self.text)),
+          prop("new", "&str", field("new", &self.text)),
           prop(
             "variant",
             "AlertVariant",

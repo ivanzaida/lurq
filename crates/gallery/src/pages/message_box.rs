@@ -254,8 +254,8 @@ impl MessageBoxPage {
         code,
         tree,
         controls: vec![
-          prop("title", "&str", field(&self.title)),
-          prop("description", "&str", field(&self.message)),
+          prop("title", "&str", field("title", &self.title)),
+          prop("description", "&str", field("description", &self.message)),
           prop(
             "variant",
             "MessageBoxVariant",

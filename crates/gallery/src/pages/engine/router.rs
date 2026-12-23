@@ -798,22 +798,26 @@ impl RouterPage {
       prop(
         "push / replace",
         "impl Into<String>",
-        Column::new().width(FILL).spacing(8.0).child(field(&self.typed)).child(
-          Row::new()
-            .width(FILL)
-            .spacing(8.0)
-            .child(
-              Button::new("Push")
-                .size(ButtonSize::Sm)
-                .on_click(move |_| push.push(pushed.clone())),
-            )
-            .child(
-              Button::new("Replace")
-                .variant(ButtonVariant::Outline)
-                .size(ButtonSize::Sm)
-                .on_click(move |_| replace.replace(replaced.clone())),
-            ),
-        ),
+        Column::new()
+          .width(FILL)
+          .spacing(8.0)
+          .child(field("Address", &self.typed))
+          .child(
+            Row::new()
+              .width(FILL)
+              .spacing(8.0)
+              .child(
+                Button::new("Push")
+                  .size(ButtonSize::Sm)
+                  .on_click(move |_| push.push(pushed.clone())),
+              )
+              .child(
+                Button::new("Replace")
+                  .variant(ButtonVariant::Outline)
+                  .size(ButtonSize::Sm)
+                  .on_click(move |_| replace.replace(replaced.clone())),
+              ),
+          ),
       ),
       divider(),
       flag("signed in: the guard of /account", &self.signed_in),
@@ -860,7 +864,7 @@ impl RouterPage {
           .max_width(FILL)
           .spacing(6.0)
           .child(quiet("a path", 12.0))
-          .child(field(&self.probe))
+          .child(field("Address to match", &self.probe))
           .child(mono(&format!("→ {}", resolved(&self.patterns, &probe)), 12.0).width(FILL)),
       )
       .child(well().padding(12.0).child(list))

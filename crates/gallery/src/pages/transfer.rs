@@ -143,8 +143,8 @@ impl TransferPage {
       .map(|(index, (name, _))| (*name, index))
       .collect();
     let controls = vec![
-      prop("source_title", "&str", field(&self.source_title)),
-      prop("target_title", "&str", field(&self.target_title)),
+      prop("source_title", "&str", field("source_title", &self.source_title)),
+      prop("target_title", "&str", field("target_title", &self.target_title)),
       prop(
         "density",
         "Density",

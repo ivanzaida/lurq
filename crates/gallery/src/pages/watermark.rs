@@ -109,7 +109,7 @@ impl WatermarkPage {
     let (watermark, call) = Self::watermark(&text, angle, gap, media);
     let (to_angle, to_gap) = (self.angle.clone(), self.gap.clone());
     let controls = vec![
-      prop("text", "&str", field(&self.text)),
+      prop("text", "&str", field("text", &self.text)),
       prop(
         "angle",
         "f32",

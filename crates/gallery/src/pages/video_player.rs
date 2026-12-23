@@ -1072,14 +1072,14 @@ impl VideoPlayerPage {
         controls_list.push(prop(
           "path",
           "impl Into<PathBuf>",
-          crate::playground::field_telling(&self.path, stops(&self.playing)),
+          crate::playground::field_telling("path", &self.path, stops(&self.playing)),
         ));
       }
       if chosen == ADDRESSED {
         controls_list.push(prop(
           "address",
           "&str",
-          crate::playground::field_telling(&self.address, stops(&self.playing)),
+          crate::playground::field_telling("address", &self.address, stops(&self.playing)),
         ));
       }
     }

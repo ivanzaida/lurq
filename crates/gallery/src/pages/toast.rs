@@ -182,8 +182,8 @@ impl ToastPage {
         code,
         tree,
         controls: vec![
-          prop("title", "&str", field(&self.title)),
-          prop("description", "&str", field(&self.description)),
+          prop("title", "&str", field("title", &self.title)),
+          prop("description", "&str", field("description", &self.description)),
           prop(
             "variant",
             "ToastVariant",

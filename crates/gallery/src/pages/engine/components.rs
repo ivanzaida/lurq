@@ -312,8 +312,8 @@ impl ComponentsPage {
         code,
         tree,
         controls: vec![
-          prop("title", "String", field(&self.title)),
-          prop("body", "String", field(&self.body)),
+          prop("title", "String", field("title", &self.title)),
+          prop("body", "String", field("body", &self.body)),
           prop(
             "tone",
             "Tone",

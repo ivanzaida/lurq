@@ -327,7 +327,7 @@ impl FindBarPage {
               .playground
               .select(0, &COUNTS, &count, move |count| set_count.set(count)),
           ),
-          prop("label", "&str", field(&self.label)),
+          prop("label", "&str", field("label", &self.label)),
           divider(),
           flag("options", &self.options),
           flag("replace", &self.replacing),

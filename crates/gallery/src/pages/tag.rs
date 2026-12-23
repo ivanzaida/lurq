@@ -193,7 +193,7 @@ impl TagPage {
         code,
         tree,
         controls: vec![
-          prop("label", "&str", field(&self.label)),
+          prop("label", "&str", field("label", &self.label)),
           prop(
             "variant",
             "TagVariant",
@@ -306,7 +306,7 @@ impl TagPage {
         code,
         tree,
         controls: vec![
-          prop("label", "&str", field(&self.chip_label)),
+          prop("label", "&str", field("label", &self.chip_label)),
           prop(
             "icon",
             "impl Into<Name>",

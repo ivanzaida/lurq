@@ -189,9 +189,9 @@ impl SearchFieldPage {
         code,
         tree,
         controls: vec![
-          prop("value", "Signal<String>", field(&self.value)),
-          prop("placeholder", "&str", field(&self.placeholder)),
-          prop("shortcut", "&str", field(&self.shortcut)),
+          prop("value", "Signal<String>", field("value", &self.value)),
+          prop("placeholder", "&str", field("placeholder", &self.placeholder)),
+          prop("shortcut", "&str", field("shortcut", &self.shortcut)),
           prop(
             "size",
             "InputSize",

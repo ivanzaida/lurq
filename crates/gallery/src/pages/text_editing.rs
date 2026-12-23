@@ -168,8 +168,8 @@ impl TextEditingPage {
         code,
         tree,
         controls: vec![
-          prop("value", "Signal<String>", field(&self.value)),
-          prop("completion", "&str", field(&self.offer)),
+          prop("value", "Signal<String>", field("value", &self.value)),
+          prop("completion", "&str", field("completion", &self.offer)),
           flag("squiggles", &self.marks),
           divider(),
           flag("read_only", &self.read_only),

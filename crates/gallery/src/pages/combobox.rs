@@ -251,8 +251,8 @@ impl ComboboxPage {
               move |value| to_value.set(value),
             ),
           ),
-          prop("placeholder", "&str", field(&self.placeholder)),
-          prop("empty_text", "&str", field(&self.empty)),
+          prop("placeholder", "&str", field("placeholder", &self.placeholder)),
+          prop("empty_text", "&str", field("empty_text", &self.empty)),
           prop(
             "size",
             "ComboboxSize",

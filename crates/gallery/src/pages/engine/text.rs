@@ -325,7 +325,7 @@ impl TextPage {
     };
     let (italic, chosen_style) = (played.italic, usize::from(played.italic));
     let controls = vec![
-      prop("content", "&str", field(&self.content)),
+      prop("content", "&str", field("content", &self.content)),
       prop(
         "font_size",
         "f32",

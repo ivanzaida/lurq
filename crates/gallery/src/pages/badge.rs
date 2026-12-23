@@ -253,7 +253,7 @@ impl BadgePage {
         code,
         tree,
         controls: vec![
-          prop("text", "&str", field(&self.text)),
+          prop("text", "&str", field("text", &self.text)),
           prop(
             "variant",
             "BadgeVariant",
