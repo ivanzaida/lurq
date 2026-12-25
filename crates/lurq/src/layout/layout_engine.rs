@@ -846,6 +846,12 @@ impl LayoutEngine {
       width: layout.size.width,
       height: layout.size.height,
     };
+    // A layer beside a link that breaks is beside all of its rows, where its node is only the first of them.
+    #[cfg(feature = "markdown")]
+    let rect = match layout.text_layout.as_deref() {
+      Some(TextLayoutOutput::InlineLink(link)) => link.around_rows(rect).unwrap_or(rect),
+      _ => rect,
+    };
     let visible = !clip.active || rect_intersects_clip(rect.x, rect.y, rect.width, rect.height, clip);
     // A layer is drawn over the tree, outside the element it is declared
     // in: it is given the theme and the direction of the subtree it is
