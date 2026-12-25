@@ -51,14 +51,21 @@ impl Twice {
     }
   }
 
+  fn replicator(&self) -> Option<Retained<CAReplicatorLayer>> {
+    self.layer()?.downcast().ok()
+  }
+
+  /// By as little as can be: one is as clear as the other to the eye.
+  pub(super) fn changes(&self) {
+    if let Some(layer) = self.replicator() {
+      let was = layer.instanceAlphaOffset();
+      layer.setInstanceAlphaOffset(if was == CLEAR - 1.0 { CLEAR * 1.5 } else { CLEAR } - 1.0);
+    }
+  }
+
   /// The point of it that is on a screen, by its lower left corner.
   pub(super) fn is_on_a_screen_at(&self, at: NSPoint) {
-    let Some(layer) = self
-      .layer()
-      .and_then(|layer| layer.downcast::<CAReplicatorLayer>().ok())
-    else {
-      return;
-    };
+    let Some(layer) = self.replicator() else { return };
     let (size, anchor) = (self.bounds().size, layer.anchorPoint());
     let (across, up) = (1.0 / size.width.max(1.0), 1.0 / size.height.max(1.0));
     // It is made smaller about the anchor.

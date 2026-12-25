@@ -218,6 +218,11 @@ impl Stage {
     })
   }
 
+  /// Has the system give its capture a frame, though the page did not change.
+  pub(super) fn is_drawn_again(&self) {
+    self.twice().changes();
+  }
+
   pub(super) fn has(&self, view: Option<&NSView>) {
     self.twice().has(view);
     if let Some(view) = view {

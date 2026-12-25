@@ -7,7 +7,7 @@ use std::{
   ptr::NonNull,
   sync::{
     Arc, Mutex,
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
   },
   time::Duration,
 };
@@ -34,6 +34,11 @@ use crate::{Frame, FrameSink, FrameStats};
 
 /// One on the screen, one drawn by the card, one ready, and those the system writes meanwhile.
 const BUFFERS: isize = 6;
+/// With so many held the system may have none to draw in. Before macOS 27 it gives what it could not draw then once the
+/// page changes again, so it is made to once no more than `FEW` are held. An app may hold that many all the time, and
+/// one frame more must not ask for another.
+const MANY: usize = 4;
+const FEW: usize = 2;
 /// A capture that could not begin, or was ended by the system, is begun again.
 const AGAIN: Duration = Duration::from_millis(100);
 /// What the system was asked for as its service lost this program is never answered: it is asked again.
@@ -45,12 +50,26 @@ const TWICE: u32 = 4;
 
 /// A frame: a `CVPixelBuffer` of one plane of `BGRA`, on a surface of the system's (`IOSurface`). The system draws in
 /// it again once this is dropped.
-pub struct Picture(CFRetained<CVPixelBuffer>);
+pub struct Picture(CFRetained<CVPixelBuffer>, Arc<Bell>);
 
 // SAFETY: a buffer of CoreVideo's may be held, read and let go of from any thread.
 unsafe impl Send for Picture {}
 // SAFETY: as above.
 unsafe impl Sync for Picture {}
+
+impl Drop for Picture {
+  fn drop(&mut self) {
+    let held = self.1.held.fetch_sub(1, Ordering::AcqRel) - 1;
+    if held <= FEW && self.1.was_full.swap(false, Ordering::AcqRel) {
+      let id = self.1.id;
+      Queue.run(move || {
+        if let Some(plan) = Host::plan(id) {
+          plan.stage().is_drawn_again();
+        }
+      });
+    }
+  }
+}
 
 impl Picture {
   /// The `CVPixelBufferRef`, held for as long as this is.
@@ -66,6 +85,9 @@ pub(crate) struct Bell {
   is_rung: AtomicBool,
   /// The size of the frames wanted now: both sides in one number.
   wanted: AtomicU64,
+  /// How many frames are held, and whether so many were that one may have been missed.
+  held: AtomicUsize,
+  was_full: AtomicBool,
   pub(crate) stats: Mutex<FrameStats>,
 }
 
@@ -129,9 +151,12 @@ define_class!(
         stats.shown += u64::from(is_wanted);
       }
       if is_wanted {
+        if bell.held.fetch_add(1, Ordering::AcqRel) + 1 >= MANY {
+          bell.was_full.store(true, Ordering::Release);
+        }
         sink.show(Frame {
           size,
-          picture: Picture(picture),
+          picture: Picture(picture, Arc::clone(bell)),
         });
       }
     }

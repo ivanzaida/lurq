@@ -53,6 +53,8 @@ pub(crate) struct Hosted {
   pub(super) cursor: Cell<Option<u32>>,
   /// An address that is shown in place of its page, with why there is none.
   pub(super) is_shown_why: RefCell<Option<String>>,
+  /// Where it was last told to go.
+  pub(super) went: RefCell<Option<(Retained<WKNavigation>, String)>>,
   told: RefCell<Option<String>>,
   pub(crate) alive: Alive,
   pub(super) coming: Coming,
@@ -123,6 +125,7 @@ impl Hosted {
       accepts: RefCell::default(),
       cursor: Cell::default(),
       is_shown_why: RefCell::default(),
+      went: RefCell::default(),
       told: RefCell::default(),
       alive: Alive::default(),
       coming: Coming::default(),
@@ -152,7 +155,7 @@ impl Hosted {
   pub(super) fn go(&self, address: &str) -> Option<Retained<WKNavigation>> {
     let there = url(address)?;
     // SAFETY: called on the main thread.
-    unsafe {
+    let goes = unsafe {
       match there.isFileURL() {
         // Else a file has none of those beside it.
         true => {
@@ -161,7 +164,9 @@ impl Hosted {
         }
         false => self.view.loadRequest(&NSURLRequest::requestWithURL(&there)),
       }
-    }
+    };
+    *self.went.borrow_mut() = goes.clone().zip(Some(address.to_owned()));
+    goes
   }
 
   /// One of `TOLD`.

@@ -2,8 +2,10 @@
 
 use std::{rc::Rc, time::Duration};
 
+use objc2::{rc::Retained, runtime::AnyObject};
 use objc2_foundation::{
-  NSError, NSHTTPURLResponse, NSString, NSURL, NSURLErrorDomain, NSURLErrorFailingURLErrorKey, NSURLRequest,
+  NSDictionary, NSError, NSErrorUserInfoKey, NSHTTPURLResponse, NSString, NSURL, NSURLErrorDomain,
+  NSURLErrorFailingURLErrorKey, NSURLRequest,
 };
 use objc2_web_kit::{WKNavigation, WKNavigationResponse};
 use serde_json::json;
@@ -42,6 +44,9 @@ impl Hosted {
   }
 
   pub(super) fn arrive(self: &Rc<Self>, of: Option<&WKNavigation>) {
+    if let Some(why) = self.is_nowhere(of) {
+      return self.failed(&why, true, of);
+    }
     self.is_there(of, Ok(()));
     self.coming.asks.set(false);
     self.alive.on_its_way.set(false);
@@ -51,6 +56,24 @@ impl Hosted {
     self.plan.going.take();
     self.is_at();
     self.alive.comes.set(true);
+  }
+
+  /// Before macOS 27 WebKit shows a page with nothing in it for a port no one may go to, and tells of no error.
+  fn is_nowhere(&self, of: Option<&WKNavigation>) -> Option<Retained<NSError>> {
+    /// `WebKitErrorCannotUseRestrictedPort`.
+    const PORT: isize = 103;
+    let (goes, address) = self.went.take()?;
+    if of != Some(&*goes) || !address.starts_with("http") || self.address() != "about:blank" {
+      return None;
+    }
+    let there = super::asks::url(&address)?;
+    // SAFETY: the name is the system's own, and holds an address.
+    unsafe {
+      let told =
+        NSDictionary::<NSErrorUserInfoKey, AnyObject>::from_slices(&[NSURLErrorFailingURLErrorKey], &[&*there]);
+      let domain = NSString::from_str("WebKitErrorDomain");
+      Some(NSError::errorWithDomain_code_userInfo(&domain, PORT, Some(&told)))
+    }
   }
 
   /// The document is there, and the scripts it was to begin with have run.

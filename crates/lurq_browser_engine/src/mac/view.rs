@@ -49,6 +49,21 @@ define_class!(
       std::ptr::null_mut()
     }
 
+    /// The same, as WebKit begins it before macOS 27.
+    #[unsafe(method(dragImage:at:offset:event:pasteboard:source:slideBack:))]
+    fn begins_drag_of(
+      &self,
+      _image: Option<&NSImage>,
+      _at: NSPoint,
+      _offset: NSSize,
+      _event: Option<&NSEvent>,
+      _board: Option<&NSPasteboard>,
+      _source: Option<&AnyObject>,
+      _slides_back: bool,
+    ) {
+      self.ivars().drags.set(true);
+    }
+
     /// `js/own.js` has taken it, but where a page has no scripts of ours.
     #[unsafe(method(willOpenMenu:withEvent:))]
     fn opens_menu(&self, menu: &NSMenu, _event: &NSEvent) {
