@@ -180,9 +180,9 @@ The commit that raises the version raises it in both manifests, in what `lurq_br
 `lurq_browser_engine`), in `docs/src/content/docs/browser.md` and in `crates/lurq_browser/README.md`.
 
 `lurq-browser.yml` runs with that pull request. Its job `pages` runs a real browser on a machine with no graphics card and
-does not fail the run; nor does the last step of the job `macos`, which was never run there. What failed in `pages` up to
-0.88.0 is found and mended (the decision of 2026-12-25 on a page that comes back). Once it is seen to pass, take
-`continue-on-error` out.
+does not fail the run; nor does the last step of the job `macos`. `pages` passed whole for the first time on 2026-12-25,
+and what failed in it up to 0.88.0 is found and mended (the decision of that day on a page that comes back). When it has
+in a few runs more, take `continue-on-error` out.
 
 ## Layout
 

@@ -77,7 +77,8 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   coming back is loaded again at once in its own view, as often as `Revive` says; any other stays where it was, as with
   a load that failed, for a form would be sent twice. The ten seconds stay for a process that stands still.
 - **State.** Built. The tests over pages pass on Windows 11, `tests/lost.rs` among them, and the one that failed on
-  GitHub's machine passed in every run on one core. Not run on GitHub's machine yet.
+  GitHub's machine passed in every run on one core. With the ten seconds alone all of them passed on GitHub's Windows on
+  2026-12-25.
 
 ## 2026-12-24
 
