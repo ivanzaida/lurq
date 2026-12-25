@@ -862,6 +862,21 @@ impl ScrollState {
     inner.layout_subscribers.mark();
   }
 
+  /// The vertical offset, or the one [`Self::keep_scroll_y_pending`] has queued in its place.
+  pub(crate) fn kept_scroll_y(&self) -> f32 {
+    let inner = self.inner.lock().unwrap();
+    match inner.pending_scroll_y {
+      Some(PendingScroll::Anchor(offset)) => offset,
+      _ => inner.scroll_y,
+    }
+  }
+
+  /// Whether an offset at the bottom goes with it as the content grows.
+  pub(crate) fn follows_end(&self) -> bool {
+    let inner = self.inner.lock().unwrap();
+    inner.sticks_to_end || inner.held_at_end_y
+  }
+
   /// Queue a vertical scroll to the top after the next layout measurement.
   pub fn scroll_to_top_pending(&self) {
     let mut inner = self.inner.lock().unwrap();
