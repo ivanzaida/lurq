@@ -1592,8 +1592,13 @@ impl LayoutEngine {
     // Inset shadows paint between the background and the border, so a border
     // that would share the background's quad moves after them.
     let has_inset_shadow = self.has_inset_box_shadow(node);
-    let defer_border_to_overlay =
-      resolved_border.is_some() && has_visual && (!node.children().is_empty() || canvas_content || has_inset_shadow);
+    #[cfg(feature = "raster")]
+    let has_background_image = node.background_image.is_some();
+    #[cfg(not(feature = "raster"))]
+    let has_background_image = false;
+    let defer_border_to_overlay = resolved_border.is_some()
+      && has_visual
+      && (!node.children().is_empty() || canvas_content || has_inset_shadow || has_background_image);
     let content = match node.node_kind() {
       NodeKind::Text {
         state,
