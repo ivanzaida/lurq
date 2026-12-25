@@ -30,7 +30,7 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   - The gallery has the page on Windows; elsewhere the page says that there is no browser there yet.
 - **The release (Ivan, 2026-12-25: "давай вмержимо і підготуємо новий реліз", "нам треба браузер на крейтс іо релізити
   теж").** It is 0.87.0, for lurq gained features since 0.86.0, and both crates go out with it.
-- **State.** Merged (#438). They are published as the release's pull request is merged.
+- **State.** Published on 2026-12-25 with 0.87.0 (#438, #440).
 
 ### What reads the screen finds a page where it is shown, in the browser's own words
 

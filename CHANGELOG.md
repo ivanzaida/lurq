@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- **`lurq_js`'s typings in the repository and the crate have what lurq gained in 0.87.0**: `Calendar`'s `autofocus` and `Listbox`'s `onChoose`. The typings an app writes itself (`lurq_js::write_typings`) had them.
+
 ## 0.87.0 — 2026-12-25
 
 Added:
