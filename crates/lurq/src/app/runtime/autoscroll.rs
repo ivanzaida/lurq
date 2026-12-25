@@ -60,6 +60,12 @@ pub(super) struct DragScroll {
   last_step: Instant,
 }
 
+impl Drop for DragScroll {
+  fn drop(&mut self) {
+    self.state.end_pull();
+  }
+}
+
 /// How far `at` is into the band at either end of `start..start + size`, signed toward the end it is at: none
 /// between the two bands.
 fn into_band(at: f32, start: f32, size: f32) -> f32 {
@@ -132,6 +138,12 @@ pub(super) struct Autoscroll {
   last_step: Instant,
   /// The content has moved since the press.
   scrolled: bool,
+}
+
+impl Drop for Autoscroll {
+  fn drop(&mut self) {
+    self.state.end_pull();
+  }
 }
 
 /// The speed one axis scrolls at, in logical pixels a second, for the
@@ -287,7 +299,7 @@ impl Tree {
     let seconds = elapsed.as_secs_f32();
     let state = scroll.state.clone();
     let previous = (state.scroll_left(), state.scroll_y());
-    state.scroll_sideways_by_with_overflow(vx * seconds, vy * seconds);
+    state.pull_by_with_overflow(vx * seconds, vy * seconds);
     if (state.scroll_left(), state.scroll_y()) == previous {
       return;
     }
@@ -399,7 +411,7 @@ impl Tree {
     let (x, y) = autoscroll.pointer;
     let previous = (state.scroll_left(), state.scroll_y());
     let previous_max_scroll_y = (state.content_height() - state.viewport_height()).max(0.0);
-    state.scroll_sideways_by_with_overflow(vx * seconds, vy * seconds);
+    state.pull_by_with_overflow(vx * seconds, vy * seconds);
     if (state.scroll_left(), state.scroll_y()) == previous {
       return;
     }

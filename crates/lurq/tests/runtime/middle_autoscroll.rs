@@ -12,9 +12,15 @@ use std::{
 };
 
 use lurq::{
-  app::{App, Tree, component::Component, ctx::Ctx, events::MouseButton},
-  components::{Column, Rect, Row, ScrollHorizontal, ScrollVertical, VirtualizedList},
-  layout::layout_kind::ScrollState,
+  app::{
+    App, Tree,
+    component::Component,
+    ctx::Ctx,
+    events::{KeyboardEvent, MouseButton},
+  },
+  components::{Column, Rect, Row, ScrollHorizontal, ScrollVertical, TextInput, VirtualizedList},
+  core::Signal,
+  layout::{layout_kind::ScrollState, scrollbar::ScrollBarStyle},
   node::{Element, color::Color, cursor::CursorIcon},
 };
 
@@ -428,3 +434,39 @@ fn a_virtualized_list_autoscrolls_through_its_rows() {
     "the rows at the new place are mounted (row {row})"
   );
 }
+
+/// A list that stands at the end it sticks to: 800 of 1000px in a 200px viewport.
+fn at_its_end() -> (ScrollState, Page) {
+  let state = ScrollState::new();
+  state.set_sticks_to_end(true);
+  state.scroll_to_bottom_pending();
+  let page = Page::new(list(&state, true));
+  assert_eq!(state.scroll_y(), 800.0);
+  (state, page)
+}
+
+#[test]
+fn a_slow_pull_leaves_the_end_the_content_sticks_to() {
+  let (state, mut page) = at_its_end();
+  page.press();
+  // Eight past the dead zone: about a pixel a frame.
+  page.hold_at(0.0, -20.0);
+  page.frames(1);
+  assert!((798.0..800.0).contains(&state.scroll_y()), "{}", state.scroll_y());
+  page.frames(59);
+  assert!(state.scroll_y() < 750.0, "{}", state.scroll_y());
+}
+
+#[test]
+fn a_pull_that_ends_beside_the_end_is_put_back_to_it() {
+  let (state, mut page) = at_its_end();
+  page.press();
+  page.hold_at(0.0, -20.0);
+  page.frames(1);
+  assert!(state.scroll_y() < 800.0);
+  page.release(0.0, -20.0);
+  page.tree.set_root(list(&state, true));
+  page.frames(1);
+  assert_eq!(state.scroll_y(), 800.0);
+}
+

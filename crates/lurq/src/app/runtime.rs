@@ -7577,6 +7577,8 @@ impl Tree {
             input.source,
           );
           overflow
+        } else if self.touch_scroll_latched {
+          state.pull_by_with_overflow(dx, dy)
         } else {
           state.scroll_sideways_by_with_overflow(dx, dy)
         };
