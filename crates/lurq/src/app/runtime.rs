@@ -16077,7 +16077,11 @@ fn text_glyph_clip(clip: ClipRect, text_box: [f32; 4], snapped_by: Option<f32>, 
   const IDENTITY: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
   // A glyph's rect holds the transparent texels the atlas keeps around it; its ink is inside them.
   let inset = crate::app::glyph_engine::GLYPH_ATLAS_PADDING as f32;
-  let (rest, row_rest) = if snapped_by.is_some() { (1.0, 1.0 + ROW_SNAP_PX) } else { (0.0, 0.0) };
+  let (rest, row_rest) = if snapped_by.is_some() {
+    (1.0, 1.0 + ROW_SNAP_PX)
+  } else {
+    (0.0, 0.0)
+  };
   let snapped_by = snapped_by.unwrap_or(0.0);
   let [mut left, mut top, mut right, mut bottom] = text_box;
   for glyph in glyphs {
@@ -16258,7 +16262,10 @@ mod tests {
     let mut last = glyph(50.0, 34.0);
     last.width = 62.0 + inset - last.x;
 
-    assert_eq!(edges(text_glyph_clip(own_box, text_box, Some(0.5), &[last])), (19.5, 29.0, 61.5, 51.0));
+    assert_eq!(
+      edges(text_glyph_clip(own_box, text_box, Some(0.5), &[last])),
+      (19.5, 29.0, 61.5, 51.0)
+    );
   }
 
   #[test]
