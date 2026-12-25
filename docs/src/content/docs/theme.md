@@ -46,7 +46,7 @@ let accent = ctx.theme().palette_color(PaletteColor::Primary);
 let gap = ctx.theme().spacing_value(SpacingSize::Sm);
 ```
 
-Calling `ctx.theme()` during render subscribes that component to theme version changes. Mutating the theme rerenders subscribers on the next pass.
+Calling `ctx.theme()` during render subscribes that component to theme version changes, and so does `ui::current_theme()`, for a builder that has no `ctx`. Mutating the theme rerenders subscribers on the next pass. A value read from a theme kept from elsewhere, as `app.theme()` in a handler, is the value of the moment.
 
 The main theme accessors are:
 

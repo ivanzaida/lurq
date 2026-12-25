@@ -326,6 +326,9 @@ impl Theme {
     });
   }
 
+  /// The color of one role now. A render follows the theme it was given by [`Ctx::theme`](crate::app::ctx::Ctx::theme)
+  /// or [`ui::current_theme`](crate::ui::current_theme): it is rendered again when the theme changes. Read from a
+  /// handle kept from elsewhere (the app's `App::theme`) it is the color of the moment.
   pub fn palette_color(&self, palette_color: impl Into<PaletteColor>) -> Color {
     self.inner.read().unwrap().palette.get(palette_color)
   }
@@ -884,6 +887,7 @@ impl Theme {
     });
   }
 
+  /// The style of one role of text now, followed by a render as [`palette_color`](Self::palette_color) is.
   pub fn typography_style(&self, typography_style: impl Into<TypographyStyle>) -> TextStyle {
     self.inner.read().unwrap().typography.get(typography_style)
   }
