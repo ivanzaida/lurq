@@ -407,7 +407,7 @@ impl<T: SignalValue> Signal<T> {
   /// [writes from observers](Signal#writes-from-observers).
   pub(crate) fn notify(&self) {
     let inner = &*self.inner;
-    inner.notify_loop.run("signal", inner.id, || inner.notify_pass());
+    tracking::untracked(|| inner.notify_loop.run("signal", inner.id, || inner.notify_pass()));
   }
 }
 

@@ -34,7 +34,7 @@ impl<T: SignalValue + Clone + PartialEq + Send + Sync + 'static> Memo<T> {
     let shown = Mutex::new(0);
     let recompute: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
       let place = began.fetch_add(1, Ordering::AcqRel) + 1;
-      let new_val = f();
+      let new_val = tracking::untracked(&f);
       {
         let mut shown = shown.lock();
         if place < *shown {
