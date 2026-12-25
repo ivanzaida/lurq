@@ -10,8 +10,8 @@ use std::{
 };
 
 use common::{
-  FALLS, Folder, Nowhere, crash, eval, kill_browser, loaded, open_on, open_with, press_with, site, site_with, start,
-  within,
+  FALLS, Folder, Nowhere, TEXT, crash, eval, kill_browser, loaded, open_on, open_with, press_with, site, site_with,
+  start, within,
 };
 use lurq_browser_engine::{
   Button, Cookie, Crash, Engine, EngineOptions, Error, Frame, FrameSink, JournalOptions, Life, Page, PageEvent,
@@ -91,11 +91,10 @@ pub fn a_form_is_not_sent_again_by_a_crash() {
   let folder = Folder::new("form");
   let engine = start(&folder);
   let (page, _heard) = open_with(&engine, &format!("{}form", site_with(&PAGES)), PageOptions::default());
-  let shown = || eval(&page, "document.body.innerText");
   eval(&page, "document.forms[0].submit()");
-  assert!(within(5000, || shown() == "POST"));
+  assert!(within(5000, || eval(&page, "document.body?.innerText ?? null") == "POST"));
   crash(&page);
-  assert_eq!(shown(), "GET");
+  assert_eq!(eval(&page, TEXT), "GET");
 }
 
 #[cfg_attr(windows, test)]

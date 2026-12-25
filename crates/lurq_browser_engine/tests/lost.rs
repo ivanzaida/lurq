@@ -16,9 +16,9 @@ use std::{
   time::{Duration, Instant},
 };
 
-use common::{Folder, crash, eval, open_with, start};
+use common::{Folder, crash, eval, open_with, site, start};
 #[cfg(windows)]
-use common::{Standstill, site};
+use common::{Standstill, TEXT};
 #[cfg(windows)]
 use lurq_browser_engine::{Engine, EngineOptions, Page, Revive};
 use lurq_browser_engine::{Error, Life, PageEvent, PageOptions};
@@ -88,7 +88,9 @@ fn a_page_whose_load_is_lost_comes_in_a_new_view() {
   let still = lose(&page, &heard, &folder, 1, || crash(&page));
   let from = Instant::now();
   let said = page
-    .eval("[location.pathname, history.length, document.body.innerText]")
+    .eval(&format!(
+      "({TEXT}).then(text => [location.pathname, history.length, text])"
+    ))
     .wait();
   println!("a page whose load was lost is there in {:?}", from.elapsed());
   // Its history went with the view, and all else is as it was.
@@ -125,7 +127,7 @@ fn a_page_that_does_not_come_back_says_so() {
   // The process it was to be shown in stands still yet.
   still.no_more();
   page.reload();
-  assert_eq!(eval(&page, "document.body.innerText"), "ok");
+  assert_eq!(eval(&page, TEXT), "ok");
 }
 
 /// A server that answers the first at once and each after it so late, and counts them. "/else" is always there.
@@ -197,10 +199,28 @@ pub fn a_page_that_waits_for_its_server_goes_elsewhere_or_stops() {
   assert_eq!(owed.wait(), Ok(json!("/else")));
   assert!(from.elapsed() < Duration::from_secs(8));
 
-  let (address, page, _heard, owed) = open();
-  page.stop();
-  assert_eq!(owed.wait(), Err(Error::Crashed));
-  assert_eq!(page.eval("1").wait(), Err(Error::Crashed));
-  page.go(&format!("{address}else"));
-  assert_eq!(eval(&page, "location.pathname"), "/else");
+  // What the browser says of the load that was stopped may come after the page was told to go.
+  for _ in 0..3 {
+    let (address, page, _heard, owed) = open();
+    page.stop();
+    assert_eq!(owed.wait(), Err(Error::Crashed));
+    assert_eq!(page.eval("1").wait(), Err(Error::Crashed));
+    page.go(&format!("{address}else"));
+    assert_eq!(eval(&page, "location.pathname"), "/else");
+  }
+}
+
+#[cfg_attr(windows, test)]
+pub fn a_page_that_just_fell_goes_where_it_is_told() {
+  let folder = Folder::new("told");
+  let engine = start(&folder);
+  let site = site();
+  let (page, _heard) = open_with(&engine, &site, PageOptions::default());
+  for place in ["/one", "/two", "/three"] {
+    crash(&page);
+    page.go(&format!("{site}{}", &place[1..]));
+    assert_eq!(eval(&page, "location.pathname"), place);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(eval(&page, "location.pathname"), place);
+  }
 }

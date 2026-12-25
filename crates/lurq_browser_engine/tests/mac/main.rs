@@ -102,6 +102,7 @@ fn main() {
       no_more_pages_are_awake_unseen_than_may_be,
     ],
     lost: [
+      a_page_that_just_fell_goes_where_it_is_told,
       a_slow_server_is_waited_for_and_asked_once,
       a_page_that_waits_for_its_server_goes_elsewhere_or_stops,
     ],
