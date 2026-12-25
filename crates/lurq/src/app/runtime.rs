@@ -6880,7 +6880,7 @@ impl Tree {
         .iter()
         .find(|(node, _)| node.node_id() == event.target_id)
         .and_then(|(node, _)| node.events.focuses.clone())?;
-      focus_target_of_ref(root, &target)
+      focus_target_of_ref(root, &target, &self.dropped_nodes)
     });
 
     #[cfg(feature = "form")]
@@ -7322,7 +7322,7 @@ impl Tree {
     let target = self
       .root
       .as_ref()
-      .and_then(|root| focus_target_of_ref(root, &reference));
+      .and_then(|root| focus_target_of_ref(root, &reference, &self.dropped_nodes));
     if !discard_missing && target.is_some_and(|target| self.is_in_stale_layer(target.input_id)) {
       self.focus_waits_for_layers = true;
       self.needs_redraw = true;
@@ -12271,21 +12271,24 @@ fn element_refs_along_path(root: &Node, path: &[usize]) -> Vec<OwnedElementRef> 
 }
 
 /// The element of `reference` in the tree under `root` as the focus takes it: the first node in it, or itself, that
-/// takes the focus, and the element whose handlers hear of it.
-fn focus_target_of_ref(root: &Node, reference: &OwnedElementRef) -> Option<FocusTarget> {
+/// can take the focus, as Tab finds it, and the element whose handlers hear of it. `dropped` are the nodes the last
+/// layout dropped.
+fn focus_target_of_ref(root: &Node, reference: &OwnedElementRef, dropped: &[NodeId]) -> Option<FocusTarget> {
   if root
     .element_ref
     .as_ref()
     .is_some_and(|current| current.same_handle(reference))
   {
-    fn control(node: &Node) -> Option<NodeId> {
-      if node.is_focusable() {
-        Some(node.node_id())
-      } else {
-        node.children().iter().find_map(control)
+    fn control(node: &Node, dropped: &[NodeId]) -> Option<NodeId> {
+      if node.is_disabled() || node.is_inert() || dropped.contains(&node.node_id()) {
+        return None;
       }
+      if node.is_focusable() {
+        return Some(node.node_id());
+      }
+      node.children().iter().find_map(|child| control(child, dropped))
     }
-    return control(root).map(|input_id| FocusTarget {
+    return control(root, dropped).map(|input_id| FocusTarget {
       input_id,
       event_id: root.node_id(),
     });
@@ -12293,7 +12296,7 @@ fn focus_target_of_ref(root: &Node, reference: &OwnedElementRef) -> Option<Focus
   root
     .children()
     .iter()
-    .find_map(|child| focus_target_of_ref(child, reference))
+    .find_map(|child| focus_target_of_ref(child, reference, dropped))
 }
 
 fn find_node_by_path<'a>(node: &'a Node, path: &[usize]) -> Option<&'a Node> {

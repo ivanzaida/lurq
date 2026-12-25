@@ -148,3 +148,50 @@ fn a_command_asked_for_with_the_focus_runs_where_the_focus_goes() {
     assert_eq!(value.get_untracked(), "X", "{holder:?}: all of the field was selected");
   }
 }
+
+#[test]
+fn ctx_focus_on_a_container_goes_to_the_first_control_that_can_take_it() {
+  let off = |inert: bool| {
+    let off = Button::new("Off").id("off").tab_index(0);
+    if inert { off.inert(true) } else { off.disabled(true) }
+  };
+  for inert in [false, true] {
+    let mut window = Window::of(400, 100, move |ctx| {
+      let row = ElementRef::new();
+      ctx.focus(&row);
+      let within = Row::new().child(off(inert)).child(
+        Row::new()
+          .disabled(true)
+          .child(Button::new("In a disabled row").id("off-too").tab_index(0)),
+      );
+      Row::new()
+        .ref_element(row)
+        .child(within)
+        .child(Button::new("On").id("on").tab_index(0))
+        .into()
+    });
+    window.turn();
+    assert_eq!(window.focus().as_deref(), Some("on"), "inert: {inert}");
+  }
+}
+
+#[test]
+fn ctx_focus_on_a_container_with_no_control_that_can_take_it_leaves_the_focus() {
+  let asks = Signal::new(false);
+  let now = asks.clone();
+  let mut window = Window::of(400, 100, move |ctx| {
+    let row = ctx.element_ref();
+    if now.get() {
+      ctx.focus(&row);
+    }
+    let off = Button::new("Off").id("off").tab_index(0).disabled(true);
+    Column::new()
+      .child(Button::new("Has it").id("has-it").tab_index(0))
+      .child(Row::new().ref_element(row).child(off))
+      .into()
+  });
+  window.click("has-it");
+  asks.set(true);
+  window.turn();
+  assert_eq!(window.focus().as_deref(), Some("has-it"));
+}
