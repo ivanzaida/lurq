@@ -382,6 +382,26 @@ impl Tree {
     true
   }
 
+  /// Takes an Esc pressed during an autoscroll: it ends it and does nothing else, and neither do the repeats of
+  /// the key held on, nor the release of either the key or the button. Another key pressed ends the repeats.
+  pub(super) fn autoscroll_takes_key_down(&mut self, key: &str, code: &str) -> bool {
+    if key != "Escape" && code != "Escape" {
+      self.escape_swallowed = false;
+      return false;
+    }
+    if self.end_autoscroll() {
+      self.swallowed_press = Some(MouseButton::Middle);
+      self.escape_swallowed = true;
+      self.apply_reactive_updates_after_event();
+    }
+    self.escape_swallowed
+  }
+
+  /// Takes the release of the Esc that ended an autoscroll.
+  pub(super) fn autoscroll_takes_key_up(&mut self, key: &str, code: &str) -> bool {
+    (key == "Escape" || code == "Escape") && std::mem::take(&mut self.escape_swallowed)
+  }
+
   /// The node the autoscroll scrolls: its own, or, when a rebuild replaced
   /// it, the node that now holds its scroll state.
   fn autoscroll_node(&self, autoscroll: &Autoscroll) -> Option<NodeId> {

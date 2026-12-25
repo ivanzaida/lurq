@@ -1267,7 +1267,7 @@ VirtualizedList::new(ctx, entries)
 A middle press over the container draws a mark where the button went down. While the button is held, the content
 scrolls toward the pointer, faster the farther the pointer is from the mark, on the axes the container scrolls; within
 about 12 logical pixels of the mark it stands still. Releasing the button, pressing Esc or the pointer leaving the window
-ends it, and that release clicks nothing. The container's `on_scroll` handlers (and its scroll-reach handlers) hear each
+ends it, and that release clicks nothing; the Esc is heard by nothing else, however long it is held. The container's `on_scroll` handlers (and its scroll-reach handlers) hear each
 step, so a `VirtualizedList` mounts the rows it scrolls to.
 
 The innermost container under the pointer that has it on and has content to scroll takes the press. A press on an

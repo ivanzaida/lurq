@@ -995,6 +995,8 @@ pub struct Tree {
   /// A left press that only closed popups (`OutsidePress::Consume`); its
   /// release is swallowed too.
   swallowed_press: Option<MouseButton>,
+  /// The Esc that ended an autoscroll is still held: see `autoscroll::autoscroll_takes_key_down`.
+  escape_swallowed: bool,
   /// What a press's handler asked the focus to go to ([`MouseEvent::focus_key`]): the focus group around the focus
   /// as it was pressed, and the key. Carried out once the render the press causes is done.
   pressed_focus_key: Option<(NodeId, Arc<str>)>,
@@ -1552,6 +1554,7 @@ impl Tree {
       click_press: None,
       press_repeat: None,
       swallowed_press: None,
+      escape_swallowed: false,
       pressed_focus_key: None,
       suppressed_click: None,
       needs_redraw: true,
@@ -5221,11 +5224,7 @@ impl Tree {
     {
       return;
     }
-    if (key == "Escape" || code == "Escape") && self.end_autoscroll() {
-      // Esc ends the autoscroll and does nothing else; the release that
-      // follows clicks nothing.
-      self.swallowed_press = Some(MouseButton::Middle);
-      self.apply_reactive_updates_after_event();
+    if self.autoscroll_takes_key_down(&key, &code) {
       return;
     }
     self.note_key_press_modality(&key, ctrl, alt, meta);
@@ -5364,7 +5363,9 @@ impl Tree {
       self.rebuild_if_dirty();
     }
     let composing = self.is_composition_key_up(&key, &code);
-    if self.dispatch_captured_key(false, &key, &code, shift, ctrl, alt, meta, composing) {
+    if self.autoscroll_takes_key_up(&key, &code)
+      || self.dispatch_captured_key(false, &key, &code, shift, ctrl, alt, meta, composing)
+    {
       return;
     }
     let mut evt = KeyboardEvent {

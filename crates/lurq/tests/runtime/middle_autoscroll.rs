@@ -470,3 +470,41 @@ fn a_pull_that_ends_beside_the_end_is_put_back_to_it() {
   assert_eq!(state.scroll_y(), 800.0);
 }
 
+#[test]
+fn the_esc_that_ended_it_is_heard_by_nothing_until_it_is_pressed_again() {
+  let heard = Arc::new(AtomicUsize::new(0));
+  let (down, up) = (heard.clone(), heard.clone());
+  let state = ScrollState::new();
+  let mut page = Page::new(
+    Column::new()
+      .on_key_down(move |event: KeyboardEvent| {
+        down.fetch_add(if event.key == "Escape" { 1 } else { 100 }, Ordering::SeqCst);
+      })
+      .on_key_up(move |_: KeyboardEvent| {
+        up.fetch_add(10_000, Ordering::SeqCst);
+      })
+      .child(list(&state, true)),
+  );
+  let down = |page: &mut Page, key: &str| page.tree.key_down(key.into(), key.into(), false, false, false);
+  let up = |page: &mut Page, key: &str| page.tree.key_up(key.into(), key.into(), false, false, false);
+
+  page.press();
+  for _ in 0..3 {
+    down(&mut page, "Escape");
+  }
+  assert!(!page.tree.is_autoscrolling());
+  up(&mut page, "Escape");
+  assert_eq!(heard.load(Ordering::SeqCst), 0, "one press, held, and its release");
+  down(&mut page, "Escape");
+  assert_eq!(heard.load(Ordering::SeqCst), 1, "the next press is the app's");
+
+  // Another key ends the repeats of the held one: a press of Esc after it is a new one, whether or not the release
+  // of the old one was heard.
+  page.release(0.0, 0.0);
+  page.press();
+  down(&mut page, "Escape");
+  down(&mut page, "F2");
+  down(&mut page, "Escape");
+  assert_eq!(heard.load(Ordering::SeqCst), 102);
+}
+
