@@ -25,6 +25,7 @@ pub(crate) mod direction;
 mod face_weight;
 mod fallback_weights;
 mod generic_families;
+mod han_fonts;
 mod hinted;
 pub(crate) mod input_tokens;
 #[cfg(target_os = "ios")]
@@ -564,15 +565,13 @@ impl GlyphEngine {
     load_platform_fonts(&mut font_system);
     generic_families::set_generic_families(font_system.db_mut());
     // The platform's fallback families at every weight: else text at a weight one lacks falls back to any font.
-    #[cfg(not(target_os = "ios"))]
-    fallback_weights::fill_fallback_weights(font_system.db_mut(), &cosmic_text::PlatformFallback);
-    #[cfg(target_os = "ios")]
-    fallback_weights::fill_fallback_weights(font_system.db_mut(), &ios_fallback::IosFallback);
-    // The same fonts, with the fallback lists cosmic-text has no iOS for.
-    #[cfg(target_os = "ios")]
-    let font_system = {
-      let (locale, db) = font_system.into_locale_and_db();
-      FontSystem::new_with_locale_and_db_and_fallback(locale, db, ios_fallback::IosFallback)
+    fallback_weights::fill_fallback_weights(font_system.db_mut(), &han_fonts::PLATFORM_FALLBACK);
+    // The same fonts, with the fallback lists cosmic-text has no iOS for, and its own for the system's language.
+    let locale = han_fonts::fallback_locale(font_system.locale()).to_owned();
+    let font_system = if cfg!(target_os = "ios") || locale != font_system.locale() {
+      platform_font_system(locale, font_system.into_locale_and_db().1)
+    } else {
+      font_system
     };
 
     let mut engine = Self {
@@ -2754,7 +2753,7 @@ impl GlyphEngine {
   }
 
   fn layout_plain_paragraph(&mut self, buffer: &mut Buffer, index: usize) {
-    direction::mark_line(&mut buffer.lines[index]);
+    direction::mark_line(&mut buffer.lines[index], &mut self.font_system);
     #[cfg(feature = "perf_profile")]
     {
       let start = Instant::now();
@@ -3921,10 +3920,7 @@ fn write_subpixel_row_as_rgba(data: &mut [u8], dst_start: usize, subpixel: &[u8]
 
 /// A font system over `db` with the platform's fallback fonts.
 fn platform_font_system(locale: String, db: cosmic_text::fontdb::Database) -> FontSystem {
-  #[cfg(target_os = "ios")]
-  return FontSystem::new_with_locale_and_db_and_fallback(locale, db, ios_fallback::IosFallback);
-  #[cfg(not(target_os = "ios"))]
-  FontSystem::new_with_locale_and_db(locale, db)
+  FontSystem::new_with_locale_and_db_and_fallback(locale, db, han_fonts::PLATFORM_FALLBACK)
 }
 
 pub(crate) fn load_platform_fonts(font_system: &mut FontSystem) {
@@ -6220,8 +6216,8 @@ mod tests {
       let clip_bottom = (measured.height * scale).ceil();
       let transparent_padding = GLYPH_ATLAS_PADDING as f32;
       assert!(
-        glyph_bottom <= clip_bottom + transparent_padding + 1.0,
-        "painted scaled glyph bottom should fit scaled measured height plus rasterization slop and transparent atlas padding: bottom={}, clip={}, measured={}, scale={}, padding={}",
+        glyph_bottom <= clip_bottom + transparent_padding + 2.0,
+        "painted scaled glyph bottom should fit scaled measured height plus a row for its rounding, rasterization slop and transparent atlas padding: bottom={}, clip={}, measured={}, scale={}, padding={}",
         glyph_bottom,
         clip_bottom,
         measured.height,

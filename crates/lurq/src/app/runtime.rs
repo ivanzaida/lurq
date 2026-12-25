@@ -4067,7 +4067,12 @@ impl Tree {
               }
             }
           }
-          settle_text_glyph_clip(scaled_clip, text_box, &mut glyphs[glyph_start..]);
+          settle_text_glyph_clip(
+            scaled_clip,
+            text_box,
+            Some(scaled_x.round() - scaled_x),
+            &mut glyphs[glyph_start..],
+          );
           if let Some(marker) = glyph_debug_marker
             .as_ref()
             .filter(|marker| text.contains(marker.as_str()))
@@ -4129,7 +4134,7 @@ impl Tree {
             expand_text_clip_for_rasterization(scaled_clip),
             &mut glyphs,
           );
-          settle_text_glyph_clip(scaled_clip, text_box, &mut glyphs[range.start..range.end]);
+          settle_text_glyph_clip(scaled_clip, text_box, None, &mut glyphs[range.start..range.end]);
           #[cfg(feature = "screenshot")]
           if sensitive_quads.binary_search(&order).is_ok() {
             capture_redactions.extend(crate::app::capture_redaction::RedactedArea::of_glyph_run(
@@ -4227,7 +4232,12 @@ impl Tree {
               g.transform_origin = [glyph_origin[0] - g.x, glyph_origin[1] - g.y];
             }
           }
-          settle_text_glyph_clip(scaled_clip, text_box, &mut glyphs[glyph_start..]);
+          settle_text_glyph_clip(
+            scaled_clip,
+            text_box,
+            Some(scaled_x.round() - scaled_x),
+            &mut glyphs[glyph_start..],
+          );
           if let Some(shadow) = scaled_spans.first().and_then(|span| span.style.shadow) {
             append_text_shadow_glyphs(&mut glyphs, glyph_start, &shadow, scale);
           }
@@ -15913,6 +15923,9 @@ fn append_text_shadow_glyphs(
 /// How far a glyph's ink may reach past the box its text was laid out in, in
 /// physical pixels: glyphs are placed at whole pixels.
 const RASTERIZATION_SLOP_PX: f32 = 1.0;
+/// How far a line of a text on whole pixels stands from where it was laid out, at most: half a pixel for the text and
+/// half for the line in it.
+const ROW_SNAP_PX: f32 = 1.0;
 
 /// The clip a text's glyphs are culled by: its clip let out by
 /// `RASTERIZATION_SLOP_PX` on every side. What they are drawn under is
@@ -15953,24 +15966,31 @@ fn expand_text_clip_for_rasterization(clip: ClipRect) -> ClipRect {
 /// they scrolled under it, though the header painted over them covered the
 /// rest of it.
 ///
+/// `snapped_by` is how far a text placed on whole pixels was moved along its
+/// line for it. Its rects reach further than the ink that was laid out, by that
+/// and by the rest of a pixel the ink ends in, and down the page by
+/// `ROW_SNAP_PX` as well: the clip does not cut the text for it (#448).
+///
 /// A glyph drawn through a transform is not its rect: a run with one keeps
 /// the clip let out on every side.
-fn text_glyph_clip(clip: ClipRect, text_box: [f32; 4], glyphs: &[GlyphCmd]) -> ClipRect {
+fn text_glyph_clip(clip: ClipRect, text_box: [f32; 4], snapped_by: Option<f32>, glyphs: &[GlyphCmd]) -> ClipRect {
   if !clip.active {
     return clip;
   }
   const IDENTITY: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
   // A glyph's rect holds the transparent texels the atlas keeps around it; its ink is inside them.
   let inset = crate::app::glyph_engine::GLYPH_ATLAS_PADDING as f32;
+  let (rest, row_rest) = if snapped_by.is_some() { (1.0, 1.0 + ROW_SNAP_PX) } else { (0.0, 0.0) };
+  let snapped_by = snapped_by.unwrap_or(0.0);
   let [mut left, mut top, mut right, mut bottom] = text_box;
   for glyph in glyphs {
     if glyph.transform != IDENTITY {
       return expand_text_clip_for_rasterization(clip);
     }
-    left = left.min(glyph.x + inset);
-    top = top.min(glyph.y + inset);
-    right = right.max(glyph.x + glyph.width - inset);
-    bottom = bottom.max(glyph.y + glyph.height - inset);
+    left = left.min(glyph.x + inset - snapped_by + rest);
+    top = top.min(glyph.y + inset + row_rest);
+    right = right.max(glyph.x + glyph.width - inset - snapped_by - rest);
+    bottom = bottom.max(glyph.y + glyph.height - inset - row_rest);
   }
   let cut = [
     left < clip.x - RASTERIZATION_SLOP_PX,
@@ -16003,11 +16023,11 @@ fn text_glyph_clip(clip: ClipRect, text_box: [f32; 4], glyphs: &[GlyphCmd]) -> C
 }
 
 /// Draws the glyphs of one text under [`text_glyph_clip`].
-fn settle_text_glyph_clip(clip: ClipRect, text_box: [f32; 4], glyphs: &mut [GlyphCmd]) {
+fn settle_text_glyph_clip(clip: ClipRect, text_box: [f32; 4], snapped_by: Option<f32>, glyphs: &mut [GlyphCmd]) {
   if !clip.active || glyphs.is_empty() {
     return;
   }
-  let clip = text_glyph_clip(clip, text_box, glyphs);
+  let clip = text_glyph_clip(clip, text_box, snapped_by, glyphs);
   for glyph in glyphs {
     glyph.clip = clip;
   }
@@ -16088,7 +16108,7 @@ mod tests {
     let glyphs = [glyph(12.0, 17.0), glyph(40.0, 47.0)];
 
     assert_eq!(
-      edges(text_glyph_clip(clip_box(), INSIDE, &glyphs)),
+      edges(text_glyph_clip(clip_box(), INSIDE, None, &glyphs)),
       edges(expand_text_clip_for_rasterization(clip_box()))
     );
   }
@@ -16098,7 +16118,7 @@ mod tests {
     // The first line is scrolled under the top edge, the last runs past the right one.
     let glyphs = [glyph(12.0, 12.0), glyph(104.0, 40.0)];
 
-    let clip = text_glyph_clip(clip_box(), INSIDE, &glyphs);
+    let clip = text_glyph_clip(clip_box(), INSIDE, None, &glyphs);
 
     assert_eq!(
       (clip.y, clip.x + clip.width),
@@ -16116,7 +16136,7 @@ mod tests {
     let edge = ClipRect::rect(10.5, 271.25, 100.25, 40.0);
     let glyphs = [glyph(12.0, 264.0), glyph(104.0, 280.0)];
 
-    let clip = text_glyph_clip(edge, [20.0, 262.0, 60.0, 290.0], &glyphs);
+    let clip = text_glyph_clip(edge, [20.0, 262.0, 60.0, 290.0], None, &glyphs);
 
     assert_eq!(edges(clip), (9.5, 272.0, 110.0, 312.25));
   }
@@ -16126,9 +16146,22 @@ mod tests {
     // A line whose ink rounds just past the bottom, of a text laid out further down: the clip cuts it.
     let glyphs = [glyph(12.0, 49.0)];
 
-    let clip = text_glyph_clip(clip_box(), [10.0, 30.0, 60.0, 90.0], &glyphs);
+    let clip = text_glyph_clip(clip_box(), [10.0, 30.0, 60.0, 90.0], None, &glyphs);
 
     assert_eq!(edges(clip), (9.0, 19.0, 111.0, 60.0));
+  }
+
+  #[test]
+  fn a_text_moved_to_a_whole_pixel_is_not_cut_by_the_move() {
+    // A label cut to its own box from 20.5 to 60.5, whose letters begin at 21: the last one's ink ends at 62 there,
+    // and at 61.5 in the text as it was laid out, a pixel past the box and no more.
+    let own_box = ClipRect::rect(20.5, 30.0, 40.0, 20.0);
+    let text_box = [20.5, 30.0, 60.5, 50.0];
+    let inset = crate::app::glyph_engine::GLYPH_ATLAS_PADDING as f32;
+    let mut last = glyph(50.0, 34.0);
+    last.width = 62.0 + inset - last.x;
+
+    assert_eq!(edges(text_glyph_clip(own_box, text_box, Some(0.5), &[last])), (19.5, 29.0, 61.5, 51.0));
   }
 
   #[test]
@@ -16137,7 +16170,7 @@ mod tests {
     turned.transform = [0.0, -1.0, 1.0, 0.0];
 
     assert_eq!(
-      edges(text_glyph_clip(clip_box(), INSIDE, &[turned])),
+      edges(text_glyph_clip(clip_box(), INSIDE, None, &[turned])),
       edges(expand_text_clip_for_rasterization(clip_box()))
     );
   }

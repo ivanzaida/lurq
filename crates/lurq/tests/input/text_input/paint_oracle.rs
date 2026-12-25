@@ -13,7 +13,10 @@ pub(crate) fn snapshot(
   scale: f32,
 ) -> Option<RasterSnapshot> {
   let glyph = &input.glyph;
-  let physical = glyph.physical((origin.0 * scale, (origin.1 + input.baseline) * scale), scale);
+  let mut physical = glyph.physical((origin.0 * scale, 0.0), scale);
+  // The text begins on a whole pixel, and each baseline stands on the one nearest to it from there.
+  let baseline = (input.baseline + glyph.y - glyph.font_size * glyph.y_offset) * scale;
+  physical.y = (origin.1 * scale).round() as i32 + baseline.round() as i32;
   assert_eq!(physical.cache_key.font_id, glyph.font_id);
   assert_eq!(physical.cache_key.glyph_id, glyph.glyph_id);
   assert_eq!(physical.cache_key.font_weight, glyph.font_weight);
