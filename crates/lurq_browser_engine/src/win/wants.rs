@@ -17,10 +17,13 @@ use windows::{
 
 use super::{
   hosted::text,
-  kept::{Later, asker, awaited, reply},
+  later::Later,
   sessions::{Call, call, hear},
 };
-use crate::{Dialog, Fault, MenuFor, MenuItem, MenuKind, OnRequest, Request, SignIn};
+use crate::{
+  Dialog, Fault, MenuFor, MenuItem, MenuKind, OnRequest, Request, SignIn,
+  kept::{asker, awaited, reply},
+};
 
 pub(super) fn ask(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<Vec<Call>> {
   dialogs(id, view, on_request)?;

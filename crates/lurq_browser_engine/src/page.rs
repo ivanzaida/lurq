@@ -10,25 +10,17 @@ use std::{
 
 use serde_json::Value;
 
-use super::{
-  Host, Thread,
-  capture::Bell,
-  data,
-  hosted::{Hosted, close, evaluate},
-  kept,
-  plan::Way,
-  settling::settled,
-  spoken::Spoken,
-  turns,
-};
 use crate::{
   Area, Error, FrameStats, Items, Journal, Pending, Settle, Settled,
   input::Input,
+  kept,
   pending::{Promise, pending},
+  settling::{Sent, settled},
+  sys::{Bell, Host, Hosted, Spoken, Thread, Way, close, turns},
 };
 
 /// Told of the page, or why there is none.
-type Asked = Box<dyn FnOnce(Result<&Rc<Hosted>, Error>) + Send>;
+pub(crate) type Asked = Box<dyn FnOnce(Result<&Rc<Hosted>, Error>) + Send>;
 
 /// A caret past the last letter has no box of its own: the letter's is taken.
 const CARET: &str = r"(() => {
@@ -50,9 +42,11 @@ const CARET: &str = r"(() => {
   return physical(left, top, width, height);
 })()";
 
-pub(super) enum State {
-  /// Made, or made again: with what is to be done then.
+pub(crate) enum State {
+  /// Being made, with what is to be done then.
   Opening(Vec<Asked>),
+  /// It fell and is brought back, with what is to be done then.
+  Coming(Vec<Asked>),
   Open,
   /// It crashed or could not be made, and waits to be brought back.
   Down(Error),
@@ -60,17 +54,17 @@ pub(super) enum State {
 }
 
 #[derive(Clone)]
-pub struct Page(pub(super) Arc<Opened>);
+pub struct Page(pub(crate) Arc<Opened>);
 
-pub(super) struct Opened {
-  pub(super) id: u64,
-  pub(super) thread: Arc<Thread>,
-  pub(super) bell: Arc<Bell>,
-  pub(super) state: Arc<Mutex<State>>,
-  pub(super) journal: Journal,
+pub(crate) struct Opened {
+  pub(crate) id: u64,
+  pub(crate) thread: Arc<Thread>,
+  pub(crate) bell: Arc<Bell>,
+  pub(crate) state: Arc<Mutex<State>>,
+  pub(crate) journal: Journal,
   /// Of `StaysAwake`.
-  pub(super) held: Arc<AtomicUsize>,
-  pub(super) spoken: Arc<Spoken>,
+  pub(crate) held: Arc<AtomicUsize>,
+  pub(crate) spoken: Arc<Spoken>,
 }
 
 impl Drop for Opened {
@@ -110,7 +104,7 @@ impl Page {
   }
 
   /// A page that is not there has nothing done to it.
-  pub(super) fn with(&self, work: impl FnOnce(&Rc<Hosted>) + Send + 'static) {
+  pub(crate) fn with(&self, work: impl FnOnce(&Rc<Hosted>) + Send + 'static) {
     self.tell(Box::new(move |page| {
       if let Ok(page) = page {
         page.used();
@@ -121,15 +115,20 @@ impl Page {
 
   fn act(&self, way: Way) {
     let id = self.0.id;
-    let lies = {
+    // One that comes back goes elsewhere at once: what brings it may never end.
+    let is_revived = {
       let mut state = self.0.state.lock().unwrap();
-      let lies = matches!(*state, State::Down(_));
-      if lies {
-        *state = State::Opening(Vec::new());
+      let (is_revived, now) = match &*state {
+        State::Down(Error::Crashed) => (true, Some(State::Coming(Vec::new()))),
+        State::Down(_) => (true, Some(State::Opening(Vec::new()))),
+        now => (matches!(now, State::Coming(_)), None),
+      };
+      if let Some(now) = now {
+        *state = now;
       }
-      lies
+      is_revived
     };
-    if lies {
+    if is_revived {
       self.0.thread.run(move || {
         if let Some(plan) = Host::plan(id) {
           plan.revive(way);
@@ -161,14 +160,20 @@ impl Page {
 
   /// Stops what loads, and a script that never ends.
   pub fn stop(&self) {
-    self.with(|page| {
-      let _ = unsafe { page.view.Stop() };
-      page.free();
-    });
+    if matches!(*self.0.state.lock().unwrap(), State::Coming(_)) {
+      let id = self.0.id;
+      self.0.thread.run(move || {
+        if let Some(plan) = Host::plan(id) {
+          plan.stop();
+        }
+      });
+      return;
+    }
+    self.with(|page| page.stop());
   }
 
   /// What the processes that show the page take, in bytes. Pages of one site may be in one process, which is then of
-  /// each.
+  /// each. Refused on macOS, which does not tell it.
   pub fn memory(&self) -> Pending<u64> {
     let (promise, answer) = pending();
     self.tell(Box::new(move |page| match page {
@@ -206,7 +211,10 @@ impl Page {
   }
 
   /// Has `work` answer on the browser's thread.
-  fn ask<T: Send + 'static>(&self, work: impl FnOnce(&Hosted, Promise<T>) + Send + 'static) -> Pending<T> {
+  pub(crate) fn ask<T: Send + 'static>(
+    &self,
+    work: impl FnOnce(&Rc<Hosted>, Promise<T>) + Send + 'static,
+  ) -> Pending<T> {
     let (promise, answer) = pending();
     self.tell(Box::new(move |page| match page {
       Ok(page) => {
@@ -218,27 +226,27 @@ impl Page {
     answer
   }
 
-  /// Any method of the DevTools protocol.
+  /// Any method of the DevTools protocol. WebKit has none: it is refused on macOS.
   pub fn cdp(&self, method: &str, params: Value) -> Pending<Value> {
     let method = method.to_owned();
-    self.ask(move |page, answer| page.cdp(&method, &params, move |said| answer.keep(said)))
+    self.ask(move |page, answer| page.answer_app(&method, &params, answer))
   }
 
   /// The value of the last expression, a promise's once it is kept. What the script throws is an error.
   pub fn eval(&self, script: &str) -> Pending<Value> {
     let script = script.to_owned();
-    self.ask(move |page, answer| evaluate(&page.view, &script, move |said| answer.keep(said)))
+    self.ask(move |page, answer| page.eval(&script, answer))
   }
 
   /// What the site the page is at keeps, read apart from the page's scripts.
   pub fn storage(&self, area: Area) -> Pending<Items> {
-    self.ask(move |page, answer| data::page_storage(&page.view, area, answer))
+    self.ask(move |page, answer| page.storage(area, answer))
   }
 
   /// An item with no value is removed.
   pub fn change_storage(&self, area: Area, changes: impl IntoIterator<Item = (String, Option<String>)>) -> Pending<()> {
     let changes = changes.into_iter().collect();
-    self.ask(move |page, answer| data::change_page_storage(&page.view, area, changes, answer))
+    self.ask(move |page, answer| page.change_storage(area, changes, answer))
   }
 
   /// Watches what comes of what is done from here on: `page.watch()`, then the act, then `settled`.
@@ -311,7 +319,7 @@ impl Drop for StaysAwake {
 /// What goes on in a page since an act.
 pub struct Watch {
   page: Page,
-  before: Pending<HashSet<(String, String)>>,
+  before: Pending<HashSet<Sent>>,
 }
 
 impl Watch {
@@ -335,7 +343,7 @@ fn wait(state: &Mutex<State>, work: Asked) -> Option<Asked> {
   let mut state = state.lock().unwrap();
   let why = match &mut *state {
     State::Open => return Some(work),
-    State::Opening(asked) => {
+    State::Opening(asked) | State::Coming(asked) => {
       asked.push(work);
       return None;
     }

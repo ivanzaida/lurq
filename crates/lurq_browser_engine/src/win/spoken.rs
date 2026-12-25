@@ -39,7 +39,7 @@ fn page_of(window: HWND) -> Option<Arc<Spoken>> {
 
 /// The two windows a page is told through, by their numbers: each is of another thread.
 #[derive(Default)]
-pub(super) struct Spoken {
+pub(crate) struct Spoken {
   seat: AtomicIsize,
   place: AtomicIsize,
   pub(super) size: Mutex<(u32, u32)>,

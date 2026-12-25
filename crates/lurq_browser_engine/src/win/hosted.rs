@@ -22,26 +22,27 @@ use super::{
   HOST, Host,
   alive::Alive,
   capture::Laid,
-  kept,
+  coming::Coming,
+  data,
   plan::Plan,
   profile::{anchor, close_later},
   sessions,
-  settling::Traffic,
+  traffic::Traffic,
   turns,
 };
-use crate::{CdpResult, Error, PageEvent, Profile, What, input::Input};
+use crate::{Area, CdpResult, Error, Items, PageEvent, Profile, What, input::Input, kept, pending::Promise};
 
 pub(super) type OnEvent = Arc<dyn Fn(PageEvent) + Send + Sync>;
 
 const TAKES_IN: Duration = Duration::from_secs(1);
 
-pub(super) struct Hosted {
+pub(crate) struct Hosted {
   pub(super) plan: Rc<Plan>,
   pub(super) controller: ICoreWebView2Controller,
   pub(super) composition: ICoreWebView2CompositionController,
   pub(super) view: ICoreWebView2,
   closing: Cell<bool>,
-  pub(super) id: u64,
+  pub(crate) id: u64,
   pub(super) scale: Cell<f64>,
   /// What a drag begun in the page carries, and whether the page was told it came in.
   pub(super) dragging: Cell<Option<Value>>,
@@ -53,15 +54,22 @@ pub(super) struct Hosted {
   pub(super) fingers: RefCell<BTreeMap<u32, Value>>,
   /// What is dragged over the page from outside.
   pub(super) brought: RefCell<Value>,
-  pub(super) alive: Alive,
+  pub(crate) alive: Alive,
+  pub(super) coming: Coming,
   pub(super) traffic: Traffic,
 }
 
-pub(super) fn close(id: u64) {
+pub(crate) fn close(id: u64) {
   HOST.with_borrow_mut(|host| host.as_mut()?.plans.remove(&id));
-  let Some(page) = Host::page(id).filter(|page| !page.closing.replace(true)) else {
+  leave(id, || {});
+}
+
+/// Closes the view the page is in, if any, and goes on. One that is closing already goes on by itself.
+pub(super) fn leave(id: u64, then: impl FnOnce() + 'static) {
+  let Some(page) = Host::page(id) else { return then() };
+  if page.closing.replace(true) {
     return;
-  };
+  }
   kept::let_go(|of| of == id);
   // Until it is closed the page is among the others, so that it is closed too where the browser ends first.
   once_told(&page.view.clone(), move || {
@@ -70,6 +78,7 @@ pub(super) fn close(id: u64) {
       if let Some(page) = page {
         close_later(page.controller.clone(), page);
       }
+      then();
     });
   });
 }
@@ -145,6 +154,7 @@ impl Hosted {
       fingers: RefCell::default(),
       brought: RefCell::default(),
       alive: Alive::default(),
+      coming: Coming::default(),
       traffic: Traffic::default(),
     })
   }
@@ -278,9 +288,32 @@ impl Hosted {
     cdp(&self.view, method, params, answered);
   }
 
+  /// Any method of the protocol, for the app.
+  pub(crate) fn answer_app(&self, method: &str, params: &Value, answer: Promise<Value>) {
+    self.coming.app_calls(method);
+    self.cdp(method, params, move |said| answer.keep(said));
+  }
+
+  pub(crate) fn eval(&self, script: &str, answer: Promise<Value>) {
+    evaluate(&self.view, script, move |said| answer.keep(said));
+  }
+
+  pub(crate) fn storage(&self, area: Area, answer: Promise<Items>) {
+    data::page_storage(&self.view, area, answer);
+  }
+
+  pub(crate) fn change_storage(&self, area: Area, changes: Vec<(String, Option<String>)>, answer: Promise<()>) {
+    data::change_page_storage(&self.view, area, changes, answer);
+  }
+
+  pub(crate) fn stop(&self) {
+    let _ = unsafe { self.view.Stop() };
+    self.free();
+  }
+
   /// The browser closes its lists where its window is taken elsewhere: a pixel aside, until the next input. Brought
   /// back at once, it would not be seen to have moved.
-  pub(super) fn dismiss(&self) {
+  pub(crate) fn dismiss(&self) {
     let Some(seat) = self.plan.seat() else { return };
     let at = seat.at();
     seat.go((at.0 ^ 1, at.1));
@@ -297,7 +330,7 @@ impl Hosted {
     }
   }
 
-  pub(super) fn input(&self, input: Input) {
+  pub(crate) fn input(&self, input: Input) {
     self.settle();
     match input {
       Input::Key(key) => self.cdp("Input.dispatchKeyEvent", &key.cdp(), |_| {}),

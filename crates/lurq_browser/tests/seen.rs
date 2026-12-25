@@ -1,5 +1,6 @@
-//! A page draws only where someone sees it. Needs the machine's WebView2; its window is past every monitor.
-#![cfg(windows)]
+//! A page draws only where someone sees it. Its window is past every monitor.
+#![cfg(any(windows, target_os = "macos"))]
+#![cfg_attr(target_os = "macos", allow(dead_code, reason = "run by `mac/main.rs`"))]
 
 #[path = "../../lurq_browser_engine/tests/common/mod.rs"]
 mod common;
@@ -20,8 +21,7 @@ use lurq::{
 };
 use lurq_browser::{Browser, EngineOptions, PageOptions, WebPage, WebView};
 use serde_json::json;
-use stage::Stage;
-use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, ShowWindow};
+use stage::{Stage, UNSEEN};
 
 #[derive(Clone)]
 struct Shown {
@@ -64,8 +64,8 @@ fn is(stage: &mut Stage, page: &WebPage, state: &str, what: &str) {
   });
 }
 
-#[test]
-fn a_page_knows_whether_it_is_seen() {
+#[cfg_attr(windows, test)]
+pub fn a_page_knows_whether_it_is_seen() {
   let folder = Folder::new("seen");
   let browser = Browser::start(EngineOptions {
     folder: folder.0.clone(),
@@ -85,18 +85,12 @@ fn a_page_knows_whether_it_is_seen() {
   is(&mut stage, &page, "visible", "shown");
   assert!(common::within(3000, || size(&page) == json!([1000, 600])));
 
-  let _ = unsafe { ShowWindow(stage.window.0, SW_SHOWMINNOACTIVE) };
-  is(&mut stage, &page, "hidden", "its window is minimized");
-  let _ = unsafe { ShowWindow(stage.window.0, SW_SHOWNOACTIVATE) };
-  is(&mut stage, &page, "visible", "its window is back");
-  let _ = unsafe { ShowWindow(stage.window.0, SW_HIDE) };
-  is(&mut stage, &page, "hidden", "its window is hidden");
-  let _ = unsafe { ShowWindow(stage.window.0, SW_SHOWNOACTIVATE) };
-  is(&mut stage, &page, "visible", "its window is shown");
-  stage.window.cloak(true);
-  is(&mut stage, &page, "hidden", "its window is on another desktop");
-  stage.window.cloak(false);
-  is(&mut stage, &page, "visible", "its window is on this desktop");
+  for how in UNSEEN {
+    stage.window.is_unseen(how, true);
+    is(&mut stage, &page, "hidden", &format!("its window is {how}"));
+    stage.window.is_unseen(how, false);
+    is(&mut stage, &page, "visible", &format!("its window is not {how}"));
+  }
 
   shown.scrolled.set_scroll(0.0, 2000.0);
   is(&mut stage, &page, "hidden", "scrolled away");

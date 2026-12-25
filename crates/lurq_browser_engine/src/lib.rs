@@ -1,18 +1,29 @@
-//! Pages of the installed Chromium (WebView2 on Windows), drawn into textures shared by handle.
-#![cfg(windows)]
+//! Pages of the browser the system has (WebView2 on Windows, WebKit on macOS), drawn into textures that another
+//! renderer draws from.
+#![cfg(any(windows, target_os = "macos"))]
 
-use std::{os::windows::io::OwnedHandle, sync::Arc};
+#[cfg(windows)]
+use std::os::windows::io::OwnedHandle;
+use std::sync::Arc;
 
 mod data;
 mod error;
+mod fields;
 mod input;
 mod journal;
+mod kept;
 mod life;
+#[cfg(target_os = "macos")]
+mod mac;
+mod page;
+mod patience;
 mod pending;
 mod request;
 mod rules;
 mod settle;
+mod settling;
 mod site;
+#[cfg(windows)]
 mod win;
 
 pub use data::{Area, Cookie, Data, Items, Profile, ProfileData, SameSite, Snapshot};
@@ -20,6 +31,9 @@ pub use error::Error;
 pub use input::{Button, Dragged, Finger, Input, Key, Modifiers, Mouse};
 pub use journal::{At, End, Entries, Entry, Journal, JournalOptions, Level, Listening, What};
 pub use life::{Cause, Crash, Life, Part, Revive, Unseen};
+#[cfg(target_os = "macos")]
+use mac as sys;
+pub use page::{Page, StaysAwake, Watch};
 pub use pending::Pending;
 pub use request::{
   Dialog, Fault, ListItem, MenuFor, MenuItem, MenuKind, Opens, Permission, PickerFor, PickerKind, Reply, Request,
@@ -29,7 +43,13 @@ pub use rules::{Lasts, Otherwise, Question, Right, Rule, Rules, Sites};
 use serde_json::Value;
 pub use settle::{Settle, Settled};
 pub use site::Site;
-pub use win::{Engine, InWindow, Lease, Page, StaysAwake, Watch};
+#[cfg(windows)]
+pub use sys::Lease;
+#[cfg(target_os = "macos")]
+pub use sys::Picture;
+pub use sys::{Engine, InWindow};
+#[cfg(windows)]
+use win as sys;
 
 /// The page looks at it anew after `Page::look`.
 pub trait FrameSink: Send + Sync + 'static {
@@ -38,14 +58,24 @@ pub trait FrameSink: Send + Sync + 'static {
   /// Physical pixels per CSS pixel.
   fn scale(&self) -> f64;
   /// The card that draws the frames, by its LUID.
+  #[cfg(windows)]
   fn adapter(&self) -> Option<(u32, i32)>;
   fn show(&self, frame: Frame);
-  /// Where on the screen the page's top left corner is, in physical pixels: a `<select>`'s list opens by it.
+  /// Where on the screen the page's top left corner is: a `<select>`'s list opens by it. In physical pixels; on macOS
+  /// in points, from the top left corner of the main screen.
   fn place(&self) -> Option<(i32, i32)> {
     None
   }
 }
 
+#[cfg(target_os = "macos")]
+pub struct Frame {
+  /// Of whole points of the screen: it may be a pixel longer than what was asked for.
+  pub size: (u32, u32),
+  pub picture: Picture,
+}
+
+#[cfg(windows)]
 pub struct Frame {
   pub size: (u32, u32),
   /// Every texture frames come in now, given when there is one more: the numbers of those before do not change.
@@ -58,6 +88,7 @@ pub struct Frame {
 }
 
 /// `B8G8R8A8_UNORM` textures of Direct3D 11 and their fence, shared by NT handles.
+#[cfg(windows)]
 pub struct Textures {
   pub textures: Vec<OwnedHandle>,
   pub fence: OwnedHandle,
@@ -77,16 +108,18 @@ pub struct PageOptions {
   pub runs_scripts: bool,
   pub user_agent: Option<String>,
   pub zoom: f64,
+  /// On macOS a sound a script makes by `AudioContext` is heard still.
   pub muted: bool,
   /// Red, green and blue under a page that has no color of its own.
   pub background: [u8; 3],
-  /// At most as many frames a second; before Windows 11 24H2 it does nothing.
+  /// At most as many frames a second; on Windows before 11 24H2 it does nothing.
   pub frame_rate: Option<f64>,
   pub journal: JournalOptions,
   /// The browser opens its own lists and pickers, in windows of the system's, and asks the app for none
   /// (`Request::List`, `Request::Picker`).
   pub system_pickers: bool,
-  /// What was typed in fields is kept in the profile, and offered again in a window of the system's.
+  /// What was typed in fields is kept in the profile, and offered again in a window of the system's. It does nothing
+  /// on macOS.
   pub autofill: bool,
   pub unseen: Unseen,
   pub revive: Revive,
@@ -115,11 +148,13 @@ impl Default for PageOptions {
 
 #[derive(Clone, Debug, Default)]
 pub struct EngineOptions {
-  /// Every profile is in it, and none of the person's own browser. The app must be able to write there.
+  /// Every profile is in it, and none of the person's own browser. The app must be able to write there. On macOS the
+  /// kept profiles are only named by it, and are where the system has them.
   pub folder: std::path::PathBuf,
-  /// `--remote-debugging-port` lets any program on the machine drive the browser.
+  /// Of WebView2 alone. `--remote-debugging-port` lets any program on the machine drive the browser.
   pub switches: String,
-  /// Of the browser's own words and of `Accept-Language`, as `uk` or `en-US`; the system's where it is empty.
+  /// Of the browser's own words and of `Accept-Language`, as `uk` or `en-US`; the system's where it is empty, and on
+  /// macOS always.
   pub language: String,
   /// So many of the pages that nobody sees may be awake at once, of those that may sleep (`Unseen::Asleep`). The one
   /// used longest ago sleeps first. With `None` only time puts them to sleep.
@@ -129,7 +164,8 @@ pub struct EngineOptions {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum PageEvent {
-  /// It takes what it is asked: once it is made, and again where it was made anew after its browser fell.
+  /// It takes what it is asked: once it is made, and again where it was made anew: its browser fell, or a load that was
+  /// to bring it back was lost.
   Ready,
   Life(Life),
   Address(String),

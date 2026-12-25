@@ -368,13 +368,17 @@ impl Component for LifeScene {
         }
       }
     };
-    let crash = on_page(|page| drop(page.cdp("Page.crash", json!({}))));
+    // WebKit gives no way to crash a page: there the button hangs it.
+    #[cfg(windows)]
+    let (label, falls) = ("Crash it", on_page(|page| drop(page.cdp("Page.crash", json!({})))));
+    #[cfg(not(windows))]
+    let (label, falls) = ("Hang it", on_page(|page| drop(page.eval("for (;;) {}"))));
     let shows = self.is_shown.clone();
     let toggle = move || shows.set(!shows.get_untracked());
     let buttons = Row::new()
       .spacing(8.0)
       .wrap()
-      .child(press("Crash it", icons::BOLT, crash))
+      .child(press(label, icons::BOLT, falls))
       .child(press(if shown { "Hide it" } else { "Show it" }, icons::EYE, toggle));
     let page = shown.then(|| ctx.mount::<LivePage>(props));
     Column::new()

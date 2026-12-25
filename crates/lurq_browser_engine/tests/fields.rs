@@ -1,5 +1,6 @@
 //! Lists and pickers, given to the app. Needs the machine's WebView2; a test fails where the browser opens a window.
-#![cfg(windows)]
+#![cfg(any(windows, target_os = "macos"))]
+#![cfg_attr(target_os = "macos", allow(dead_code, reason = "run by `mac/main.rs`"))]
 
 mod common;
 
@@ -9,7 +10,8 @@ use std::{
 };
 
 use common::{
-  Folder, answering, drawn_by_the_system, eval, key, open_scaled, open_with, press_with, site_with, start, within,
+  Folder, answering, by_itself, drawn_by_the_system, eval, key, open_scaled, open_with, press_with, site_with, start,
+  within,
 };
 use lurq_browser_engine::{Button, Engine, ListItem, Page, PageOptions, PickerFor, PickerKind, Reply, Request};
 use serde_json::json;
@@ -101,8 +103,8 @@ fn press(page: &Page, (x, y): (i32, i32)) {
   press_with(page, (x * 3 / 2, y * 3 / 2), Button::Left);
 }
 
-#[test]
-fn a_list_is_the_apps_to_draw() {
+#[cfg_attr(windows, test)]
+pub fn a_list_is_the_apps_to_draw() {
   let (_folder, _engine, page, heard) = listed("app-list");
   press(&page, (60, 45));
   let (at, items, chosen, reply) = list(&heard);
@@ -139,8 +141,8 @@ fn a_list_is_the_apps_to_draw() {
   assert_eq!(eval(&page, "said.length + s.value"), "05");
 }
 
-#[test]
-fn a_list_is_opened_as_the_browser_opens_it() {
+#[cfg_attr(windows, test)]
+pub fn a_list_is_opened_as_the_browser_opens_it() {
   let (_folder, _engine, page, heard) = listed("list-ways");
   eval(&page, "s.focus()");
   let alt = |name: &str| {
@@ -162,8 +164,11 @@ fn a_list_is_opened_as_the_browser_opens_it() {
   list(&heard);
   alt("ArrowDown");
   list(&heard);
-  press(&page, (340, 45));
-  assert_eq!(list(&heard).0[0], 30.0);
+  // WebKit has no such method of a list.
+  if cfg!(windows) {
+    press(&page, (340, 45));
+    assert_eq!(list(&heard).0[0], 30.0);
+  }
   // The page has hold of the event, but does not keep the list from opening.
   press(&page, (60, 145));
   assert_eq!(list(&heard).1.len(), 2);
@@ -177,8 +182,13 @@ fn a_list_is_opened_as_the_browser_opens_it() {
   assert_eq!(eval(&page, "many.value"), "a");
   eval(&page, "s.focus(); s.value = 1");
   key(&page, "ArrowDown", "ArrowDown", false);
-  nothing(&heard, "an arrow changes it in its place");
-  assert_eq!(eval(&page, "s.value"), "3");
+  if cfg!(windows) {
+    nothing(&heard, "an arrow changes it in its place");
+    assert_eq!(eval(&page, "s.value"), "3");
+  } else {
+    // On a Mac it opens the list.
+    list(&heard);
+  }
   key(&page, "Enter", "Enter", false);
   nothing(&heard, "Enter opens none");
 }
@@ -192,8 +202,8 @@ const PICKERS: &str = "<!doctype html><body style='margin:0'><style>input,label,
   <input id=unseen type=color style='display:none'><button style='top:250px' onclick='unseen.click()'>color</button>\
   <label style='top:290px' for=color>color</label><input id=fixed type=date style='top:330px' readonly value=2026-12-24>";
 
-#[test]
-fn a_picker_is_the_apps_to_draw() {
+#[cfg_attr(windows, test)]
+pub fn a_picker_is_the_apps_to_draw() {
   static PAGES: [(&str, &str); 1] = [("/", PICKERS)];
   let folder = Folder::new("pickers");
   let engine = start(&folder);
@@ -220,7 +230,12 @@ fn a_picker_is_the_apps_to_draw() {
   assert!(within(3000, || eval(&page, "said.join()")
     == "input date=2026-12-17,change date=2026-12-17"));
   press(40, 25);
-  nothing(&heard, "a press on the date's own text is to write there");
+  if cfg!(windows) {
+    nothing(&heard, "a press on the date's own text is to write there");
+  } else {
+    // WebKit draws no little calendar to press.
+    picker(&heard);
+  }
   assert_eq!(eval(&page, "document.activeElement.id"), "date");
   key(&page, "F4", "F4", false);
   assert_eq!(picker(&heard).0.value, "2026-12-17");
@@ -231,6 +246,10 @@ fn a_picker_is_the_apps_to_draw() {
     (130, PickerKind::Time, "13:30"),
     (170, PickerKind::DateTime, ""),
   ] {
+    // WebKit has a field of text for these on a Mac.
+    if cfg!(target_os = "macos") && [PickerKind::Month, PickerKind::Week].contains(&kind) {
+      continue;
+    }
     press(205, top + 15);
     let (of, _reply) = picker(&heard);
     assert_eq!((of.kind, of.value.as_str(), of.at[1]), (kind, value, f64::from(top)));
@@ -250,8 +269,8 @@ fn a_picker_is_the_apps_to_draw() {
   nothing(&heard, "it may not be changed");
 }
 
-#[test]
-fn a_color_is_asked_for_by_a_button_too() {
+#[cfg_attr(windows, test)]
+pub fn a_color_is_asked_for_by_a_button_too() {
   static PAGES: [(&str, &str); 1] = [("/", PICKERS)];
   let folder = Folder::new("color-button");
   let engine = start(&folder);
@@ -267,8 +286,8 @@ fn a_color_is_asked_for_by_a_button_too() {
   nothing(&heard, "once");
 }
 
-#[test]
-fn a_field_in_a_frame_is_where_it_is_in_the_page() {
+#[cfg_attr(windows, test)]
+pub fn a_field_in_a_frame_is_where_it_is_in_the_page() {
   const FIELD: &str = "<!doctype html><body style='margin:0'><select style='position:absolute;left:10px;top:5px;width:100px;height:30px'>\
      <option>a<option>b</select><script>onchange = e => top.postMessage(e.target.value, '*')</script>";
   const WITHIN: &str = "<!doctype html><body style='margin:0'><iframe src=/field style='position:absolute;left:40px;top:20px;width:300px;\
@@ -318,13 +337,13 @@ fn a_field_in_a_frame_is_where_it_is_in_the_page() {
   assert!(within(3000, || eval(&page, "heard.join()") == "b,b"));
 }
 
-#[test]
-fn a_page_does_not_see_who_takes_its_lists() {
+#[cfg_attr(windows, test)]
+pub fn a_page_does_not_see_who_takes_its_lists() {
   let (_folder, _engine, page, heard) = listed("unseen-script");
   assert_eq!(
     eval(
       &page,
-      "[typeof lurqAsk, typeof lurqPlace, typeof lurqGive, HTMLSelectElement.prototype.showPicker.name]"
+      "[typeof lurqAsk, typeof lurqPlace, typeof lurqGive, HTMLInputElement.prototype.showPicker.name]"
     ),
     json!(["undefined", "undefined", "undefined", "showPicker"])
   );
@@ -334,17 +353,15 @@ fn a_page_does_not_see_who_takes_its_lists() {
     "s.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))",
   );
   nothing(&heard, "a script pressed");
-  let by_itself = |script: &str| {
-    let said = page
-      .cdp("Runtime.evaluate", json!({ "expression": script }))
-      .wait()
-      .unwrap();
-    said["result"]["value"].clone()
-  };
   // What the test asked before counted as a press, for some seconds.
-  assert!(within(10_000, || by_itself("navigator.userActivation.isActive") == false));
+  assert!(within(10_000, || by_itself(&page, "navigator.userActivation.isActive")
+    == false));
   assert_eq!(
-    by_itself("try { s.showPicker(); 'shown' } catch (error) { error.name }"),
+    by_itself(
+      &page,
+      "try { const date = document.createElement('input'); date.type = 'date'; date.showPicker(); 'shown' } \
+       catch (error) { error.name }"
+    ),
     "NotAllowedError"
   );
   nothing(&heard, "a script showed it");

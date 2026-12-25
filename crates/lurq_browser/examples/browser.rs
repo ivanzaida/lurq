@@ -28,7 +28,8 @@ struct World {
   rules: Rules,
   windows: WindowOpener,
   desk: Option<Desk>,
-  away: bool,
+  /// Where its windows are, for one no person looks at.
+  away: Option<(i32, i32)>,
 }
 
 #[derive(Clone)]
@@ -59,7 +60,7 @@ impl World {
       }
     });
     options.tools = Tool::ALL.to_vec();
-    if self.away {
+    if self.away.is_some() {
       options.on_use = Arc::new(|wanted| wanted.reply.allow());
     }
     options.opens = Some(Arc::new(move |wanted| {
@@ -99,8 +100,9 @@ impl World {
 
   fn open(&self, shown: Shown, width: u32, height: u32) {
     let mut window = WindowOptions::new("Browser", width, height);
-    if self.away {
-      window = window.position(30000, 30000).no_activate();
+    if let Some((x, y)) = self.away {
+      window = window.position(x, y).no_activate();
+      window = if cfg!(windows) { window } else { window.always_on_top() };
     }
     self
       .windows
@@ -226,6 +228,23 @@ fn address_of(typed: &str) -> String {
   }
 }
 
+/// Past every monitor. macOS draws no page of a window wholly there: a point of it is left on the screen, over all
+/// else.
+fn past_the_screen() -> (i32, i32) {
+  #[cfg(target_os = "macos")]
+  {
+    let mtm = objc2::MainThreadMarker::new().expect("asked on the main thread");
+    if let Some(screen) = objc2_app_kit::NSScreen::screens(mtm).firstObject() {
+      let (size, scale) = (screen.frame().size, screen.backingScaleFactor());
+      return (
+        ((size.width - 1.0) * scale) as i32,
+        ((size.height - 1.0) * scale) as i32,
+      );
+    }
+  }
+  (30000, 30000)
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
   let (switches, addresses): (Vec<_>, Vec<_>) = std::env::args().skip(1).partition(|arg| arg.starts_with("--"));
   let has = |name: &str| switches.iter().any(|switch| switch == name);
@@ -239,13 +258,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Profile::default()
   };
   let mut app = App::new();
+  let away = has("--away").then(past_the_screen);
   let mut world = World {
     browser,
     profile,
     rules: Rules::default(),
     windows: app.window_opener(),
     desk: None,
-    away: has("--away"),
+    away,
   };
   let desk = has("--mcp").then(|| Desk::new(world.agents()));
   world.desk = desk.clone();
@@ -269,12 +289,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   }
   tree.mount_root::<Window>(&mut app, shown);
   let mut window = WinitWindow::new(app, tree).with_size(1100, 760).with_title("Browser");
-  if has("--away") {
-    // A hidden window is not drawn; this one is drawn past every monitor.
+  if let Some((x, y)) = away {
+    // A hidden window is not drawn; this one is.
     window = window
-      .with_position(30000, 30000)
+      .with_position(x, y)
       .with_start_without_focus(true)
-      .with_no_activate(true);
+      .with_no_activate(true)
+      .with_always_on_top(!cfg!(windows));
   }
   window.run();
   Ok(())

@@ -13,7 +13,7 @@ categories = ["gui", "web-programming"]
 
 [package.metadata.docs.rs]
 default-target = "x86_64-pc-windows-msvc"
-targets = []
+targets = ["aarch64-apple-darwin"]
 
 [dependencies]
 serde_json = "1"
@@ -54,9 +54,25 @@ windows = { version = "0.62", features = [
   "Win32_UI_WindowsAndMessaging",
 ] }
 
-[target.'cfg(windows)'.dev-dependencies]
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+dispatch2 = { version = "0.3", default-features = false, features = ["std", "objc2", "block2"] }
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-core-media = "0.3"
+objc2-core-video = "0.3"
+objc2-foundation = "0.3"
+objc2-screen-capture-kit = "0.3"
+objc2-security = "0.3"
+objc2-web-kit = "0.3"
+
+[target.'cfg(any(windows, target_os = "macos"))'.dev-dependencies]
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[target.'cfg(windows)'.dev-dependencies]
 windows = { version = "0.62", features = [
   "Win32_Graphics_Direct3D11",
   "Win32_Graphics_Dxgi_Common",
@@ -66,3 +82,7 @@ windows = { version = "0.62", features = [
   "Win32_System_Kernel",
   "Win32_System_LibraryLoader",
 ] }
+
+[[test]]
+name = "mac"
+harness = false

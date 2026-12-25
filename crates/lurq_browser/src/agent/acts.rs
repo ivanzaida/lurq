@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 
 use super::{
   Tool,
-  reads::{ask, eval, node_of, run_on},
+  reads::{eval, in_time, node_of},
+  sys::{self, run_on},
 };
 use crate::{AtWork, Life, WebPage, tell};
 
@@ -40,14 +41,14 @@ pub(super) async fn does(tool: Tool, page: &WebPage, args: &Value) -> Result<Val
     Tool::Click => {
       let at = match (args["x"].as_f64(), args["y"].as_f64()) {
         (Some(x), Some(y)) => (x, y),
-        _ => middle(page, node_of(args)?).await?,
+        _ => sys::middle(page, node_of(args)?).await?,
       };
-      press(page, at, args["double"] == true).await?;
+      sys::press(page, at, args["double"] == true).await?;
     }
     Tool::Type => {
       match args["node"].as_u64() {
         Some(node) => write(page, node, text("text")?).await?,
-        None => insert(page, text("text")?).await?,
+        None => sys::insert(page, text("text")?).await?,
       }
       if args["enter"] == true {
         key(page, "Enter").await?;
@@ -60,7 +61,7 @@ pub(super) async fn does(tool: Tool, page: &WebPage, args: &Value) -> Result<Val
     Tool::Answer => answer(page, args)?,
     Tool::Cdp => {
       let params = args.get("params").cloned().unwrap_or_else(|| json!({}));
-      return ask(page, text("method")?, params).await;
+      return in_time(page, page.cdp(text("method")?, params)).await;
     }
     _ => return Err("not an act".into()),
   }
@@ -83,39 +84,9 @@ async fn go(page: &WebPage, address: &str) -> Result<(), String> {
         return Ok(());
       }
       page.0.over.clear();
-      let said = ask(page, "Page.navigate", json!({ "url": address })).await?;
-      if let Some(error) = said["errorText"].as_str() {
-        return Err(format!("{address} did not load: {error}"));
-      }
+      let went = sys::load(page, address).await;
+      went.map_err(|error| format!("{address} did not load: {error}"))?;
     }
-  }
-  Ok(())
-}
-
-/// The middle of a node, brought into view.
-async fn middle(page: &WebPage, node: u64) -> Result<(f64, f64), String> {
-  let of = json!({ "backendNodeId": node });
-  ask(page, "DOM.scrollIntoViewIfNeeded", of.clone()).await?;
-  let quads = ask(page, "DOM.getContentQuads", of).await?;
-  let quad = quads["quads"][0].as_array().ok_or("the node has no box")?;
-  let points: Vec<_> = quad.iter().filter_map(Value::as_f64).collect();
-  let middle = |from: usize| points.iter().skip(from).step_by(2).sum::<f64>() / 4.0;
-  Ok((middle(0), middle(1)))
-}
-
-async fn press(page: &WebPage, (x, y): (f64, f64), twice: bool) -> Result<(), String> {
-  let mouse = |kind: &str, count: u32| {
-    let (button, buttons) = match kind {
-      "mouseMoved" => ("none", 0),
-      "mousePressed" => ("left", 1),
-      _ => ("left", 0),
-    };
-    json!({ "type": kind, "x": x, "y": y, "button": button, "buttons": buttons, "clickCount": count })
-  };
-  ask(page, "Input.dispatchMouseEvent", mouse("mouseMoved", 0)).await?;
-  for count in 1..=if twice { 2 } else { 1 } {
-    ask(page, "Input.dispatchMouseEvent", mouse("mousePressed", count)).await?;
-    ask(page, "Input.dispatchMouseEvent", mouse("mouseReleased", count)).await?;
   }
   Ok(())
 }
@@ -127,21 +98,11 @@ async fn write(page: &WebPage, node: u64, text: &str) -> Result<(), String> {
       kind => Err(format!("a field of the type {kind} does not take {text:?}")),
     };
   }
-  ask(page, "DOM.focus", json!({ "backendNodeId": node })).await?;
-  ask(
-    page,
-    "Input.dispatchKeyEvent",
-    json!({ "type": "keyDown", "commands": ["selectAll"] }),
-  )
-  .await?;
+  sys::select_all(page, node).await?;
   match text {
     "" => key(page, "Backspace").await,
-    text => insert(page, text).await,
+    text => sys::insert(page, text).await,
   }
-}
-
-async fn insert(page: &WebPage, text: &str) -> Result<(), String> {
-  ask(page, "Input.insertText", json!({ "text": text })).await.map(drop)
 }
 
 async fn choose(page: &WebPage, node: u64, option: &str) -> Result<(), String> {
@@ -180,20 +141,15 @@ async fn key(page: &WebPage, keys: &str) -> Result<(), String> {
     _ => key.to_owned(),
   };
   page.press_key(key, &code, modifiers);
-  // The page answers after it took the key.
-  ask(page, "Page.getNavigationHistory", json!({})).await.map(drop)
+  sys::took(page).await
 }
 
 async fn scroll(page: &WebPage, args: &Value) -> Result<(), String> {
   let by = |name: &str| args[name].as_f64().unwrap_or_default();
   let (right, down) = (by("right"), by("down"));
-  let (x, y) = match args["node"].as_u64() {
-    Some(node) => middle(page, node).await?,
-    None => {
-      let said = ask(page, "Page.getLayoutMetrics", json!({})).await?;
-      let side = |name: &str| said["cssVisualViewport"][name].as_f64().unwrap_or_default() / 2.0;
-      (side("clientWidth"), side("clientHeight"))
-    }
+  let at = match args["node"].as_u64() {
+    Some(node) => sys::middle(page, node).await?,
+    None => sys::middle_of_view(page).await?,
   };
   if (right, down) == (0.0, 0.0) {
     return match args["node"].is_null() {
@@ -201,8 +157,7 @@ async fn scroll(page: &WebPage, args: &Value) -> Result<(), String> {
       false => Ok(()),
     };
   }
-  let wheel = json!({ "type": "mouseWheel", "x": x, "y": y, "deltaX": right, "deltaY": down });
-  ask(page, "Input.dispatchMouseEvent", wheel).await.map(drop)
+  sys::wheel(page, at, (right, down)).await
 }
 
 /// The dialogs of a page's scripts are the agent's to answer; what a site wants to be allowed is the person's.

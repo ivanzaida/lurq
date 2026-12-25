@@ -87,11 +87,23 @@ pub struct WebWords {
   pub agent_asks: Arc<str>,
   /// The browser itself did not start.
   pub not_started: Arc<str>,
+  /// What a page's menu offers for a link and for a picture, beside the words an editor has.
+  pub open_link: Arc<str>,
+  pub save_link: Arc<str>,
+  pub copy_link: Arc<str>,
+  pub save_image: Arc<str>,
+  pub copy_image_link: Arc<str>,
+  /// To paste with none of the look the text had.
+  pub paste_plain: Arc<str>,
+  /// What it offers for the page itself.
+  pub back: Arc<str>,
+  pub forward: Arc<str>,
+  pub reload: Arc<str>,
 }
 
 impl WebWords {
   /// The words in the order of the fields.
-  fn of(words: [&str; 55]) -> Self {
+  fn of(words: [&str; 64]) -> Self {
     let [
       ok,
       says,
@@ -148,6 +160,15 @@ impl WebWords {
       give_back,
       agent_asks,
       not_started,
+      open_link,
+      save_link,
+      copy_link,
+      save_image,
+      copy_image_link,
+      paste_plain,
+      back,
+      forward,
+      reload,
     ] = words.map(Arc::from);
     Self {
       ok,
@@ -205,6 +226,15 @@ impl WebWords {
       give_back,
       agent_asks,
       not_started,
+      open_link,
+      save_link,
+      copy_link,
+      save_image,
+      copy_image_link,
+      paste_plain,
+      back,
+      forward,
+      reload,
     }
   }
 
@@ -265,6 +295,15 @@ impl WebWords {
       "Let the agent go on",
       "The agent asks you",
       "The browser did not start",
+      "Open link in new window",
+      "Save link as…",
+      "Copy link address",
+      "Save image as…",
+      "Copy image address",
+      "Paste as plain text",
+      "Back",
+      "Forward",
+      "Reload",
     ])
   }
 
@@ -327,6 +366,15 @@ impl WebWords {
         "دع الوكيل يتابع",
         "الوكيل يطلب منك",
         "لم يبدأ المتصفح",
+        "فتح الرابط في نافذة جديدة",
+        "حفظ الرابط باسم…",
+        "نسخ عنوان الرابط",
+        "حفظ الصورة باسم…",
+        "نسخ عنوان الصورة",
+        "لصق كنص عادي",
+        "رجوع",
+        "تقدّم",
+        "إعادة تحميل",
       ]),
       "he" => Self::of([
         "אישור",
@@ -384,6 +432,15 @@ impl WebWords {
         "לתת לסוכן להמשיך",
         "הסוכן מבקש ממך",
         "הדפדפן לא הופעל",
+        "פתיחת הקישור בחלון חדש",
+        "שמירת הקישור בשם…",
+        "העתקת כתובת הקישור",
+        "שמירת התמונה בשם…",
+        "העתקת כתובת התמונה",
+        "הדבקה כטקסט פשוט",
+        "אחורה",
+        "קדימה",
+        "רענון",
       ]),
       "uk" => Self::of([
         "Гаразд",
@@ -441,6 +498,15 @@ impl WebWords {
         "Хай агент продовжує",
         "Агент просить вас",
         "Браузер не запустився",
+        "Відкрити посилання в новому вікні",
+        "Зберегти посилання як…",
+        "Копіювати адресу посилання",
+        "Зберегти зображення як…",
+        "Копіювати адресу зображення",
+        "Вставити без форматування",
+        "Назад",
+        "Уперед",
+        "Оновити",
       ]),
       "de" => Self::of([
         "OK",
@@ -498,6 +564,15 @@ impl WebWords {
         "Den Agenten fortfahren lassen",
         "Der Agent bittet Sie",
         "Der Browser wurde nicht gestartet",
+        "Link in neuem Fenster öffnen",
+        "Link speichern unter…",
+        "Adresse des Links kopieren",
+        "Bild speichern unter…",
+        "Bildadresse kopieren",
+        "Als reinen Text einfügen",
+        "Zurück",
+        "Vorwärts",
+        "Neu laden",
       ]),
       "fr" => Self::of([
         "OK",
@@ -555,6 +630,15 @@ impl WebWords {
         "Laisser l’agent continuer",
         "L’agent vous demande",
         "Le navigateur n’a pas démarré",
+        "Ouvrir le lien dans une nouvelle fenêtre",
+        "Enregistrer le lien sous…",
+        "Copier l’adresse du lien",
+        "Enregistrer l’image sous…",
+        "Copier l’adresse de l’image",
+        "Coller sans mise en forme",
+        "Précédent",
+        "Suivant",
+        "Actualiser",
       ]),
       "es" => Self::of([
         "Aceptar",
@@ -612,6 +696,15 @@ impl WebWords {
         "Dejar que el agente continúe",
         "El agente le pide",
         "El navegador no se ha iniciado",
+        "Abrir enlace en una ventana nueva",
+        "Guardar enlace como…",
+        "Copiar dirección del enlace",
+        "Guardar imagen como…",
+        "Copiar dirección de la imagen",
+        "Pegar como texto sin formato",
+        "Atrás",
+        "Adelante",
+        "Volver a cargar",
       ]),
       "pl" => Self::of([
         "OK",
@@ -669,6 +762,15 @@ impl WebWords {
         "Pozwól agentowi kontynuować",
         "Agent prosi Cię",
         "Przeglądarka się nie uruchomiła",
+        "Otwórz link w nowym oknie",
+        "Zapisz link jako…",
+        "Kopiuj adres linku",
+        "Zapisz obraz jako…",
+        "Kopiuj adres obrazu",
+        "Wklej jako zwykły tekst",
+        "Wstecz",
+        "Dalej",
+        "Odśwież",
       ]),
       _ => Self::english(),
     }

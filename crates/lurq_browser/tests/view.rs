@@ -1,11 +1,13 @@
-//! A view over a page that is real. Needs the machine's WebView2; its window is past every monitor.
-#![cfg(windows)]
+//! A view over a page that is real. Its window is past every monitor.
+#![cfg(any(windows, target_os = "macos"))]
+#![cfg_attr(target_os = "macos", allow(dead_code, reason = "run by `mac/main.rs`"))]
 
 #[path = "../../lurq_browser_engine/tests/common/mod.rs"]
 mod common;
 mod stage;
 
 use std::{
+  cell::Cell,
   sync::Arc,
   time::{Duration, Instant},
 };
@@ -130,8 +132,8 @@ impl Fixture {
   }
 }
 
-#[test]
-fn text_is_composed_into_the_page_that_has_the_focus() {
+#[cfg_attr(windows, test)]
+pub fn text_is_composed_into_the_page_that_has_the_focus() {
   let mut f = Fixture::new("view-text");
   // A page just begun takes a moment to be led the pointer.
   f.until("the field is pressed", |f| {
@@ -159,12 +161,15 @@ fn text_is_composed_into_the_page_that_has_the_focus() {
   f.until("it is committed", |f| f.eval("i.value") == "日本");
 }
 
-#[test]
-fn the_menu_files_and_fingers_reach_the_page() {
+#[cfg_attr(windows, test)]
+pub fn the_menu_files_and_fingers_reach_the_page() {
   let mut f = Fixture::new("view-hand");
+  // Each beside the last: twice at one place selects.
+  let at = Cell::new(300.0);
   f.until("the page hears the pointer", |f| {
-    f.press(300.0, 300.0, MouseButton::Left);
-    f.eval("said.length > 0") == true
+    f.press(at.replace(300.0 + (at.get() - 280.0) % 400.0), 300.0, MouseButton::Left);
+    // macOS takes a moment to say that a new window is seen, and until then the page has no scale of the screen.
+    (cfg!(windows) || f.page.frame_stats().captured > 0) && f.eval("said.length > 0") == true
   });
   let page = f.tree.focused_element().map(|focused| focused.node_id());
   assert!(page.is_some());
@@ -194,6 +199,7 @@ fn the_menu_files_and_fingers_reach_the_page() {
   });
 
   let file = f.folder.0.join("dropped.txt");
+  std::fs::create_dir_all(&f.folder.0).unwrap();
   std::fs::write(&file, "text").unwrap();
   let files = DraggedPaths::from_paths([file]);
   f.tree.file_drag_enter(files.clone(), 300.0, 300.0);
@@ -206,7 +212,13 @@ fn the_menu_files_and_fingers_reach_the_page() {
   f.until("a finger taps", |f| {
     f.tree.touch_event(1, TouchPhase::Start, 300.0, 300.0, None);
     f.tree.touch_event(1, TouchPhase::End, 300.0, 300.0, None);
-    f.eval("said.includes('touch') && said.includes('touchend')") == true
+    match cfg!(windows) {
+      true => f.eval("said.includes('touch') && said.includes('touchend')") == true,
+      // WebKit has no touch there, and a finger presses as the mouse does.
+      false => f.eval("said.includes('mouse')") == true,
+    }
   });
-  assert_eq!(f.eval("said.includes('mouse')"), false, "lurq pressed as the mouse too");
+  if cfg!(windows) {
+    assert_eq!(f.eval("said.includes('mouse')"), false, "lurq pressed as the mouse too");
+  }
 }

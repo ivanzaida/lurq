@@ -93,6 +93,11 @@ impl Tool {
     }
   }
 
+  /// WebKit has no DevTools protocol.
+  pub(super) fn is_had(self) -> bool {
+    self != Self::Cdp || cfg!(windows)
+  }
+
   /// Whether it does something in the page: it waits for a person who is there, and for the page to settle after.
   pub(super) fn is_act(self) -> bool {
     matches!(
@@ -136,6 +141,9 @@ impl Tool {
       Self::Type => {
         "Put text into a field of a browser page, in place of what it holds; with no `node`, where the caret is. A date, \
          a time or a color is written as HTML does. `enter` presses Enter after."
+      }
+      Self::Key if cfg!(target_os = "macos") => {
+        "Press a key in a browser page: `Enter`, `Escape`, `ArrowDown`, `cmd+a`."
       }
       Self::Key => "Press a key in a browser page: `Enter`, `Escape`, `ArrowDown`, `ctrl+a`.",
       Self::Scroll => {
@@ -203,7 +211,10 @@ impl Tool {
         &["text"],
       ),
       Self::Key => (
-        json!({ "key": of("string", "With `ctrl+`, `shift+`, `alt+` before it where held") }),
+        json!({ "key": of("string", match cfg!(target_os = "macos") {
+          true => "With `cmd+`, `ctrl+`, `shift+`, `alt+` before it where held",
+          false => "With `ctrl+`, `shift+`, `alt+` before it where held",
+        }) }),
         &["key"],
       ),
       Self::Scroll => (

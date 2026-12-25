@@ -38,7 +38,7 @@ mod syntect_code;
 mod tabs;
 #[cfg(target_arch = "wasm32")]
 mod web;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod web_pages;
 
 use lurq::{
@@ -251,6 +251,24 @@ fn main() {
   web::start();
 }
 
+/// Where a window is past every monitor. On macOS a point of it is left on the screen, over all else: a page of the web
+/// in a window wholly past it, or covered, is not drawn.
+#[cfg(any(windows, target_os = "macos"))]
+fn past_the_screen() -> (i32, i32) {
+  #[cfg(target_os = "macos")]
+  {
+    let mtm = objc2::MainThreadMarker::new().expect("the gallery's window is made on the main thread");
+    if let Some(screen) = objc2_app_kit::NSScreen::screens(mtm).firstObject() {
+      let (size, scale) = (screen.frame().size, screen.backingScaleFactor());
+      return (
+        ((size.width - 1.0) * scale) as i32,
+        ((size.height - 1.0) * scale) as i32,
+      );
+    }
+  }
+  (30000, 30000)
+}
+
 /// Opens the gallery's window on `route`, drawn by the engines `engine` makes.
 fn run(mut app: App, route: String, engine: impl Fn() -> Box<dyn RenderEngine> + 'static) {
   // The system is asked whether it is light or dark before the root is mounted: the root is created in the
@@ -304,12 +322,16 @@ fn run(mut app: App, route: String, engine: impl Fn() -> Box<dyn RenderEngine> +
     window.with_size(width, height).with_min_size(320, 480)
   };
   // `--away`: past every monitor and never with the focus, for what drives the gallery beside a person at work.
-  #[cfg(windows)]
+  #[cfg(any(windows, target_os = "macos"))]
   let window = match std::env::args().any(|arg| arg == "--away") {
-    true => window
-      .with_position(30000, 30000)
-      .with_start_without_focus(true)
-      .with_no_activate(true),
+    true => {
+      let (x, y) = past_the_screen();
+      window
+        .with_position(x, y)
+        .with_start_without_focus(true)
+        .with_no_activate(true)
+        .with_always_on_top(cfg!(target_os = "macos"))
+    }
     false => window,
   };
   #[cfg(all(feature = "perf_profile", not(target_arch = "wasm32")))]

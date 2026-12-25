@@ -1,5 +1,6 @@
 //! Needs the machine's WebView2. No window is opened, but by the test that is ignored.
-#![cfg(windows)]
+#![cfg(any(windows, target_os = "macos"))]
+#![cfg_attr(target_os = "macos", allow(dead_code, reason = "run by `mac/main.rs`"))]
 
 mod common;
 
@@ -9,19 +10,16 @@ use std::{
 };
 
 use common::{
-  Folder, Placed, answering, drawn_by_the_system, eval, key, mouse, open_on, open_scaled, open_with, press_with,
-  site_with, start, within,
+  Folder, answering, cursor, eval, key, mouse, open_scaled, open_with, press_with, site_with, start, within,
 };
+#[cfg(windows)]
+use common::{Placed, drawn_by_the_system, open_on};
 use lurq_browser_engine::{Button, Dragged, Finger, Input, MenuFor, MenuItem, Mouse, Page, PageOptions, Request};
 use serde_json::json;
-use windows::Win32::{
-  Foundation::POINT,
-  UI::{
-    HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
-    WindowsAndMessaging::GetCursorPos,
-  },
-};
+#[cfg(windows)]
+use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 
+#[cfg(windows)]
 #[test]
 #[ignore = "opens a list of the system's on the screen"]
 fn a_list_the_system_draws_is_where_the_page_is() {
@@ -93,8 +91,8 @@ fn a_list_the_system_draws_is_where_the_page_is() {
   assert!(within(2000, || new().is_none()), "it stayed where the focus left");
 }
 
-#[test]
-fn text_is_composed_and_the_page_says_where() {
+#[cfg_attr(windows, test)]
+pub fn text_is_composed_and_the_page_says_where() {
   const FIELDS: &str = "<body style='margin:0'><input id=i style='position:absolute;left:20px;top:40px;width:200px;height:30px;\
                         box-sizing:border-box'><div id=d contenteditable style='position:absolute;left:20px;top:100px;\
                         width:300px;font:20px monospace'>four</div>";
@@ -131,8 +129,8 @@ fn text_is_composed_and_the_page_says_where() {
   holds("four日");
 }
 
-#[test]
-fn a_menu_is_the_apps_and_its_commands_are_the_browsers() {
+#[cfg_attr(windows, test)]
+pub fn a_menu_is_the_apps_and_its_commands_are_the_browsers() {
   const PAGE: &str = "<body style='margin:0'><a href='/there' style='display:block;height:50px'>a link</a><input id=i value='some text' \
                       style='display:block;width:300px;height:50px'>";
   let (folder, address) = (Folder::new("menu"), site_with(&[("/", PAGE)]));
@@ -178,16 +176,19 @@ fn a_menu_is_the_apps_and_its_commands_are_the_browsers() {
     .iter()
     .find(|item| item.name == "paste")
     .expect("a field takes a paste");
-  assert!(!paste.label.is_empty() && !paste.label.contains('&'), "{paste:?}");
-  assert!(items.iter().any(|item| item.name == "inspectElement"));
+  // On macOS the words are the app's own.
+  if cfg!(windows) {
+    assert!(!paste.label.is_empty() && !paste.label.contains('&'), "{paste:?}");
+    assert!(items.iter().any(|item| item.name == "inspectElement"));
+  }
   assert!(within(3000, || eval(&page, "[i.selectionStart, i.selectionEnd]")
     == json!([0, 9])));
   // Held by its own options, the page would not close.
   *shown.lock().unwrap() = None;
 }
 
-#[test]
-fn a_page_closes_with_its_menu_open() {
+#[cfg_attr(windows, test)]
+pub fn a_page_closes_with_its_menu_open() {
   let engine_last = [true, false];
   for engine_last in engine_last {
     let (folder, address) = (
@@ -231,11 +232,10 @@ fn finger(page: &Page, (x, y): (i32, i32), pen: bool, what: Finger) {
   });
   std::thread::sleep(Duration::from_millis(12));
   // The person's own cursor is not the page's to move.
-  let mut cursor = POINT::default();
-  let _ = unsafe { GetCursorPos(&mut cursor) };
-  assert_ne!((cursor.x, cursor.y), (x, y), "the cursor of the system was taken along");
+  assert_ne!(cursor(), (x, y), "the cursor of the system was taken along");
 }
 
+#[cfg(windows)]
 #[test]
 fn a_finger_scrolls_and_taps_and_a_pen_is_a_pen() {
   const TALL: &str = "<body style='margin:0;height:5000px'><script>said = []; for (const kind of ['touchstart', 'touchend', 'click']) \
@@ -283,8 +283,8 @@ const TARGET: &str = "<body style='margin:0'><div id=from draggable=true style='
                       to.ondrop = async e => { e.preventDefault(); const text = e.dataTransfer.getData('text/plain'); \
                       const files = [...e.dataTransfer.files]; said.push('drop ' + text, ...await Promise.all(files.map(file => file.text()))) }</script>";
 
-#[test]
-fn files_are_dropped_from_outside_and_an_element_within() {
+#[cfg_attr(windows, test)]
+pub fn files_are_dropped_from_outside_and_an_element_within() {
   let (folder, address) = (Folder::new("drag"), site_with(&[("/", TARGET)]));
   let engine = start(&folder);
   let file = folder.0.join("brought.txt");
@@ -324,8 +324,8 @@ fn files_are_dropped_from_outside_and_an_element_within() {
   assert_eq!(eval(&page, "said.join()"), "drop carried,end");
 }
 
-#[test]
-fn copying_and_pasting_are_the_pages() {
+#[cfg_attr(windows, test)]
+pub fn copying_and_pasting_are_the_pages() {
   // The page takes both for itself, so that the clipboard of whoever runs this is left alone.
   const PAGE: &str = "<input id=i value=text><script>said = []; for (const kind of ['copy', 'cut', 'paste']) \
                       document.addEventListener(kind, e => { e.preventDefault(); said.push(kind) })</script>";

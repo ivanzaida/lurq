@@ -1,0 +1,206 @@
+//! A page that fell and whose load is lost, or only slow. Needs the machine's WebView2 or WebKit. No window is seen.
+#![cfg(any(windows, target_os = "macos"))]
+#![cfg_attr(target_os = "macos", allow(dead_code, reason = "run by `mac/main.rs`"))]
+
+mod common;
+
+#[cfg(windows)]
+use std::sync::mpsc;
+use std::{
+  io::{Read, Write},
+  net::TcpListener,
+  sync::{
+    Arc,
+    atomic::{AtomicU32, Ordering},
+  },
+  time::{Duration, Instant},
+};
+
+use common::{Folder, crash, eval, open_with, start};
+#[cfg(windows)]
+use common::{Standstill, site};
+#[cfg(windows)]
+use lurq_browser_engine::{Engine, EngineOptions, Page, Revive};
+use lurq_browser_engine::{Error, Life, PageEvent, PageOptions};
+use serde_json::json;
+
+#[cfg(windows)]
+type Heard = mpsc::Receiver<PageEvent>;
+
+#[cfg(windows)]
+fn revived(times: usize) -> PageOptions {
+  PageOptions {
+    revive: Revive {
+      times,
+      within: Duration::from_secs(60),
+    },
+    ..Default::default()
+  }
+}
+
+/// One that keeps no process ready for a page to come, so that each load begins a new one.
+#[cfg(windows)]
+fn unready(folder: &Folder) -> Engine {
+  Engine::start(EngineOptions {
+    folder: folder.0.clone(),
+    switches: "--disable-features=SpareRendererForSitePerProcess".into(),
+    ..Default::default()
+  })
+  .unwrap()
+}
+
+/// Whether the page got its document within the time.
+#[cfg(windows)]
+fn arrives(heard: &Heard, within: Duration) -> bool {
+  let from = Instant::now();
+  while let Ok(event) = heard.recv_timeout(within.saturating_sub(from.elapsed())) {
+    if event == PageEvent::Document {
+      return true;
+    }
+  }
+  false
+}
+
+/// Has the page fall and `most` of the processes it would come back in stand still. One that was quicker than it was
+/// stopped is let go on, and the page falls again.
+#[cfg(windows)]
+fn lose(page: &Page, heard: &Heard, folder: &Folder, most: usize, fall: impl Fn()) -> Standstill {
+  for _ in 0..8 {
+    let still = Standstill::of(folder, most);
+    heard.try_iter().for_each(drop);
+    fall();
+    if !arrives(heard, Duration::from_millis(1500)) {
+      return still;
+    }
+    drop(still);
+    eval(page, "1");
+  }
+  panic!("the page came back each time");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_page_whose_load_is_lost_comes_in_a_new_view() {
+  let folder = Folder::new("lost");
+  let engine = unready(&folder);
+  let (page, heard) = open_with(&engine, &site(), revived(9));
+  eval(&page, "history.pushState(null, '', '/second')");
+  let still = lose(&page, &heard, &folder, 1, || crash(&page));
+  let from = Instant::now();
+  let said = page
+    .eval("[location.pathname, history.length, document.body.innerText]")
+    .wait();
+  println!("a page whose load was lost is there in {:?}", from.elapsed());
+  // Its history went with the view, and all else is as it was.
+  assert_eq!(said, Ok(json!(["/second", 1, "ok"])));
+  drop(still);
+  crash(&page);
+  assert_eq!(eval(&page, "location.pathname"), "/second");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_page_that_does_not_come_back_says_so() {
+  let folder = Folder::new("spent");
+  let engine = unready(&folder);
+  let (page, heard) = open_with(&engine, &site(), revived(0));
+  let crashed = |heard: &Heard| {
+    let from = Instant::now();
+    while let Ok(event) = heard.recv_timeout(Duration::from_secs(20).saturating_sub(from.elapsed())) {
+      if matches!(event, PageEvent::Life(Life::Crashed(_))) {
+        return true;
+      }
+    }
+    false
+  };
+  let mut still = lose(&page, &heard, &folder, usize::MAX, || {
+    crash(&page);
+    assert!(crashed(&heard));
+    page.reload();
+  });
+  let owed = page.eval("1");
+  assert!(crashed(&heard), "it is waited for and waited for");
+  assert_eq!(owed.wait(), Err(Error::Crashed));
+  assert_eq!(page.eval("1").wait(), Err(Error::Crashed));
+  // The process it was to be shown in stands still yet.
+  still.no_more();
+  page.reload();
+  assert_eq!(eval(&page, "document.body.innerText"), "ok");
+}
+
+/// A server that answers the first at once and each after it so late, and counts them. "/else" is always there.
+fn slow(late: Duration) -> (String, Arc<AtomicU32>) {
+  let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+  let address = format!("http://{}/", listener.local_addr().unwrap());
+  let asked = Arc::new(AtomicU32::new(0));
+  let counts = Arc::clone(&asked);
+  std::thread::spawn(move || {
+    for mut stream in listener.incoming().flatten() {
+      let counts = Arc::clone(&counts);
+      std::thread::spawn(move || {
+        let mut said = [0; 4096];
+        let read = stream.read(&mut said).unwrap_or(0);
+        let is_counted = read > 0
+          && ["/else ", "/favicon"].iter().all(|path| {
+            let line = format!("GET {path}");
+            !said[..read].starts_with(line.as_bytes())
+          });
+        if is_counted && counts.fetch_add(1, Ordering::Relaxed) > 0 {
+          std::thread::sleep(late);
+        }
+        let _ = write!(
+          stream,
+          "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nContent-Length: 2\r\n\
+           Connection: close\r\n\r\nok"
+        );
+      });
+    }
+  });
+  (address, asked)
+}
+
+#[cfg_attr(windows, test)]
+pub fn a_slow_server_is_waited_for_and_asked_once() {
+  let folder = Folder::new("slow");
+  let engine = start(&folder);
+  // Longer than the browser itself is waited for.
+  let (address, asked) = slow(Duration::from_secs(14));
+  let (page, heard) = open_with(&engine, &address, PageOptions::default());
+  eval(&page, "history.pushState(null, '', '/second')");
+  heard.try_iter().for_each(drop);
+  crash(&page);
+  assert_eq!(
+    eval(&page, "[location.pathname, history.length]"),
+    json!(["/second", 2])
+  );
+  assert_eq!(asked.load(Ordering::Relaxed), 2);
+  let lives = heard.try_iter().filter(|event| matches!(event, PageEvent::Life(_)));
+  assert_eq!(lives.collect::<Vec<_>>(), [PageEvent::Life(Life::Awake)]);
+}
+
+#[cfg_attr(windows, test)]
+pub fn a_page_that_waits_for_its_server_goes_elsewhere_or_stops() {
+  let folder = Folder::new("silent");
+  let engine = start(&folder);
+  let never = Duration::from_secs(3600);
+  let open = || {
+    let (address, _) = slow(never);
+    let (page, heard) = open_with(&engine, &address, PageOptions::default());
+    crash(&page);
+    let owed = page.eval("location.pathname");
+    std::thread::sleep(Duration::from_millis(700));
+    (address, page, heard, owed)
+  };
+  let (address, page, _heard, owed) = open();
+  let from = Instant::now();
+  page.go(&format!("{address}else"));
+  assert_eq!(owed.wait(), Ok(json!("/else")));
+  assert!(from.elapsed() < Duration::from_secs(8));
+
+  let (address, page, _heard, owed) = open();
+  page.stop();
+  assert_eq!(owed.wait(), Err(Error::Crashed));
+  assert_eq!(page.eval("1").wait(), Err(Error::Crashed));
+  page.go(&format!("{address}else"));
+  assert_eq!(eval(&page, "location.pathname"), "/else");
+}

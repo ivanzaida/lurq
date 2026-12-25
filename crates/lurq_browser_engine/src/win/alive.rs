@@ -19,26 +19,23 @@ use super::{
   data::refused,
   fall::{self, Fall},
   hosted::{Hosted, text},
-  kept,
   plan::Way,
   processes::{memory, shows},
   profile::close_later,
   turns,
 };
-use crate::{Crash, Life, PageEvent, Part, Unseen, What, pending::Promise};
+use crate::{Crash, Life, PageEvent, Part, Unseen, What, kept, pending::Promise};
 
 /// A script that keeps the page from leaving it for longer is ended.
 const PATIENCE: Duration = Duration::from_millis(500);
 /// A page that may not sleep yet is looked at again no sooner.
 const SOON: Duration = Duration::from_secs(1);
 
-pub(super) struct Alive {
+pub(crate) struct Alive {
   /// Until the page is there again.
-  pub(super) fallen: Cell<Option<Crash>>,
+  pub(crate) fallen: Cell<Option<Crash>>,
   stuck: Cell<bool>,
   loading: Cell<bool>,
-  /// Told to go somewhere after it fell.
-  coming: Cell<bool>,
   hidden: Cell<bool>,
   asleep: Cell<bool>,
   /// When something was last asked of it.
@@ -53,7 +50,6 @@ impl Default for Alive {
       fallen: Cell::default(),
       stuck: Cell::default(),
       loading: Cell::default(),
-      coming: Cell::default(),
       hidden: Cell::default(),
       asleep: Cell::default(),
       used: Cell::new(Instant::now()),
@@ -110,6 +106,9 @@ impl Hosted {
   }
 
   fn arrive(self: &Rc<Self>) {
+    if self.is_closing() {
+      return;
+    }
     // `Source` is empty where the address is of data.
     if let Some(address) = self.plan.going.take() {
       *self.plan.at.borrow_mut() = Some(address);
@@ -117,6 +116,7 @@ impl Hosted {
     self.plan.say(PageEvent::Document);
     let was_stuck = self.alive.stuck.replace(false);
     if self.alive.fallen.take().is_some() {
+      self.coming.came();
       self.plan.is_open(self);
     } else if was_stuck {
       self.plan.say(PageEvent::Life(Life::Awake));
@@ -124,12 +124,20 @@ impl Hosted {
   }
 
   fn loaded(self: &Rc<Self>) {
+    if self.is_closing() {
+      return;
+    }
+    let told = self.coming.told.take();
+    let fallen = self.alive.fallen.get();
+    if fallen.is_some() && told > 1 {
+      // It was told to go elsewhere meanwhile, and is on its way there.
+      return self.coming.told.set(told - 1);
+    }
     self.alive.loading.set(false);
     self.plan.going.take();
-    let coming = self.alive.coming.replace(false);
-    match self.alive.fallen.get() {
+    match fallen {
       // It went nowhere: the app did not let it, or it was a file.
-      Some(crash) if coming => self.plan.lie(Life::Crashed(crash)),
+      Some(crash) if told == 1 => self.plan.lie(Life::Crashed(crash)),
       _ => self.plan.say(PageEvent::Loading(false)),
     }
   }
@@ -140,8 +148,10 @@ impl Hosted {
       return;
     }
     self.alive.fallen.set(Some(crash));
+    self.plan.fell.set(Some(crash));
+    self.coming.told.set(0);
     let alive = &self.alive;
-    for off in [&alive.stuck, &alive.loading, &alive.coming, &alive.asleep] {
+    for off in [&alive.stuck, &alive.loading, &alive.asleep] {
       off.set(false);
     }
     if let Some(address) = self.plan.going.take() {
@@ -172,7 +182,8 @@ impl Hosted {
   }
 
   fn hang(self: &Rc<Self>) {
-    if self.alive.stuck.replace(true) {
+    // One that comes back is looked after already.
+    if self.alive.fallen.get().is_some() || self.alive.stuck.replace(true) {
       return;
     }
     if self.plan.of.journal.options().is_on() {
@@ -201,7 +212,7 @@ impl Hosted {
   }
 
   /// Whether it goes anywhere.
-  pub(super) fn act(&self, way: Way) -> bool {
+  pub(crate) fn act(&self, way: Way) -> bool {
     // Until its dialog is answered a page goes nowhere.
     kept::let_go(|of| of == self.id);
     if self.alive.fallen.get().is_none() {
@@ -227,6 +238,7 @@ impl Hosted {
 
   /// Comes back in its own view.
   pub(super) fn come(self: &Rc<Self>, way: Way) {
+    self.coming.hear(&self.view, self.plan.of.options.journal.network);
     let Way::Again = way else { return self.comes(way) };
     let page = Rc::downgrade(self);
     self.cdp("Page.getNavigationHistory", &json!({}), move |said| {
@@ -243,7 +255,10 @@ impl Hosted {
   }
 
   fn comes(&self, way: Way) {
-    self.alive.coming.set(true);
+    if let Way::To(address) = &way {
+      *self.plan.going.borrow_mut() = Some(address.clone());
+    }
+    self.coming.told.set(self.coming.told.get() + 1);
     if !self.act(way)
       && let Some(crash) = self.alive.fallen.get()
     {
@@ -251,7 +266,7 @@ impl Hosted {
     }
   }
 
-  pub(super) fn is_loading(&self) -> bool {
+  pub(crate) fn is_loading(&self) -> bool {
     self.alive.loading.get()
   }
 
@@ -260,7 +275,7 @@ impl Hosted {
   }
 
   /// Someone came to see it, or the last went.
-  pub(super) fn look(self: &Rc<Self>) {
+  pub(crate) fn look(self: &Rc<Self>) {
     self.settle();
     if self.is_seen() {
       self.wake();
@@ -270,7 +285,7 @@ impl Hosted {
   }
 
   /// Something is asked of it.
-  pub(super) fn used(self: &Rc<Self>) {
+  pub(crate) fn used(self: &Rc<Self>) {
     self.alive.used.set(Instant::now());
     self.wake();
     self.rest();
@@ -377,7 +392,7 @@ impl Hosted {
   }
 
   /// What the processes that show the page take, those of its frames too.
-  pub(super) fn memory(&self, answer: Promise<u64>) {
+  pub(crate) fn memory(&self, answer: Promise<u64>) {
     let asked = Asked::new(&self.view, move |said| answer.keep(said));
     let told = Rc::clone(&asked);
     let mut main = 0;
@@ -421,6 +436,11 @@ fn end_script(id: u64, held: Rc<Cell<bool>>) {
 }
 
 impl Host {
+  /// The browser ends a script that holds a page, and the page stays.
+  pub(crate) fn is_leaving(_id: u64) -> bool {
+    false
+  }
+
   /// Has those of the pages nobody sees that were used longest ago sleep, where more are awake than may be.
   fn crowds() {
     let limited = HOST.with_borrow_mut(|host| {

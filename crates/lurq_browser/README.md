@@ -3,20 +3,22 @@
 Web pages in an app built on [lurq](https://github.com/ivanzaida/lurq): in its layout, in a window of their own, or with no
 window at all, driven by a person and an agent at once.
 
-- **No browser is shipped.** Pages are drawn by the Edge engine Windows has (WebView2).
-- **No frame is copied.** lurq draws from the texture Windows drew the page into.
+- **No browser is shipped.** Pages are drawn by the engine the system has: Edge's on Windows (WebView2), Safari's on
+  macOS (WebKit).
+- **No frame is copied.** lurq draws from the texture the system drew the page into.
 - **The app decides.** Profiles, permissions, downloads and what an agent may do are options, with safe defaults.
 
-For Windows: made and tried on Windows 11, and not tried on Windows 10 yet. Elsewhere the crate is empty, so an app for more systems takes it for Windows alone:
+For Windows, and for macOS 14.4 and later: made and tried on Windows 11 and macOS 27, and not tried on Windows 10 yet.
+Elsewhere the crate is empty, so an app for more systems takes it for these two alone:
 
 ```toml
-[target.'cfg(windows)'.dependencies]
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 lurq_browser = "0.87.0"
 ```
 
 It has lurq's version, and goes with the lurq of that version. WebView2 is a part of Windows 11, and of nearly every
 Windows 10; where it is missing a page says so (`Life::Failed`). The [guide](https://ivanzaida.github.io/lurq/browser/)
-has the same and more, and [design/browser.md](https://github.com/ivanzaida/lurq/blob/master/design/browser.md) what is
+has the same and more, what differs on macOS among it, and [design/browser.md](https://github.com/ivanzaida/lurq/blob/master/design/browser.md) what is
 still missing.
 
 ## A page
@@ -176,15 +178,18 @@ fn try_again(page: &WebPage) {
 ```
 
 Where the whole browser falls, it is started again and each page is loaded where it was. What was asked of a page that
-crashed is answered with `Error::Crashed`, and what is asked after waits until the page is back. Unless told, a page
-that nobody sees is hidden, as a tab in the back is, and does not sleep. One that no view ever showed goes on as if it
-were seen, for an agent to work in. `page.memory()` is what its processes take.
+crashed is answered with `Error::Crashed`, and what is asked after waits until the page is back. Where the browser does
+nothing for ten seconds as it brings a page back, the page is made anew, without its history, as often as `revive` says;
+then it is `Life::Crashed`. A server has five minutes to answer. `reload`, `go` and `stop` need not wait for any of it.
+
+Unless told, a page that nobody sees is hidden, as a tab in the back is, and does not sleep. One that no view ever
+showed goes on as if it were seen, for an agent to work in. On Windows `page.memory()` is what its processes take.
 
 ## What reads the screen
 
-What reads the screen through UI Automation, as Narrator does, finds a page in the window that shows it, with its
-headings, links, fields and text, as it finds one in Edge: it reads the page, presses and writes in it, and is told where
-the focus goes. There is nothing to turn on, and the browser makes this tree only once a tool asks. A page that no window
+What reads the screen, as Narrator and VoiceOver do, finds a page in the window that shows it, with its headings, links,
+fields and text, as it finds one in Edge or Safari: it reads the page, presses and writes in it, and is told where the
+focus goes. There is nothing to turn on, and the browser makes this tree only once a tool asks. A page that no window
 shows is not found.
 
 ## An agent
@@ -247,12 +252,12 @@ fn serve(tree: &mut lurq::app::Tree, desk: &lurq_browser::agent::Desk) {
   "Done". The dialogs of a page's scripts it answers itself; what a site wants to be allowed it does not.
 - **It works in pages nobody sees**: they are kept awake while it does.
 
-An agent has no scripts, cookies, storage or DevTools protocol unless it is given them (`Tool::Script`, `Tool::Cookies`,
+An agent has no scripts, cookies, storage or DevTools protocol (which Windows alone has) unless it is given them (`Tool::Script`, `Tool::Cookies`,
 `Tool::Storage`, `Tool::Cdp`, of the scope `agent::FULL`): each reads the profile's sign-ins. `AgentOptions::by(&rules, ask)`
 has the same `Rules` decide for it, and `page.ask(question)` puts to the person what they do not know.
 
 ## Try it
 
-```powershell
+```sh
 cargo run -p lurq_browser --features mcp --example browser -- https://example.com
 ```

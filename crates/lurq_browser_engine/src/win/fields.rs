@@ -12,11 +12,10 @@ use windows::core::Result;
 
 use super::{
   Host,
-  kept::{asker, reply},
   sessions::{Call, ask, call, hear},
   turns,
 };
-use crate::{ListItem, OnRequest, PickerFor, PickerKind, Request, Suggestion};
+use crate::{OnRequest, Request, fields, kept::asker};
 
 const WORLD: &str = "lurq";
 const ASK: &str = "lurqAsk";
@@ -83,8 +82,8 @@ pub(super) fn hand_over(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -
   };
   Ok(vec![
     ("Page.enable", json!({})),
-    add(include_str!("fields.js"), WORLD),
-    add(include_str!("pickers.js"), ""),
+    add(fields::TAKES, WORLD),
+    add(fields::SHOWS, ""),
   ])
 }
 
@@ -188,67 +187,11 @@ impl Field {
   }
 
   fn asks(self, at: [f64; 4]) -> Option<Request> {
-    let said = &self.said;
-    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
-    let some = |value: &Value| Some(text(value)).filter(|text| !text.is_empty());
-    let all = |value: &Value| value.as_array().cloned().unwrap_or_default();
-    let kind = match said["kind"].as_str()? {
-      "suggest" => {
-        let item = |item: &Value| Suggestion {
-          value: text(&item["value"]),
-          label: some(&item["label"]),
-        };
-        return Some(Request::Suggestions {
-          at,
-          items: all(&said["options"]).iter().map(item).collect(),
-          active: said["active"].as_u64().map(|number| number as usize),
-          reply: self.reply().ok()?,
-        });
-      }
-      "select" => {
-        let item = |item: &Value| ListItem {
-          number: item["number"].as_u64().unwrap_or_default() as usize,
-          label: text(&item["label"]),
-          group: some(&item["group"]),
-          enabled: item["enabled"] == true,
-          parted: item["parted"] == true,
-        };
-        return Some(Request::List {
-          at,
-          items: all(&said["options"]).iter().map(item).collect(),
-          chosen: said["chosen"].as_u64().map(|number| number as usize),
-          reply: self.reply().ok()?,
-        });
-      }
-      "date" => PickerKind::Date,
-      "month" => PickerKind::Month,
-      "week" => PickerKind::Week,
-      "time" => PickerKind::Time,
-      "datetime-local" => PickerKind::DateTime,
-      _ => PickerKind::Color,
-    };
-    let of = PickerFor {
-      at,
-      kind,
-      value: text(&said["value"]),
-      min: some(&said["min"]),
-      max: some(&said["max"]),
-      step: said["step"].as_str().and_then(|step| step.parse().ok()),
-      suggested: all(&said["suggested"]).iter().map(text).collect(),
-      required: said["required"] == true,
-    };
-    let reply = self.reply().ok()?;
-    Some(Request::Picker { of, reply })
-  }
-
-  fn reply<T: Send + 'static>(self) -> Result<crate::Reply<T>>
-  where
-    Value: From<T>,
-  {
-    reply(self.id, move |answer: Option<T>| {
-      let (number, answer) = (&self.said["number"], answer.map_or(Value::Null, Value::from));
-      let give = json!({ "expression": format!("lurqGive({number}, {answer})"), "contextId": self.context });
-      call(&self.view, &self.session, "Runtime.evaluate", &give, |_| {});
+    let said = self.said;
+    let (view, session, context, number) = (self.view, self.session, self.context, said["number"].clone());
+    fields::request(self.id, &said, at, move |answer| {
+      let give = json!({ "expression": format!("lurqGive({number}, {answer})"), "contextId": context });
+      call(&view, &session, "Runtime.evaluate", &give, |_| {});
     })
   }
 }
