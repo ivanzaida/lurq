@@ -147,6 +147,7 @@ mod scroll_rest;
 mod scrolled_text_clip_tests;
 mod select_menu;
 mod select_on_focus;
+mod selected_range;
 mod selected_text_lines;
 mod tab_navigation;
 #[cfg(all(test, feature = "markdown"))]
@@ -945,6 +946,8 @@ pub struct Tree {
   /// Where the selection in the selectable texts started, which a Shift
   /// press extends from.
   selectable_text_anchor: Option<SelectableTextAnchor>,
+  /// The two texts the selection runs between: see [`selected_range`].
+  selected_texts: Option<selected_range::SelectedTexts>,
   /// The text input whose tokens the pointer was last over, which is told when it leaves.
   token_hover: Option<TextInputState>,
   active_drag: Option<ActiveDrag>,
@@ -1523,6 +1526,7 @@ impl Tree {
       dragging_slider: None,
       dragging_text_selection: None,
       selectable_text_anchor: None,
+      selected_texts: None,
       token_hover: None,
       active_drag: None,
       file_drag: None,
@@ -6184,21 +6188,13 @@ impl Tree {
           let Some(drag) = self.begun_selection_drag(drag, lx, ly) else {
             return;
           };
-          if let (Some(root), Some(result)) = (&self.root, &self.last_layout) {
-            drag.update_with_tree(root, result, lx, ly, &self.layout_engine.radii());
-          } else {
-            drag.update(lx, ly);
-          }
+          self.drag_selection_to(&drag, lx, ly);
           self.needs_redraw = true;
           return;
         }
         MouseEventKind::Up => {
           if let Some(drag) = self.begun_selection_drag(drag.clone(), lx, ly) {
-            if let (Some(root), Some(result)) = (&self.root, &self.last_layout) {
-              drag.update_with_tree(root, result, lx, ly, &self.layout_engine.radii());
-            } else {
-              drag.update(lx, ly);
-            }
+            self.drag_selection_to(&drag, lx, ly);
           }
           let has_selection = drag.has_selection(self.root.as_ref());
           drag.finish(self.root.as_ref());
@@ -6572,7 +6568,10 @@ impl Tree {
             .flatten()
             .and_then(|anchor| anchor.extend_to(root, node.node_id(), caret));
           let kind = match extended {
-            Some(kind) => kind,
+            Some((kind, texts)) => {
+              self.selected_texts = Some(texts);
+              kind
+            }
             None => {
               let preserve_existing = evt.ctrl;
               if !preserve_existing {
@@ -9004,6 +9003,9 @@ impl Tree {
         }
       }
       self.last_layout = Some(layout);
+      if self.tree_rebuilt_since_layout {
+        self.select_texts_between();
+      }
       self.rest_pages_after_layout();
       self.leave_window_controls();
       {
@@ -11038,16 +11040,22 @@ impl SelectableTextAnchor {
   /// The drag that extends the selection from this anchor to `caret` in the
   /// text `end_id`, selecting that range now; `None` when the anchor's text
   /// is gone or no longer selectable.
-  fn extend_to(self, root: &Node, end_id: NodeId, caret: usize) -> Option<TextSelectionDragKind> {
+  fn extend_to(
+    self,
+    root: &Node,
+    end_id: NodeId,
+    caret: usize,
+  ) -> Option<(TextSelectionDragKind, selected_range::SelectedTexts)> {
     let (state, value) = selectable_text_state_and_value(find_node_by_id(root, self.node_id)?)?;
-    set_selectable_text_range(root, self.node_id, self.index, end_id, caret);
-    Some(TextSelectionDragKind::Text {
+    let texts = selected_range::select_texts(root, self.node_id, self.index, end_id, caret);
+    let kind = TextSelectionDragKind::Text {
       start_id: self.node_id,
       anchor: self.index,
       state,
       value,
       preserve_existing: false,
-    })
+    };
+    Some((kind, texts))
   }
 }
 
@@ -11087,6 +11095,7 @@ impl TextSelectionDrag {
     }
   }
 
+  /// Draws the selection on to the point `(x, y)`. Gives the texts it runs between, where it is one of the page's.
   fn update_with_tree(
     &self,
     root: &Node,
@@ -11094,12 +11103,12 @@ impl TextSelectionDrag {
     x: f32,
     y: f32,
     radii: &crate::app::theme::ThemeRadii,
-  ) {
+  ) -> Option<selected_range::SelectedTexts> {
     match &self.kind {
       TextSelectionDragKind::Input { .. } => {
         let Some(state) = self.current_input_state(root) else {
           self.update(x, y);
-          return;
+          return None;
         };
         let (local_x, local_y) = self.local_point(x, y);
         state.update_selection_to_point(local_x - self.x, local_y - self.y);
@@ -11114,13 +11123,19 @@ impl TextSelectionDrag {
           && let Some((state, value)) = selectable_text_state_and_value(node)
         {
           let caret = state.caret_index_at_point(&value, rect.local_x - rect.x, rect.local_y - rect.y);
-          set_selectable_text_range(root, *start_id, *anchor, node.node_id(), caret);
-        } else {
-          self.update(x, y);
+          return Some(selected_range::select_texts(
+            root,
+            *start_id,
+            *anchor,
+            node.node_id(),
+            caret,
+          ));
         }
+        self.update(x, y);
       }
       TextSelectionDragKind::Text { .. } => self.update(x, y),
     }
+    None
   }
 
   fn has_selection(&self, root: Option<&Node>) -> bool {

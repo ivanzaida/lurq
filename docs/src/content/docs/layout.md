@@ -1275,6 +1275,13 @@ element that takes the middle button itself is left to it: an `on_mouse_click(Mo
 that starts with the middle button, or a `on_mouse_down` handler that calls `prevent_default()` (as a Markdown link does
 when the app takes middle clicks). The wheel, the scrollbar and text selection are unchanged.
 
+### Text selected in a virtualized list
+
+The rows a text selection runs over stay mounted when they scroll out of the rendered window, until the selection is
+gone: a person selects some lines, scrolls on and copies them all, and draws a selection on over more than one view.
+Rows a jump passed over are mounted for it, some hundreds in a frame. So a selection of thousands of rows costs what
+thousands of mounted rows cost.
+
 ### Row state in a virtualized list
 
 A row that scrolls out of the rendered window (the viewport and `overscan_px` beyond it) is unmounted, and it is created

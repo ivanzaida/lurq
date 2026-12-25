@@ -4329,6 +4329,16 @@ impl Ctx {
     any.then_some(children)
   }
 
+  /// The keys of the children mounted in the last render whose texts the page's selection runs over.
+  pub(crate) fn mounted_keys_in_selection(&self) -> HashSet<String> {
+    self
+      .children
+      .iter()
+      .filter(|slot| slot.holds_text_selection())
+      .filter_map(|slot| slot.key.clone())
+      .collect()
+  }
+
   /// Whether a component below this one, other than the one in the slot `but` and what is in it, rendered
   /// after the render `since`.
   fn any_slot_rendered_after(&self, since: u64, but: u64) -> bool {
@@ -4452,6 +4462,11 @@ impl ChildSlot {
     self.key.as_ref().map(|key| key.capacity()).unwrap_or(0)
       + std::mem::size_of::<Box<dyn AnyComponent>>()
       + self.ctx.estimated_memory_bytes()
+  }
+
+  fn holds_text_selection(&self) -> bool {
+    self.rendered.as_deref().is_some_and(Node::holds_text_selection)
+      || self.ctx.children.iter().any(ChildSlot::holds_text_selection)
   }
 
   fn is_for_each_group(&self) -> bool {
