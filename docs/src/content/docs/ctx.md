@@ -605,7 +605,7 @@ ctx.children();
 
 `children()` returns an empty slice when no slot children were provided. Clone elements from this slice when forwarding them into a container, for example `Column::new().with_children(ctx.children().iter().cloned())`.
 
-The children are the output of the components the parent mounted for this one. A child that renders again by itself (its own signal changed) is on the screen at once, and a holder that renders again by itself after that, with no render of the parent between, has its children as they are then: `children()` is never a child as it was at the parent's last render.
+The children are the output of the components the parent mounted for this one. A child that renders again by itself (its own signal changed) is on the screen at once, and a holder that renders again by itself after that, with no render of the parent between, has its children as they are then: `children()` is never a child as it was at the parent's last render. An element handed over in a component's props is shown as it is now in the same way, though the props themselves still have it as it was handed: a render that reads into the element, and does not only show it, takes it as a slot child.
 
 ## Element Refs
 

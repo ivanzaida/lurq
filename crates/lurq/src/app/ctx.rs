@@ -2,7 +2,7 @@
 use std::sync::atomic::AtomicUsize;
 use std::{
   any::{Any, TypeId},
-  collections::HashSet,
+  collections::{HashMap, HashSet},
   sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
@@ -1905,6 +1905,13 @@ impl Drop for BatchGuard<'_> {
   }
 }
 
+/// The output of a component that rendered again by itself.
+struct Refreshed {
+  slot: u64,
+  output: Box<Node>,
+  may_hold_older_renders: bool,
+}
+
 struct ChildSlot {
   id: u64,
   key: Option<String>,
@@ -1920,6 +1927,8 @@ struct ChildSlot {
   rendered: Option<Box<Node>>,
   /// When `rendered` was rendered ([`next_render_generation`]).
   rendered_at: u64,
+  /// `rendered` holds a component this one did not mount: an element it was handed.
+  holds_handed: bool,
   mounted: bool,
   offstage: bool,
   offstage_dirty: bool,
@@ -3539,7 +3548,7 @@ impl Ctx {
   /// A copy of the last output of the component in slot `slot`, anywhere below this one, put together from
   /// its slot and those of the components in it.
   pub(crate) fn cached_output_of(&self, slot: u64) -> Option<Box<Node>> {
-    self.descendant_slot(slot)?.assembled_output()
+    self.descendant_slot(slot)?.assemble(self, None).map(Box::new)
   }
 
   fn mount_inner<C: Component>(
@@ -3671,7 +3680,7 @@ impl Ctx {
         if let Some(previous) = previous.as_ref() {
           element.node.preserve_runtime_state_from(previous);
         }
-        slot.keep_rendered(&element.node);
+        slot.keep_rendered(&mut element.node);
         return element;
       }
       if holding {
@@ -3742,12 +3751,13 @@ impl Ctx {
       ctx: child_ctx,
       rendered: None,
       rendered_at: 0,
+      holds_handed: false,
       mounted: false,
       offstage: !active,
       offstage_dirty: !active,
     };
     if active {
-      slot.keep_rendered(&element.node);
+      slot.keep_rendered(&mut element.node);
     }
 
     // A keyed slot is not replaced by a component without its key that comes where it was: it is still there to be
@@ -3818,6 +3828,7 @@ impl Ctx {
         ctx: group_ctx,
         rendered: None,
         rendered_at: 0,
+        holds_handed: false,
         mounted: false,
         offstage: false,
         offstage_dirty: false,
@@ -3885,7 +3896,7 @@ impl Ctx {
         #[cfg(feature = "devtools")]
         &slot.ctx,
       );
-      slot.keep_rendered(&element.node);
+      slot.keep_rendered(&mut element.node);
       return element;
     }
 
@@ -3936,11 +3947,12 @@ impl Ctx {
       ctx: child_ctx,
       rendered: None,
       rendered_at: 0,
+      holds_handed: false,
       mounted: false,
       offstage: false,
       offstage_dirty: false,
     };
-    slot.keep_rendered(&element.node);
+    slot.keep_rendered(&mut element.node);
 
     self.insert_child_slot(cursor, slot);
 
@@ -4231,7 +4243,59 @@ impl Ctx {
     completed
   }
 
-  pub(crate) fn refresh_dirty_subtrees(&mut self) -> Vec<(u64, Box<Node>)> {
+  /// Renders the dirty components below this one, the window's root, and gives the output of each for the live
+  /// tree, with the slot it goes to.
+  pub(crate) fn refresh_components(&mut self) -> Vec<(u64, Box<Node>)> {
+    self
+      .refresh_dirty_subtrees()
+      .into_iter()
+      .map(|refreshed| {
+        let output = match refreshed.may_hold_older_renders {
+          true => self.with_latest_renders(refreshed.output),
+          false => refreshed.output,
+        };
+        (refreshed.slot, output)
+      })
+      .collect()
+  }
+
+  /// `output` with every component in it as it is now. A component renders again by itself with the elements it was
+  /// handed before that, in its props or as its children: what is mounted in them, wherever above it, may have
+  /// rendered since.
+  fn with_latest_renders(&self, output: Box<Node>) -> Box<Node> {
+    let mut renders = HashMap::new();
+    output.component_renders(&mut renders);
+    let mut newer = HashMap::new();
+    self.find_newer_renders(&mut renders, &mut newer);
+    if newer.is_empty() {
+      return output;
+    }
+    Box::new(output.clone_with_component_roots(&mut |root: &Node| {
+      if root.is_held_component() {
+        return None;
+      }
+      let slot = newer.get(&root.component_slot_id()?)?;
+      let mut latest = slot.assemble(self, None)?;
+      latest.adopt_outer_decoration(root);
+      Some(latest)
+    }))
+  }
+
+  /// Puts the slots below this component that rendered after the render `renders` has for them in `newer`, and goes
+  /// on until every one it names is found.
+  fn find_newer_renders<'a>(&'a self, renders: &mut HashMap<u64, u64>, newer: &mut HashMap<u64, &'a ChildSlot>) {
+    for slot in &self.children {
+      if renders.is_empty() {
+        return;
+      }
+      if renders.remove(&slot.id).is_some_and(|render| slot.rendered_at > render) {
+        newer.insert(slot.id, slot);
+      }
+      slot.ctx.find_newer_renders(renders, newer);
+    }
+  }
+
+  fn refresh_dirty_subtrees(&mut self) -> Vec<Refreshed> {
     let mut replacements = Vec::new();
     let dirty_child_slot_ids = self.marks.take_child_slots();
 
@@ -4274,8 +4338,12 @@ impl Ctx {
         if let Some(old) = old_rendered.as_ref() {
           element.node.preserve_runtime_state_from(old);
         }
-        slot.keep_rendered(&element.node);
-        replacements.push((slot.id, element.node));
+        slot.keep_rendered(&mut element.node);
+        replacements.push(Refreshed {
+          slot: slot.id,
+          output: element.node,
+          may_hold_older_renders: slot.may_hold_older_renders(),
+        });
         if needs_followup_refresh {
           self.marks.mark_child(dirty_slot_id);
         }
@@ -4503,12 +4571,14 @@ impl ChildSlot {
     if let Some(previous) = previous.as_ref() {
       element.node.preserve_runtime_state_from(previous);
     }
-    self.keep_rendered(&element.node);
+    self.keep_rendered(&mut element.node);
   }
 
   /// Keeps `node`, the output this slot's component just rendered, with
   /// placeholders for the components it mounted (`node/component_output.rs`).
-  fn keep_rendered(&mut self, node: &Node) {
+  fn keep_rendered(&mut self, node: &mut Node) {
+    self.rendered_at = next_render_generation();
+    node.component_rendered_at = self.rendered_at;
     let mut own = Vec::new();
     for child in &self.ctx.children {
       if child.is_for_each_group() {
@@ -4518,8 +4588,18 @@ impl ChildSlot {
       }
     }
     own.sort_unstable();
-    self.rendered = Some(node.clone_own_output(&|id| own.binary_search(&id).is_ok()));
-    self.rendered_at = next_render_generation();
+    let holds_handed = std::cell::Cell::new(false);
+    self.rendered = Some(node.clone_own_output(&|id| {
+      let is_own = own.binary_search(&id).is_ok();
+      holds_handed.set(holds_handed.get() || !is_own);
+      is_own
+    }));
+    self.holds_handed = holds_handed.get();
+  }
+
+  /// Whether this component's output, or that of one below it, holds an element it was handed.
+  fn may_hold_older_renders(&self) -> bool {
+    self.holds_handed || self.ctx.children.iter().any(ChildSlot::may_hold_older_renders)
   }
 
   /// The output of this slot's last render, put together again from its
@@ -4549,7 +4629,7 @@ impl ChildSlot {
       let slot = enclosing
         .and_then(|owners| owners.slot(id))
         .or_else(|| scope.descendant_slot(id))?;
-      if slot.rendered_at <= self.rendered_at {
+      if slot.rendered_at <= root.component_rendered_at {
         return None;
       }
       let mut output = slot.assemble(scope, Some(&owners))?;

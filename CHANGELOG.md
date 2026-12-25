@@ -41,6 +41,7 @@ Fixed:
 - **Text selected in a `VirtualizedList` is copied whole after its rows scroll away**, and a selection may run over more than the view: the rows it runs over stay built (#471).
 - **A selection over two Markdown documents copies the code of the first once** (#472).
 - **An empty text between two selected ones is an empty line of the copy** (#473).
+- **What is mounted in an element stays as it is now when the component the element was handed to renders by itself.** An element in a component's props was put back as it was when it was handed: a label in the element of a `ui::HoverCard` that had changed since went back to its first words as the card came or went, and so in any component of an app's that holds an `Element` in its props. Slot children were shown as they are already, where the component just above had mounted them; they are now wherever they were mounted.
 - **A press on a button, an input or another element that takes it in a `ChromeTitleBar` does not move the window.** The system took the press, and no click came (#468).
 - **The outline of `WindowChrome` goes round the window's rounded corners, and is not drawn round a maximized window or a full screen.** A screenshot on Windows cuts the corners by 8 pixels, as the system does, and not by 10 (#489).
 - **A scroll container drawn at the same place with another `ScrollState` scrolls that one.** It went on with the one before (#477).

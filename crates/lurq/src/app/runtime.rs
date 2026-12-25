@@ -8522,7 +8522,7 @@ impl Tree {
       Some(ctx) => {
         let replacements = {
           crate::app::profile_support::frame_section!("refresh:components");
-          ctx.refresh_dirty_subtrees()
+          ctx.refresh_components()
         };
         let dirty_after_refresh = ctx.any_dirty();
         (replacements, dirty_after_refresh)

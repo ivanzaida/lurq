@@ -1,6 +1,9 @@
-use std::sync::{
-  Arc,
-  atomic::{AtomicU64, Ordering},
+use std::{
+  num::NonZeroU64,
+  sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+  },
 };
 
 #[cfg(feature = "devtools")]
@@ -1312,7 +1315,9 @@ empty_default!(NodeDebug);
 pub(crate) struct Node {
   pub(crate) node_id: NodeId,
   pub(crate) tag_name: Arc<str>,
-  pub(crate) component_slot_id: Option<u64>,
+  pub(crate) component_slot_id: Option<NonZeroU64>,
+  /// On a component's root: which of the component's renders it is of (`ChildSlot::rendered_at`).
+  pub(crate) component_rendered_at: u64,
   pub(crate) component_key: Option<Arc<str>>,
   /// Author-supplied HTML-like `id` attribute for lookup and retained identity.
   pub(crate) element_id: Option<Arc<str>>,
@@ -3100,6 +3105,7 @@ impl Node {
         TAG_NAME.get_or_init(|| Arc::from("Node")).clone()
       },
       component_slot_id: None,
+      component_rendered_at: 0,
       component_key: None,
       element_id: None,
       classes: Vec::new(),
@@ -5551,11 +5557,11 @@ impl Node {
   }
 
   pub(crate) fn component_slot_id(&self) -> Option<u64> {
-    self.component_slot_id
+    self.component_slot_id.map(NonZeroU64::get)
   }
 
   pub(crate) fn set_component_slot_id(&mut self, id: u64) {
-    self.component_slot_id = Some(id);
+    self.component_slot_id = NonZeroU64::new(id);
   }
 
   #[allow(dead_code)]
@@ -7314,6 +7320,7 @@ impl Node {
       node_id: NodeId::UNASSIGNED,
       tag_name: self.tag_name.clone(),
       component_slot_id: self.component_slot_id,
+      component_rendered_at: self.component_rendered_at,
       component_key: self.component_key.clone(),
       element_id: self.element_id.clone(),
       classes: self.classes.clone(),

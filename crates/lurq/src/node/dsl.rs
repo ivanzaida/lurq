@@ -22,6 +22,7 @@ fn make_scroll(child: Node, direction: ScrollDirection) -> Node {
     node_id: crate::core::NodeId::UNASSIGNED,
     tag_name,
     component_slot_id: None,
+    component_rendered_at: 0,
     component_key: None,
     element_id: None,
     classes: Vec::new(),
