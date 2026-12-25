@@ -4,7 +4,7 @@
 //! all else, in a corner past which there is no other screen; it takes no press. The windows of all pages are in the
 //! one corner: one that is not wholly opaque covers none of those under it, and is captured as if it were.
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 
 use objc2::{
   DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
@@ -18,6 +18,8 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSNotificationCenter, NSPoint, NSRect, NSSize};
 
+use super::twice::Twice;
+
 const OPAQUE: f64 = 0.999;
 
 #[derive(Default)]
@@ -26,6 +28,7 @@ pub(super) struct Stands {
   is_key: Cell<bool>,
   /// Where the page is shown: its top left corner, from that of the main screen, in points.
   place: Cell<Option<(i32, i32)>>,
+  twice: OnceCell<Retained<Twice>>,
 }
 
 define_class!(
@@ -114,8 +117,8 @@ fn meets(a: NSRect, b: NSRect) -> bool {
 }
 
 /// Where a window of the size, in points of a screen of so many pixels, has one point on that screen and none on
-/// another. A corner of a screen of the scale wanted is taken, where one is free.
-fn corner(screens: &[(NSRect, f64)], size: impl Fn(f64) -> NSSize, scale: f64) -> Option<(NSRect, f64)> {
+/// another. A corner of a screen of the scale wanted is taken, where one is free. With the point, of the window.
+fn corner(screens: &[(NSRect, f64)], size: impl Fn(f64) -> NSSize, scale: f64) -> Option<(NSRect, f64, NSPoint)> {
   let free = |&(screen, of): &(NSRect, f64)| {
     let size = size(of);
     let left = [
@@ -130,7 +133,14 @@ fn corner(screens: &[(NSRect, f64)], size: impl Fn(f64) -> NSSize, scale: f64) -
       .into_iter()
       .flat_map(|x| low.map(|y| NSRect::new(NSPoint::new(x, y), size)));
     let mut corners = corners.filter(|window| screens.iter().filter(|(other, _)| meets(*window, *other)).count() == 1);
-    corners.next().map(|window| (window, of))
+    corners.next().map(|window| {
+      let past = |screen: f64, window: f64| (screen - window).max(0.0);
+      let at = NSPoint::new(
+        past(screen.origin.x, window.origin.x),
+        past(screen.origin.y, window.origin.y),
+      );
+      (window, of, at)
+    })
   };
   let mut fit = screens.iter().filter(|(_, of)| *of == scale).chain(screens);
   fit.find_map(free)
@@ -181,10 +191,11 @@ impl Stage {
       .collect();
     let points = |of: f64| NSSize::new((f64::from(width) / of).ceil(), (f64::from(height) / of).ceil());
     match corner(&screens, points, scale) {
-      Some((window, of)) => {
+      Some((window, of, at)) => {
         if self.frame() != window {
           self.setFrame_display(window, true);
         }
+        self.twice().is_on_a_screen_at(at);
         of
       }
       None => self.backingScaleFactor(),
@@ -199,8 +210,16 @@ impl Stage {
     }
   }
 
+  fn twice(&self) -> &Twice {
+    self.ivars().twice.get_or_init(|| {
+      let twice = Twice::new(self.mtm());
+      self.setContentView(Some(&twice));
+      twice
+    })
+  }
+
   pub(super) fn has(&self, view: Option<&NSView>) {
-    self.setContentView(view);
+    self.twice().has(view);
     if let Some(view) = view {
       self.makeFirstResponder(Some(view));
     }
@@ -249,13 +268,15 @@ mod tests {
   fn a_window_is_in_a_corner_with_no_screen_past_it() {
     let size = |of: f64| NSSize::new(2000.0 / of, 1000.0 / of);
     let main = screen(0.0, 0.0, 1800.0, 1169.0, 2.0);
-    let (window, of) = corner(&[main], size, 2.0).unwrap();
+    let (window, of, at) = corner(&[main], size, 2.0).unwrap();
     assert_eq!((window.origin.x, window.origin.y, of), (1799.0, -499.0, 2.0));
+    assert_eq!((at.x, at.y), (0.0, 499.0));
     // Another at its right, as low and higher: neither corner on that side is free.
     let right = screen(1800.0, 0.0, 1920.0, 1200.0, 1.0);
-    let (window, of) = corner(&[main, right], size, 2.0).unwrap();
+    let (window, of, at) = corner(&[main, right], size, 2.0).unwrap();
     assert_eq!((window.origin.x, window.origin.y, of), (-999.0, -499.0, 2.0));
-    let (window, of) = corner(&[main, right], size, 1.0).unwrap();
+    assert_eq!((at.x, at.y), (999.0, 499.0));
+    let (window, of, _) = corner(&[main, right], size, 1.0).unwrap();
     assert_eq!((window.origin.x, of), (3719.0, 1.0));
     // No screen has such a scale.
     assert!(corner(&[main, right], size, 1.5).is_some() && corner(&[], size, 1.0).is_none());

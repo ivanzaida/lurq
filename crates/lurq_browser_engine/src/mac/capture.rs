@@ -38,8 +38,10 @@ const BUFFERS: isize = 6;
 const AGAIN: Duration = Duration::from_millis(100);
 /// What the system was asked for as its service lost this program is never answered: it is asked again.
 const LATE: Duration = Duration::from_secs(1);
-/// A capture that is not known to have begun is given up, and another begun.
-const BEGINS: Duration = Duration::from_secs(5);
+/// A capture that has given no frame is given up, and another begun: the system may say that it began and give none.
+/// Each after it is waited for twice as long.
+const BEGINS: Duration = Duration::from_secs(2);
+const TWICE: u32 = 4;
 
 /// A frame: a `CVPixelBuffer` of one plane of `BGRA`, on a surface of the system's (`IOSurface`). The system draws in
 /// it again once this is dropped.
@@ -85,6 +87,10 @@ impl Bell {
   }
 
   pub(crate) fn stop(&self) {}
+
+  fn captured(&self) -> u64 {
+    self.stats.lock().unwrap().captured
+  }
 }
 
 fn both((width, height): (u32, u32)) -> u64 {
@@ -158,7 +164,8 @@ pub(super) struct Capture {
   /// The window's number and the size in pixels, where frames are wanted.
   wanted: Cell<Option<(isize, (u32, u32))>>,
   running: RefCell<Option<Running>>,
-  is_begun: Cell<bool>,
+  /// How many gave no frame, one after another.
+  silent: Cell<u32>,
   /// By its number: what was begun before the last change comes to nothing.
   turn: Cell<u64>,
 }
@@ -171,7 +178,7 @@ impl Capture {
       interval: rate.map(|rate| Duration::from_secs_f64(1.0 / rate.max(0.1))),
       wanted: Cell::new(None),
       running: RefCell::new(None),
-      is_begun: Cell::default(),
+      silent: Cell::default(),
       turn: Cell::new(0),
     }
   }
@@ -302,13 +309,12 @@ impl Capture {
           .ok()?;
         let (id, turn) = (self.bell.id, self.turn.get());
         let begun = RcBlock::new(move |why: *mut NSError| {
-          let is_begun = why.is_null();
+          if why.is_null() {
+            return;
+          }
           Queue.run(move || {
             if let Some(plan) = Host::plan(id).filter(|plan| plan.capture.turn.get() == turn) {
-              match is_begun {
-                true => plan.capture.is_begun.set(true),
-                false => plan.capture.fell(),
-              }
+              plan.capture.fell();
             }
           });
         });
@@ -318,9 +324,11 @@ impl Capture {
           _takes: takes,
           _queue: queue,
         });
-        self.is_begun.set(false);
-        self.later(BEGINS, |capture| {
-          if !capture.is_begun.get() {
+        let (before, silent) = (self.bell.captured(), self.silent.get());
+        self.later(BEGINS * (1 << silent), move |capture| {
+          let is_silent = capture.bell.captured() == before;
+          capture.silent.set(if is_silent { TWICE.min(silent + 1) } else { 0 });
+          if is_silent {
             capture.fell();
           }
         });

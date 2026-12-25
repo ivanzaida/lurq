@@ -254,6 +254,23 @@ pub fn a_page_has_the_background_and_the_frame_rate_it_is_given() {
   assert!((20.0..=33.0).contains(&rate));
 }
 
+/// On macOS the window of a page has one point on the screen, and this is as far from it as can be.
+#[cfg(target_os = "macos")]
+pub fn the_least_change_is_seen_though_nothing_else_moves() {
+  let address = "data:text/html,<div id=d style='position:fixed;right:0;bottom:0;width:2px;height:2px'></div><script>n=0;\
+                 f=()=>{d.style.background=n++%252?'blue':'red';requestAnimationFrame(f)};f()</script>";
+  let open = open("least", address);
+  open
+    .shared
+    .wait_for((320, 300), [255, 255, 255], Duration::from_secs(5));
+  let drawn = || common::eval(&open.page, "n").as_u64().unwrap();
+  let (first, before) = (drawn(), open.page.frame_stats().shown);
+  std::thread::sleep(Duration::from_secs(1));
+  let (drawn, shown) = (drawn() - first, open.page.frame_stats().shown - before);
+  println!("the page drew {drawn}, shown {shown}");
+  assert!(shown * 4 >= drawn * 3, "{shown} of {drawn}");
+}
+
 const SIZES: [(u32, u32); 3] = [(640, 480), (1920, 1080), (3840, 2160)];
 
 #[cfg_attr(windows, test)]
