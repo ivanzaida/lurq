@@ -14749,7 +14749,7 @@ fn dispatch_builtin_pointer(
 fn selected_selectable_text(node: &Node, layout: &LayoutResult) -> Option<String> {
   let mut fragments = Vec::new();
   collect_selected_selectable_text(node, layout, 0.0, 0.0, &mut fragments);
-  if fragments.is_empty() {
+  if fragments.iter().all(|fragment| fragment.text.is_empty()) {
     return None;
   }
   Some(join_selected_text(fragments))
@@ -14803,6 +14803,18 @@ fn collect_selected_selectable_text(
     if matches!(node.node_kind(), NodeKind::TextInput { .. }) {
       return;
     }
+  } else if let Some((state, value)) = selectable_text_state_and_value(node)
+    && value.is_empty()
+    && state.selection_anchor().is_some()
+  {
+    // An empty text among those selected is an empty line of the copy.
+    fragments.push(SelectedTextFragment {
+      x: abs_x,
+      end_x: abs_x,
+      top: abs_y,
+      bottom: abs_y + layout.size.height,
+      text: String::new(),
+    });
   }
 
   for (child_layout, child_node) in layout.children.iter().zip(node.children()) {

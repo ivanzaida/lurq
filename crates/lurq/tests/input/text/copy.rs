@@ -5,9 +5,12 @@
 
 use lurq::{
   app::{App, Tree},
-  components::{Column, Text, TextInput},
+  components::{Column, Row, Text, TextInput},
   core::Signal,
-  layout::text_style::{TextStyle, VerticalAlign},
+  layout::{
+    Alignment,
+    text_style::{TextStyle, VerticalAlign},
+  },
 };
 
 use crate::support::{
@@ -383,4 +386,66 @@ fn a_press_in_a_text_input_forgets_where_the_selection_started() {
     .mouse_move_with_modifiers(after.0, after.1, true, false, false);
   page.shift_release(after.0, after.1);
   assert_eq!(page.selected().as_deref(), Some("nothing else"));
+}
+
+/// What a drag from the start of `from` to past the end of `to` copies of `root`, and the drag back the same.
+fn dragged(root: impl Fn() -> lurq::node::Element + Send + Sync + 'static, from: &str, to: &str) -> Option<String> {
+  let mut window = crate::support::window::Window::of(200, 200, move |_| root());
+  let (from, to) = (window.bounds(from), window.bounds(to));
+  let (from, to) = ((from.x + 0.5, from.y + 10.0), (to.x + to.width + 5.0, to.y + 10.0));
+  window.drag(from, to);
+  let copied = window.tree.selected_text();
+  window.drag(to, from);
+  assert_eq!(window.tree.selected_text(), copied, "a drag back selects the same");
+  copied
+}
+
+fn line(id: &str, text: &str) -> Text {
+  Text::new(text).id(id).selectable(true).nowrap().height(20.0)
+}
+
+#[test]
+fn an_empty_text_between_two_others_is_an_empty_line_of_the_copy() {
+  let lines = || {
+    ["first", "", "", "third", ""]
+      .iter()
+      .enumerate()
+      .fold(Column::new().align_items(Alignment::Start), |lines, (index, text)| {
+        lines.child(line(&index.to_string(), text))
+      })
+      .into()
+  };
+  assert_eq!(dragged(lines, "0", "3").as_deref(), Some("first\n\n\nthird"));
+}
+
+#[test]
+fn an_empty_text_beside_words_is_no_line_of_the_copy() {
+  let rows = || {
+    let row = |id: &str, cells: [&str; 3]| {
+      let [a, b, c] = cells;
+      let cell = |at: usize, text: &str| line(&format!("{id}{at}"), text).width(40.0);
+      Row::new().child(cell(0, a)).child(cell(1, b)).child(cell(2, c))
+    };
+    Column::new()
+      .align_items(Alignment::Start)
+      .child(row("a", ["one", "", "two"]))
+      .child(row("b", ["", "three", ""]))
+      .child(row("c", ["", "", "four"]))
+      .into()
+  };
+  assert_eq!(dragged(rows, "a0", "c2").as_deref(), Some("one two\nthree\nfour"));
+}
+
+#[test]
+fn an_empty_text_that_takes_no_room_is_no_line_of_the_copy() {
+  let lines = || {
+    let nothing = Text::new("").selectable(true).nowrap().height(0.0);
+    Column::new()
+      .align_items(Alignment::Start)
+      .child(line("a", "first"))
+      .child(nothing)
+      .child(line("b", "second"))
+      .into()
+  };
+  assert_eq!(dragged(lines, "a", "b").as_deref(), Some("first\nsecond"));
 }
