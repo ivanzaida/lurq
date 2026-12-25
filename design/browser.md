@@ -136,6 +136,11 @@ other means (`mac/`).
   window is on a screen, in a corner, over all else, for WebKit stops a page whose window is covered or past the
   screens. It takes no press, is never the key window, and says that it stands where the page is shown, so that what
   WebKit places by it (an input method's candidates, a list of the system's) is there.
+- **The page is drawn once more on that one point, almost clear** (`mac/twice.rs`, a `CAReplicatorLayer`). The system
+  draws a screen anew for what changes on it, and gives a capture its frames then. Without the second drawing a change
+  elsewhere in the page was seen once something else on the screen moved: of 60 frames a second 30 came beside another
+  program's animation and 3 on a still desktop. With it all 60 came in each run (2026-12-25), at no cost while a page
+  stands still.
 - **Keys and presses are `NSEvent`s given to the view**, so the page's events are trusted, and neither the cursor nor the
   app's focus moves. WebKit gives a key the page did not take to the app again: the stage lets it go no further.
 - **What the protocol tells, two scripts tell**: one in a world of our own (`js/own.js`: the focus, where things are, what
@@ -180,7 +185,8 @@ The commit that raises the version raises it in both manifests, in what `lurq_br
 `lurq_browser_engine`), in `docs/src/content/docs/browser.md` and in `crates/lurq_browser/README.md`.
 
 `lurq-browser.yml` runs with that pull request. Its job `pages` runs a real browser on a machine with no graphics card and
-does not fail the run; nor does the last step of the job `macos`. `pages` passed whole for the first time on 2026-12-25,
+does not fail the run; nor does the last step of the job `macos`: on that machine (macOS 26, a virtual one) 22 tests of 95
+failed on 2026-12-25, most of them for no frame came of the capture. `pages` passed whole for the first time on 2026-12-25,
 and what failed in it up to 0.88.0 is found and mended (the decision of that day on a page that comes back). When it has
 in a few runs more, take `continue-on-error` out.
 
@@ -330,6 +336,10 @@ lose its frames for a moment: the tests that count frames (`page::`) are run wit
   an app.
 - A script that never ends is ended only by making the page anew, without its history. A hang is found by asking the page
   after a person's press, and not told by WebKit.
+- **The process of a page that hung works on until the app ends, on a whole core**, whether the page was left, made anew
+  or closed: WebKit ends none that has not taken its leave. It does so at the lowest priority, and gives way to
+  everything else, but for one that owes the app the answer of a script (`Page::eval`): that one goes before others. So
+  whether a page answers is asked with no script (`world::once_answers`). To end it takes a private name of WebKit's.
 - Why a page crashed is not told (`Cause::Unknown`), and `Part::Browser` and `Part::Frame` never are.
 - `Dialog::Leave` is never asked: a page's `beforeunload` is passed over.
 - A place, notifications and the other rights WebKit has no public question for are refused. The camera and the microphone

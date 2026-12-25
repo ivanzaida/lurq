@@ -111,7 +111,7 @@ impl Fixture {
   fn within(&mut self, limit: Duration, what: &str, is: impl Fn(&mut Self) -> bool) {
     let from = Instant::now();
     loop {
-      self.tree.pass(&mut self.app, &self.window);
+      stage::pass(&mut self.tree, &mut self.app, &self.window);
       if is(self) {
         return;
       }
@@ -196,7 +196,7 @@ pub fn the_menu_files_and_fingers_reach_the_page() {
 
   f.press(100.0, 65.0, MouseButton::Right);
   f.until("it is open again", |f| f.menu_is_open());
-  f.tree.pass(&mut f.app, &f.window);
+  stage::pass(&mut f.tree, &mut f.app, &f.window);
   f.tree.key_down("Escape".into(), "Escape".into(), false, false, false);
   f.until("it is closed", |f| !f.menu_is_open());
   f.until("the page has the focus again", |f| {

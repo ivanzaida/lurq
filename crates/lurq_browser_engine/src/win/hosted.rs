@@ -298,6 +298,11 @@ impl Hosted {
     evaluate(&self.view, script, move |said| answer.keep(said));
   }
 
+  /// The browser does all in the order it is told.
+  pub(crate) fn eval_after_input(&self, script: &str, answer: Promise<Value>) {
+    self.eval(script, answer);
+  }
+
   pub(crate) fn storage(&self, area: Area, answer: Promise<Items>) {
     data::page_storage(&self.view, area, answer);
   }

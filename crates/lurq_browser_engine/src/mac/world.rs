@@ -10,7 +10,7 @@ use objc2::{
 use objc2_foundation::{
   NSArray, NSError, NSJSONSerialization, NSJSONWritingOptions, NSNumber, NSString, NSUUID, ns_string,
 };
-use objc2_web_kit::{WKContentWorld, WKErrorCode, WKFrameInfo, WKWebView};
+use objc2_web_kit::{WKContentWorld, WKErrorCode, WKFrameInfo, WKMediaPlaybackState, WKWebView};
 use serde_json::{Value, json};
 
 use super::{mtm, plan::Making};
@@ -150,6 +150,14 @@ pub(super) fn ask(
   call(view, &own(), frame, &body, move |given| {
     answered(given.map(|given| read(given).unwrap_or_default()));
   });
+}
+
+/// Tells once the page answers, with no script asked: while one is owed an answer, the process goes before others, that
+/// of a page which hangs too, whose view is long gone.
+pub(super) fn once_answers(view: &WKWebView, told: impl FnOnce() + 'static) {
+  let told = once(move |_: WKMediaPlaybackState| told());
+  // SAFETY: the block takes what WebKit gives.
+  unsafe { view.requestMediaPlaybackStateWithCompletionHandler(&RcBlock::new(told)) };
 }
 
 type Answered = Box<dyn FnOnce(CdpResult)>;

@@ -57,6 +57,7 @@ fn main() {
       the_pointer_a_finger_and_a_pen_reach_the_page,
       a_script_gives_its_value_at_once,
       an_agent_reads_every_frame_and_sees_all_of_the_page,
+      a_page_that_hangs_on_a_press_is_told_of_and_gives_way_once_left,
     ],
     spoken: [a_page_is_told_in_the_window_that_shows_it],
     data: [
@@ -94,7 +95,6 @@ fn main() {
       what_a_crashed_page_may_not_load_leaves_it_so,
       pages_outlive_the_browser,
       a_browser_killed_as_pages_are_made_ends_with_them_made,
-      a_script_that_never_ends_holds_no_page,
       a_page_that_hangs_says_so,
       a_page_nobody_sees_any_more_is_hidden,
       a_page_sleeps_until_it_is_asked_or_seen,
@@ -114,6 +114,7 @@ fn main() {
       a_page_that_fell_is_drawn_again,
       a_page_outlives_the_process_that_draws_it,
       a_page_has_the_background_and_the_frame_rate_it_is_given,
+      the_least_change_is_seen_though_nothing_else_moves,
       an_animation_keeps_the_pace_of_the_display,
       a_press_is_seen_soon_at_every_size,
       a_frame_is_whole_and_stays_while_it_is_held,
@@ -150,6 +151,8 @@ fn main() {
       a_certificate_no_one_trusts_is_refused_unless_the_app_says_so,
       another_program_is_not_opened_unasked_and_a_full_screen_is_told,
     ],
+    // Asked by the test and never answered, each of its pages works on until the program ends.
+    life: [a_script_that_never_ends_holds_no_page],
   ]);
 }
 

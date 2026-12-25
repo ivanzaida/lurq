@@ -12,7 +12,7 @@ use objc2_web_kit::{WKMediaPlaybackState, WKNavigation};
 use serde_json::json;
 
 use super::{Host, Way, asks::address, hosted::Hosted, turns, world};
-use crate::{Cause, Crash, Life, PageEvent, Part, Unseen, What, kept, page::Asked};
+use crate::{Cause, Crash, Error, Life, PageEvent, Part, Unseen, What, kept, page::Asked};
 
 /// A script that keeps the page from leaving it for longer has the page made anew: WebKit ends none.
 const PATIENCE: Duration = Duration::from_secs(2);
@@ -20,6 +20,7 @@ const PATIENCE: Duration = Duration::from_secs(2);
 const DIALOG: Duration = Duration::from_millis(100);
 /// After a press or a key, as Chromium has it.
 const STUCK: Duration = Duration::from_secs(5);
+const ONCE_MORE: Duration = Duration::from_millis(100);
 /// A page that may not sleep yet is looked at again no sooner.
 const SOON: Duration = Duration::from_secs(1);
 /// WebKit tells of a process that ended within so long.
@@ -40,8 +41,9 @@ pub(crate) struct Alive {
   /// Whether a script of ours was heard: one that never was may be starting.
   answered: Cell<bool>,
   pub(super) stuck: Cell<bool>,
-  /// Whether an answer is waited for already.
+  /// Whether an answer is waited for already, and whether a person did something in the page since it was asked.
   asked: Cell<bool>,
+  pressed: Cell<bool>,
   pub(super) loading: Cell<bool>,
   /// Until the document that comes takes the place of the one that is there.
   pub(super) on_its_way: Cell<bool>,
@@ -73,6 +75,7 @@ impl Default for Alive {
       answered: Cell::default(),
       stuck: Cell::default(),
       asked: Cell::default(),
+      pressed: Cell::default(),
       loading: Cell::default(),
       on_its_way: Cell::default(),
       frees: Cell::default(),
@@ -126,8 +129,13 @@ impl Hosted {
     kept::let_go(|of| of == self.id);
     if self.plan.is_revived() {
       self.plan.wait();
-      let plan = Rc::clone(&self.plan);
-      turns::next(move || plan.revive(Way::Again));
+      let (plan, watched) = (Rc::clone(&self.plan), self.plan.watched.get());
+      turns::next(move || {
+        // It may have been told to go elsewhere meanwhile, or to stop.
+        if plan.watched.get() == watched && plan.comes_back() {
+          plan.revive(Way::Again);
+        }
+      });
     } else {
       self.plan.lie(Life::Crashed(crash));
     }
@@ -150,20 +158,34 @@ impl Hosted {
     });
   }
 
-  /// Once an answer is late, the page is stuck until it comes.
+  /// A person did something in the page.
   pub(super) fn is_waited_for(self: &Rc<Self>) {
-    if !self.alive.answered.get() || self.alive.asked.replace(true) {
-      return;
+    self.alive.pressed.set(true);
+    if self.alive.answered.get() && !self.alive.asked.replace(true) {
+      self.is_to_answer();
     }
+  }
+
+  /// Once an answer is late, the page is stuck until it comes.
+  fn is_to_answer(self: &Rc<Self>) {
     let is_over = Rc::new(Cell::new(false));
     let (page, over) = (Rc::downgrade(self), Rc::clone(&is_over));
-    world::ask(&self.view, None, "0", move |said| {
+    let again = page.clone();
+    world::once_answers(&self.view, move || {
       over.set(true);
       let Some(page) = page.upgrade() else { return };
-      page.alive.asked.set(false);
-      if said.is_ok() && page.alive.stuck.replace(false) {
-        page.plan.say(PageEvent::Life(Life::Awake));
+      if page.alive.stuck.get() {
+        page.is_awake_again();
       }
+      if !page.alive.pressed.take() {
+        return page.alive.asked.set(false);
+      }
+      // What a person did may reach the page after what it was asked, and it hangs on that as often as not.
+      turns::after(ONCE_MORE, move || {
+        if let Some(page) = again.upgrade() {
+          page.is_to_answer();
+        }
+      });
     });
     let page = Rc::downgrade(self);
     turns::after(STUCK, move || {
@@ -172,6 +194,19 @@ impl Hosted {
         .filter(|page| !is_over.get() && kept::stands_still(page.id).is_none());
       if let Some(page) = page {
         page.hang();
+      }
+    });
+  }
+
+  /// Of a process that ended WebKit gives the answer too, and a script is refused there.
+  fn is_awake_again(self: &Rc<Self>) {
+    let page = Rc::downgrade(self);
+    world::ask(&self.view, None, "0", move |said| {
+      if let Some(page) = page.upgrade()
+        && said.is_ok()
+        && page.alive.stuck.replace(false)
+      {
+        page.plan.say(PageEvent::Life(Life::Awake));
       }
     });
   }
@@ -187,6 +222,15 @@ impl Hosted {
     self.plan.say(PageEvent::Life(Life::Stuck));
   }
 
+  /// Of one that is seen it is not told that its process ended.
+  pub(super) fn once_answers(&self, then: impl FnOnce(Result<(), Error>) + 'static) {
+    match self.is_seen() {
+      true => world::once_answers(&self.view, move || then(Ok(()))),
+      // WebKit may have one nobody sees stand still, until a script is asked.
+      false => world::ask(&self.view, None, "0", move |said| then(said.map(drop))),
+    }
+  }
+
   /// A page held by a script that never ends goes nowhere, whatever it is told. One that answers is not held.
   fn free(self: &Rc<Self>, way: Way) {
     if !self.alive.answered.get() || self.alive.frees.replace(true) {
@@ -194,7 +238,7 @@ impl Hosted {
     }
     let held = Rc::new(Cell::new(true));
     let (page, answered) = (Rc::downgrade(self), Rc::clone(&held));
-    world::ask(&self.view, None, "0", move |_| {
+    self.once_answers(move |_| {
       answered.set(false);
       if let Some(page) = page.upgrade() {
         page.is_free();

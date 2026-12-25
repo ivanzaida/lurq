@@ -195,7 +195,8 @@ impl Page {
   /// Where text is typed, in physical pixels of the page: x, y, width and height. The caret where the page says it,
   /// else the field.
   pub fn caret(&self) -> Pending<Option<[f64; 4]>> {
-    self.eval(CARET).map(|said| {
+    let said = self.ask(|page, answer| page.eval_after_input(CARET, answer));
+    said.map(|said: Value| {
       let at: Option<Vec<_>> = said.as_array().map(|at| at.iter().filter_map(Value::as_f64).collect());
       Ok(at.and_then(|at| at.try_into().ok()))
     })

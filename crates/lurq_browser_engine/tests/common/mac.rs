@@ -105,11 +105,9 @@ pub fn on_main<T: Send>(work: impl FnOnce(MainThreadMarker) -> T + Send) -> T {
 /// The web views of this program.
 pub fn views(mtm: MainThreadMarker) -> Vec<Retained<WKWebView>> {
   let windows = NSApplication::sharedApplication(mtm).windows();
-  let of = |view: Retained<objc2_app_kit::NSView>| view.downcast::<WKWebView>().ok();
-  windows
-    .iter()
-    .filter_map(|window| window.contentView().and_then(of))
-    .collect()
+  let inside = windows.iter().filter_map(|window| window.contentView());
+  let inside = inside.flat_map(|view| view.subviews().to_vec());
+  inside.filter_map(|view| view.downcast::<WKWebView>().ok()).collect()
 }
 
 fn at(view: &WKWebView) -> String {
@@ -166,6 +164,25 @@ pub fn crash(page: &Page) {
 /// The page at an address.
 pub fn crash_at(address: &str) {
   kill(&[Which::Page], |at| address == at);
+}
+
+/// The number of the process a page is drawn by.
+pub fn process_at(address: &str) -> i32 {
+  let of = |mtm| {
+    views(mtm)
+      .iter()
+      .find(|view| at(view) == address)
+      .map(|view| process(view, Which::Page))
+  };
+  on_main(of).unwrap()
+}
+
+/// The one the system runs a process with: about 47 for one at work, 4 for one that gives way to all others.
+pub fn priority(process: i32) -> Option<u32> {
+  let said = std::process::Command::new("ps")
+    .args(["-o", "pri=", "-p", &process.to_string()])
+    .output();
+  String::from_utf8(said.unwrap().stdout).unwrap().trim().parse().ok()
 }
 
 pub fn kill_browser(_folder: &Folder) {

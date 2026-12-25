@@ -24,12 +24,14 @@ use crate::{Error, Page, Pending, pending::Promise};
 const HEARD: Duration = Duration::from_millis(500);
 const QUALITY: f64 = 0.8;
 
+type Taken = Box<dyn FnOnce(Result<(), Error>)>;
+
 /// How many presses were given, how many the page has heard, and who waits for them.
 #[derive(Default)]
 pub(super) struct Presses {
   given: Cell<u32>,
   came: Cell<u32>,
-  waits: RefCell<Vec<Promise<()>>>,
+  waits: RefCell<Vec<Taken>>,
 }
 
 impl Page {
@@ -83,7 +85,7 @@ impl Page {
   /// Once the page has done what it does of the keys and presses it was given.
   #[doc(hidden)]
   pub fn takes(&self) -> Pending<()> {
-    self.ask(|page, answer| page.waits_for_presses(answer))
+    self.ask(|page, answer| page.once_taken(Box::new(|said| answer.keep(said))))
   }
 
   /// A JPEG of what is in view, or of the whole page, no taller than so. In CSS pixels.
@@ -123,26 +125,36 @@ impl Hosted {
     let presses = &self.presses;
     presses.came.set(presses.came.get().max(count).min(presses.given.get()));
     if presses.came == presses.given {
-      for answer in presses.waits.take() {
-        self.waits_for_presses(answer);
+      for then in presses.waits.take() {
+        self.once_taken(then);
       }
     }
   }
 
-  fn waits_for_presses(self: &Rc<Self>, answer: Promise<()>) {
+  /// WebKit gives the page its presses one after another, and a script may be asked before the last.
+  pub(crate) fn eval_after_input(self: &Rc<Self>, script: &str, answer: Promise<Value>) {
+    let (page, script) = (Rc::downgrade(self), script.to_owned());
+    self.once_taken(Box::new(move |said| match (said, page.upgrade()) {
+      (Ok(()), Some(page)) => page.eval(&script, answer),
+      (Ok(()), None) => answer.keep(Err(Error::Gone)),
+      (Err(why), _) => answer.keep(Err(why)),
+    }));
+  }
+
+  fn once_taken(self: &Rc<Self>, then: Taken) {
     if self.presses.came != self.presses.given {
-      return self.presses.waits.borrow_mut().push(answer);
+      return self.presses.waits.borrow_mut().push(then);
     }
     if self.hand.has_keys() {
       let page = Rc::downgrade(self);
       return turns::after(Duration::from_millis(5), move || {
         if let Some(page) = page.upgrade() {
-          page.waits_for_presses(answer);
+          page.once_taken(then);
         }
       });
     }
     // It was heard before the page did anything of it.
-    world::ask(&self.view, None, "0", |said| answer.keep(said.map(drop)));
+    self.once_answers(then);
   }
 
   fn pictures(self: &Rc<Self>, whole: Option<f64>, answer: Promise<Vec<u8>>) {

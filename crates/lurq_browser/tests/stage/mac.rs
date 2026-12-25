@@ -9,7 +9,8 @@ use lurq::{
 };
 use objc2::{MainThreadMarker, MainThreadOnly, rc::Retained};
 use objc2_app_kit::{
-  NSAccessibility, NSBackingStoreType, NSScreen, NSView, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
+  NSAccessibility, NSBackingStoreType, NSScreen, NSStatusWindowLevel, NSView, NSWindow, NSWindowCollectionBehavior,
+  NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 use objc2_web_kit::WKWebView;
@@ -63,6 +64,8 @@ impl Away {
       window.setAlphaValue(0.01);
       window.setIgnoresMouseEvents(true);
       window.setCollectionBehavior(NSWindowCollectionBehavior::CanJoinAllSpaces);
+      // Else a person's own window may cover the point.
+      window.setLevel(NSStatusWindowLevel);
       window.orderFrontRegardless();
       let view = Retained::as_ptr(&window.contentView().unwrap()) as usize;
       Self {

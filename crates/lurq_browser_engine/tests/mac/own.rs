@@ -5,8 +5,8 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use common::{Folder, eval, mouse, open_scaled, open_with, site, start, within};
-use lurq_browser_engine::{Button, Error, Finger, Input, Modifiers, Mouse, PageOptions};
+use common::{Folder, eval, mouse, open_scaled, open_with, press_with, priority, process_at, site, start, within};
+use lurq_browser_engine::{Button, Error, Finger, Input, Life, Modifiers, Mouse, PageEvent, PageOptions};
 use serde_json::json;
 
 /// What a page is told of the pointer: where, the button, those held, how many clicks, and the keys held.
@@ -230,4 +230,22 @@ pub fn an_agent_reads_every_frame_and_sees_all_of_the_page() {
       eval(&page, "location.href")
     );
   }
+}
+
+/// WebKit ends no process that hangs. One that owes the app an answer would go before others for as long as the app runs.
+pub fn a_page_that_hangs_on_a_press_is_told_of_and_gives_way_once_left() {
+  let folder = Folder::new("left");
+  let engine = start(&folder);
+  let site = site();
+  let (page, heard) = open_scaled(&engine, &site, PageOptions::default());
+  let process = process_at(&site);
+  eval(&page, "addEventListener('mousedown', () => { while (true) {} })");
+  press_with(&page, (20, 20), Button::Left);
+  // As `lurq_browser` does after each press.
+  let _caret = page.caret();
+  while heard.recv_timeout(Duration::from_secs(20)).unwrap() != PageEvent::Life(Life::Stuck) {}
+  page.go(&format!("{site}else"));
+  assert!(within(5000, || eval(&page, "location.pathname") == "/else"));
+  let is_last = || priority(process).is_none_or(|priority| priority < 10);
+  assert!(within(5000, is_last), "it goes before others: {:?}", priority(process));
 }
