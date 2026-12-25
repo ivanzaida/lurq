@@ -402,7 +402,7 @@ Button::new("Saving…").loading(saving.get());
 | `icon(name)`, `trailing_icon(name)` | An [icon](#icon) before and after the label, by its name in the theme's set. It is drawn in the color of the label, at the size the button's size has for it |
 | `icon_only(bool)` | The icon alone: a square as wide as it is high, a circle with `ButtonShape::Pill`. The label is not drawn. An icon with an empty label and nothing else beside it is drawn so too |
 | `loading(bool)` | A spinner turns in the place of the icon, or before the label, and a click, Enter and Space do nothing until it is over |
-| `description(text)` | A second line under the label that says more of what the button does. The button is as high as the two lines, with an icon of 20 beside them |
+| `description(text)` | A second line under the label that says more of what the button does. The button is as high as the two lines, with an icon of 20 beside them. Tooling is told it as the button's `a11y_description` |
 | `leading(element)`, `trailing(element)` | Any element before and after the label, where an icon by name is not enough |
 | `disabled(bool)` | It takes no input: no press, hover or focus, and Tab passes it by. It is dimmed to the theme's `OpacityLevel::Disabled` |
 | `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |

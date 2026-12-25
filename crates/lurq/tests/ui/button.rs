@@ -828,3 +828,28 @@ fn a_cut_labels_tooltip_stays_as_what_holds_the_button_renders_again() {
     assert_eq!(said(&stage, LABEL), 1, "it stays as its holder renders ({render})");
   }
 }
+
+#[cfg(any(feature = "devtools", feature = "mcp"))]
+#[test]
+fn tooling_is_told_the_line_under_the_label_and_what_the_app_says_in_its_place() {
+  use lurq::ui::Styled;
+
+  let mut stage = Stage::new(|_| {
+    let send = || Button::new("Send").description("Sends it now");
+    Row::new()
+      .size(400.0, 100.0)
+      .child(send().id("send"))
+      .child(send().id("told").describe("a11y_description", "Sends it to all"))
+      .child(Button::new("Plain").id("plain"))
+      .into()
+  });
+  let said = |stage: &mut Stage, id: &str| {
+    stage
+      .tree
+      .get_element_by_id_mut(id)
+      .and_then(|element| element.description("a11y_description"))
+  };
+  assert_eq!(said(&mut stage, "send").as_deref(), Some("Sends it now"));
+  assert_eq!(said(&mut stage, "told").as_deref(), Some("Sends it to all"));
+  assert_eq!(said(&mut stage, "plain"), None);
+}
