@@ -55,12 +55,11 @@ impl I18n {
 
   pub fn set_locale(&self, locale: impl Into<Arc<str>>) {
     let locale = locale.into();
-    let mut inner = self.inner.write().unwrap();
-    if inner.locale == locale {
-      return;
-    }
-    inner.locale = locale;
-    self.bump_version(&mut inner);
+    self.write(|inner| {
+      let is_other = inner.locale != locale;
+      inner.locale = locale;
+      is_other
+    });
   }
 
   pub fn fallback_locale(&self) -> String {
@@ -70,12 +69,11 @@ impl I18n {
 
   pub fn set_fallback_locale(&self, locale: impl Into<Arc<str>>) {
     let locale = locale.into();
-    let mut inner = self.inner.write().unwrap();
-    if inner.fallback_locale == locale {
-      return;
-    }
-    inner.fallback_locale = locale;
-    self.bump_version(&mut inner);
+    self.write(|inner| {
+      let is_other = inner.fallback_locale != locale;
+      inner.fallback_locale = locale;
+      is_other
+    });
   }
 
   pub fn add_resource(
@@ -85,17 +83,7 @@ impl I18n {
     key: impl Into<Arc<str>>,
     value: impl Into<Arc<str>>,
   ) {
-    let mut inner = self.inner.write().unwrap();
-    let namespace = ResourceKey {
-      locale: locale.into(),
-      namespace: namespace.into(),
-    };
-    inner
-      .resources
-      .entry(namespace)
-      .or_default()
-      .insert(key.into(), value.into());
-    self.bump_version(&mut inner);
+    self.add_resources(locale, namespace, [(key, value)]);
   }
 
   pub fn add_resources<I, K, V>(&self, locale: impl Into<Arc<str>>, namespace: impl Into<Arc<str>>, values: I)
@@ -104,16 +92,19 @@ impl I18n {
     K: Into<Arc<str>>,
     V: Into<Arc<str>>,
   {
-    let mut inner = self.inner.write().unwrap();
     let namespace = ResourceKey {
       locale: locale.into(),
       namespace: namespace.into(),
     };
-    let entries = inner.resources.entry(namespace).or_default();
-    for (key, value) in values {
-      entries.insert(key.into(), value.into());
-    }
-    self.bump_version(&mut inner);
+    // Taken before the lock is: they are the app's to make, and may read a text.
+    let values: Vec<(Arc<str>, Arc<str>)> = values
+      .into_iter()
+      .map(|(key, value)| (key.into(), value.into()))
+      .collect();
+    self.write(|inner| {
+      inner.resources.entry(namespace).or_default().extend(values);
+      true
+    });
   }
 
   #[cfg(feature = "serde")]
@@ -188,9 +179,18 @@ impl I18n {
     let _ = self.version_signal.get();
   }
 
-  fn bump_version(&self, inner: &mut I18nInner) {
-    inner.version = inner.version.wrapping_add(1);
-    self.version_signal.set(inner.version);
+  /// Changes the texts with `change`, which says whether anything is another, and tells their readers. The lock is
+  /// let go first: a memo or an effect that reads a text runs as the signal is set.
+  fn write(&self, change: impl FnOnce(&mut I18nInner) -> bool) {
+    let version = {
+      let mut inner = self.inner.write().unwrap();
+      if !change(&mut inner) {
+        return;
+      }
+      inner.version = inner.version.wrapping_add(1);
+      inner.version
+    };
+    self.version_signal.set(version);
   }
 }
 

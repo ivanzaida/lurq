@@ -3,7 +3,7 @@ use std::sync::{
   atomic::{AtomicI32, Ordering},
 };
 
-use lurq::core::{Effect, Signal};
+use lurq::core::{Effect, Memo, Signal};
 
 #[test]
 fn effect_runs_immediately() {
@@ -105,4 +105,22 @@ fn a_dropped_effect_frees_its_closure_even_when_it_holds_the_signal_it_reads() {
     "the closure was freed with the effect"
   );
   signal.set(1);
+}
+
+#[test]
+fn effect_does_not_follow_what_a_memo_reads_that_its_write_makes_run() {
+  let (is_open, asked, scrolled) = (Signal::new(false), Signal::new(0), Signal::new(0));
+  let (last, down) = (asked.clone(), scrolled.clone());
+  let _shown = Memo::new(move || last.get() + down.get());
+  let (opens, asks) = (is_open.clone(), asked.clone());
+  let _effect = Effect::new(move || {
+    if opens.get() {
+      asks.update(|times| *times += 1);
+    }
+  });
+
+  is_open.set(true);
+  scrolled.set(100);
+
+  assert_eq!(asked.get(), 1);
 }

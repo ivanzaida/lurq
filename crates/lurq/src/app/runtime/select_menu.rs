@@ -743,7 +743,7 @@ impl Tree {
       let Some(target) = self
         .root
         .as_ref()
-        .and_then(|root| super::focus_target_of_ref(root, &input))
+        .and_then(|root| super::focus_target_of_ref(root, &input, &self.dropped_nodes))
       else {
         continue;
       };

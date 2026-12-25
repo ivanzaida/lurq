@@ -55,6 +55,7 @@ mod text_input {
   mod scrollbar_edge;
   mod scrollbar_lane;
   mod scrollbar_visibility;
+  mod select_on_focus;
   mod soft_wrap_selection;
   mod style;
   #[cfg(feature = "markdown")]
@@ -65,6 +66,7 @@ mod text_input {
   mod trailing_break;
   mod typing_updates_value;
   mod vertical_rows;
+  mod written_by_others;
 }
 
 // The engine's checkbox node, deprecated for apps in favour of `ui::Checkbox`, is still the engine's: its tests stay.
@@ -115,6 +117,7 @@ mod pointer {
   mod edge_between_rows;
   mod leaves_during_a_fade;
   mod modifiers;
+  mod moves_the_focus;
   mod native_window_gesture;
 }
 

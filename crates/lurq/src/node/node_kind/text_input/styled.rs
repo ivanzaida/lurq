@@ -1823,10 +1823,23 @@ impl TextInputState {
     {
       return false;
     }
+    // The plan is for the text it was made of: an `on_input` that wrote another has made the edit its own.
+    if !plan.edits.is_empty() && self.value() != value {
+      return false;
+    }
     self.push_undo_snapshot();
     let mut spans = self.current_spans().map(|spans| spans.to_vec());
     let mut objects = self.current_objects().map(|objects| objects.to_vec());
-    self.value.update(after);
+    let mut is_planned = true;
+    self.value.update(|now| {
+      is_planned = *now == value;
+      if is_planned {
+        after(now);
+      }
+    });
+    if !is_planned {
+      return false;
+    }
     for (range, text) in plan.edits.iter().rev() {
       spans = spans.map(|spans| spans_ops::splice(&spans, range.clone(), text.len(), &SpanStyle::default()));
       objects = objects.map(|objects| spans_ops::splice_objects(&objects, range.clone(), text.len()));

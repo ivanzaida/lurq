@@ -108,6 +108,8 @@ pub(crate) mod key_capture;
 mod key_scroll;
 mod keyed_focus;
 mod keys_first;
+mod layer_focus;
+mod layer_order;
 mod leaving_layers;
 #[cfg(feature = "image")]
 mod loading_images;
@@ -145,6 +147,8 @@ mod scroll_rest;
 #[cfg(all(test, feature = "screenshot"))]
 mod scrolled_text_clip_tests;
 mod select_menu;
+mod select_on_focus;
+mod selected_range;
 mod selected_text_lines;
 mod tab_navigation;
 #[cfg(all(test, feature = "markdown"))]
@@ -921,6 +925,8 @@ pub struct Tree {
   hover_path: Vec<NodeId>,
   /// The row a group of rows stepped to that its list had not built: focused once it is (`nested_focus`).
   pending_row_focus: Option<nested_focus::PendingRowFocus>,
+  /// The focus the app asked for goes into an open layer that is to be built again first: see `layer_focus`.
+  focus_waits_for_layers: bool,
   /// The states of the nodes an interaction group around them lights: see `interaction_groups`.
   within_states: Vec<crate::node::interaction_state::InteractionState>,
   /// The disabled element the pointer is on: not hovered, but it heard the pointer come (`hover::enter_disabled`).
@@ -941,6 +947,8 @@ pub struct Tree {
   /// Where the selection in the selectable texts started, which a Shift
   /// press extends from.
   selectable_text_anchor: Option<SelectableTextAnchor>,
+  /// The two texts the selection runs between: see [`selected_range`].
+  selected_texts: Option<selected_range::SelectedTexts>,
   /// The text input whose tokens the pointer was last over, which is told when it leaves.
   token_hover: Option<TextInputState>,
   active_drag: Option<ActiveDrag>,
@@ -1138,11 +1146,10 @@ pub struct Tree {
   focus_start: Option<tab_navigation::FocusStart>,
   /// The modals that take the focus among the layers the last pass built.
   built_focus_modals: Vec<NodeId>,
-  /// The open modals (dialogs, not the window's chrome), by the node that declares each, in the order they opened:
-  /// the one opened last is stacked over the others whatever their order in the tree. See [`modal_focus`].
-  modal_open_order: Vec<NodeId>,
-  /// The open modals met by the pass being built, to forget those that closed.
-  modals_met: Vec<NodeId>,
+  /// The open layers, by the node that declares each, in the order they opened: see [`layer_order`].
+  layer_open_order: Vec<NodeId>,
+  /// The open layers met by the pass being built, to forget those that closed.
+  layers_met: Vec<NodeId>,
   /// The modals the last pass built, each with the declaration it was built from and where: the next pass keeps
   /// the layer of one whose declaration and place did not change (issue #386).
   modals_built: Vec<(Arc<crate::app::ctx::ModalSpec>, crate::core::element_ref::ElementRect)>,
@@ -1509,6 +1516,7 @@ impl Tree {
       publishes_window_controls: false,
       hover_path: Vec::new(),
       pending_row_focus: None,
+      focus_waits_for_layers: false,
       within_states: Vec::new(),
       disabled_hover: None,
       active_path: Vec::new(),
@@ -1520,6 +1528,7 @@ impl Tree {
       dragging_slider: None,
       dragging_text_selection: None,
       selectable_text_anchor: None,
+      selected_texts: None,
       token_hover: None,
       active_drag: None,
       file_drag: None,
@@ -1643,8 +1652,8 @@ impl Tree {
       modal_focus: Vec::new(),
       focus_start: None,
       built_focus_modals: Vec::new(),
-      modal_open_order: Vec::new(),
-      modals_met: Vec::new(),
+      layer_open_order: Vec::new(),
+      layers_met: Vec::new(),
       modals_built: Vec::new(),
       hover_held_by_keys: false,
       typeahead: None,
@@ -6009,22 +6018,11 @@ impl Tree {
     {
       return None;
     }
-    for (press_index, target_id) in press.target_ids.iter().copied().enumerate() {
-      let Some(release_index) = release_target_ids
-        .iter()
-        .position(|release_id| *release_id == target_id)
-      else {
-        continue;
-      };
-
-      if press_index > 0
-        && release_index > 0
-        && distance_squared(press.position, position) <= DOUBLE_CLICK_DISTANCE * DOUBLE_CLICK_DISTANCE
-      {
-        return Some(ClickDispatchTarget::CurrentHit);
-      }
-
-      return Some(ClickDispatchTarget::Node(target_id));
+    // The innermost element that was under both, as a browser has it. What a render put under the pointer since the
+    // press was not pressed: a "Stop" that turned into "Send" does not send.
+    let pressed = press.target_ids.iter().find(|id| release_target_ids.contains(id));
+    if let Some(target_id) = pressed {
+      return Some(ClickDispatchTarget::Node(*target_id));
     }
 
     if press.target_ids.is_empty()
@@ -6236,19 +6234,16 @@ impl Tree {
     if let Some(drag) = self.dragging_text_selection.clone() {
       match evt.kind {
         MouseEventKind::Move => {
-          if let (Some(root), Some(result)) = (&self.root, &self.last_layout) {
-            drag.update_with_tree(root, result, lx, ly, &self.layout_engine.radii());
-          } else {
-            drag.update(lx, ly);
-          }
+          let Some(drag) = self.begun_selection_drag(drag, lx, ly) else {
+            return;
+          };
+          self.drag_selection_to(&drag, lx, ly);
           self.needs_redraw = true;
           return;
         }
         MouseEventKind::Up => {
-          if let (Some(root), Some(result)) = (&self.root, &self.last_layout) {
-            drag.update_with_tree(root, result, lx, ly, &self.layout_engine.radii());
-          } else {
-            drag.update(lx, ly);
+          if let Some(drag) = self.begun_selection_drag(drag.clone(), lx, ly) {
+            self.drag_selection_to(&drag, lx, ly);
           }
           let has_selection = drag.has_selection(self.root.as_ref());
           drag.finish(self.root.as_ref());
@@ -6575,6 +6570,7 @@ impl Tree {
             rect.local_x - rect.x - padding.left,
             rect.local_y - rect.y - vertical_offset,
           );
+          let waits_from = (!state.is_focused() && state.selects_on_focus()).then_some((lx, ly));
           // A press on the box of a checklist's item checks it as the click ends, and leaves the caret and the
           // selection where they were.
           if !state.check_at_point(text_x, text_y) {
@@ -6592,6 +6588,7 @@ impl Tree {
               x: rect.x + padding.left,
               y: rect.y + vertical_offset,
               transform: rect.transform,
+              waits_from,
             });
           }
           pending_focus = Some(FocusTarget {
@@ -6621,7 +6618,10 @@ impl Tree {
             .flatten()
             .and_then(|anchor| anchor.extend_to(root, node.node_id(), caret));
           let kind = match extended {
-            Some(kind) => kind,
+            Some((kind, texts)) => {
+              self.selected_texts = Some(texts);
+              kind
+            }
             None => {
               let preserve_existing = evt.ctrl;
               if !preserve_existing {
@@ -6652,6 +6652,7 @@ impl Tree {
             x: rect.x,
             y: rect.y,
             transform: rect.transform,
+            waits_from: None,
           });
           builtin_needs_redraw = true;
         }
@@ -6928,7 +6929,7 @@ impl Tree {
         .iter()
         .find(|(node, _)| node.node_id() == event.target_id)
         .and_then(|(node, _)| node.events.focuses.clone())?;
-      focus_target_of_ref(root, &target)
+      focus_target_of_ref(root, &target, &self.dropped_nodes)
     });
 
     #[cfg(feature = "form")]
@@ -7370,7 +7371,13 @@ impl Tree {
     let target = self
       .root
       .as_ref()
-      .and_then(|root| focus_target_of_ref(root, &reference));
+      .and_then(|root| focus_target_of_ref(root, &reference, &self.dropped_nodes));
+    if !discard_missing && target.is_some_and(|target| self.is_in_stale_layer(target.input_id)) {
+      self.focus_waits_for_layers = true;
+      self.needs_redraw = true;
+      return;
+    }
+    self.focus_waits_for_layers = false;
     if target.is_some() || discard_missing {
       self.root_ctx.as_ref().unwrap().take_focus_request();
     }
@@ -8301,20 +8308,20 @@ impl Tree {
     }
     {
       crate::app::profile_support::frame_section!("ul:focus_request");
-      self.apply_focus_request();
+      self.apply_focus_request_after_event();
     }
     // A command an Edit menu's item or a tool asked for runs on what has the focus once the event is done and the
     // focus it moved is where it goes (a menu that closed gave it back), and what it changed is rendered.
     if self.run_requested_edits() && self.root_ctx.as_ref().is_some_and(Ctx::any_dirty) {
       crate::app::profile_support::frame_section!("ul:rebuild");
       self.rebuild_if_dirty();
-      self.apply_focus_request();
+      self.apply_focus_request_after_event();
     }
     // Going back or forward, asked for without input (a menu's item, a stack's back button), as an edit is.
     if self.run_requested_navigations() && self.root_ctx.as_ref().is_some_and(Ctx::any_dirty) {
       crate::app::profile_support::frame_section!("ul:rebuild");
       self.rebuild_if_dirty();
-      self.apply_focus_request();
+      self.apply_focus_request_after_event();
     }
     if let Some((group, key)) = self.pressed_focus_key.take() {
       self.focus_keyed_in_group(group, &key, false);
@@ -9046,6 +9053,9 @@ impl Tree {
         }
       }
       self.last_layout = Some(layout);
+      if self.tree_rebuilt_since_layout {
+        self.select_texts_between();
+      }
       self.rest_pages_after_layout();
       self.leave_window_controls();
       {
@@ -9135,7 +9145,7 @@ impl Tree {
       self.overlay_layer_origins.clear();
       self.built_focus_modals.clear();
       self.modals_built.clear();
-      self.modal_open_order.clear();
+      self.layer_open_order.clear();
       self.overlay_focus_returns.clear();
       self.leaving_layers.clear();
       self.dropdown_anchors.clear();
@@ -9150,8 +9160,8 @@ impl Tree {
     let title_bar = self.window.handle().title_bar_inset().min(viewport.height);
     let mut layers = OverlayLayers::default();
     layers.modals_before = std::mem::take(&mut self.modals_built);
-    self.modals_met.clear();
-    self.stack_modals_in_open_order(&mut base_overlay_index.overlays);
+    self.layers_met.clear();
+    self.stack_in_open_order(&mut base_overlay_index.overlays);
     let mut dropdown_anchors = std::mem::take(&mut base_overlay_index.dropdown_anchors);
     let mut overlays = build_overlays_from_layout_index(
       base_overlay_index,
@@ -9210,7 +9220,7 @@ impl Tree {
         };
         translate_overlay_layout_index(&mut overlay_layout_index, origin_x, origin_y);
         dropdown_anchors.append(&mut overlay_layout_index.dropdown_anchors);
-        self.stack_modals_in_open_order(&mut overlay_layout_index.overlays);
+        self.stack_in_open_order(&mut overlay_layout_index.overlays);
         let nested_entries_start = layers.dismiss_entries.len();
         let nested = build_overlays_from_layout_index(
           overlay_layout_index,
@@ -9280,7 +9290,7 @@ impl Tree {
       self.request_redraw_at(at);
     }
     self.built_focus_modals = std::mem::take(&mut layers.focus_modals);
-    self.forget_closed_modals();
+    self.forget_closed_layers();
     // A layer that came back while it left goes on entering from where its exit had got to, and what had the focus
     // in it has it again.
     self.animation_engine.turn_round(&came_back, now);
@@ -9788,7 +9798,7 @@ impl Tree {
     let input = find_node_by_path(root, &input_path);
     let visible =
       input.is_some_and(|node| focus_visible::shows_focus_ring(self.input_modality, self.focus_shown, node));
-    memory.within = element_refs_along_path(root, &event_path);
+    memory.within = element_refs_along_path(root, &input_path);
     for old in &self.focus_memory.within {
       if !memory.within.iter().any(|current| old.same_handle(current)) {
         old.set_focus_visible_within(false);
@@ -11062,6 +11072,8 @@ struct TextSelectionDrag {
   x: f32,
   y: f32,
   transform: Transform2D,
+  /// Where the press was, while it leaves the selection the focus made: see `select_on_focus`.
+  waits_from: Option<(f32, f32)>,
 }
 
 /// Where a selection of the selectable texts started: the text pressed and
@@ -11078,16 +11090,22 @@ impl SelectableTextAnchor {
   /// The drag that extends the selection from this anchor to `caret` in the
   /// text `end_id`, selecting that range now; `None` when the anchor's text
   /// is gone or no longer selectable.
-  fn extend_to(self, root: &Node, end_id: NodeId, caret: usize) -> Option<TextSelectionDragKind> {
+  fn extend_to(
+    self,
+    root: &Node,
+    end_id: NodeId,
+    caret: usize,
+  ) -> Option<(TextSelectionDragKind, selected_range::SelectedTexts)> {
     let (state, value) = selectable_text_state_and_value(find_node_by_id(root, self.node_id)?)?;
-    set_selectable_text_range(root, self.node_id, self.index, end_id, caret);
-    Some(TextSelectionDragKind::Text {
+    let texts = selected_range::select_texts(root, self.node_id, self.index, end_id, caret);
+    let kind = TextSelectionDragKind::Text {
       start_id: self.node_id,
       anchor: self.index,
       state,
       value,
       preserve_existing: false,
-    })
+    };
+    Some((kind, texts))
   }
 }
 
@@ -11127,6 +11145,7 @@ impl TextSelectionDrag {
     }
   }
 
+  /// Draws the selection on to the point `(x, y)`. Gives the texts it runs between, where it is one of the page's.
   fn update_with_tree(
     &self,
     root: &Node,
@@ -11134,12 +11153,12 @@ impl TextSelectionDrag {
     x: f32,
     y: f32,
     radii: &crate::app::theme::ThemeRadii,
-  ) {
+  ) -> Option<selected_range::SelectedTexts> {
     match &self.kind {
       TextSelectionDragKind::Input { .. } => {
         let Some(state) = self.current_input_state(root) else {
           self.update(x, y);
-          return;
+          return None;
         };
         let (local_x, local_y) = self.local_point(x, y);
         state.update_selection_to_point(local_x - self.x, local_y - self.y);
@@ -11154,13 +11173,19 @@ impl TextSelectionDrag {
           && let Some((state, value)) = selectable_text_state_and_value(node)
         {
           let caret = state.caret_index_at_point(&value, rect.local_x - rect.x, rect.local_y - rect.y);
-          set_selectable_text_range(root, *start_id, *anchor, node.node_id(), caret);
-        } else {
-          self.update(x, y);
+          return Some(selected_range::select_texts(
+            root,
+            *start_id,
+            *anchor,
+            node.node_id(),
+            caret,
+          ));
         }
+        self.update(x, y);
       }
       TextSelectionDragKind::Text { .. } => self.update(x, y),
     }
+    None
   }
 
   fn has_selection(&self, root: Option<&Node>) -> bool {
@@ -12317,21 +12342,24 @@ fn element_refs_along_path(root: &Node, path: &[usize]) -> Vec<OwnedElementRef> 
 }
 
 /// The element of `reference` in the tree under `root` as the focus takes it: the first node in it, or itself, that
-/// takes the focus, and the element whose handlers hear of it.
-fn focus_target_of_ref(root: &Node, reference: &OwnedElementRef) -> Option<FocusTarget> {
+/// can take the focus, as Tab finds it, and the element whose handlers hear of it. `dropped` are the nodes the last
+/// layout dropped.
+fn focus_target_of_ref(root: &Node, reference: &OwnedElementRef, dropped: &[NodeId]) -> Option<FocusTarget> {
   if root
     .element_ref
     .as_ref()
     .is_some_and(|current| current.same_handle(reference))
   {
-    fn control(node: &Node) -> Option<NodeId> {
-      if node.is_focusable() {
-        Some(node.node_id())
-      } else {
-        node.children().iter().find_map(control)
+    fn control(node: &Node, dropped: &[NodeId]) -> Option<NodeId> {
+      if node.is_disabled() || node.is_inert() || dropped.contains(&node.node_id()) {
+        return None;
       }
+      if node.is_focusable() {
+        return Some(node.node_id());
+      }
+      node.children().iter().find_map(|child| control(child, dropped))
     }
-    return control(root).map(|input_id| FocusTarget {
+    return control(root, dropped).map(|input_id| FocusTarget {
       input_id,
       event_id: root.node_id(),
     });
@@ -12339,7 +12367,7 @@ fn focus_target_of_ref(root: &Node, reference: &OwnedElementRef) -> Option<Focus
   root
     .children()
     .iter()
-    .find_map(|child| focus_target_of_ref(child, reference))
+    .find_map(|child| focus_target_of_ref(child, reference, dropped))
 }
 
 fn find_node_by_path<'a>(node: &'a Node, path: &[usize]) -> Option<&'a Node> {
@@ -14792,7 +14820,7 @@ fn dispatch_builtin_pointer(
 fn selected_selectable_text(node: &Node, layout: &LayoutResult) -> Option<String> {
   let mut fragments = Vec::new();
   collect_selected_selectable_text(node, layout, 0.0, 0.0, &mut fragments);
-  if fragments.is_empty() {
+  if fragments.iter().all(|fragment| fragment.text.is_empty()) {
     return None;
   }
   Some(join_selected_text(fragments))
@@ -14841,6 +14869,22 @@ fn collect_selected_selectable_text(
       top: abs_y,
       bottom: abs_y + layout.size.height,
       text,
+    });
+    // A document says what it holds itself: its blocks of code among it, which are drawn as texts of their own.
+    if matches!(node.node_kind(), NodeKind::TextInput { .. }) {
+      return;
+    }
+  } else if let Some((state, value)) = selectable_text_state_and_value(node)
+    && value.is_empty()
+    && state.selection_anchor().is_some()
+  {
+    // An empty text among those selected is an empty line of the copy.
+    fragments.push(SelectedTextFragment {
+      x: abs_x,
+      end_x: abs_x,
+      top: abs_y,
+      bottom: abs_y + layout.size.height,
+      text: String::new(),
     });
   }
 

@@ -19,6 +19,8 @@ use crate::{
   node::{Element, EventHandler, IntoScrollEventHandler, dimension::Dimension},
 };
 
+mod selection;
+
 const DEFAULT_OVERSCAN_PX: f32 = 256.0;
 const HEIGHT_EPSILON: f32 = 0.01;
 /// How far a revealed row's top may sit from the viewport's top and still
@@ -406,6 +408,8 @@ struct VirtualizedRuntime<T> {
   prefix: Vec<f32>,
   prefix_dirty: bool,
   rendered_refs: HashMap<String, ElementRef>,
+  /// The rows the page's text selection runs over, where both its ends are known: see `selection.rs`.
+  selected_span: Option<selection::SelectedSpan>,
   pending_anchor: Option<ScrollAnchor>,
   /// A row key requested via `reveal_key` that still needs to be scrolled into
   /// view (deferred until every row above it is measured for an exact offset).
@@ -483,6 +487,7 @@ impl<T> Default for VirtualizedRuntime<T> {
       prefix: vec![0.0],
       prefix_dirty: false,
       rendered_refs: HashMap::new(),
+      selected_span: None,
       pending_anchor: None,
       pending_reveal: None,
       last_reveal: None,
@@ -810,6 +815,7 @@ where
 
       changed |= runtime.restore_bootstrap_scroll(&scroll_state);
       changed |= runtime.apply_pending_reveal(&scroll_state);
+      changed |= runtime.selected_rows_missing();
       // The row recorded at the render stands for every layout until the next
       // render, the scrolls between them included.
       if heights_changed && scroll_state.scroll_y_requests() == scroll_y_requests {
@@ -1136,6 +1142,12 @@ where
       rendered_indices.sort_unstable();
       rendered_indices.dedup();
     }
+    let selected = runtime.rows_in_selection(&ctx.mounted_keys_in_selection());
+    if !selected.is_empty() {
+      rendered_indices.extend(selected);
+      rendered_indices.sort_unstable();
+      rendered_indices.dedup();
+    }
     runtime.shown_first = (has_estimate && !scroll_requested && count > 0 && scroll_state.viewport_height() > 0.0)
       .then(|| {
         let index = runtime.prefix[1..]
@@ -1182,6 +1194,12 @@ where
 
     let debug_tint = debug_overlay_enabled().then(|| debug_build_tint(build_seq));
     let mut column = Column::new().spacing(0.0).align_items(Alignment::Start);
+    column.update_node(|node| {
+      node.rare.selected_rows = Some(Arc::new(selection::ListSelection {
+        runtime: self.runtime.clone(),
+        revision: self.revision.clone(),
+      }));
+    });
     let mut cursor_y = 0.0;
 
     for (index, key, row_y, row_height) in rendered {

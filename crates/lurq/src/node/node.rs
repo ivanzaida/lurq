@@ -1241,6 +1241,8 @@ pub(crate) struct RareNode {
   pub(crate) scrollbar_hovered_style: Option<ScrollbarStyleCallback>,
   /// What a drag that starts on the node carries to where it is dropped; see `Node::drag_payload`.
   pub(crate) drag_payload: Option<crate::app::events::DragPayload>,
+  /// The list whose rows the node's children are, where it builds only some of them.
+  pub(crate) selected_rows: Option<Arc<dyn crate::node::selected_rows::SelectedRows>>,
   /// The name the node's value has in a form.
   #[cfg(feature = "form")]
   pub(crate) form_name: Option<Arc<str>>,
