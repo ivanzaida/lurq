@@ -6,7 +6,7 @@ use objc2::{ClassType, MainThreadMarker, msg_send, rc::Retained, sel};
 use objc2_app_kit::{NSApplication, NSEvent};
 use objc2_core_foundation::{CFDictionary, CFNumber, CFString, CFType};
 use objc2_core_graphics::{
-  CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowAlpha, kCGWindowNumber, kCGWindowOwnerPID,
+  CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowAlpha, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerPID,
 };
 use objc2_foundation::{NSArray, NSHTTPCookie};
 use objc2_web_kit::WKWebView;
@@ -226,7 +226,9 @@ pub fn drawn_by_the_system() -> Vec<(isize, ())> {
       )
     };
     if owner == Some(f64::from(std::process::id())) && alpha == Some(1.0) {
-      found.push((id.unwrap_or_default() as isize, ()));
+      let (layer, name) = unsafe { (number(kCGWindowLayer), id.unwrap_or_default()) };
+      println!("window {name} is of the layer {layer:?}");
+      found.push((name as isize, ()));
     }
   }
   found

@@ -66,7 +66,13 @@ pub(super) fn address(of: Option<&NSURL>) -> String {
 }
 
 pub(super) fn url(address: &str) -> Option<Retained<NSURL>> {
-  let parsed = url::Url::parse(address).ok()?;
+  let mut parsed = url::Url::parse(address).ok()?;
+  // A page that is its own address does not run past a `?` before macOS 27.
+  if parsed.scheme() == "data" && parsed.query().is_some() {
+    let (page, part) = address.split_once('#').unwrap_or((address, ""));
+    parsed = url::Url::parse(&page.replace('?', "%3F")).ok()?;
+    parsed.set_fragment(Some(part).filter(|part| !part.is_empty()));
+  }
   NSURL::URLWithString(&NSString::from_str(parsed.as_str()))
 }
 
@@ -241,5 +247,18 @@ pub(super) fn shows(came: &WKNavigationResponse) -> WKNavigationResponsePolicy {
   match can && !is_file {
     true => WKNavigationResponsePolicy::Allow,
     false => WKNavigationResponsePolicy::Download,
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn a_page_that_is_its_own_address_has_no_query() {
+    let is = |given: &str| address(url(given).as_deref());
+    assert_eq!(is("data:text/html,<i>a?b?#c?d"), "data:text/html,%3Ci%3Ea%3Fb%3F#c?d");
+    assert_eq!(is("data:text/plain,a#b"), "data:text/plain,a#b");
+    assert_eq!(is("https://a.b/c?d=e"), "https://a.b/c?d=e");
   }
 }

@@ -285,9 +285,10 @@ pub fn a_desk_has_many_pages() {
           let page = opens.blank(PageOptions::default());
           puts.put(&page);
           let (keep, page) = (keep.clone(), page);
-          // As slow as an app that makes a window for it.
+          // As slow as an app that makes a window for it. GitHub's Mac is as slow by itself.
+          let is_slow = cfg!(target_os = "macos") && std::env::var_os("CI").is_some();
           std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(150));
+            std::thread::sleep(Duration::from_millis(if is_slow { 0 } else { 150 }));
             reply.give(Opens::from(&page));
             keep.send(page).unwrap();
           });
