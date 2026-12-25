@@ -94,7 +94,7 @@ pub(super) fn once<T>(answered: impl FnOnce(T) + 'static) -> impl Fn(T) + 'stati
   }
 }
 
-/// What `call` runs gives a text, or nothing: another kind is what WebKit makes of a process that ended.
+/// What a script of ours gives is always of a kind WebKit knows: another is what it makes of a process that ended.
 fn is_whole(given: Given) -> Given {
   match given {
     Err(Error::Wrong(_)) => Err(Error::Crashed),
@@ -192,10 +192,14 @@ impl Script {
       return (self.answered)(Err(Error::Gone));
     };
     let whole = run(&format!("(0, eval)({})", json!(self.text)), &self.left);
-    run_now(&view, &format!("{MAY} ? {whole} : false"), move |given| match given {
-      Ok(Some(given)) if given.downcast_ref::<NSNumber>().is_some() => self.tries_expression(),
-      given => self.takes(given),
-    });
+    run_now(
+      &view,
+      &format!("{MAY} ? {whole} : false"),
+      move |given| match is_whole(given) {
+        Ok(Some(given)) if given.downcast_ref::<NSNumber>().is_some() => self.tries_expression(),
+        given => self.takes(given),
+      },
+    );
   }
 
   /// The page forbids to run a text.
@@ -204,7 +208,7 @@ impl Script {
       return (self.answered)(Err(Error::Gone));
     };
     let whole = run(&format!("(\n{}\n)", self.text), &self.left);
-    run_now(&view, &whole, move |given| match given {
+    run_now(&view, &whole, move |given| match is_whole(given) {
       // It is more than that, and none of it ran.
       Err(Error::Refused(why)) if why.starts_with("SyntaxError") => self.tries_as_given(),
       given => self.takes(given),

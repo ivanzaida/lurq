@@ -172,6 +172,11 @@ pub fn a_script_gives_its_value_at_once() {
       "{path}: {:?}",
       from.elapsed()
     );
+    // One at work as the page falls.
+    let works = page.eval("(() => { const from = Date.now(); while (Date.now() - from < 3000) {} })()");
+    std::thread::sleep(Duration::from_millis(300));
+    common::crash_at(&format!("{site}{path}"));
+    assert_eq!(works.wait(), Err(Error::Crashed), "{path}");
   }
 }
 
