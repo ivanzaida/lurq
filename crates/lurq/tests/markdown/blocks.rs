@@ -792,3 +792,44 @@ fn an_app_gives_a_documents_code_blocks_what_a_code_block_has() {
   pass(&mut app, &mut tree);
   assert!(drawn(&tree).contains("five"), "a person unfolds it");
 }
+
+#[cfg(any(feature = "devtools", feature = "mcp"))]
+#[test]
+fn the_copy_button_of_a_short_block_says_it_copied() {
+  use lurq::app::ClipboardWriter;
+
+  struct Clipboard;
+
+  impl ClipboardWriter for Clipboard {
+    fn write_text(&self, _: &str) -> bool {
+      true
+    }
+  }
+
+  let (mut app, mut tree) = mount(
+    MarkdownProps::new("```rust\nlet one = 1;\n```\n")
+      .code_blocks(|block, _| block.id("code"))
+      .width(300.0),
+  );
+  tree.set_clipboard_writer(Some(std::sync::Arc::new(Clipboard)));
+  let name = |tree: &mut Tree| {
+    tree
+      .get_element_by_id_mut("code-copy")
+      .and_then(|button| button.description("a11y_name"))
+  };
+  let before = name(&mut tree);
+  assert!(before.is_some() && before.as_deref() != Some("Copied"));
+  let button = tree
+    .get_element_by_id_mut("code-copy")
+    .and_then(|button| button.bounds())
+    .unwrap();
+  let (x, y) = (button.x + button.width / 2.0, button.y + button.height / 2.0);
+  tree.mouse_move(x, y);
+  tree.mouse_down(x, y, MouseButton::Left);
+  tree.mouse_up(x, y, MouseButton::Left);
+  pass(&mut app, &mut tree);
+  assert_eq!(name(&mut tree).as_deref(), Some("Copied"));
+  tree.tick_timers_at(std::time::Instant::now() + 2 * lurq::ui::CODE_BLOCK_COPIED_FOR);
+  pass(&mut app, &mut tree);
+  assert_eq!(name(&mut tree), before, "for a while only");
+}
