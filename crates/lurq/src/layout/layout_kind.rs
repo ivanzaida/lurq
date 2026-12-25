@@ -60,6 +60,9 @@ pub enum LayoutKind {
   LogicalModifier,
   ScrollModifier {
     state: ScrollState,
+    /// The state is one the app gave (`with_scroll_state`), not one made for this container: held by each copy of
+    /// the node beside its handle of the state, to tell the app's own handles from the copies'.
+    given: Option<Arc<()>>,
     direction: ScrollDirection,
     culling: bool,
     /// A middle-button press scrolls the container by how far the pointer
@@ -1174,6 +1177,11 @@ impl ScrollState {
 
   pub fn viewport_height(&self) -> f32 {
     self.inner.lock().unwrap().viewport_height
+  }
+
+  /// Whether something besides the copies of a node that hold `given` holds the state.
+  pub(crate) fn is_held_beside(&self, given: &Arc<()>) -> bool {
+    Arc::strong_count(&self.inner) > Arc::strong_count(given)
   }
 
   /// Whether two handles share the same underlying scroll state.

@@ -3068,8 +3068,8 @@ impl NodeUpdate for Node {
   }
 
   fn with_scroll_state(&mut self, existing: crate::layout::layout_kind::ScrollState) {
-    if let LayoutKind::ScrollModifier { state, .. } = &mut self.layout_kind {
-      *state = existing;
+    if let LayoutKind::ScrollModifier { state, given, .. } = &mut self.layout_kind {
+      (*state, *given) = (existing, Some(Arc::new(())));
     }
   }
 }
@@ -5827,9 +5827,7 @@ impl Node {
   }
 
   pub fn with_scroll_state(mut self, existing: crate::layout::layout_kind::ScrollState) -> Self {
-    if let LayoutKind::ScrollModifier { state, .. } = &mut self.layout_kind {
-      *state = existing;
-    }
+    NodeUpdate::with_scroll_state(&mut self, existing);
     self
   }
 
@@ -6796,17 +6794,25 @@ impl Node {
       _ => {}
     }
 
+    let brings_scroll_state = self.brings_scroll_state(old);
     if let (
-      LayoutKind::ScrollModifier { state, direction, .. },
+      LayoutKind::ScrollModifier {
+        state,
+        given,
+        direction,
+        ..
+      },
       LayoutKind::ScrollModifier {
         state: old_state,
+        given: old_given,
         direction: old_direction,
         ..
       },
     ) = (&mut self.layout_kind, &old.layout_kind)
       && direction == old_direction
+      && !brings_scroll_state
     {
-      *state = old_state.clone();
+      (*state, *given) = (old_state.clone(), old_given.clone());
     }
 
     // The children that are leaving `old` are continued by no child: the rest are matched as if they were
@@ -6859,6 +6865,23 @@ impl Node {
       }
     }
     own_layout_matches && child_layout_signatures_match
+  }
+
+  /// Whether this scroll container goes on with the state it was given and not with `old`'s. One that nothing else
+  /// holds was made for this build alone, as `with_scroll_state(ScrollState::new())` in a render makes it: no one
+  /// can tell it from `old`'s but by the place it would lose.
+  fn brings_scroll_state(&self, old: &Node) -> bool {
+    match (&self.layout_kind, &old.layout_kind) {
+      (
+        LayoutKind::ScrollModifier {
+          state,
+          given: Some(given),
+          ..
+        },
+        LayoutKind::ScrollModifier { state: old_state, .. },
+      ) => !state.ptr_eq(old_state) && state.is_held_beside(given),
+      _ => false,
+    }
   }
 
   fn can_preserve_runtime_state_from(&self, old: &Node) -> bool {
@@ -7008,7 +7031,7 @@ impl Node {
           direction: old_direction,
           ..
         },
-      ) => direction == old_direction,
+      ) => direction == old_direction && !self.brings_scroll_state(old),
       _ => false,
     }
   }
