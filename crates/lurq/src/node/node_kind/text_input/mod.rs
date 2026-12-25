@@ -564,25 +564,17 @@ impl TextInputState {
   }
 
   fn delete_selection_if_present(&self) -> Option<usize> {
-    let mut selected = None;
-    {
-      let value = self.value();
-      let inner = self.inner.lock();
-      if let Some(range) = selection_range_indices(&value, inner.selection_anchor, inner.caret) {
-        selected = Some(range);
-      }
+    if !self.has_selection() {
+      return None;
     }
-
-    let (start, end) = selected?;
     let styled = self.styled_before_edit();
-    self.value.update(|value| {
-      value.replace_range(start..end, "");
-    });
+    let (removed, _) = self.replace_selected("");
+    let start = removed.start;
     let mut inner = self.inner.lock();
     inner.caret = start;
     inner.selection_anchor = None;
     drop(inner);
-    self.styled_after_edit(styled, start..end, 0);
+    self.styled_after_edit(styled, removed, 0);
     self.mark_layout_dirty();
     Some(start)
   }

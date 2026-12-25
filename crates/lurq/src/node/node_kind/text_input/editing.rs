@@ -146,28 +146,18 @@ impl TextInputState {
       self.push_undo_snapshot();
     }
     let styled = self.styled_before_edit();
-    let (start, end) = {
-      let value = self.value();
-      let inner = self.inner.lock();
-      selection_range_indices(&value, inner.selection_anchor, inner.caret).unwrap_or_else(|| {
-        let caret = clamp_to_char_boundary(&value, inner.caret);
-        (caret, caret)
-      })
-    };
-    self.value.update(|value| value.replace_range(start..end, text));
-    let caret = start + text.len();
-    let value = self.value();
+    let (replaced, value) = self.replace_selected(text);
     let mut inner = self.inner.lock();
     // A controller command must not be mistaken for an external whole-value
     // write when its new caret happens to equal the previous source length.
     inner.last_value = value;
     inner.token_affinity = None;
-    inner.caret = caret;
+    inner.caret = replaced.start + text.len();
     inner.selection_anchor = None;
     drop(inner);
     match styled_insert {
-      Some(inserted) => self.styled_after_insert(styled, start..end, inserted),
-      None => self.styled_after_edit(styled, start..end, text.len()),
+      Some(inserted) => self.styled_after_insert(styled, replaced, inserted),
+      None => self.styled_after_edit(styled, replaced, text.len()),
     }
     if typed {
       self.end_typing(TypingKind::Insert, text);
@@ -179,12 +169,36 @@ impl TextInputState {
   /// The bytes an edit takes the place of: the selection, or nothing at the caret.
   fn edit_range(&self) -> std::ops::Range<usize> {
     let value = self.value();
+    let (anchor, caret) = self.selection_ends();
+    selected_or_caret(&value, anchor, caret)
+  }
+
+  /// Puts `text` in the place of the selection, or in at the caret: see [`Self::replace_in_value`].
+  pub(super) fn replace_selected(&self, text: &str) -> (std::ops::Range<usize>, String) {
+    let (anchor, caret) = self.selection_ends();
+    self.replace_in_value(|value| selected_or_caret(value, anchor, caret), text)
+  }
+
+  fn selection_ends(&self) -> (Option<usize>, usize) {
     let inner = self.inner.lock();
-    let (start, end) = selection_range_indices(&value, inner.selection_anchor, inner.caret).unwrap_or_else(|| {
-      let caret = clamp_to_char_boundary(&value, inner.caret);
-      (caret, caret)
+    (inner.selection_anchor, inner.caret)
+  }
+
+  /// Puts `text` in the place of the bytes `range` finds in the value, and gives those bytes and the new value. They
+  /// are found in the very text that is changed: an `on_input` or another thread may have written the value since it
+  /// was last read.
+  fn replace_in_value(
+    &self,
+    range: impl FnOnce(&str) -> std::ops::Range<usize>,
+    text: &str,
+  ) -> (std::ops::Range<usize>, String) {
+    let mut done = (0..0, String::new());
+    self.value.update(|value| {
+      let replaced = range(value);
+      value.replace_range(replaced.clone(), text);
+      done = (replaced, value.clone());
     });
-    start..end
+    done
   }
 
   pub(crate) fn insert_newline(&self, keyboard: &KeyboardEvent) -> bool {
@@ -210,7 +224,7 @@ impl TextInputState {
       return true;
     }
 
-    let mut caret = self.inner.lock().caret;
+    let caret = self.inner.lock().caret;
     if caret == 0 {
       return false;
     }
@@ -238,17 +252,17 @@ impl TextInputState {
 
     self.begin_typing(TypingKind::Backspace, "");
     let styled = self.styled_before_edit();
-    let mut removed = 0..0;
-    self.value.update(|value| {
-      caret = clamp_to_char_boundary(value, caret);
-      if caret > 0 {
-        let previous = previous_delete_boundary(value, caret);
-        value.replace_range(previous..caret, "");
-        removed = previous..caret;
-        caret = previous;
-      }
-    });
-    self.inner.lock().caret = caret;
+    let (removed, _) = self.replace_in_value(
+      |value| {
+        let caret = clamp_to_char_boundary(value, caret);
+        if caret == 0 {
+          return 0..0;
+        }
+        previous_delete_boundary(value, caret)..caret
+      },
+      "",
+    );
+    self.inner.lock().caret = removed.start;
     self.styled_after_edit(styled, removed, 0);
     self.end_typing(TypingKind::Backspace, "");
     self.mark_layout_dirty();
@@ -292,13 +306,14 @@ impl TextInputState {
 
     self.begin_typing(TypingKind::Delete, "");
     let styled = self.styled_before_edit();
-    let mut removed = caret..caret;
-    self.value.update(|value| {
-      let next = next_delete_boundary(value, caret);
-      value.replace_range(caret..next, "");
-      removed = caret..next;
-    });
-    self.inner.lock().caret = caret;
+    let (removed, _) = self.replace_in_value(
+      |value| {
+        let caret = clamp_to_char_boundary(value, caret);
+        caret..next_delete_boundary(value, caret)
+      },
+      "",
+    );
+    self.inner.lock().caret = removed.start;
     self.styled_after_edit(styled, removed, 0);
     self.end_typing(TypingKind::Delete, "");
     self.mark_layout_dirty();
@@ -603,6 +618,14 @@ impl TextInputState {
     drop(inner);
     self.mark_layout_dirty();
   }
+}
+
+fn selected_or_caret(value: &str, anchor: Option<usize>, caret: usize) -> std::ops::Range<usize> {
+  let (start, end) = selection_range_indices(value, anchor, caret).unwrap_or_else(|| {
+    let caret = clamp_to_char_boundary(value, caret);
+    (caret, caret)
+  });
+  start..end
 }
 
 /// Where the caret at `caret` shows on the empty row after the line break a multiline `text` ends with; `None` where

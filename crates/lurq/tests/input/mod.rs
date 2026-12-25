@@ -64,6 +64,7 @@ mod text_input {
   mod trailing_break;
   mod typing_updates_value;
   mod vertical_rows;
+  mod written_by_others;
 }
 
 // The engine's checkbox node, deprecated for apps in favour of `ui::Checkbox`, is still the engine's: its tests stay.
