@@ -245,6 +245,12 @@ impl<T: SignalValue> Signal<T> {
   /// Observers of this signal may call `set` too; see
   /// [writes from observers](Signal#writes-from-observers).
   pub fn set(&self, value: T) {
+    self.replace(value);
+    self.notify();
+  }
+
+  /// Replaces the value and tells nobody: [`Self::notify`] is the caller's to call.
+  pub(crate) fn replace(&self, value: T) {
     self.assert_not_lent();
     {
       let mut current = self.inner.value.write();
@@ -255,7 +261,6 @@ impl<T: SignalValue> Signal<T> {
       }
     }
     self.inner.version.fetch_add(1, Ordering::AcqRel);
-    self.notify();
   }
 
   /// Mutates the value in place and notifies observers.
@@ -400,7 +405,7 @@ impl<T: SignalValue> Signal<T> {
 
   /// Delivers the current value to subscribers, then calls watchers; see
   /// [writes from observers](Signal#writes-from-observers).
-  fn notify(&self) {
+  pub(crate) fn notify(&self) {
     let inner = &*self.inner;
     inner.notify_loop.run("signal", inner.id, || inner.notify_pass());
   }

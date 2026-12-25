@@ -1,4 +1,7 @@
-use std::sync::Arc;
+use std::sync::{
+  Arc,
+  atomic::{AtomicU64, Ordering},
+};
 
 use parking_lot::Mutex;
 
@@ -24,13 +27,26 @@ impl<T: SignalValue + Clone + PartialEq + Send + Sync + 'static> Memo<T> {
     let subscriptions: Arc<Mutex<Vec<Box<dyn Send + Sync>>>> = Arc::new(Mutex::new(Vec::new()));
 
     let output_clone = output.clone();
-    let compute = Arc::new(f);
+    // Two threads that write its sources compute it at once, and the one that began first may end last. A computation
+    // that began after a write has read it, so the one that began last is of the newest values, and one before it
+    // that ends after it is left out.
+    let began = AtomicU64::new(0);
+    let shown = Mutex::new(0);
     let recompute: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
-      let new_val = compute();
-      let changed = output_clone.with_untracked(|current| *current != new_val);
-      if changed {
-        output_clone.set(new_val);
+      let place = began.fetch_add(1, Ordering::AcqRel) + 1;
+      let new_val = f();
+      {
+        let mut shown = shown.lock();
+        if place < *shown {
+          return;
+        }
+        *shown = place;
+        if output_clone.with_untracked(|current| *current == new_val) {
+          return;
+        }
+        output_clone.replace(new_val);
       }
+      output_clone.notify();
     });
 
     let mut subs = subscriptions.lock();
