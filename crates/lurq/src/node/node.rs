@@ -2695,7 +2695,7 @@ impl NodeUpdate for Node {
       ..
     } = &mut self.layout_kind
     {
-      *middle_button_autoscroll = enabled;
+      *middle_button_autoscroll = Some(enabled);
     }
   }
 
@@ -4862,8 +4862,10 @@ impl Node {
     self
   }
 
-  /// Middle-button autoscroll for a scroll container, off by default: with it
-  /// on, pressing the middle button over the container and moving the pointer
+  /// Middle-button autoscroll for a scroll container, off unless the theme has
+  /// it on everywhere
+  /// ([`Theme::set_middle_button_autoscroll`](crate::app::theme::Theme::set_middle_button_autoscroll)):
+  /// with it on, pressing the middle button over the container and moving the pointer
   /// away from where it went down scrolls the content toward the pointer,
   /// faster the farther the pointer is (on the axes the container scrolls),
   /// until the button is released, Esc is pressed or the pointer leaves the
@@ -4879,15 +4881,16 @@ impl Node {
   }
 
   /// Whether a middle-button press may autoscroll this scroll container
-  /// ([`Self::middle_button_autoscroll`]).
-  pub(crate) fn has_middle_button_autoscroll(&self) -> bool {
-    matches!(
-      self.layout_kind,
+  /// ([`Self::middle_button_autoscroll`]), as `everywhere` says where it says
+  /// nothing itself.
+  pub(crate) fn has_middle_button_autoscroll(&self, everywhere: bool) -> bool {
+    match self.layout_kind {
       LayoutKind::ScrollModifier {
-        middle_button_autoscroll: true,
+        middle_button_autoscroll: Some(own),
         ..
-      }
-    )
+      } => own,
+      _ => everywhere,
+    }
   }
 
   pub fn hit_test(mut self, behavior: HitTestBehavior) -> Self {

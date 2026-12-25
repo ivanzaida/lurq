@@ -86,7 +86,7 @@ struct VirtualizedListOptions {
   /// Reveals the `reveal_key` row again whenever it changes; see [`VirtualizedList::reveal_request`].
   reveal_request: u64,
   /// Middle-button autoscroll; see [`VirtualizedList::middle_button_autoscroll`].
-  middle_button_autoscroll: bool,
+  middle_button_autoscroll: Option<bool>,
 }
 
 /// A vertically scrolling list that mounts only the rows in and near its
@@ -282,7 +282,7 @@ impl<'a, T> VirtualizedList<'a, T> {
   /// the pointer is, until the release. See
   /// `Node::middle_button_autoscroll`.
   pub fn middle_button_autoscroll(mut self, enabled: bool) -> Self {
-    self.options.middle_button_autoscroll = enabled;
+    self.options.middle_button_autoscroll = Some(enabled);
     self
   }
 
@@ -567,9 +567,10 @@ where
     // applied through a macro.
     macro_rules! configure_scroll {
       ($scroll:expr) => {{
-        let mut scroll = $scroll
-          .with_scroll_state(scroll_state.clone())
-          .middle_button_autoscroll(options.middle_button_autoscroll);
+        let mut scroll = $scroll.with_scroll_state(scroll_state.clone());
+        if let Some(autoscroll) = options.middle_button_autoscroll {
+          scroll = scroll.middle_button_autoscroll(autoscroll);
+        }
         if let Some(style) = options.scrollbar.clone() {
           scroll = scroll.scrollbar(style);
         }

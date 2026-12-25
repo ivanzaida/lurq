@@ -99,6 +99,7 @@ pub struct ScrollAreaPage {
   orientation: Signal<usize>,
   scrollbars: Signal<usize>,
   gutter: Signal<bool>,
+  autoscroll: Signal<bool>,
   label: Signal<String>,
 }
 
@@ -107,7 +108,7 @@ impl ScrollAreaPage {
   fn play(&self, ctx: &mut Ctx) -> Element {
     let (orientation, name, variant) = ORIENTATIONS[self.orientation.get().min(ORIENTATIONS.len() - 1)];
     let (scrollbars, bars) = SCROLLBARS[self.scrollbars.get().min(SCROLLBARS.len() - 1)];
-    let (gutter, label) = (self.gutter.get(), self.label.get());
+    let (gutter, autoscroll, label) = (self.gutter.get(), self.autoscroll.get(), self.label.get());
     let plain = {
       let label = label.clone();
       move || {
@@ -116,7 +117,8 @@ impl ScrollAreaPage {
           .height(160.0)
           .orientation(orientation)
           .scrollbars(scrollbars)
-          .gutter(gutter);
+          .gutter(gutter)
+          .middle_button_autoscroll(autoscroll);
         if !label.is_empty() {
           area = area.label(&label);
         }
@@ -144,6 +146,9 @@ impl ScrollAreaPage {
     if gutter {
       code.push("    .gutter(true)".to_owned());
     }
+    if autoscroll {
+      code.push("    .middle_button_autoscroll(true)".to_owned());
+    }
     if !label.is_empty() {
       code.push(format!("    .label({label:?})"));
     }
@@ -154,10 +159,11 @@ impl ScrollAreaPage {
       "└─ bar     lane 8 · thumb 6 · ring · 2 from the edge".to_owned(),
     ];
 
-    let (to_orientation, to_scrollbars, to_gutter, to_label) = (
+    let (to_orientation, to_scrollbars, to_gutter, to_autoscroll, to_label) = (
       self.orientation.clone(),
       self.scrollbars.clone(),
       self.gutter.clone(),
+      self.autoscroll.clone(),
       self.label.clone(),
     );
     let orientations: Vec<(&str, usize)> = ORIENTATIONS
@@ -202,11 +208,13 @@ impl ScrollAreaPage {
           prop("label", "&str", field(&self.label)),
           divider(),
           flag("gutter", &self.gutter),
+          flag("middle_button_autoscroll", &self.autoscroll),
         ],
         changed: [
           orientation != ScrollAreaOrientation::Vertical,
           scrollbars != ScrollAreaScrollbars::Auto,
           gutter,
+          autoscroll,
           !label.is_empty(),
         ]
         .into_iter()
@@ -216,6 +224,7 @@ impl ScrollAreaPage {
           to_orientation.set(0);
           to_scrollbars.set(0);
           to_gutter.set(false);
+          to_autoscroll.set(false);
           to_label.set(String::new());
         }),
       },
@@ -233,6 +242,7 @@ impl Component for ScrollAreaPage {
       orientation: ctx.signal(0),
       scrollbars: ctx.signal(0),
       gutter: ctx.signal(false),
+      autoscroll: ctx.signal(false),
       label: ctx.signal(String::new()),
     }
   }
@@ -332,6 +342,13 @@ impl Component for ScrollAreaPage {
         "ScrollState",
         "",
         "The app's: where it is scrolled to, read and set.",
+      ),
+      (
+        "middle_button_autoscroll",
+        "bool",
+        "the theme's",
+        "It scrolls toward the pointer while the middle button is held. Theme::set_middle_button_autoscroll says it \
+         for every one.",
       ),
       (
         "width, height, max_height",

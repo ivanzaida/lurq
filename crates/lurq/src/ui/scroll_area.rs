@@ -131,6 +131,7 @@ pub struct ScrollArea {
   gutter: bool,
   fill_width: bool,
   scroll_state: Option<ScrollState>,
+  middle_button_autoscroll: Option<bool>,
   label: Option<Arc<str>>,
   states: Vec<Name>,
   rules: Recipe,
@@ -158,6 +159,7 @@ impl ScrollArea {
       gutter: false,
       fill_width: false,
       scroll_state: None,
+      middle_button_autoscroll: None,
       label: None,
       states: Vec::new(),
       rules: Recipe::new(),
@@ -209,6 +211,14 @@ impl ScrollArea {
   /// The app's [`ScrollState`]: where the content is scrolled to, read and set by the app.
   pub fn scroll_state(mut self, state: ScrollState) -> Self {
     self.scroll_state = Some(state);
+    self
+  }
+
+  /// Whether it scrolls toward the pointer while the middle button is held over it, as a browser does: see the engine's
+  /// [`middle_button_autoscroll`](ScrollVertical::middle_button_autoscroll). As the theme has it unless this says
+  /// ([`Theme::set_middle_button_autoscroll`]).
+  pub fn middle_button_autoscroll(mut self, enabled: bool) -> Self {
+    self.middle_button_autoscroll = Some(enabled);
     self
   }
 
@@ -331,6 +341,7 @@ impl ScrollArea {
       bar,
       fill_width: self.fill_width,
       scroll_state: self.scroll_state,
+      middle_button_autoscroll: self.middle_button_autoscroll,
       label: self.label,
       recipe,
       forced: self.forced,
@@ -359,6 +370,8 @@ pub struct ScrollAreaView {
   /// Whether what scrolls across is at least as wide as the area.
   pub fill_width: bool,
   scroll_state: Option<ScrollState>,
+  /// Whether it scrolls with the middle button held, where the area says it.
+  pub middle_button_autoscroll: Option<bool>,
   pub label: Option<Arc<str>>,
   /// The style of each part of this area.
   pub recipe: ResolvedRecipe,
@@ -375,6 +388,11 @@ impl ScrollAreaView {
 
   pub fn theme(&self) -> &Theme {
     self.recipe.theme()
+  }
+
+  /// The app's [`ScrollState`], where the area was given one: what the container a renderer builds is given.
+  pub fn scroll_state(&self) -> Option<&ScrollState> {
+    self.scroll_state.as_ref()
   }
 
   /// What scrolls, laid out the way it scrolls: one under another, or side by side across.
@@ -400,6 +418,9 @@ impl ScrollAreaView {
         let mut scroll = $scroll.part(&part).scrollbar(self.bar.clone());
         if let Some(state) = self.scroll_state.clone() {
           scroll = scroll.with_scroll_state(state);
+        }
+        if let Some(autoscroll) = self.middle_button_autoscroll {
+          scroll = scroll.middle_button_autoscroll(autoscroll);
         }
         if let Some(label) = &self.label {
           scroll = scroll

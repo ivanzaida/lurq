@@ -67,8 +67,8 @@ pub enum LayoutKind {
     culling: bool,
     /// A middle-button press scrolls the container by how far the pointer
     /// moves from where the button went down; see
-    /// `Node::middle_button_autoscroll`.
-    middle_button_autoscroll: bool,
+    /// `Node::middle_button_autoscroll`. Unsaid, as the theme has it.
+    middle_button_autoscroll: Option<bool>,
   },
 }
 

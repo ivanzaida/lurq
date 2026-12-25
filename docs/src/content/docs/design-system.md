@@ -2622,6 +2622,7 @@ ScrollArea::new()
 | `fill_width(bool)` | What scrolls across is at least as wide as the area: items that grow share the room there is, and it scrolls sideways only once they need more (a [timeline](#timeline) across) |
 | `label(&str)` | A region of that name to what reads the tree, and a stop of Tab whose keys scroll it |
 | `scroll_state(ScrollState)` | The app's: where it is scrolled to, read and set |
+| `middle_button_autoscroll(bool)` | It scrolls toward the pointer while the middle button is held: the engine's [middle-button autoscroll](../layout/#middle-button-autoscroll). As the theme has it (`Theme::set_middle_button_autoscroll`) unless this says |
 | `width(..)`, `height(..)`, `max_height(..)` | Its size, `impl Into<Length>`; it is as large as the room it is given without one |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `force(..)`, `id`, `key` | As a [button](#button) has them; `force` draws its ring of focus |
 | `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
@@ -2632,7 +2633,7 @@ ScrollArea::new()
 - Its bar is the theme's [`ScrollBarStyle`](../styling-events/#scroll) (`theme.scrollbar()`), shown and placed as the area says: the scroll area adds no look of its own to the bar, and a theme that changes the bar changes it here and on every scroll container. A recipe that gives its root a bar (`PartStyle::scrollbar`) draws that one in its place, shown and placed as it says.
 - In the design (`Scrollbar`) the bar is a lane of 8 with no fill, padded 1, and a thumb of 6 in it, round, in `Ring`. Under the pointer, and while it is dragged, the thumb is `MutedForeground`. The lane is 2 from the edge it runs along and from the ends of the area. The board has the bar beside a list's rows and in a dialog's padding; it draws no bar across, no corner where two meet, and no bar under the pointer or dragged, which are the engine's with the board's numbers: where both bars are there, each ends before the other's lane, and the corner is no bar's.
 - Parts: `ScrollAreaPart::Root`. States: `ScrollAreaState::Vertical` and `Horizontal` (both on for an area that scrolls both ways), `Gutter`.
-- A renderer that draws another area has `view.content()`, what scrolls laid out its way, `view.bar`, the theme's bar as the area shows it, and `view.render()`.
+- A renderer that draws another area has `view.content()`, what scrolls laid out its way, `view.bar`, the theme's bar as the area shows it, `view.scroll_state()` and `view.middle_button_autoscroll`, what the app gave it to scroll by, and `view.render()`.
 
 **Content that gives way first.** `ScrollHorizontal::fit_width(true)` lays content wider than the viewport out
 in the viewport's width first, so that a line gives way there by its own rules (its children shrink, or drop out

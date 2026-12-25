@@ -40,7 +40,7 @@ fn make_scroll(child: Node, direction: ScrollDirection) -> Node {
       given: None,
       direction,
       culling: true,
-      middle_button_autoscroll: false,
+      middle_button_autoscroll: None,
     },
     frame: FrameConstraints::default(),
     padding: Padding::default(),

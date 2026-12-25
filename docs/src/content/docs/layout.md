@@ -1254,8 +1254,11 @@ ScrollVertical::new(Column::new().child(section)).size(240.0, 320.0)
 ### Middle-button autoscroll
 
 A scroll container can scroll the way browsers do while the middle button is held: `.middle_button_autoscroll(true)` on
-`ScrollVertical`, `ScrollHorizontal`, `ScrollBoth` or `VirtualizedList` turns it on for that container; it is off by
-default, so an app picks the containers that have it (a long chat, not a code editor, for example).
+`ScrollVertical`, `ScrollHorizontal`, `ScrollBoth`, `VirtualizedList` or `ui::ScrollArea` turns it on for that container;
+it is off by default, so an app picks the containers that have it (a long chat, not a code editor, for example).
+`app.theme().set_middle_button_autoscroll(true)` turns it on for every container that does not say itself, those lurq
+makes among them: the body of a dialog, a drawer or a sheet, a menu, a listbox, the command palette, a text field of
+several lines.
 
 ```rust
 VirtualizedList::new(ctx, entries)

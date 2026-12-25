@@ -931,6 +931,8 @@ pub struct Tree {
   stale_layout_said: bool,
   /// The middle-button autoscroll under way (`middle_button_autoscroll`).
   autoscroll: Option<autoscroll::Autoscroll>,
+  /// Whether a container that says nothing of it autoscrolls, as the theme said at the last pass.
+  autoscrolls_everywhere: bool,
   /// The scroll containers a mouse's wheel left on their way ([`Tree::wheel`]).
   wheel_scrolls: Vec<wheel_scroll::WheelScroll>,
   /// Whether a notch of the wheel is animated, as the theme said at the last pass: it is not with motion
@@ -1516,6 +1518,7 @@ impl Tree {
       dragging_scroll: None,
       stale_layout_said: false,
       autoscroll: None,
+      autoscrolls_everywhere: false,
       wheel_scrolls: Vec::new(),
       wheel_motion: true,
       dragging_slider: None,
@@ -6798,7 +6801,7 @@ impl Tree {
     if button == MouseButton::Middle
       && matches!(evt.kind, MouseEventKind::Down)
       && !evt.default_prevented()
-      && let Some(target) = autoscroll::autoscroll_target(&hits)
+      && let Some(target) = autoscroll::autoscroll_target(&hits, self.autoscrolls_everywhere)
     {
       drop(hits);
       self.begin_autoscroll(target, lx, ly);

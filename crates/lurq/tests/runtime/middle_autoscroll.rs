@@ -508,3 +508,51 @@ fn the_esc_that_ended_it_is_heard_by_nothing_until_it_is_pressed_again() {
   assert_eq!(heard.load(Ordering::SeqCst), 102);
 }
 
+/// Whether a middle press in the middle of what `root` shows, in an app whose theme has every container
+/// autoscroll, starts to scroll it.
+fn autoscrolls_in_the_theme(root: impl Into<Element>) -> bool {
+  let mut page = Page::new(root);
+  page.press();
+  assert!(!page.tree.is_autoscrolling(), "off unless the theme says");
+  page.release(0.0, 0.0);
+  page.app.theme().set_middle_button_autoscroll(true);
+  page.pass();
+  page.press();
+  page.tree.is_autoscrolling()
+}
+
+#[test]
+fn the_theme_turns_it_on_for_every_container_that_does_not_say_itself() {
+  assert!(autoscrolls_in_the_theme(ScrollVertical::new(rows()).size(200.0, 200.0)));
+  assert!(!autoscrolls_in_the_theme(list(&ScrollState::new(), false)));
+  assert!(
+    !autoscrolls_in_the_theme(ScrollVertical::new(Rect::new(150.0, 100.0)).size(200.0, 200.0)),
+    "one with nothing to scroll"
+  );
+  let lines = Signal::new("A line\n".repeat(60));
+  assert!(autoscrolls_in_the_theme(
+    TextInput::new(lines).multiline().size(200.0, 200.0)
+  ));
+}
+
+#[test]
+fn a_text_field_scrolls_with_the_middle_button_held() {
+  let thumb = Color::new(200, 30, 90, 255);
+  let lines = Signal::new("A line\n".repeat(60));
+  let bar = ScrollBarStyle {
+    thumb_color: thumb,
+    ..ScrollBarStyle::default()
+  };
+  let mut page = Page::new(TextInput::new(lines).multiline().size(200.0, 200.0).scrollbar(bar));
+  page.app.theme().set_middle_button_autoscroll(true);
+  let top = |snapshot: RenderSnapshot| {
+    let thumb = snapshot.rects.iter().find(|rect| rect.color == thumb);
+    thumb.expect("the field's thumb").y
+  };
+  // It shows its caret, at the end of its text.
+  let before = top(page.pass());
+  page.press();
+  page.hold_at(0.0, -70.0);
+  let after = top(page.frames(10));
+  assert!(after < before - 5.0, "{before} then {after}");
+}

@@ -1,5 +1,6 @@
 //! Middle-button autoscroll (lurq#78), for scroll containers that turn it on
-//! (`middle_button_autoscroll`). A middle press over such a container marks
+//! (`middle_button_autoscroll`), or every one where the theme does
+//! (`Theme::set_middle_button_autoscroll`). A middle press over such a container marks
 //! where the button went down; while the button is held, the content scrolls
 //! toward the pointer, faster the farther the pointer is from the mark, on
 //! the axes the container scrolls. The release, Esc or the pointer leaving
@@ -207,11 +208,15 @@ fn takes_middle_button(node: &Node) -> bool {
 
 /// The scroll container a middle press on `hits` (innermost first)
 /// autoscrolls: the innermost one that has it on and can scroll, unless an
-/// element inside it takes the middle button itself.
-pub(super) fn autoscroll_target<H>(hits: &[(&Node, H)]) -> Option<(NodeId, ScrollState, ScrollDirection)> {
+/// element inside it takes the middle button itself. `everywhere` is whether
+/// one that says nothing of it has it on.
+pub(super) fn autoscroll_target<H>(
+  hits: &[(&Node, H)],
+  everywhere: bool,
+) -> Option<(NodeId, ScrollState, ScrollDirection)> {
   for (node, _) in hits {
     if let Some((state, direction)) = node.scroll_container()
-      && node.has_middle_button_autoscroll()
+      && node.has_middle_button_autoscroll(everywhere)
       && overflows(&state, direction)
     {
       return Some((node.node_id(), state, direction));
