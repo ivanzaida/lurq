@@ -100,7 +100,10 @@ impl Fixture {
       _browser: browser,
       folder,
     };
-    fixture.within(common::STARTS, "the page loads", |f| !f.page.loading().get_untracked());
+    // Before it begins to load nothing loads either.
+    fixture.within(common::STARTS, "the page loads", |f| {
+      !f.page.loading().get_untracked() && f.page.eval("said").wait().is_ok()
+    });
     fixture
   }
 

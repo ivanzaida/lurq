@@ -134,6 +134,11 @@ enum Which {
 }
 
 fn kill(which: &[Which], of: impl Fn(&str) -> bool + Send) {
+  assert!(ends(which, of), "there is nothing to end");
+}
+
+/// False where there is none of those.
+fn ends(which: &[Which], of: impl Fn(&str) -> bool + Send) -> bool {
   let mut processes = on_main(move |mtm| {
     let views = views(mtm);
     let all = views.iter().filter(|view| of(&at(view)));
@@ -144,13 +149,13 @@ fn kill(which: &[Which], of: impl Fn(&str) -> bool + Send) {
   processes.retain(|process| *process > 0);
   processes.sort();
   processes.dedup();
-  assert!(!processes.is_empty(), "there is nothing to end");
-  for process in processes {
+  for process in &processes {
     let ended = std::process::Command::new("kill")
       .args(["-9", &process.to_string()])
       .status();
     assert!(ended.unwrap().success());
   }
+  !processes.is_empty()
 }
 
 /// Ends the page's process, as a crash of it would.
@@ -190,7 +195,10 @@ pub fn kill_browser(_folder: &Folder) {
 }
 
 pub fn kill_gpu_process(_folder: &Folder) {
-  kill(&[Which::Card], |_| true);
+  // WebKit has none on a Mac with no graphics card.
+  if !ends(&[Which::Card], |_| true) {
+    println!("no process of the card's");
+  }
 }
 
 pub fn kill_its_children(_folder: &Folder) {

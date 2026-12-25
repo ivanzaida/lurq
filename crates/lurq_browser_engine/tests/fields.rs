@@ -177,7 +177,7 @@ pub fn a_list_is_opened_as_the_browser_opens_it() {
   nothing(&heard, "the page has a list of its own there");
   press(&page, (60, 195));
   nothing(&heard, "it is disabled");
-  press(&page, (60, 245));
+  press(&page, (60, 238));
   nothing(&heard, "it is a list already");
   assert_eq!(eval(&page, "many.value"), "a");
   eval(&page, "s.focus(); s.value = 1");

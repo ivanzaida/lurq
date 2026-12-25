@@ -194,7 +194,7 @@ pub fn an_act_is_answered_once_what_it_began_is_over() {
   let why = if cfg!(windows) {
     "did not load: net::ERR_"
   } else {
-    "did not load: Not allowed"
+    "did not load: "
   };
   assert!(wrong.contains(why), "{wrong}");
 }

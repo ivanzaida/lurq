@@ -263,6 +263,8 @@ pub fn the_least_change_is_seen_though_nothing_else_moves() {
   open
     .shared
     .wait_for((320, 300), [255, 255, 255], Duration::from_secs(5));
+  // White is the window, too, before there is a page.
+  assert!(common::within(5000, || open.page.eval("n").wait().is_ok()));
   let drawn = || common::eval(&open.page, "n").as_u64().unwrap();
   let (first, before) = (drawn(), open.page.frame_stats().shown);
   std::thread::sleep(Duration::from_secs(1));
@@ -292,8 +294,12 @@ pub fn an_animation_keeps_the_pace_of_the_display() {
       (drew - drawn) / seconds,
       (after.captured - before.captured) as f64 / seconds,
     );
-    // GitHub's machines have no graphics card.
-    let least = if std::env::var_os("CI").is_some() { 25.0 } else { 50.0 };
+    // GitHub's machines have no graphics card, and its Macs are not machines of their own.
+    let least = match std::env::var_os("CI") {
+      Some(_) if cfg!(target_os = "macos") => 10.0,
+      Some(_) => 25.0,
+      None => 50.0,
+    };
     assert!(shown > least);
   }
 }
@@ -336,10 +342,13 @@ pub fn a_frame_is_whole_and_stays_while_it_is_held() {
     })
     .collect();
   let (mut colors, mut before) = (0, None);
+  let mut read = Duration::ZERO;
   let from = Instant::now();
   while from.elapsed() < Duration::from_secs(4) {
     let Some(frame) = open.shared.newest() else { continue };
+    let reads = Instant::now();
     let first = open.shared.colors(&frame, &points);
+    read = read.max(reads.elapsed());
     assert!(
       first.iter().all(|color| *color == first[0]),
       "a frame of two: {first:?}"
@@ -352,8 +361,12 @@ pub fn a_frame_is_whole_and_stays_while_it_is_held() {
     );
     colors += u32::from(before.replace(first[0]) != Some(first[0]));
   }
-  println!("{colors} frames looked at twice; {:?}", open.page.frame_stats());
-  assert!(colors > 100);
+  println!(
+    "{colors} frames looked at twice, each read in {read:?} at most; {:?}",
+    open.page.frame_stats()
+  );
+  let is_slow = cfg!(target_os = "macos") && std::env::var_os("CI").is_some();
+  assert!(colors > if is_slow { 5 } else { 100 });
 }
 
 #[cfg_attr(windows, test)]
@@ -372,6 +385,11 @@ pub fn the_last_frame_comes_after_every_texture_was_held() {
   drop(newest);
   let took = open.shared.wait_for((320, 100), [0, 0, 120], Duration::from_secs(2));
   println!("{held} were held; the last came {took:?} after they were given back");
+  // And a page that stands still has no more, but for a bar of a scroll that fades.
+  std::thread::sleep(Duration::from_millis(300));
+  let before = open.page.frame_stats().captured;
+  std::thread::sleep(Duration::from_secs(1));
+  assert!(open.page.frame_stats().captured < before + 5);
 }
 
 #[cfg(windows)]
