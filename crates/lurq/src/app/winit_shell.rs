@@ -52,6 +52,7 @@ mod frame_pacing;
 #[cfg(test)]
 mod frame_pacing_tests;
 mod frame_source;
+mod held_keys;
 mod history_swipes;
 mod ime;
 #[cfg(target_os = "ios")]
@@ -67,6 +68,7 @@ mod macos_caret;
 mod macos_controls;
 #[cfg(target_os = "macos")]
 mod macos_urls;
+mod monitors;
 mod native_resize;
 mod native_traits;
 mod notched_wheel;
@@ -85,6 +87,8 @@ mod web_drop;
 mod web_text;
 #[cfg(any(target_arch = "wasm32", test))]
 mod web_wheel;
+#[cfg(windows)]
+mod window_corners;
 #[cfg(windows)]
 mod window_styles;
 
@@ -181,6 +185,14 @@ impl WinitWindow {
       .attrs
       .with_position(Position::Physical(PhysicalPosition::new(x, y)));
     self
+  }
+
+  /// [`with_position`](Self::with_position) for a place the app remembered from the last time
+  /// ([`on_position_changed`](Self::on_position_changed)), whose monitor may be gone: where no monitor would show
+  /// enough of the window's top to take it by, it opens whole on the nearest one.
+  pub fn with_remembered_position(mut self, x: i32, y: i32) -> Self {
+    self.traits.keep_on_screen = true;
+    self.with_position(x, y)
   }
 
   pub fn with_min_size(mut self, width: u32, height: u32) -> Self {
@@ -290,9 +302,6 @@ impl WinitWindow {
     self
   }
 
-  /// Show the initial window without activating the application or taking keyboard focus.
-  /// Intended for app instances driven through automation rather than local input.
-  /// Winit supports this startup behavior on Windows and macOS.
   /// The ways a phone's app lets its content be turned: `Orientation`s joined with `|`. Without it the app
   /// turns every way its `Info.plist` names. It does nothing on a desktop.
   pub fn with_orientations(self, orientations: impl Into<crate::app::window::Orientations>) -> Self {
@@ -304,6 +313,9 @@ impl WinitWindow {
     self
   }
 
+  /// Show the initial window without activating the application or taking keyboard focus.
+  /// Intended for app instances driven through automation rather than local input.
+  /// Winit supports this startup behavior on Windows and macOS.
   pub fn with_start_without_focus(mut self, start_without_focus: bool) -> Self {
     self.start_without_focus = start_without_focus;
     self.attrs = self.attrs.with_active(!start_without_focus);
@@ -468,6 +480,7 @@ struct ManagedWindow {
   cursor_pos: (f64, f64),
   cursor: CursorIcon,
   modifiers: ModifiersState,
+  held_keys: held_keys::HeldKeys,
   attrs: Option<WindowAttributes>,
   /// The window's ways with the desktop, as the app last said them.
   traits: WindowTraits,
@@ -556,6 +569,7 @@ impl ManagedWindow {
       cursor_pos: (0.0, 0.0),
       cursor: CursorIcon::Default,
       modifiers: ModifiersState::empty(),
+      held_keys: held_keys::HeldKeys::default(),
       attrs: Some(attrs),
       traits: WindowTraits::default(),
       start_without_focus,
@@ -730,7 +744,13 @@ impl ManagedWindow {
     };
     #[cfg(target_arch = "wasm32")]
     let attrs = web::window_attributes(attrs);
+    let attrs = if self.traits.keep_on_screen {
+      monitors::keep_on_screen(attrs, event_loop)
+    } else {
+      attrs
+    };
     let window = event_loop.create_window(attrs).unwrap();
+    self.tree.window().set_monitors(monitors::of(&window));
     #[cfg(target_arch = "wasm32")]
     {
       self.wheel_pointer = web::WheelPointer::watch(&window);
@@ -848,6 +868,8 @@ impl ManagedWindow {
     self.tree.window().set_maximized(maximized);
     self.tree.window().set_full_screen(full_screen);
     self.tree.window().set_focused(focused);
+    #[cfg(windows)]
+    self.tree.window().set_corners_square(window_corners::square(window));
     self.report_size();
 
     size_changed
@@ -1421,6 +1443,10 @@ impl ManagedWindow {
         self.request_redraw();
       }
       WindowEvent::Focused(focused) => {
+        self.held_keys.focus_changed(focused);
+        if focused && let Some(window) = &self.window {
+          self.tree.window().set_monitors(monitors::of(window));
+        }
         self.tree.window().set_focused(focused);
         // The thread's system caret goes with the focus: given up at once when it is lost.
         if let Some(window) = &self.window {
@@ -1501,34 +1527,26 @@ impl ManagedWindow {
         self.modifiers = modifiers.state();
       }
       WindowEvent::Ime(ime) => {
+        self.held_keys.composed();
         self.tree.ime(ime::to_ime_event(ime));
         self.check_redraw();
       }
-      WindowEvent::KeyboardInput { event, .. } => {
+      WindowEvent::KeyboardInput {
+        event, is_synthetic, ..
+      } => {
+        let Some(input) = self
+          .held_keys
+          .input(event.physical_key, event.state, event.repeat, is_synthetic)
+        else {
+          return false;
+        };
         if is_open_devtools_shortcut(&event, self.modifiers) {
           self.tree.open_devtools();
           self.apply_cursor();
           self.check_redraw();
           return false;
         }
-        match event.state {
-          ElementState::Pressed => self.tree.key_down_with_meta(
-            key_to_string(&event),
-            physical_key_to_string(&event.physical_key),
-            self.modifiers.shift_key(),
-            self.modifiers.control_key(),
-            self.modifiers.alt_key(),
-            self.modifiers.super_key(),
-          ),
-          ElementState::Released => self.tree.key_up_with_meta(
-            key_to_string(&event),
-            physical_key_to_string(&event.physical_key),
-            self.modifiers.shift_key(),
-            self.modifiers.control_key(),
-            self.modifiers.alt_key(),
-            self.modifiers.super_key(),
-          ),
-        }
+        give_key(&mut self.tree, input, &event, self.modifiers);
         self.apply_cursor();
         self.check_redraw();
       }
@@ -1658,6 +1676,7 @@ struct ManagedSecondaryWindow {
   cursor_pos: (f64, f64),
   cursor: CursorIcon,
   modifiers: ModifiersState,
+  held_keys: held_keys::HeldKeys,
   attrs: Option<WindowAttributes>,
   /// The window's ways with the desktop, as the app last said them.
   traits: WindowTraits,
@@ -1722,6 +1741,7 @@ impl ManagedSecondaryWindow {
       cursor_pos: (0.0, 0.0),
       cursor: CursorIcon::Default,
       modifiers: ModifiersState::empty(),
+      held_keys: held_keys::HeldKeys::default(),
       attrs: Some({
         let attrs = native_traits::with_traits(
           WindowAttributes::default()
@@ -1787,7 +1807,13 @@ impl ManagedSecondaryWindow {
     } else {
       attrs
     };
+    let attrs = if self.traits.keep_on_screen {
+      monitors::keep_on_screen(attrs, event_loop)
+    } else {
+      attrs
+    };
     let window = event_loop.create_window(attrs).unwrap();
+    tree.window().set_monitors(monitors::of(&window));
     native_traits::made(&window, &self.traits);
     #[cfg(windows)]
     size_loop::watch(&window, tree.window().loop_waker());
@@ -1854,6 +1880,8 @@ impl ManagedSecondaryWindow {
       tree.window().set_full_screen(window.fullscreen().is_some());
       tree.window().set_decorated(window.is_decorated());
       tree.window().set_focused(window.has_focus());
+      #[cfg(windows)]
+      tree.window().set_corners_square(window_corners::square(window));
     }
   }
 
@@ -2121,6 +2149,10 @@ impl ManagedSecondaryWindow {
         }
       }
       WindowEvent::Focused(focused) => {
+        self.held_keys.focus_changed(focused);
+        if focused && let Some(window) = &self.window {
+          tree.window().set_monitors(monitors::of(window));
+        }
         tree.window().set_focused(focused);
         if let Some(window) = &self.window {
           self.ime.apply(window, tree);
@@ -2183,28 +2215,20 @@ impl ManagedSecondaryWindow {
         self.modifiers = modifiers.state();
       }
       WindowEvent::Ime(ime) => {
+        self.held_keys.composed();
         tree.ime(ime::to_ime_event(ime));
         self.check_redraw(tree);
       }
-      WindowEvent::KeyboardInput { event, .. } => {
-        match event.state {
-          ElementState::Pressed => tree.key_down_with_meta(
-            key_to_string(&event),
-            physical_key_to_string(&event.physical_key),
-            self.modifiers.shift_key(),
-            self.modifiers.control_key(),
-            self.modifiers.alt_key(),
-            self.modifiers.super_key(),
-          ),
-          ElementState::Released => tree.key_up_with_meta(
-            key_to_string(&event),
-            physical_key_to_string(&event.physical_key),
-            self.modifiers.shift_key(),
-            self.modifiers.control_key(),
-            self.modifiers.alt_key(),
-            self.modifiers.super_key(),
-          ),
-        }
+      WindowEvent::KeyboardInput {
+        event, is_synthetic, ..
+      } => {
+        let Some(input) = self
+          .held_keys
+          .input(event.physical_key, event.state, event.repeat, is_synthetic)
+        else {
+          return false;
+        };
+        give_key(tree, input, &event, self.modifiers);
         self.apply_cursor(tree);
         self.check_redraw(tree);
       }
@@ -3196,6 +3220,23 @@ fn key_to_string(event: &winit::event::KeyEvent) -> String {
   }
 }
 
+fn give_key(tree: &mut Tree, input: held_keys::KeyInput, event: &winit::event::KeyEvent, modifiers: ModifiersState) {
+  let give = match input {
+    held_keys::KeyInput::Press => Tree::key_down_with_meta,
+    held_keys::KeyInput::Repeat => Tree::key_repeat,
+    held_keys::KeyInput::Release => Tree::key_up_with_meta,
+  };
+  give(
+    tree,
+    key_to_string(event),
+    physical_key_to_string(&event.physical_key),
+    modifiers.shift_key(),
+    modifiers.control_key(),
+    modifiers.alt_key(),
+    modifiers.super_key(),
+  );
+}
+
 fn is_open_devtools_shortcut(event: &winit::event::KeyEvent, modifiers: ModifiersState) -> bool {
   event.state == ElementState::Pressed
     && modifiers.control_key()
@@ -3206,7 +3247,8 @@ fn is_open_devtools_shortcut(event: &winit::event::KeyEvent, modifiers: Modifier
 }
 
 fn is_open_devtools_window_event(event: &WindowEvent, modifiers: ModifiersState) -> bool {
-  matches!(event, WindowEvent::KeyboardInput { event, .. } if is_open_devtools_shortcut(event, modifiers))
+  matches!(event, WindowEvent::KeyboardInput { event, is_synthetic: false, .. }
+    if is_open_devtools_shortcut(event, modifiers))
 }
 
 fn named_key_to_string(key: NamedKey) -> &'static str {

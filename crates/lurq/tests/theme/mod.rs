@@ -18,6 +18,7 @@ mod palette {
 }
 
 mod subscription {
+  mod follows_every_read;
   mod rerenders_on_theme_change;
 }
 

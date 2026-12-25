@@ -210,10 +210,11 @@ impl Tree {
     }
   }
 
-  /// A pass's step: takes whether the wheel is animated from `theme`, and moves what a wheel left on its way
-  /// ([`Self::step_wheel_scrolls`]).
+  /// A pass's step: takes what `theme` says of scrolling (whether the wheel is animated, whether the middle button
+  /// scrolls everywhere), and moves what a wheel left on its way ([`Self::step_wheel_scrolls`]).
   pub(super) fn tick_wheel_scrolls(&mut self, theme: &Theme) {
     self.wheel_motion = theme.smooth_scroll() && !theme.reduced_motion();
+    self.autoscrolls_everywhere = theme.middle_button_autoscroll();
     self.step_wheel_scrolls();
   }
 

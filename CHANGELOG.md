@@ -1,5 +1,64 @@
 # Changelog
 
+## Unreleased
+
+Added:
+
+- **`KeyboardEvent::repeat`: a key that is held and that the system repeats is told apart from its press.** A shortcut that should run once ran again and again while it was held. A shell that drives a `Tree` itself tells a repeat with `Tree::key_repeat`. `lurq_js` has it as `repeat` (#451).
+- **`MouseEvent::click_count`: which press of a run a press, its release and its click are**, as the DOM's `detail`: 2 for the second of a double click. One `on_click` can do a first thing at once and another on the second click, where `on_dblclick` holds back every single click. `lurq_js` has it as `clickCount` (#454).
+- **`WinitWindow::with_remembered_position` and `WindowOptions::remembered_position`: a window opens where it was the last time, unless no monitor would show it there**; then it opens whole on the nearest one. `WindowHandle::monitors()` lists the monitors with their places, sizes and scales (#455).
+- **The mark of the middle button's autoscroll is the theme's: `Theme::autoscroll_mark`, `ThemeAutoscrollMark`** (#453).
+- **`ui::ScrollArea::middle_button_autoscroll`, and one switch for every scroll container: `Theme::set_middle_button_autoscroll`.** With it on, what lurq scrolls itself scrolls toward the pointer while the middle button is held too: the body of a dialog, a drawer and a sheet, a menu, a listbox, the command palette and a text field of several lines. A container that says it itself stays as it says. A theme's renderer of a scroll area is given the app's `ScrollState` (`ScrollAreaView::scroll_state`) (#493).
+- **`ThemeMarkdown::link_tooltip_max_width`**: where the tooltip of a link in `Markdown` wraps, 200 unless set (#485).
+
+Changed:
+
+- **The mark of the autoscroll is in the palette's colors**, dark in a dark window, where it was a white disc in every one. `ThemeDefinition::legacy()` keeps the white one, and `ThemeAutoscrollMark::legacy()` has it for any theme.
+- **The close button of `components::WindowControls` asks the window to close, as `ui::WindowControls` does.** It closed it whatever the handler of `on_close_requested` said, so an app with unsaved work was not asked. Its `on_close` is called first, as before. An app whose `on_close` asks for the close itself has its handler asked once, not twice (#447).
+- **The component that mounts a `WindowChrome` no longer renders at each step the window is moved or resized.** With a bar of its own (`ChromeTitleBar::draw`) it does for a resize, not for a move: what shows where the window is reads `ctx.window()` itself (#491).
+
+Fixed:
+
+- **A key held in another program as the window gets the focus presses nothing in it.** Windows and X11 told of it as of a press, and its repeats came on every system, so an Enter still down pressed the button the window opened on. It counts once it was let go and pressed again (#446).
+- **A text that may be cut and begins at half a pixel keeps the right edge of its last letter** (#448).
+- **Letters stand on the row of pixels nearest to their baseline**, in a text and in an input. Their row was cut off and not rounded, so at some sizes (13 px in a line of 16, 16 in 24) they stood a pixel too high beside an icon (#449).
+- **A Japanese line is drawn from one font on a system in another language.** Its kanji came from the Chinese font and its kana from the Japanese one, much lighter. A line that has kana is drawn from the Japanese font now, and Han characters alone from the font of the system's language, which was not found where the system names a region with it (`ja-JP`) (#450).
+- **A click goes to what was under both the press and the release.** A "Stop" that its press turned into another button, "Send", in the same place sent. An element built anew by the press is not clicked; what is around both is (#463).
+- **A popup, an overlay or a select's menu that opens last is over what was open**, as dialogs were already, whatever their order in the tree. An overlay that is always open is under what opens after it (#476).
+- **A signal written on another thread is always drawn.** A component could miss it where the window rendered something near it at that moment (#466).
+- **A memo whose sources two threads write ends with the newest result.** The slower computation could put its older one over it for good (#465).
+- **An effect no longer follows what a memo reads that its own write makes run** (#467).
+- **A signal written inside its own `with` says so.** It waited for itself forever; a build with debug assertions panics now, with the signal and what to do instead. A read inside `with` no longer hangs while another thread waits to write (#462).
+- **A change of the app's texts no longer hangs where a memo or an effect reads one**: `I18n::set_locale`, `set_fallback_locale`, `add_resource` and `add_resources` held the texts' lock while they told their readers (#458).
+- **Building a control while another thread writes the theme no longer hangs both.** The theme may be read again while a part of it is held (#461).
+- **Delete in a field whose `on_input` clears or shortens its text no longer panics**, and removes nothing more (#459).
+- **Typing in a field while another thread writes its text no longer panics.** An edit is made in the text there is by then (#460).
+- **A click into a field with `select_on_focus` leaves all of its text selected.** A press that is dragged on selects what it goes over (#464).
+- **A focus asked for together with new content of a popup or a dialog goes into it.** `Ctx::focus` and `event.focus_key` looked in what the layer held before (#469).
+- **`Ctx::focus` on a container goes to its first control that can take the focus**, past those that are disabled, inert or dropped (#470).
+- **`FocusGroup::follow_pointer` focuses the innermost element under the pointer**, as its documentation says (#474).
+- **`ElementRef::focus_visible_within` is right below an element with `on_focus` or `on_blur`** (#475).
+- **Text selected in a `VirtualizedList` is copied whole after its rows scroll away**, and a selection may run over more than the view: the rows it runs over stay built (#471).
+- **A selection over two Markdown documents copies the code of the first once** (#472).
+- **An empty text between two selected ones is an empty line of the copy** (#473).
+- **What is mounted in an element stays as it is now when the component the element was handed to renders by itself.** An element in a component's props was put back as it was when it was handed: a label in the element of a `ui::HoverCard` that had changed since went back to its first words as the card came or went, and so in any component of an app's that holds an `Element` in its props. Slot children were shown as they are already, where the component just above had mounted them; they are now wherever they were mounted.
+- **A press on a button, an input or another element that takes it in a `ChromeTitleBar` does not move the window.** The system took the press, and no click came (#468).
+- **The outline of `WindowChrome` goes round the window's rounded corners, and is not drawn round a maximized window or a full screen.** A screenshot on Windows cuts the corners by 8 pixels, as the system does, and not by 10 (#489).
+- **A scroll container drawn at the same place with another `ScrollState` scrolls that one.** It went on with the one before (#477).
+- **Two elements scrolled into view in one frame are each brought there.** The ways added up, and both were missed; Tab pressed twice before a frame too (#478).
+- **What `observe_rect_before_paint` changes after a scroll into view is drawn in the same frame** (#479).
+- **A slow autoscroll, a drag at the edge or a finger leaves the end of a list that sticks to it.** Steps of two pixels or less were put back (#480).
+- **The Esc that ends an autoscroll is heard by nothing else while it is held** (#481).
+- **A row added or removed above the view of a `VirtualizedList` mounts no others.** Every row never measured was mounted, 256 a render (#490).
+- **A tooltip with nothing to say (`when_cut`, the text whole) leaves the tooltip of what is around it.** What is mounted in an element with a tooltip no longer goes back to how it was first drawn as the tooltip comes (#482).
+- **A text with a tooltip keeps its `shrink_order`, `shrink_limit` and flex factors** (#483).
+- **The tooltip of a Markdown link that breaks stands under its last row** (#484), **and wraps a long address**, which was one line from edge to edge of the window (#485).
+- **The copy button of a short code block in `Markdown` shows that it copied** (#486).
+- **A render that reads `ui::current_theme()` is rendered again as the theme changes**, as with `ctx.theme()` (#487).
+- **`border_inside` is drawn over the element's `background_image`** (#488).
+- **A `ui::Button`'s description is told to tooling as its description** (#492).
+- The descriptions of `WinitWindow::with_start_without_focus` and `WindowHandle::request_close` stand at them, and not at `with_orientations` and `haptic` (#456).
+
 ## 0.88.0 — 2026-12-25
 
 Added:

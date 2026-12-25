@@ -2,9 +2,11 @@
 //! `ElementRef::observe_rect_before_paint` the frame that lays it out shows the form that fits, from the first frame
 //! and as the room is dragged across the width it watches; with `observe_rect` the change waits for the next frame.
 
+use std::sync::{Arc, Mutex};
+
 use lurq::{
   app::{App, Tree, component::Component, ctx::Ctx},
-  components::{Column, Rect, Row},
+  components::{Column, Rect, Row, ScrollVertical},
   core::{ElementRef, Signal},
   node::{Element, color::Color, dimension::Dimension},
 };
@@ -217,4 +219,72 @@ fn a_size_given_through_a_ref_after_layout_waits_for_the_next_frame() {
   assert_eq!(bar(&first), 10.0, "the first frame is laid out as it was built");
   let second = render_pass_with_app(&mut tree, &mut app);
   assert_eq!(bar(&second), 200.0);
+}
+
+/// A row under 1000px of others that is scrolled to once asked for, and that says where it is.
+struct Told {
+  row: ElementRef,
+  y: Signal<f32>,
+}
+
+#[derive(Clone, lurq::DevtoolsInspectable)]
+struct ToldProps {
+  asked: Signal<bool>,
+  /// The place each render was built from, the last of them.
+  #[devtools_ignore]
+  built_from: Arc<Mutex<f32>>,
+}
+
+impl PartialEq for ToldProps {
+  fn eq(&self, other: &Self) -> bool {
+    self.asked.id() == other.asked.id()
+  }
+}
+
+impl Component for Told {
+  type Props = ToldProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let (row, y) = (ElementRef::new(), ctx.signal(0.0));
+    let told = y.clone();
+    row.observe_rect_before_paint(move |rect| {
+      if told.get_untracked() != rect.y {
+        told.set(rect.y);
+      }
+    });
+    Self { row, y }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let props = ctx.props::<ToldProps>().clone();
+    *props.built_from.lock().unwrap() = self.y.get();
+    if props.asked.get() {
+      ctx.scroll_into_view(&self.row);
+    }
+    ScrollVertical::new(
+      Column::new()
+        .child(Row::new().size(100.0, 1000.0))
+        .child(Row::new().size(100.0, 20.0).ref_element(self.row.clone())),
+    )
+    .size(100.0, 100.0)
+  }
+}
+
+#[test]
+fn what_is_told_after_a_scroll_into_view_is_drawn_in_the_same_frame() {
+  let (mut app, mut tree) = (App::new(), Tree::new());
+  tree.resize(100, 100);
+  let (asked, built_from) = (Signal::new(false), Arc::new(Mutex::new(0.0)));
+  tree.mount_root::<Told>(
+    &mut app,
+    ToldProps {
+      asked: asked.clone(),
+      built_from: built_from.clone(),
+    },
+  );
+  render_pass_with_app(&mut tree, &mut app);
+  assert_eq!(*built_from.lock().unwrap(), 1000.0);
+  asked.set(true);
+  render_pass_with_app(&mut tree, &mut app);
+  assert_eq!(*built_from.lock().unwrap(), 80.0);
 }

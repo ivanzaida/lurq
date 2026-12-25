@@ -675,3 +675,53 @@ fn ctx_focus_moves_no_scroll_for_a_text_input() {
   assert!(state.target.focused());
   assert_eq!(bounds(&mut tree, "title").y, 0.0);
 }
+
+#[test]
+fn two_elements_asked_for_in_one_frame_are_each_scrolled_from_where_the_other_left_the_view() {
+  let mut tree = headless(ScrollVertical::new(items(None)).height(VIEW));
+  for id in ["item-6", "item-7"] {
+    tree.get_element_by_id_mut(id).expect(id).scroll_into_view();
+  }
+  tree.pass_headless(&mut App::new());
+  assert!((bounds(&mut tree, "item-6").y - 20.0).abs() < 0.5);
+  assert!((bounds(&mut tree, "item-7").y - 60.0).abs() < 0.5);
+}
+
+#[test]
+fn an_element_focused_beside_one_scrolled_to_is_brought_into_view_after_it() {
+  let mut tree = headless(ScrollVertical::new(items(None)).height(VIEW));
+  tree.get_element_by_id_mut("item-6").expect("item-6").scroll_into_view();
+  tree.get_element_by_id_mut("item-7").expect("item-7").focus();
+  tree.pass_headless(&mut App::new());
+  assert!((bounds(&mut tree, "item-7").y - 60.0).abs() < 0.5);
+}
+
+#[test]
+fn tab_pressed_twice_before_a_frame_brings_the_second_element_into_view() {
+  let mut tree = headless(ScrollVertical::new(items(None)).height(VIEW));
+  for _ in 0..5 {
+    tree.key_down("Tab".into(), "Tab".into(), false, false, false);
+    tree.key_up("Tab".into(), "Tab".into(), false, false, false);
+  }
+  tree.pass_headless(&mut App::new());
+  // The fifth, [160..200], ends at the end of the view.
+  assert!((bounds(&mut tree, "item-4").y - 60.0).abs() < 0.5);
+}
+
+#[test]
+fn two_elements_asked_for_in_nested_containers_are_both_found_where_they_are() {
+  let inner = ScrollVertical::new(items(None)).id("inner").height(VIEW);
+  let content = Column::new()
+    .child(Rect::new(ITEM, 300.0))
+    .child(inner)
+    .child(Rect::new(ITEM, 300.0));
+  let mut tree = headless(ScrollVertical::new(content).height(200.0));
+  for id in ["item-9", "item-0"] {
+    tree.get_element_by_id_mut(id).expect(id).scroll_into_view();
+  }
+  tree.pass_headless(&mut App::new());
+  let inner = bounds(&mut tree, "inner");
+  assert_within(inner, 0.0, 200.0, "inner scroll view in the outer viewport");
+  let item = bounds(&mut tree, "item-0");
+  assert_within(item, inner.y, inner.y + VIEW, "the last one asked for");
+}

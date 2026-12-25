@@ -42,6 +42,35 @@ enum SignalObserverKind {
   Debug,
 }
 
+#[cfg(debug_assertions)]
+thread_local! {
+  /// The signals whose values this thread has on loan, innermost last.
+  static LENT: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(debug_assertions)]
+struct Lent(usize);
+
+#[cfg(debug_assertions)]
+impl Lent {
+  fn new(id: usize) -> Self {
+    LENT.with(|lent| lent.borrow_mut().push(id));
+    Self(id)
+  }
+}
+
+#[cfg(debug_assertions)]
+impl Drop for Lent {
+  fn drop(&mut self) {
+    let _ = LENT.try_with(|lent| {
+      let mut lent = lent.borrow_mut();
+      if let Some(at) = lent.iter().rposition(|id| *id == self.0) {
+        lent.remove(at);
+      }
+    });
+  }
+}
+
 struct SignalInner<T: SignalValue> {
   id: usize,
   /// Shared so a notification pass can lend the value to subscribers without
@@ -171,23 +200,29 @@ impl<T: SignalValue> Signal<T> {
     T: Clone + Send + Sync + 'static,
   {
     self.track_access();
-    T::clone(&self.inner.value.read())
+    T::clone(&self.inner.value.read_recursive())
   }
 
   pub fn get_untracked(&self) -> T
   where
     T: Clone + Send + Sync + 'static,
   {
-    T::clone(&self.inner.value.read())
+    T::clone(&self.inner.value.read_recursive())
   }
 
+  /// What `f` gives for the value, which is lent to it and not cloned.
+  ///
+  /// The value is locked for writing while `f` runs. Other threads that write the signal wait for `f`, and `f`
+  /// itself must not write it, nor call what does: a `set` or an `update` of this signal inside its own `with` would
+  /// wait for itself forever, and panics in a build with debug assertions. It may read the signal and write other
+  /// signals. To write what was read, write after `with` returns, or read with [`Self::get`].
   pub fn with<R>(&self, f: impl FnOnce(&T) -> R) -> R
   where
     T: Send + Sync + 'static,
   {
     self.track_access();
-    let value = self.inner.value.read();
-    f(&value)
+    let value = self.inner.value.read_recursive();
+    self.lending(|| f(&value))
   }
 
   /// How many times the value was replaced or mutated.
@@ -196,12 +231,13 @@ impl<T: SignalValue> Signal<T> {
     self.inner.version.load(Ordering::Acquire)
   }
 
+  /// [`Self::with`] that subscribes nothing. `f` must not write the signal either.
   pub fn with_untracked<R>(&self, f: impl FnOnce(&T) -> R) -> R
   where
     T: Send + Sync + 'static,
   {
-    let value = self.inner.value.read();
-    f(&value)
+    let value = self.inner.value.read_recursive();
+    self.lending(|| f(&value))
   }
 
   /// Replaces the value and notifies observers.
@@ -209,6 +245,13 @@ impl<T: SignalValue> Signal<T> {
   /// Observers of this signal may call `set` too; see
   /// [writes from observers](Signal#writes-from-observers).
   pub fn set(&self, value: T) {
+    self.replace(value);
+    self.notify();
+  }
+
+  /// Replaces the value and tells nobody: [`Self::notify`] is the caller's to call.
+  pub(crate) fn replace(&self, value: T) {
+    self.assert_not_lent();
     {
       let mut current = self.inner.value.write();
       match Arc::get_mut(&mut current) {
@@ -218,7 +261,6 @@ impl<T: SignalValue> Signal<T> {
       }
     }
     self.inner.version.fetch_add(1, Ordering::AcqRel);
-    self.notify();
   }
 
   /// Mutates the value in place and notifies observers.
@@ -227,10 +269,13 @@ impl<T: SignalValue> Signal<T> {
   /// signals. A `Ctx::watch` callback of this same signal still borrows the
   /// value it was given, so calling `update` there panics; call `set` with a
   /// value derived from the callback argument instead.
+  ///
+  /// The value is locked while `f` runs: `f` must neither read nor write the signal it was given the value of.
   pub fn update(&self, f: impl FnOnce(&mut T)) {
+    self.assert_not_lent();
     let mut current = self.inner.value.write();
     if let Some(value) = Arc::get_mut(&mut current) {
-      f(value);
+      self.lending(|| f(value));
       drop(current);
     } else {
       drop(current);
@@ -245,10 +290,29 @@ impl<T: SignalValue> Signal<T> {
       // this thread holds `delivery`.
       let _delivery = self.inner.delivery.lock();
       let mut current = self.inner.value.write();
-      f(Arc::get_mut(&mut current).expect("only a pass holding `delivery` lends the value"));
+      let value = Arc::get_mut(&mut current).expect("only a pass holding `delivery` lends the value");
+      self.lending(|| f(value));
     }
     self.inner.version.fetch_add(1, Ordering::AcqRel);
     self.notify();
+  }
+
+  /// Runs a closure the value is lent to: a write in it is told by [`Self::assert_not_lent`].
+  fn lending<R>(&self, run: impl FnOnce() -> R) -> R {
+    #[cfg(debug_assertions)]
+    let _lent = Lent::new(self.inner.id);
+    run()
+  }
+
+  /// Panics where a write would wait for this very thread to give the value back.
+  fn assert_not_lent(&self) {
+    #[cfg(debug_assertions)]
+    assert!(
+      !LENT.with(|lent| lent.borrow().contains(&self.inner.id)),
+      "signal {} was written inside its own `with` or `update`, which has the value locked while its closure runs: the \
+       write would wait for itself forever; write after it returns, or read the value with `get`",
+      self.inner.id
+    );
   }
 
   /// A handle that does not keep the signal alive: what a binding's mirror of a signal holds.
@@ -341,9 +405,9 @@ impl<T: SignalValue> Signal<T> {
 
   /// Delivers the current value to subscribers, then calls watchers; see
   /// [writes from observers](Signal#writes-from-observers).
-  fn notify(&self) {
+  pub(crate) fn notify(&self) {
     let inner = &*self.inner;
-    inner.notify_loop.run("signal", inner.id, || inner.notify_pass());
+    tracking::untracked(|| inner.notify_loop.run("signal", inner.id, || inner.notify_pass()));
   }
 }
 
@@ -351,7 +415,7 @@ impl<T: SignalValue> SignalInner<T> {
   fn notify_pass(&self) {
     if self.subscribers.has_observers() {
       let _delivery = self.delivery.lock();
-      let value = Arc::clone(&self.value.read());
+      let value = Arc::clone(&self.value.read_recursive());
       self.subscribers.for_each(|subscriber| subscriber(&value));
     }
     self.watchers.for_each(|watcher| watcher());

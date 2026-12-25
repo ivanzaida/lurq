@@ -211,6 +211,24 @@ mod close_tests {
   }
 
   #[test]
+  fn a_window_asked_to_close_twice_in_a_turn_is_asked_once() {
+    let window = Window::new();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let count = calls.clone();
+    window.handle().on_close_requested(move |request| {
+      count.fetch_add(1, Ordering::SeqCst);
+      request.cancel();
+    });
+    window.handle().request_close();
+    window.handle().request_close();
+    assert!(window.take_shell_commands().is_empty());
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    window.handle().request_close();
+    assert!(window.take_shell_commands().is_empty());
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+  }
+
+  #[test]
   fn proceed_wakes_event_loop_and_request_does_not_own_window() {
     let window = Window::new();
     let pending = Arc::new(Mutex::new(None));

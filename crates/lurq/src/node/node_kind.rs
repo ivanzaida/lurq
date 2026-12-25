@@ -578,6 +578,12 @@ impl TextState {
     self.inner.lock().unwrap().kept.clear();
   }
 
+  /// Whether a selection began in the text or runs over it, though it may have nothing of it selected.
+  pub(crate) fn is_in_selection(&self) -> bool {
+    let inner = self.inner.lock().unwrap();
+    inner.selectable && (inner.selection_anchor.is_some() || !inner.kept.is_empty())
+  }
+
   /// The selections kept beside the one that is made, as bytes of `value`.
   pub(crate) fn kept_ranges(&self, value: &str) -> Vec<std::ops::Range<usize>> {
     let inner = self.inner.lock().unwrap();

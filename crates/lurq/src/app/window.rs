@@ -368,6 +368,7 @@ type CloseHandler = Arc<dyn Fn(CloseRequest) + Send + Sync>;
 
 pub(crate) mod controls;
 mod handle;
+pub(crate) mod monitors;
 pub(crate) mod parent;
 pub(crate) mod resize;
 #[cfg(test)]
@@ -378,6 +379,7 @@ pub(crate) mod traits;
 #[cfg(feature = "mcp")]
 pub(crate) use handle::DialogWindow;
 pub use handle::WindowHandle;
+pub use monitors::Monitor;
 use resize::ResizeRequest;
 
 /// A logical-pixel window region for a partial frame capture, matching the
@@ -445,11 +447,27 @@ pub(crate) enum WindowCommand {
 #[derive(Clone)]
 pub struct Window {
   inner: Arc<RwLock<WindowInner>>,
-  version_signal: Signal<u64>,
+  /// The version of the last change of each kind or of one after it: see [`WindowChange`].
+  versions: [Signal<u64>; 4],
   /// The menu of editing commands a finger asked for, while it is open.
   edit_menu: Signal<Option<EditMenuRequest>>,
   /// The callbacks of [`WindowHandle::on_frame`].
   frames: crate::app::ctx::WindowFrames,
+}
+
+/// What of a window changed, from what changes most often to what changes least. What follows the changes of one kind
+/// is told those of the kinds after it too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum WindowChange {
+  /// Where it is: followed, everything of the window.
+  Place,
+  /// Its size, its scale, its safe area and the system's settings.
+  Size,
+  /// Whether it is in front or minimized, and its icon.
+  Look,
+  /// What its frame is drawn by: whether it is maximized, fills the screen or is decorated, its corners and its
+  /// compositor's border.
+  Frame,
 }
 
 /// A menu of editing commands a finger asked for, at a point of the window: three fingers tapped, or text was
@@ -513,6 +531,8 @@ pub(crate) fn set_in_loop_turn(in_turn: bool) {
 }
 
 struct WindowInner {
+  /// The desktop's, as the shell last asked for them.
+  monitors: Vec<Monitor>,
   #[cfg(feature = "mcp")]
   accepted_close: bool,
   /// The file dialog broker of the tree the window is of, where the tree registered one.
@@ -523,6 +543,9 @@ struct WindowInner {
   focus_losses: u64,
   info: WindowInfo,
   corner_radius: WindowCornerRadius,
+  /// The system draws the corners square whatever radius the app asked for: Windows before 11, and a window it
+  /// arranged beside another one.
+  corners_square: bool,
   border_color: WindowBorderColor,
   /// How much of the window's top the app's own title bar is drawn over.
   title_bar_inset: f32,
@@ -573,6 +596,10 @@ impl WindowInner {
     if command == WindowCommand::Close {
       self.accepted_close = true;
     }
+    // However often the app asks in one turn (a close button and its handler), the window is asked once.
+    if command == WindowCommand::RequestClose(CloseRequestSource::App) && self.commands.contains(&command) {
+      return;
+    }
     self.commands.push(command);
   }
 
@@ -594,6 +621,7 @@ impl Window {
   pub fn new() -> Self {
     Self {
       inner: Arc::new(RwLock::new(WindowInner {
+        monitors: Vec::new(),
         #[cfg(feature = "mcp")]
         accepted_close: false,
         #[cfg(feature = "mcp")]
@@ -616,6 +644,7 @@ impl Window {
           system: SystemSettings::default(),
         },
         corner_radius: WindowCornerRadius::Default,
+        corners_square: false,
         border_color: WindowBorderColor::Default,
         title_bar_inset: 0.0,
         title: None,
@@ -638,7 +667,7 @@ impl Window {
         edits: Vec::new(),
         navigations: Vec::new(),
       })),
-      version_signal: Signal::new(0),
+      versions: std::array::from_fn(|_| Signal::new(0)),
       edit_menu: Signal::new(None),
       frames: crate::app::ctx::WindowFrames::default(),
     }
@@ -746,7 +775,7 @@ impl Window {
       inner.icon = icon;
       (Self::bump_version(&mut inner), inner.waker.clone())
     };
-    self.version_signal.set(version);
+    self.tell(WindowChange::Look, version);
     if let Some(waker) = waker {
       waker();
     }
@@ -835,16 +864,39 @@ impl Window {
   }
 
   pub(crate) fn track_access(&self) {
-    let _ = self.version_signal.get();
+    self.follow(WindowChange::Place);
+  }
+
+  /// Has what is being rendered rendered again at the changes of a kind, and of those after it.
+  pub(crate) fn follow(&self, change: WindowChange) {
+    let _ = self.versions[change as usize].get();
+  }
+
+  fn tell(&self, change: WindowChange, version: u64) {
+    // Told from a render (its title bar's inset), what a memo that hears it reads is not read by that render.
+    crate::core::tracking::start_tracking();
+    for followed in &self.versions[..=change as usize] {
+      followed.set(version);
+    }
+    drop(crate::core::tracking::stop_tracking());
+  }
+
+  /// How round the system draws the window's corners, in logical pixels: 0 where it leaves them square.
+  pub(crate) fn corner_rounding(&self) -> f32 {
+    let inner = self.inner.read().unwrap();
+    if inner.info.is_maximized || inner.info.is_full_screen || inner.corners_square {
+      return 0.0;
+    }
+    match inner.corner_radius {
+      WindowCornerRadius::Rounded if cfg!(windows) => 8.0,
+      WindowCornerRadius::Rounded if cfg!(target_os = "macos") => 10.0,
+      WindowCornerRadius::RoundedSmall if cfg!(any(windows, target_os = "macos")) => 4.0,
+      _ => 0.0,
+    }
   }
 
   pub(crate) fn info(&self) -> WindowInfo {
     self.inner.read().unwrap().info
-  }
-
-  #[allow(dead_code)]
-  pub(crate) fn corner_radius(&self) -> WindowCornerRadius {
-    self.inner.read().unwrap().corner_radius
   }
 
   /// The callbacks of [`WindowHandle::on_frame`].
@@ -1007,7 +1059,7 @@ impl Window {
       inner.info.resolved_height = height;
       Self::bump_version(&mut inner)
     };
-    self.version_signal.set(version);
+    self.tell(WindowChange::Size, version);
   }
 
   pub(crate) fn set_scale_factor(&self, scale_factor: f32) {
@@ -1019,7 +1071,20 @@ impl Window {
       inner.info.scale_factor = scale_factor;
       Self::bump_version(&mut inner)
     };
-    self.version_signal.set(version);
+    self.tell(WindowChange::Size, version);
+  }
+
+  #[cfg_attr(not(feature = "winit"), allow(dead_code))]
+  pub(crate) fn set_monitors(&self, monitors: Vec<Monitor>) {
+    let version = {
+      let mut inner = self.inner.write().unwrap();
+      if inner.monitors == monitors {
+        return;
+      }
+      inner.monitors = monitors;
+      Self::bump_version(&mut inner)
+    };
+    self.tell(WindowChange::Place, version);
   }
 
   pub(crate) fn set_position(&self, x: i32, y: i32) {
@@ -1032,7 +1097,7 @@ impl Window {
       inner.info.y = y;
       Self::bump_version(&mut inner)
     };
-    self.version_signal.set(version);
+    self.tell(WindowChange::Place, version);
   }
 
   #[cfg_attr(not(feature = "winit"), allow(dead_code))]
@@ -1045,7 +1110,7 @@ impl Window {
       inner.info.is_minimized = minimized;
       Self::bump_version(&mut inner)
     };
-    self.version_signal.set(version);
+    self.tell(WindowChange::Look, version);
   }
 
   #[cfg_attr(not(feature = "winit"), allow(dead_code))]
@@ -1058,7 +1123,7 @@ impl Window {
       inner.info.is_maximized = maximized;
       Self::bump_version(&mut inner)
     };
-    self.version_signal.set(version);
+    self.tell(WindowChange::Frame, version);
   }
 
   #[cfg_attr(not(feature = "winit"), allow(dead_code))]
@@ -1071,7 +1136,7 @@ impl Window {
       inner.info.is_full_screen = full_screen;
       Self::bump_version(&mut inner)
     };
-    self.version_signal.set(version);
+    self.tell(WindowChange::Frame, version);
   }
 
   /// The system draws the window's controls over the app's own, or no longer does.
@@ -1085,7 +1150,7 @@ impl Window {
       inner.info.native_controls = native;
       Self::bump_version(&mut inner)
     };
-    self.version_signal.set(version);
+    self.tell(WindowChange::Frame, version);
   }
 
   /// Where the window's controls are, as the tree last laid them out.
@@ -1104,7 +1169,7 @@ impl Window {
       inner.info.is_decorated = decorated;
       Self::bump_version(&mut inner)
     };
-    self.version_signal.set(version);
+    self.tell(WindowChange::Frame, version);
   }
 
   /// The menu of editing commands a finger asked for, while it is open: read so that what reads it is rendered
@@ -1135,7 +1200,7 @@ impl Window {
       inner.info.safe_area = safe_area;
       Self::bump_version(&mut inner)
     };
-    self.version_signal.set(version);
+    self.tell(WindowChange::Size, version);
   }
 
   /// Sets what a shell read of the system's settings. Public for tests and for shells outside the crate.
@@ -1148,7 +1213,7 @@ impl Window {
       inner.info.system = system;
       Self::bump_version(&mut inner)
     };
-    self.version_signal.set(version);
+    self.tell(WindowChange::Size, version);
   }
 
   #[cfg_attr(not(feature = "winit"), allow(dead_code))]
@@ -1165,7 +1230,7 @@ impl Window {
       }
       Self::bump_version(&mut inner)
     };
-    self.version_signal.set(version);
+    self.tell(WindowChange::Look, version);
   }
 
   #[cfg_attr(not(feature = "winit"), allow(dead_code))]
@@ -1178,7 +1243,21 @@ impl Window {
       inner.corner_radius = radius;
       Self::bump_version(&mut inner)
     };
-    self.version_signal.set(version);
+    self.tell(WindowChange::Frame, version);
+  }
+
+  /// The shell says whether the system leaves the window's corners square: see `WindowInner::corners_square`.
+  #[cfg_attr(not(all(feature = "winit", windows)), allow(dead_code))]
+  pub(crate) fn set_corners_square(&self, square: bool) {
+    let version = {
+      let mut inner = self.inner.write().unwrap();
+      if inner.corners_square == square {
+        return;
+      }
+      inner.corners_square = square;
+      Self::bump_version(&mut inner)
+    };
+    self.tell(WindowChange::Frame, version);
   }
 
   /// The tree says where the window's controls are, after a layout. Nothing that reads the window is told: only
@@ -1213,7 +1292,7 @@ impl Window {
       inner.title_bar_inset = inset;
       Self::bump_version(&mut inner)
     };
-    self.version_signal.set(version);
+    self.tell(WindowChange::Size, version);
   }
 
   #[cfg_attr(not(feature = "winit"), allow(dead_code))]
@@ -1226,7 +1305,7 @@ impl Window {
       inner.border_color = color;
       Self::bump_version(&mut inner)
     };
-    self.version_signal.set(version);
+    self.tell(WindowChange::Frame, version);
   }
 
   fn bump_version(inner: &mut WindowInner) -> u64 {

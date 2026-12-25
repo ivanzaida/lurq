@@ -209,6 +209,7 @@ pub struct CodeBlock {
   scheme: Option<Arc<CodeScheme>>,
   /// What is kept of its code's lines between renders, where what holds it keeps them.
   kept: Option<Arc<Mutex<crate::code::LineCache>>>,
+  copied: Option<Copied>,
   title: Option<Arc<str>>,
   meta: Option<Arc<str>>,
   meta_at: CodeBlockMeta,
@@ -296,6 +297,7 @@ impl CodeBlock {
       tokenizer: None,
       scheme: None,
       kept: None,
+      copied: None,
       title: None,
       meta: None,
       meta_at: CodeBlockMeta::ByCopy,
@@ -694,6 +696,13 @@ impl CodeBlock {
     self
   }
 
+  /// Shows that it copied, as a mounted block does, by what `copied` keeps in what holds the block.
+  #[cfg(feature = "markdown")]
+  pub(crate) fn shows_copied(mut self, copied: &Copied) -> Self {
+    self.copied = Some(copied.clone());
+    self
+  }
+
   /// Whether it lays out the lines in view alone: it has more lines than [`CODE_BLOCK_WINDOWED_LINES`], and a
   /// greatest height, or a host that follows where it is in the window (`mounted`).
   fn windowed(&self, mounted: bool) -> bool {
@@ -779,7 +788,7 @@ impl CodeBlock {
 
   /// The block as a renderer sees it, in `theme`, with what `host` keeps of it where it is mounted.
   fn view_with(self, theme: &Theme, host: Option<&CodeBlockHost>) -> CodeBlockView {
-    let copied = host.map(|host| host.copied.clone());
+    let copied = host.map(|host| host.copied.clone()).or_else(|| self.copied.clone());
     let has_header = self
       .header
       .unwrap_or(self.copy_button || self.title.is_some() || self.meta.is_some() || self.language.is_some());
@@ -1079,11 +1088,26 @@ impl Geometry {
 
 /// What a mounted block keeps: whether it has just copied, and what turns that off.
 #[derive(Clone)]
-struct Copied {
+pub(crate) struct Copied {
   on: Signal<bool>,
   /// Whether the clipboard did not take the last copy.
   failed: Signal<bool>,
   off: Timeout,
+}
+
+impl Copied {
+  /// Made in the `create` of what keeps it.
+  pub(crate) fn new(ctx: &mut Ctx) -> Self {
+    let (on, failed) = (ctx.signal(false), ctx.signal(false));
+    let off = ctx.create_timeout(CODE_BLOCK_COPIED_FOR, {
+      let (on, failed) = (on.clone(), failed.clone());
+      move || {
+        on.set(false);
+        failed.set(false);
+      }
+    });
+    Self { on, failed, off }
+  }
 }
 
 /// What a press of a block's fold button does.
@@ -2042,16 +2066,8 @@ impl Component for CodeBlockHost {
   type Props = CodeBlockProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let (on, failed) = (ctx.signal(false), ctx.signal(false));
-    let off = ctx.create_timeout(CODE_BLOCK_COPIED_FOR, {
-      let (on, failed) = (on.clone(), failed.clone());
-      move || {
-        on.set(false);
-        failed.set(false);
-      }
-    });
     Self {
-      copied: Copied { on, failed, off },
+      copied: Copied::new(ctx),
       unfolded: ctx.signal(None),
       lines: Arc::default(),
       follow: Follow {

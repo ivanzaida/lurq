@@ -71,6 +71,13 @@ impl WindowOptions {
     self
   }
 
+  /// [`position`](Self::position) for a place the app remembered from the last time, whose monitor may be gone: where
+  /// no monitor would show enough of the window's top to take it by, it opens whole on the nearest one.
+  pub fn remembered_position(mut self, x: i32, y: i32) -> Self {
+    self.traits.keep_on_screen = true;
+    self.position(x, y)
+  }
+
   /// Show what is under the window wherever its tree draws nothing, as `WinitWindow::with_transparent` does the
   /// main window: an overlay, a shaped window. Usually with [`undecorated`](Self::undecorated).
   pub fn transparent(mut self) -> Self {

@@ -32,6 +32,7 @@ pub mod radius_value;
 pub mod select_icon;
 pub(crate) mod select_state;
 pub mod select_style;
+pub(crate) mod selected_rows;
 mod sensitive_text;
 pub mod slider_style;
 pub mod spacing_value;

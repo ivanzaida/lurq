@@ -209,3 +209,209 @@ fn a_holder_that_renders_again_alone_shows_its_children_as_they_are_now() {
     "no component was created again"
   );
 }
+
+/// What a component holds that was handed its element in its props, and what it does with it.
+#[derive(Clone, Copy, PartialEq)]
+enum Holds {
+  /// It shows it.
+  Itself,
+  /// It hands it on, in props too, to one that shows it.
+  InAnother,
+}
+
+#[derive(Clone)]
+struct Handed {
+  named: Named,
+  element: Element,
+  holds: Holds,
+}
+
+/// An element cannot be compared: the props are never the same as before.
+impl PartialEq for Handed {
+  fn eq(&self, _: &Self) -> bool {
+    false
+  }
+}
+
+impl lurq::app::component::DevtoolsInspectable for Handed {}
+
+/// A component that holds an element it was handed in its props, and renders again by itself as its own count goes.
+struct PropsHolder {
+  turns: Signal<u32>,
+}
+
+impl Component for PropsHolder {
+  type Props = Handed;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let named = ctx.props::<Handed>().named.clone();
+    let turns = ctx.signal(0);
+    named.book.keep(named.name, &turns);
+    Self { turns }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Handed { named, element, holds } = ctx.props::<Handed>().clone();
+    let turn = Text::new(&format!("turn {}", self.turns.get())).id(match holds {
+      Holds::Itself => "turn",
+      Holds::InAnother => "outer-turn",
+    });
+    let shown = match holds {
+      Holds::Itself => element,
+      Holds::InAnother => ctx.mount::<PropsHolder>(Handed {
+        named: Named {
+          name: "inner",
+          book: named.book.clone(),
+        },
+        element,
+        holds: Holds::Itself,
+      }),
+    };
+    Column::new().child(turn).child(shown)
+  }
+}
+
+/// The parent of a holder that is handed, in its props, a counter alone, one in a row, or one in a component.
+#[derive(Clone)]
+struct Hands {
+  book: Arc<Book>,
+  name: &'static str,
+  holds: Holds,
+}
+
+impl PartialEq for Hands {
+  fn eq(&self, _: &Self) -> bool {
+    true
+  }
+}
+
+impl lurq::app::component::DevtoolsInspectable for Hands {}
+
+struct HandingParent;
+
+impl Component for HandingParent {
+  type Props = Hands;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Hands { book, name, holds } = ctx.props::<Hands>().clone();
+    let counter = Named {
+      name,
+      book: book.clone(),
+    };
+    let element = match name {
+      "alone" => ctx.mount::<Counter>(counter),
+      "in-a-row" => Row::new().child(ctx.mount::<Counter>(counter)).into(),
+      _ => ctx.mount::<Wrapping>(counter),
+    };
+    ctx.mount::<PropsHolder>(Handed {
+      named: Named { name: "holder", book },
+      element,
+      holds,
+    })
+  }
+}
+
+#[test]
+fn an_element_handed_in_props_is_shown_as_it_is_now_too() {
+  for name in ["alone", "in-a-row", "wrapped"] {
+    for (holds, holders) in [
+      (Holds::Itself, &["holder"][..]),
+      (Holds::InAnother, &["inner", "holder"][..]),
+    ] {
+      let book = Arc::new(Book::default());
+      let (mut app, mut tree) = (App::new(), Tree::new());
+      tree.resize(300, 300);
+      let hands = Hands {
+        book: book.clone(),
+        name,
+        holds,
+      };
+      tree.mount_root::<HandingParent>(&mut app, hands);
+      tree.pass(&mut app, &TestSurface);
+      let created = book.created();
+
+      let mut count = 0;
+      for holder in holders {
+        book.bump(name);
+        count += 1;
+        tree.pass(&mut app, &TestSurface);
+        assert_eq!(says(&mut tree, name), format!("{name} {count}"));
+        for turn in ["first", "second"] {
+          book.bump(holder);
+          tree.pass(&mut app, &TestSurface);
+          assert_eq!(
+            says(&mut tree, name),
+            format!("{name} {count}"),
+            "{holder} of {} rendered again by itself for the {turn} time",
+            holders.len()
+          );
+        }
+        // Both in one pass.
+        book.bump(name);
+        book.bump(holder);
+        count += 1;
+        tree.pass(&mut app, &TestSurface);
+        assert_eq!(says(&mut tree, name), format!("{name} {count}"));
+      }
+      assert_eq!(book.created(), created, "no component was created again");
+    }
+  }
+}
+
+/// A component that hands the children it was handed on to a holder.
+struct HandsOn;
+
+impl Component for HandsOn {
+  type Props = Named;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let (props, children) = (ctx.props::<Named>().clone(), ctx.children().to_vec());
+    ctx.mount_with::<Holder>(props, children)
+  }
+}
+
+struct ParentFurtherUp;
+
+impl Component for ParentFurtherUp {
+  type Props = Arc<Book>;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let book = ctx.props::<Arc<Book>>().clone();
+    let named = |name: &'static str| Named {
+      name,
+      book: book.clone(),
+    };
+    let counter = ctx.mount::<Counter>(named("alone"));
+    ctx.mount_with::<HandsOn>(named("holder"), vec![counter])
+  }
+}
+
+#[test]
+fn children_handed_on_from_further_up_are_shown_as_they_are_now() {
+  let book = Arc::new(Book::default());
+  let (mut app, mut tree) = (App::new(), Tree::new());
+  tree.resize(300, 300);
+  tree.mount_root::<ParentFurtherUp>(&mut app, book.clone());
+  tree.pass(&mut app, &TestSurface);
+
+  book.bump("alone");
+  tree.pass(&mut app, &TestSurface);
+  for turn in 1..=2 {
+    book.bump("holder");
+    tree.pass(&mut app, &TestSurface);
+    assert_eq!(says(&mut tree, "turn"), format!("turn {turn}"));
+    assert_eq!(says(&mut tree, "alone"), "alone 1", "turn {turn}");
+  }
+}
