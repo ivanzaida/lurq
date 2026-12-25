@@ -15,10 +15,11 @@ use super::{
 pub use crate::node::WindowControl;
 use crate::{
   app::{
+    component::Component,
     ctx::Ctx,
     events::MouseEvent,
     theme::{BorderSize, PaletteColor, RadiusSize, Theme},
-    window::WindowHandle,
+    window::{WindowChange, WindowHandle},
   },
   components::{self, ChromeBorderPolicy, ChromeTitleBar, Column, ResizeHandlePolicy, Row, Stack, WindowChromeMode},
   layout::{
@@ -260,6 +261,7 @@ impl WindowControls {
 /// and the edges resize it. The bar is drawn as the window is: in front or not ([`WindowChromeState::Inactive`]),
 /// maximized or not. Converted into an element on its own, it is the still form of itself: the window and its bar
 /// as a picture, for a gallery or a test, in the states the app gives it with `state(..)`.
+#[derive(Clone)]
 pub struct WindowChrome {
   platform: Option<WindowPlatform>,
   icon: WindowChromeIcon,
@@ -514,7 +516,7 @@ impl WindowChrome {
   /// now, which the bar reads (in front or not, maximized or not) so that it is drawn again as it changes.
   pub fn mount(mut self, ctx: &mut Ctx) -> Element {
     let theme = ctx.theme().clone();
-    let window = ctx.window();
+    let window = ctx.window_following(WindowChange::Frame);
     if let Some(title) = &self.title
       && window.title().as_deref() != Some(&**title)
     {
@@ -524,19 +526,25 @@ impl WindowChrome {
     let overlays = std::mem::take(&mut self.overlays);
     let (mode, handles, border) = (self.mode, self.resize_handles, self.border.clone());
     let height = self.bar_height(&theme);
-    // What the engine's bar draws is built once per render; the engine calls it with the window.
-    let chrome = Arc::new(std::sync::Mutex::new(Some(self)));
+    // The bar is a component of its own, so that it alone is drawn again as the window comes to the front. What the
+    // app put in it is given it as its children, which stay as they are now while it renders by itself.
+    let places = [&mut self.leading, &mut self.trailing, &mut self.tabs];
+    let held = places.map(Option::take);
+    let holds = [0, 1, 2].map(|place: usize| held[place].is_some());
+    let bar = ctx.mount_keyed_with::<MountedBar>(
+      "window-chrome-bar",
+      MountedBarProps {
+        chrome: self,
+        holds,
+        theme,
+      },
+      held.into_iter().flatten().collect(),
+    );
     let title_bar = ChromeTitleBar::new()
       .height(height)
       .background(BackgroundColor::Color(Color::new(0, 0, 0, 0)))
       .border_bottom(None)
-      .draw(move |window, _height| {
-        let Some(chrome) = chrome.lock().expect("the chrome is held").take() else {
-          return Element::new();
-        };
-        let (view, _) = chrome.view(&theme, Some(window.clone()));
-        Self::bar_in(view)
-      });
+      .showing(bar);
     components::WindowChrome::new()
       .mode(mode)
       .resize_handles(handles)
@@ -558,6 +566,48 @@ impl WindowChrome {
       window = window.child(content);
     }
     window.into()
+  }
+}
+
+/// The bar of a mounted chrome.
+struct MountedBar;
+
+#[derive(Clone)]
+struct MountedBarProps {
+  /// The chrome less what the app put in its bar.
+  chrome: WindowChrome,
+  /// Whether the app put something at the bar's start, at its end, and tabs: each is the next of the children.
+  holds: [bool; 3],
+  theme: Theme,
+}
+
+/// A chrome is built anew by every render of what mounts it.
+impl PartialEq for MountedBarProps {
+  fn eq(&self, _: &Self) -> bool {
+    false
+  }
+}
+
+impl crate::app::component::DevtoolsInspectable for MountedBarProps {}
+
+impl Component for MountedBar {
+  type Props = MountedBarProps;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let MountedBarProps {
+      mut chrome,
+      holds,
+      theme,
+    } = ctx.props::<Self::Props>().clone();
+    let mut held = ctx.children().to_vec().into_iter();
+    [chrome.leading, chrome.trailing, chrome.tabs] = holds.map(|holds| if holds { held.next() } else { None });
+    let window = ctx.window_following(WindowChange::Look);
+    let (view, _) = chrome.view(&theme, Some(window));
+    WindowChrome::bar_in(view)
   }
 }
 
@@ -1462,6 +1512,83 @@ mod tests {
         .content(Rect::new(800.0, 560.0))
         .mount(ctx)
     }
+  }
+
+  static HOST_RENDERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+  thread_local! {
+    static UNREAD: crate::core::Signal<usize> = crate::core::Signal::new(1);
+  }
+
+  /// What an app keeps in its bar: how many of its messages are unread.
+  struct Unread;
+
+  impl Component for Unread {
+    type Props = ();
+
+    fn create(_ctx: &mut Ctx) -> Self {
+      Self
+    }
+
+    fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
+      components::Text::new(&format!("{} unread", UNREAD.with(|unread| unread.get())))
+    }
+  }
+
+  struct Counting;
+
+  impl Component for Counting {
+    type Props = ();
+
+    fn create(_ctx: &mut Ctx) -> Self {
+      Self
+    }
+
+    fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+      HOST_RENDERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+      let unread = ctx.mount::<Unread>(());
+      WindowChrome::new()
+        .platform(WindowPlatform::Windows)
+        .mode(WindowChromeMode::AlwaysCustom)
+        .title("Notes")
+        .id("bar")
+        .trailing(unread)
+        .content(Rect::new(800.0, 560.0))
+        .mount(ctx)
+    }
+  }
+
+  #[test]
+  fn the_bar_follows_the_window_by_itself_with_what_the_app_put_in_it_as_it_is_now() {
+    let renders = || HOST_RENDERS.load(std::sync::atomic::Ordering::Relaxed);
+    let (mut app, mut tree) = (App::new(), Tree::new());
+    tree.resize(800, 600);
+    tree.mount_root::<Counting>(&mut app, ());
+    let pass = |tree: &mut Tree, app: &mut App| (0..3).for_each(|_| _ = tree.pass_headless(app));
+    let says = |tree: &mut Tree, text: &'static str| {
+      tree
+        .find_element(move |element| element.text_content() == Some(text))
+        .is_some()
+    };
+    pass(&mut tree, &mut app);
+    UNREAD.with(|unread| unread.set(2));
+    pass(&mut tree, &mut app);
+    assert!(says(&mut tree, "2 unread"));
+
+    let before = renders();
+    tree.set_window_position(10, 10);
+    // Within one breakpoint, which the bar's height may be of.
+    tree.resize(790, 600);
+    pass(&mut tree, &mut app);
+    tree.window().set_focused(false);
+    pass(&mut tree, &mut app);
+    assert_eq!(
+      renders(),
+      before,
+      "a move, a resize and the focus are not the app's to render for"
+    );
+    assert!(says(&mut tree, "2 unread"), "not as it was when the app last rendered");
+    assert!(tree.get_element_by_id_mut("bar-close").is_some());
   }
 
   #[test]

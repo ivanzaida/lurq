@@ -3011,6 +3011,13 @@ impl Ctx {
     window.handle()
   }
 
+  /// [`Self::window`], following only the changes of a kind and of those after it.
+  pub(crate) fn window_following(&self, change: crate::app::window::WindowChange) -> crate::app::window::WindowHandle {
+    let window = self.window.as_ref().expect("window not set");
+    window.follow(change);
+    window.handle()
+  }
+
   /// Current viewport breakpoint, resolved from the window's logical width
   /// against the theme's breakpoint thresholds. `None` is the base tier (below
   /// the smallest breakpoint). Reading this subscribes the component to

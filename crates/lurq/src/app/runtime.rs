@@ -12419,18 +12419,10 @@ impl Tree {
   }
 
   fn screenshot_window_clip(&self) -> Option<RenderFrameCaptureWindowClip> {
-    let info = self.window.info();
-    if info.is_decorated || info.is_maximized || info.is_full_screen {
+    if self.window.info().is_decorated {
       return None;
     }
-
-    use crate::app::WindowCornerRadius;
-    let logical_radius = match self.window.corner_radius() {
-      WindowCornerRadius::Rounded => 10.0,
-      WindowCornerRadius::RoundedSmall => 4.0,
-      WindowCornerRadius::Default | WindowCornerRadius::None => return None,
-    };
-    let radius = logical_radius * self.scale_factor();
+    let radius = self.window.corner_rounding() * self.scale_factor();
     (radius > 0.0).then_some(RenderFrameCaptureWindowClip {
       width: self.viewport_physical.width,
       height: self.viewport_physical.height,

@@ -86,6 +86,8 @@ mod web_text;
 #[cfg(any(target_arch = "wasm32", test))]
 mod web_wheel;
 #[cfg(windows)]
+mod window_corners;
+#[cfg(windows)]
 mod window_styles;
 
 use file_drag::FileDragShell;
@@ -848,6 +850,8 @@ impl ManagedWindow {
     self.tree.window().set_maximized(maximized);
     self.tree.window().set_full_screen(full_screen);
     self.tree.window().set_focused(focused);
+    #[cfg(windows)]
+    self.tree.window().set_corners_square(window_corners::square(window));
     self.report_size();
 
     size_changed
@@ -1854,6 +1858,8 @@ impl ManagedSecondaryWindow {
       tree.window().set_full_screen(window.fullscreen().is_some());
       tree.window().set_decorated(window.is_decorated());
       tree.window().set_focused(window.has_focus());
+      #[cfg(windows)]
+      tree.window().set_corners_square(window_corners::square(window));
     }
   }
 

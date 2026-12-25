@@ -339,6 +339,7 @@ impl WindowHandle {
   }
 
   pub fn set_corner_radius(&self, radius: WindowCornerRadius) {
+    self.window.set_corner_radius(radius);
     self.window.push_command(WindowCommand::SetCornerRadius(radius));
   }
 

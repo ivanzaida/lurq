@@ -9,10 +9,10 @@ use crate::{
     ctx::{Ctx, Modal, ModalTarget},
     events::{MouseButton, MouseEvent},
     theme::PaletteColor,
-    window::{WindowBorderColor, WindowHandle, WindowInfo, WindowResizeDirection},
+    window::{WindowBorderColor, WindowChange, WindowHandle, WindowInfo, WindowResizeDirection},
   },
   components::{Column, Row, Stack},
-  layout::Alignment,
+  layout::{Alignment, Direction},
   node::{BackgroundColor, CursorIcon, Element, HitTestBehavior, border::Border, color::Color, dimension::Dimension},
   time::Instant,
 };
@@ -84,6 +84,8 @@ pub type TitleBarDraw = Arc<dyn Fn(&WindowHandle, f32) -> Element + Send + Sync>
 #[derive(Clone)]
 pub struct ChromeTitleBar {
   draw: Option<TitleBarDraw>,
+  /// What the bar shows in place of all the rest: it follows the window itself.
+  bar: Option<Element>,
   leading: Option<Element>,
   title: Option<Element>,
   center: Option<Element>,
@@ -206,9 +208,16 @@ impl WindowChrome {
     metrics
   }
 
+  /// The window's frame around the content. What mounts it renders again as the window is maximized, fills the screen
+  /// or has other corners, and not as it is moved or resized or comes to the front. With a title bar that
+  /// [draws itself](ChromeTitleBar::draw), which may show any of it, it renders at each of these but a move.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
     let mut metrics = self.metrics();
-    let window = ctx.window();
+    let window = ctx.window_following(if self.title_bar.draw.is_some() {
+      WindowChange::Size
+    } else {
+      WindowChange::Frame
+    });
     // In full screen on Windows the window has no title bar, as a window of the system's own has none: no button
     // over what fills the screen closes the window in place of leaving the full screen, and what took the window
     // there takes it back. On macOS an app keeps its bar there, its tabs with it, as Safari and the Finder do;
@@ -239,8 +248,15 @@ impl WindowChrome {
 
     // Resize hit zones always sit above content and overlays. `Inset` placement additionally keeps
     // app-owned hit targets inside the resize perimeter; `Overlay` lets content fill the window.
-    let resize_inset = metrics.resize_inset(window.info());
-    let resize_handle_size = metrics.resize_handle_size_for(window.info());
+    let resize_handle_size = if full_screen || window.is_maximized {
+      0.0
+    } else {
+      metrics.resize_handle_size
+    };
+    let resize_inset = match metrics.resize_placement {
+      ResizeHandlePlacement::Overlay => 0.0,
+      ResizeHandlePlacement::Inset => resize_handle_size,
+    };
     let frame_background = self
       .frame_background
       .clone()
@@ -291,11 +307,15 @@ impl WindowChrome {
       .hit_test(HitTestBehavior::ContentOnly)
       .child(client_overlay);
 
-    for layer in border_layers(&window, &self.props.border) {
-      chrome_overlay = chrome_overlay.child(layer);
-    }
-    for layer in resize_handle_layers(&window, resize_handle_size) {
-      chrome_overlay = chrome_overlay.child(layer);
+    if !full_screen && !window.is_maximized {
+      if let Some(border) = border_layer(window.window().corner_rounding(), &self.props.border) {
+        chrome_overlay = chrome_overlay.child(border);
+      }
+      if resize_handle_size > 0.0 {
+        // West is the left of the window in an app of any direction.
+        chrome_overlay =
+          chrome_overlay.child(ctx.in_direction(Direction::Ltr, |_| resize_handles(&window, resize_handle_size)));
+      }
     }
 
     frame = frame.child(
@@ -399,6 +419,7 @@ impl ChromeTitleBar {
   pub fn new() -> Self {
     Self {
       draw: None,
+      bar: None,
       leading: None,
       title: None,
       center: None,
@@ -412,11 +433,18 @@ impl ChromeTitleBar {
 
   /// What the bar draws across its width, in place of its leading, title, center, trailing and controls: a
   /// title bar of the app's own, given the window (to read whether it is maximized or in front, and to minimize,
-  /// maximize and close it) and the bar's height. The bar still drags the window from wherever nothing else takes
-  /// the press, maximizes it on a double press and shows the system's menu on a right press. `ui::WindowChrome`
-  /// draws its bar so.
+  /// maximize and close it) and the bar's height. It is drawn again as the window changes, but not as it moves: what
+  /// shows where the window is reads it itself (`ctx.window()`). The bar still drags the window from wherever nothing
+  /// else takes the press (a button, an input, an element with an `on_mouse_down`), maximizes it on a double press
+  /// and shows the system's menu on a right press.
   pub fn draw(mut self, draw: impl Fn(&WindowHandle, f32) -> Element + Send + Sync + 'static) -> Self {
     self.draw = Some(Arc::new(draw));
+    self
+  }
+
+  /// `bar` across the bar's width, in place of all else: an element that follows the window itself.
+  pub(crate) fn showing(mut self, bar: Element) -> Self {
+    self.bar = Some(bar);
     self
   }
 
@@ -511,6 +539,9 @@ impl ChromeTitleBar {
         }
       });
 
+    if let Some(bar) = self.bar {
+      return titlebar.child(bar).into();
+    }
     if let Some(draw) = self.draw {
       return titlebar.child(draw(window, height)).into();
     }
@@ -578,39 +609,25 @@ impl WindowChromeMetrics {
   }
 }
 
-fn border_layers(window: &WindowHandle, policy: &ChromeBorderPolicy) -> Vec<Element> {
+/// The frame's outline: one box over the whole window, its corners as round as the system draws the window's
+/// (`corners`). It is drawn, and takes no pointer: what is under the line is pressed in the very corner of the window.
+fn border_layer(corners: f32, policy: &ChromeBorderPolicy) -> Option<Element> {
   let (size, color) = match policy {
-    ChromeBorderPolicy::PlatformDefault if policy.size() > 0.0 => (1.0, BackgroundColor::from(PaletteColor::Border)),
-    ChromeBorderPolicy::PlatformDefault => return Vec::new(),
+    ChromeBorderPolicy::PlatformDefault => (policy.size(), BackgroundColor::from(PaletteColor::Border)),
     ChromeBorderPolicy::Visible { size, color } => (*size, color.clone()),
-    ChromeBorderPolicy::Hidden => return Vec::new(),
+    ChromeBorderPolicy::Hidden => return None,
   };
   if size <= 0.0 {
-    return Vec::new();
+    return None;
   }
-
-  let width = window.logical_width();
-  let height = window.logical_height();
-  let right = (width - size).max(0.0);
-  let bottom = (height - size).max(0.0);
-
-  vec![
-    border_strip(0.0, 0.0, width, size, color.clone()),
-    border_strip(0.0, bottom, width, size, color.clone()),
-    border_strip(0.0, 0.0, size, height, color.clone()),
-    border_strip(right, 0.0, size, height, color),
-  ]
-}
-
-/// A line of the frame's outline. It is drawn, and takes no pointer: where no zone resizes the window (a maximized
-/// window has none) the pointer on the window's outermost pixels is on what is under the line, so the close control
-/// of a maximized window is pressed in the very corner of the screen.
-fn border_strip(x: f32, y: f32, width: f32, height: f32, color: BackgroundColor) -> Element {
-  Row::new()
-    .absolute(x, y, width, height)
-    .background(color)
-    .hit_test(HitTestBehavior::None)
-    .into()
+  let mut line = Row::new()
+    .absolute(0.0, 0.0, Dimension::Pct(100.0), Dimension::Pct(100.0))
+    .border_inside(size, color)
+    .hit_test(HitTestBehavior::None);
+  if corners > 0.0 {
+    line = line.rounded(corners);
+  }
+  Some(line.into())
 }
 
 fn active_resize_handle_size(window: WindowInfo, size: f32) -> f32 {
@@ -622,103 +639,48 @@ fn active_resize_handle_size(window: WindowInfo, size: f32) -> f32 {
   size.min(max_size.max(0.0))
 }
 
-fn resize_handle_layers(window: &WindowHandle, size: f32) -> Vec<Element> {
-  if size <= 0.0 || window.is_maximized || window.is_full_screen {
-    return Vec::new();
-  }
+/// The zones along the window's edges and in its corners that resize it, `size` wide. They are laid out from the
+/// window's sides, so that they stay there as it is resized with nothing built again.
+fn resize_handles(window: &WindowHandle, size: f32) -> Element {
+  use WindowResizeDirection::{East, North, NorthEast, NorthWest, South, SouthEast, SouthWest, West};
 
-  let width = window.logical_width();
-  let height = window.logical_height();
-  let horizontal_width = (width - size * 2.0).max(0.0);
-  let vertical_height = (height - size * 2.0).max(0.0);
-
-  vec![
-    resize_handle(
-      window.clone(),
-      WindowResizeDirection::North,
-      size,
-      0.0,
-      horizontal_width,
-      size,
-      CursorIcon::NResize,
-    ),
-    resize_handle(
-      window.clone(),
-      WindowResizeDirection::South,
-      size,
-      height - size,
-      horizontal_width,
-      size,
-      CursorIcon::SResize,
-    ),
-    resize_handle(
-      window.clone(),
-      WindowResizeDirection::West,
-      0.0,
-      size,
-      size,
-      vertical_height,
-      CursorIcon::WResize,
-    ),
-    resize_handle(
-      window.clone(),
-      WindowResizeDirection::East,
-      width - size,
-      size,
-      size,
-      vertical_height,
-      CursorIcon::EResize,
-    ),
-    resize_handle(
-      window.clone(),
-      WindowResizeDirection::NorthWest,
-      0.0,
-      0.0,
-      size,
-      size,
-      CursorIcon::NwResize,
-    ),
-    resize_handle(
-      window.clone(),
-      WindowResizeDirection::NorthEast,
-      width - size,
-      0.0,
-      size,
-      size,
-      CursorIcon::NeResize,
-    ),
-    resize_handle(
-      window.clone(),
-      WindowResizeDirection::SouthWest,
-      0.0,
-      height - size,
-      size,
-      size,
-      CursorIcon::SwResize,
-    ),
-    resize_handle(
-      window.clone(),
-      WindowResizeDirection::SouthEast,
-      width - size,
-      height - size,
-      size,
-      size,
-      CursorIcon::SeResize,
-    ),
-  ]
+  let zone = |direction, cursor| resize_handle(window.clone(), direction, cursor);
+  let across = |start: Row, middle: Row, end: Row| {
+    Row::new()
+      .hit_test(HitTestBehavior::ContentOnly)
+      .align_items(Alignment::Stretch)
+      .child(start.width(size))
+      .child(middle.flex(1.0))
+      .child(end.width(size))
+  };
+  let edge = |start: Row, middle: Row, end: Row| across(start, middle, end).height(size);
+  Column::new()
+    .absolute(0.0, 0.0, Dimension::Pct(100.0), Dimension::Pct(100.0))
+    .align_items(Alignment::Stretch)
+    .hit_test(HitTestBehavior::ContentOnly)
+    .child(edge(
+      zone(NorthWest, CursorIcon::NwResize),
+      zone(North, CursorIcon::NResize),
+      zone(NorthEast, CursorIcon::NeResize),
+    ))
+    .child(
+      across(
+        zone(West, CursorIcon::WResize),
+        Row::new().hit_test(HitTestBehavior::None),
+        zone(East, CursorIcon::EResize),
+      )
+      .flex(1.0),
+    )
+    .child(edge(
+      zone(SouthWest, CursorIcon::SwResize),
+      zone(South, CursorIcon::SResize),
+      zone(SouthEast, CursorIcon::SeResize),
+    ))
+    .into()
 }
 
-fn resize_handle(
-  window: WindowHandle,
-  direction: WindowResizeDirection,
-  x: f32,
-  y: f32,
-  width: f32,
-  height: f32,
-  cursor: CursorIcon,
-) -> Element {
+fn resize_handle(window: WindowHandle, direction: WindowResizeDirection, cursor: CursorIcon) -> Row {
   Row::new()
-    .absolute(x, y, width, height)
     .background(Color::new(0, 0, 0, 0))
     .cursor(cursor)
     .on_mouse_down(move |event: MouseEvent| {
@@ -728,7 +690,6 @@ fn resize_handle(
         event.stop_immediate_propagation();
       }
     })
-    .into()
 }
 
 fn platform_custom_chrome_enabled() -> bool {
@@ -747,7 +708,7 @@ fn platform_chrome_height(windows_height: f32, macos_height: f32) -> f32 {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::app::window::WindowCommand;
+  use crate::app::{component::Component, window::WindowCommand};
 
   fn window_info() -> WindowInfo {
     WindowInfo {
@@ -765,6 +726,11 @@ mod tests {
       safe_area: Default::default(),
       system: Default::default(),
     }
+  }
+
+  /// How many nodes in `node` have a cursor of their own: the zones that resize the window.
+  fn with_a_cursor(node: &crate::node::Node) -> usize {
+    usize::from(node.cursor.is_some()) + node.children.iter().map(with_a_cursor).sum::<usize>()
   }
 
   fn mounted_chrome(maximized: bool, placement: ResizeHandlePlacement) -> Element {
@@ -897,14 +863,7 @@ mod tests {
     assert_eq!(client_overlay.padding.top, no_top_inset);
     assert_eq!(client_overlay.padding.right, expected_inset);
     assert_eq!(client_overlay.padding.bottom, expected_inset);
-    assert_eq!(
-      chrome_overlay
-        .children
-        .iter()
-        .filter(|node| node.cursor.is_some())
-        .count(),
-      8
-    );
+    assert_eq!(chrome_overlay.children[1..].iter().map(with_a_cursor).sum::<usize>(), 8);
   }
 
   #[test]
@@ -921,14 +880,7 @@ mod tests {
     assert_eq!(client_overlay.padding.left, no_inset);
     assert_eq!(client_overlay.padding.right, no_inset);
     assert_eq!(client_overlay.padding.bottom, no_inset);
-    assert_eq!(
-      chrome_overlay
-        .children
-        .iter()
-        .filter(|node| node.cursor.is_some())
-        .count(),
-      0
-    );
+    assert_eq!(chrome_overlay.children[1..].iter().map(with_a_cursor).sum::<usize>(), 0);
   }
 
   #[test]
@@ -942,14 +894,7 @@ mod tests {
 
     let chrome_overlay = &root.children[1].modal_declaration.as_ref().unwrap().node;
     assert_eq!(chrome_overlay.children[0].padding.left, no_inset);
-    assert_eq!(
-      chrome_overlay
-        .children
-        .iter()
-        .filter(|node| node.cursor.is_some())
-        .count(),
-      8
-    );
+    assert_eq!(chrome_overlay.children[1..].iter().map(with_a_cursor).sum::<usize>(), 8);
   }
 
   #[test]
@@ -990,29 +935,175 @@ mod tests {
   }
 
   #[test]
-  fn the_outline_of_the_frame_takes_no_pointer() {
-    let window = crate::app::window::Window::new();
-    window.set_resolved_size(800.0, 600.0);
-    // A maximized window has no zone that resizes it over the outline: the pointer on its outermost pixels is on
-    // what is under the line, as the close control in the corner of the screen.
-    window.set_maximized(true);
-    window.set_decorated(false);
-    let mut ctx = Ctx::new().with_window(window);
-    let root = WindowChrome::new()
-      .mode(WindowChromeMode::AlwaysCustom)
-      .border(ChromeBorderPolicy::Visible {
-        size: 1.0,
-        color: BackgroundColor::Color(Color::from_hex("#252a32")),
-      })
-      .content(Row::new())
-      .mount(&mut ctx)
-      .node;
-    let chrome_overlay = &root.children[1].modal_declaration.as_ref().unwrap().node;
-    let lines = &chrome_overlay.children[1..];
-    assert_eq!(lines.len(), 4, "the four lines of the outline");
-    for line in lines {
-      assert_eq!(line.hit_test_behavior(), HitTestBehavior::None);
+  fn the_outline_of_the_frame_takes_no_pointer_and_a_window_that_fills_the_screen_has_none() {
+    let lines = |window: crate::app::window::Window| {
+      window.set_resolved_size(800.0, 600.0);
+      window.set_decorated(false);
+      let mut ctx = Ctx::new().with_window(window);
+      let root = WindowChrome::new()
+        .mode(WindowChromeMode::AlwaysCustom)
+        .resize_handles(ResizeHandlePolicy::Disabled)
+        .border(ChromeBorderPolicy::Visible {
+          size: 1.0,
+          color: BackgroundColor::Color(Color::from_hex("#252a32")),
+        })
+        .content(Row::new())
+        .mount(&mut ctx)
+        .node;
+      let chrome_overlay = &root.children[1].modal_declaration.as_ref().unwrap().node;
+      chrome_overlay.children[1..]
+        .iter()
+        .map(|line| line.hit_test_behavior())
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(lines(crate::app::window::Window::new()), [HitTestBehavior::None]);
+    let maximized = crate::app::window::Window::new();
+    maximized.set_maximized(true);
+    assert!(lines(maximized).is_empty());
+    let full_screen = crate::app::window::Window::new();
+    full_screen.set_full_screen(true);
+    assert!(lines(full_screen).is_empty());
+  }
+
+  /// A chrome whose bar holds `leading`, or draws it itself, and which counts its renders.
+  #[derive(Clone)]
+  struct Barred {
+    leading: Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync>,
+    drawn: bool,
+    renders: Arc<std::sync::atomic::AtomicUsize>,
+  }
+
+  impl PartialEq for Barred {
+    fn eq(&self, other: &Self) -> bool {
+      Arc::ptr_eq(&self.leading, &other.leading)
     }
+  }
+
+  impl crate::app::component::DevtoolsInspectable for Barred {}
+
+  struct Host;
+
+  impl Component for Host {
+    type Props = Barred;
+
+    fn create(_ctx: &mut Ctx) -> Self {
+      Self
+    }
+
+    fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+      let props = ctx.props::<Barred>().clone();
+      props.renders.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+      let leading = (props.leading)(ctx);
+      let bar = if props.drawn {
+        let leading = Mutex::new(leading);
+        ChromeTitleBar::new().draw(move |window, _| {
+          Row::new()
+            .child(leading.lock().unwrap().clone())
+            .child(super::super::Text::new(&format!("{} wide", window.logical_width())))
+            .into()
+        })
+      } else {
+        ChromeTitleBar::new().leading(leading)
+      };
+      WindowChrome::new()
+        .mode(WindowChromeMode::AlwaysCustom)
+        .title_bar(bar)
+        .content(Row::new())
+        .mount(ctx)
+    }
+  }
+
+  struct Shown {
+    app: crate::app::App,
+    tree: crate::app::Tree,
+    renders: Arc<std::sync::atomic::AtomicUsize>,
+  }
+
+  impl Shown {
+    fn of(drawn: bool, leading: impl Fn(&mut Ctx) -> Element + Send + Sync + 'static) -> Self {
+      let (mut app, mut tree) = (crate::app::App::new(), crate::app::Tree::new());
+      tree.resize(800, 600);
+      let renders = Arc::default();
+      tree.mount_root::<Host>(
+        &mut app,
+        Barred {
+          leading: Arc::new(leading),
+          drawn,
+          renders: Arc::clone(&renders),
+        },
+      );
+      let mut shown = Self { app, tree, renders };
+      shown.pass();
+      shown
+    }
+
+    fn pass(&mut self) {
+      for _ in 0..3 {
+        self.tree.pass_headless(&mut self.app);
+      }
+    }
+
+    fn renders(&self) -> usize {
+      self.renders.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn middle(&mut self, id: &str) -> (f32, f32) {
+      let bounds = self.tree.get_element_by_id_mut(id).unwrap().bounds().unwrap();
+      (bounds.x + bounds.width / 2.0, bounds.y + bounds.height / 2.0)
+    }
+
+    /// Whether a press at the point asked the window for `command`.
+    fn press_asks(&mut self, (x, y): (f32, f32), button: MouseButton, command: WindowCommand) -> bool {
+      self.tree.window().take_commands();
+      self.tree.mouse_down(x, y, button);
+      let asked = self.tree.window().take_commands().contains(&command);
+      self.tree.mouse_up(x, y, button);
+      asked
+    }
+  }
+
+  #[test]
+  fn what_mounts_the_chrome_renders_for_no_move_and_only_a_bar_that_draws_itself_for_its_size() {
+    for (drawn, more) in [(false, 0), (true, 2)] {
+      let mut shown = Shown::of(drawn, |_| Row::new().into());
+      let before = shown.renders();
+      for x in 1..=10 {
+        shown.tree.set_window_position(x, 0);
+        shown.pass();
+      }
+      assert_eq!(shown.renders(), before, "drawn: {drawn}");
+      shown.tree.resize(700, 600);
+      shown.pass();
+      shown.tree.window().set_focused(false);
+      shown.pass();
+      assert_eq!(shown.renders(), before + more, "drawn: {drawn}");
+      let says = |element: &mut crate::app::Tree, text: &'static str| {
+        element
+          .find_element(move |element| element.text_content() == Some(text))
+          .is_some()
+      };
+      assert_eq!(says(&mut shown.tree, "700 wide"), drawn);
+
+      let before = shown.renders();
+      shown.tree.window().set_maximized(true);
+      shown.pass();
+      assert!(
+        shown.renders() > before,
+        "the frame is another one for a maximized window"
+      );
+    }
+  }
+
+  #[test]
+  fn a_double_press_of_the_bar_maximizes_though_the_first_brought_the_window_to_the_front() {
+    let mut shown = Shown::of(false, |_| Row::new().into());
+    shown.tree.window().set_focused(false);
+    shown.pass();
+    let at = (400.0, 10.0);
+    assert!(shown.press_asks(at, MouseButton::Left, WindowCommand::StartDrag));
+    shown.tree.window().set_focused(true);
+    shown.pass();
+    assert!(shown.press_asks(at, MouseButton::Left, WindowCommand::SetMaximized(true)));
   }
 
   #[test]
