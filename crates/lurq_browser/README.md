@@ -11,7 +11,7 @@ For Windows: made and tried on Windows 11, and not tried on Windows 10 yet. Else
 
 ```toml
 [target.'cfg(windows)'.dependencies]
-lurq_browser = "0.87.0"
+lurq_browser = "0.88.0"
 ```
 
 It has lurq's version, and goes with the lurq of that version. WebView2 is a part of Windows 11, and of nearly every

@@ -23,7 +23,7 @@ Elsewhere the crate is empty, so an app for more systems takes it for Windows al
 
 ```toml
 [target.'cfg(windows)'.dependencies]
-lurq_browser = "0.87.0"
+lurq_browser = "0.88.0"
 ```
 
 It has lurq's version, and goes with the lurq of that version. The feature `mcp` serves an agent's tools by the app's MCP
