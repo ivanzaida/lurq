@@ -159,9 +159,12 @@ pub fn press_until<T>(page: &Page, (x, y): (i32, i32), came: impl Fn() -> Option
   pressed.take(20).flatten().next().expect("nothing came of a press")
 }
 
+/// How long a browser may take to start: GitHub's machine has needed 14 seconds.
+pub const STARTS: Duration = Duration::from_secs(60);
+
 pub fn loaded(heard: &mpsc::Receiver<PageEvent>) {
   loop {
-    match heard.recv_timeout(Duration::from_secs(15)).unwrap() {
+    match heard.recv_timeout(STARTS).unwrap() {
       PageEvent::Loading(false) => return,
       PageEvent::Life(Life::Failed(why)) => panic!("{why}"),
       _ => {}

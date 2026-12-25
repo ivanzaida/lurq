@@ -271,7 +271,7 @@ impl Plan {
     let comes = self.fell.get().filter(|_| is_led && self.comes_back());
     if let Some(crash) = comes {
       hosted.alive.fallen.set(Some(crash));
-      hosted.coming.told.set(1);
+      hosted.coming.told.set(true);
     }
     if comes.is_some() || self.is_open(hosted) {
       self.say(PageEvent::Ready);

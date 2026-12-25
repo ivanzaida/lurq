@@ -18,7 +18,7 @@ use std::{
 
 use common::{Folder, crash, eval, open_with, start};
 #[cfg(windows)]
-use common::{Standstill, site};
+use common::{Loader, Standstill, loaded, site, within};
 #[cfg(windows)]
 use lurq_browser_engine::{Engine, EngineOptions, Page, Revive};
 use lurq_browser_engine::{Error, Life, PageEvent, PageOptions};
@@ -128,8 +128,70 @@ fn a_page_that_does_not_come_back_says_so() {
   assert_eq!(eval(&page, "document.body.innerText"), "ok");
 }
 
+/// The network's process may end by itself, and the browser begins another.
+#[cfg(windows)]
+#[test]
+fn a_load_that_ended_with_the_process_that_loads_is_tried_again() {
+  let folder = Folder::new("cut");
+  let engine = start(&folder);
+  // The one after the crash is never answered.
+  let (address, asked) = serves(|before| Duration::from_secs(if before == 1 { 3600 } else { 0 }));
+  let (page, heard) = open_with(&engine, &address, PageOptions::default());
+  eval(&page, "history.pushState(null, '', '/second')");
+  let loader = Loader::of(&folder);
+  heard.try_iter().for_each(drop);
+  crash(&page);
+  assert!(within(5000, || asked.load(Ordering::Relaxed) == 2));
+  let from = Instant::now();
+  loader.ends();
+  assert_eq!(
+    eval(&page, "[location.pathname, history.length]"),
+    json!(["/second", 2])
+  );
+  assert!(from.elapsed() < Duration::from_secs(5), "{:?}", from.elapsed());
+  let lives = heard.try_iter().filter(|event| matches!(event, PageEvent::Life(_)));
+  assert_eq!(lives.collect::<Vec<_>>(), [PageEvent::Life(Life::Awake)]);
+}
+
+/// WebView2 says nothing of the end of such a load.
+#[cfg(windows)]
+#[test]
+fn pages_of_data_do_not_load_for_ever() {
+  let folder = Folder::new("data");
+  let engine = start(&folder);
+  let open = || open_with(&engine, "data:text/html,<body>here", PageOptions::default());
+  let (falls, goes) = (open(), open());
+  let loads = |heard: &Heard| {
+    let from = Instant::now();
+    while heard.recv_timeout(Duration::from_secs(5)).unwrap() != PageEvent::Loading(true) {
+      assert!(from.elapsed() < Duration::from_secs(5));
+    }
+  };
+  let shown = |page: &Page| eval(page, "document.body?.innerText");
+  let loader = Loader::of(&folder);
+  loader.stands_still();
+  crash(&falls.0);
+  goes.0.go("data:text/html,<body>there");
+  loads(&falls.1);
+  loads(&goes.1);
+  let from = Instant::now();
+  loader.ends();
+  loaded(&goes.1);
+  assert!(within(5000, || shown(&falls.0) == "here"));
+  assert!(from.elapsed() < Duration::from_secs(5), "{:?}", from.elapsed());
+  // It stays where it was, as with any load that failed.
+  assert_eq!(shown(&goes.0), "here");
+  goes.0.go("data:text/html,<body>there");
+  assert!(within(5000, || shown(&goes.0) == "there"));
+}
+
 /// A server that answers the first at once and each after it so late, and counts them. "/else" is always there.
 fn slow(late: Duration) -> (String, Arc<AtomicU32>) {
+  serves(move |before| if before > 0 { late } else { Duration::ZERO })
+}
+
+/// How late it answers goes by how many it was asked before.
+fn serves(late: impl Fn(u32) -> Duration + Copy + Send + 'static) -> (String, Arc<AtomicU32>) {
   let listener = TcpListener::bind("127.0.0.1:0").unwrap();
   let address = format!("http://{}/", listener.local_addr().unwrap());
   let asked = Arc::new(AtomicU32::new(0));
@@ -145,8 +207,8 @@ fn slow(late: Duration) -> (String, Arc<AtomicU32>) {
             let line = format!("GET {path}");
             !said[..read].starts_with(line.as_bytes())
           });
-        if is_counted && counts.fetch_add(1, Ordering::Relaxed) > 0 {
-          std::thread::sleep(late);
+        if is_counted {
+          std::thread::sleep(late(counts.fetch_add(1, Ordering::Relaxed)));
         }
         let _ = write!(
           stream,

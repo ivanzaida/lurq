@@ -24,8 +24,8 @@ use crate::{
 /// How a page that fell is loaded.
 #[derive(Default)]
 pub(super) struct Coming {
-  /// How often it was told to go somewhere, and nothing came of it yet.
-  pub(super) told: Cell<usize>,
+  /// It was told to go somewhere, and nothing came of it yet.
+  pub(super) told: Cell<bool>,
   /// The process it was to be shown in may stand still for good, and the view would go on with it.
   is_lost: Cell<bool>,
   is_heard: Cell<bool>,
@@ -37,7 +37,7 @@ pub(super) struct Coming {
 
 impl Coming {
   pub(super) fn came(&self) {
-    self.told.set(0);
+    self.told.set(false);
     self.is_lost.set(false);
   }
 
@@ -147,7 +147,7 @@ impl Plan {
   /// The load is not stopped: a server that answers at last still has its page shown.
   fn give_up(&self) {
     if let Some(page) = Host::page(self.of.id) {
-      page.coming.told.set(0);
+      page.coming.told.set(false);
     }
     if let Some(crash) = self.fell.get() {
       self.lie(Life::Crashed(crash));

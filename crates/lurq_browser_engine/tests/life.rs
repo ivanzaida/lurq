@@ -91,11 +91,12 @@ pub fn a_form_is_not_sent_again_by_a_crash() {
   let folder = Folder::new("form");
   let engine = start(&folder);
   let (page, _heard) = open_with(&engine, &format!("{}form", site_with(&PAGES)), PageOptions::default());
-  let shown = || eval(&page, "document.body.innerText");
+  // Asked as the page falls, it is answered by a document that may have no body yet.
+  let shown = || eval(&page, "document.body?.innerText");
   eval(&page, "document.forms[0].submit()");
   assert!(within(5000, || shown() == "POST"));
   crash(&page);
-  assert_eq!(shown(), "GET");
+  assert!(within(5000, || shown() == "GET"));
 }
 
 #[cfg_attr(windows, test)]

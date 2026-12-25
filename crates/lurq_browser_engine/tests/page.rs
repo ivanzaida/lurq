@@ -68,7 +68,7 @@ impl Open {
   fn until(&self, wanted: impl Fn(&PageEvent) -> bool) -> PageEvent {
     let mut heard = Vec::new();
     loop {
-      match self.events.recv_timeout(Duration::from_secs(15)) {
+      match self.events.recv_timeout(common::STARTS) {
         Ok(event) if wanted(&event) => return event,
         Ok(PageEvent::Life(Life::Failed(why))) => panic!("{why}"),
         Ok(event) => heard.push(event),

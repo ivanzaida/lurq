@@ -21,7 +21,7 @@ use windows::{
         GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW,
         GetModuleHandleExW,
       },
-      Threading::{OpenProcess, PROCESS_SUSPEND_RESUME},
+      Threading::{OpenProcess, PROCESS_SUSPEND_RESUME, PROCESS_TERMINATE, TerminateProcess},
     },
     UI::WindowsAndMessaging::{
       EnumWindows, GetClassNameW, GetCursorPos, GetLayeredWindowAttributes, GetWindowRect, GetWindowThreadProcessId,
@@ -221,19 +221,47 @@ impl Drop for Standstill {
   }
 }
 
+/// The process that loads for all pages of a browser.
+pub struct Loader(HANDLE);
+
+impl Loader {
+  pub fn of(folder: &Folder) -> Self {
+    let process = one_of(folder, "$_.CommandLine -like '*network.mojom.NetworkService*'");
+    Self(unsafe { OpenProcess(PROCESS_SUSPEND_RESUME | PROCESS_TERMINATE, false, process) }.unwrap())
+  }
+
+  /// What is loaded from here on waits for it.
+  pub fn stands_still(&self) {
+    unsafe { NtSuspendProcess(self.0) };
+  }
+
+  pub fn ends(self) {
+    unsafe { TerminateProcess(self.0, 1) }.unwrap();
+  }
+}
+
+impl Drop for Loader {
+  fn drop(&mut self) {
+    let _ = unsafe { CloseHandle(self.0) };
+  }
+}
+
 fn browser_of(folder: &Folder) -> u32 {
+  one_of(folder, &format!("$_.ParentProcessId -eq {}", std::process::id()))
+}
+
+fn one_of(folder: &Folder, which: &str) -> u32 {
   let name = folder.0.file_name().unwrap().to_str().unwrap();
   let find = format!(
-    "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe' and ParentProcessId={}\" | \
-     Where-Object {{ $_.CommandLine -like '*{name}*' }} | ForEach-Object {{ $_.ProcessId }}",
-    std::process::id()
+    "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | \
+     Where-Object {{ $_.CommandLine -like '*{name}*' -and {which} }} | ForEach-Object {{ $_.ProcessId }}"
   );
   let said = std::process::Command::new("powershell")
     .args(["-NoProfile", "-Command", &find])
     .output()
     .unwrap();
   let said = String::from_utf8_lossy(&said.stdout).into_owned();
-  said.trim().parse().unwrap_or_else(|_| panic!("no one browser: {said}"))
+  said.trim().parse().unwrap_or_else(|_| panic!("no one process: {said}"))
 }
 
 fn children(of: u32) -> Vec<u32> {

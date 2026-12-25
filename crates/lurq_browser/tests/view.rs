@@ -56,6 +56,7 @@ struct Fixture {
   tree: Tree,
   window: Away,
   page: WebPage,
+  _browser: Browser,
   folder: Folder,
 }
 
@@ -96,20 +97,25 @@ impl Fixture {
       tree,
       window: Away::new(),
       page,
+      _browser: browser,
       folder,
     };
-    fixture.until("the page loads", |f| !f.page.loading().get_untracked());
+    fixture.within(common::STARTS, "the page loads", |f| !f.page.loading().get_untracked());
     fixture
   }
 
   fn until(&mut self, what: &str, is: impl Fn(&mut Self) -> bool) {
+    self.within(Duration::from_secs(10), what, is);
+  }
+
+  fn within(&mut self, limit: Duration, what: &str, is: impl Fn(&mut Self) -> bool) {
     let from = Instant::now();
     loop {
       self.tree.pass(&mut self.app, &self.window);
       if is(self) {
         return;
       }
-      assert!(from.elapsed() < Duration::from_secs(10), "not so in time: {what}");
+      assert!(from.elapsed() < limit, "not so in time: {what}");
       std::thread::sleep(Duration::from_millis(20));
     }
   }

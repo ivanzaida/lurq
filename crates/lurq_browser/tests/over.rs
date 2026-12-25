@@ -72,6 +72,7 @@ struct Fixture {
   page: WebPage,
   is_there: Signal<bool>,
   site: String,
+  _browser: Browser,
   _folder: Folder,
 }
 
@@ -94,10 +95,11 @@ fn open(name: &str, locale: &str, options: PageOptions) -> Fixture {
     page,
     is_there,
     site,
+    _browser: browser,
     _folder: folder,
   };
   // A page just begun takes a moment to be led the pointer.
-  f.until("the page hears the pointer", |f| {
+  f.within(common::STARTS, "the page hears the pointer", |f| {
     f.stage.tree.mouse_move(600.0, 700.0);
     f.stage.tree.mouse_move(601.0, 700.0);
     // macOS takes a moment to say that a new window is seen, and until then the page has no scale of the screen.
@@ -113,13 +115,17 @@ impl Fixture {
   }
 
   fn until(&mut self, what: &str, is: impl Fn(&mut Self) -> bool) {
+    self.within(Duration::from_secs(10), what, is);
+  }
+
+  fn within(&mut self, limit: Duration, what: &str, is: impl Fn(&mut Self) -> bool) {
     let from = Instant::now();
     loop {
       self.stage.pass();
       if is(self) {
         return;
       }
-      if from.elapsed() > Duration::from_secs(10) {
+      if from.elapsed() > limit {
         let got = self
           .page
           .eval("[String(window.got), at.value]")
