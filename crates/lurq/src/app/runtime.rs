@@ -9746,7 +9746,7 @@ impl Tree {
     let input = find_node_by_path(root, &input_path);
     let visible =
       input.is_some_and(|node| focus_visible::shows_focus_ring(self.input_modality, self.focus_shown, node));
-    memory.within = element_refs_along_path(root, &event_path);
+    memory.within = element_refs_along_path(root, &input_path);
     for old in &self.focus_memory.within {
       if !memory.within.iter().any(|current| old.same_handle(current)) {
         old.set_focus_visible_within(false);
