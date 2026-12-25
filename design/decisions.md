@@ -65,8 +65,8 @@ dropped). When a decision is replaced, the old entry stays and says what replace
     it answered at once, of an empty document.
 - **Not taken.** `Reload` once more in the same view, for what is measured above; a limit on the whole load, which would
   cut a slow server short; the limits as options, until an app wants other ones.
-- **State.** Written, and compiled for Windows. The rules of the waiting are tested on a Mac; `tests/lost.rs`, which has a
-  page's process stand still, and all the tests over pages are not run with it yet: they need Windows.
+- **State.** Built. All the tests over pages passed on GitHub's Windows on 2026-12-25, `tests/lost.rs`, which has a page's
+  process stand still, and `a_page_outlives_the_process_that_draws_it` among them.
 
 ## 2026-12-24
 

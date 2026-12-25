@@ -175,8 +175,8 @@ The commit that raises the version raises it in both manifests, in what `lurq_br
 `lurq_browser_engine`), in `docs/src/content/docs/browser.md` and in `crates/lurq_browser/README.md`.
 
 `lurq-browser.yml` runs with that pull request. Its job `pages` runs a real browser on a machine with no graphics card and
-does not fail the run; nor does the last step of the job `macos`, which was never run there. `pages` was not green yet: in its third run one test of 119 failed,
-`a_page_outlives_the_process_that_draws_it`, which is under the known gaps. Once it passes, take `continue-on-error` out.
+does not fail the run; nor does the last step of the job `macos`. `pages` passed whole for the first time on 2026-12-25,
+once a load that is lost was tried again. When it has in a few runs more, take `continue-on-error` out.
 
 ## Layout
 

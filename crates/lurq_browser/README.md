@@ -13,7 +13,7 @@ Elsewhere the crate is empty, so an app for more systems takes it for these two 
 
 ```toml
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
-lurq_browser = "0.87.0"
+lurq_browser = "0.88.0"
 ```
 
 It has lurq's version, and goes with the lurq of that version. WebView2 is a part of Windows 11, and of nearly every

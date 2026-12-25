@@ -7,11 +7,19 @@ Added:
 - **Web pages in an app on macOS: `lurq_browser` and `lurq_browser_engine` work there as on Windows** (decided 2026-12-25). A page is drawn by the WebKit the Mac has, and lurq draws it from where the system captured it, with no copy: in its layout, in several windows, or with none. What it opens is lurq's (menus, lists, pickers, dialogs, sign-ins, permissions), and profiles, cookies and storage, the page's log, rules, a page's life, input methods, screen readers and an agent's tools are there by the same calls, so an app's code does not change. It needs macOS 14.4. WebKit gives an app no DevTools protocol, so `WebPage::cdp` and `on_cdp` are Windows' alone; what else differs is listed in the guide: [Web pages](https://ivanzaida.github.io/lurq/browser/#on-macos).
 - **The locale has the words of the commands in a web page's menu** (`WebWords`: `open_link`, `save_link`, `copy_link`, `save_image`, `copy_image_link`, `paste_plain`, `back`, `forward`, `reload`), in the eight languages lurq knows. WebKit gives none, and `lurq_browser` writes them on macOS.
 - **`images::CardFramesWay` is there on macOS too**, for who shows frames of the system's.
-- **`images::HardwareBufferFrames`: the frames of an app's own video decoder on Android are drawn from where the decoder left them.** Each is an `AHardwareBuffer`, as an `ImageReader` gives it, with the part of it that is the picture, its colors and a lease that is let go of once the graphics card has read it. The `wgpu` renderer reads it under Vulkan, through a sampler that converts its gray and color, into a texture that is drawn as any picture is; nothing goes through the program's memory. `images::hardware_buffer_frames_drawn()` says whether the device can, which is asked for with what it takes wherever lurq asks for one, after a lost one too. See [Android](docs/src/content/docs/android.md).
 
 Fixed:
 
 - **A page of `lurq_browser` that crashed does not load for ever.** Where the process it was to come back in did not answer either, the page stayed as it was, and `reload`, `go` and `stop` waited with all else that was asked of it. A load in which the browser does nothing for ten seconds is lost now: it is tried again in a new view, as often as `PageOptions::revive` says, and then the page says `Life::Crashed`. A slow server is waited for, for five minutes, and is not asked twice. `reload`, `go`, `back`, `forward` and `stop` reach a page that comes back at once.
+
+## 0.88.0 — 2026-12-25
+
+Added:
+
+- **`images::HardwareBufferFrames`: the frames of an app's own video decoder on Android are drawn from where the decoder left them.** Each is an `AHardwareBuffer`, as an `ImageReader` gives it, with the part of it that is the picture, its colors and a lease that is let go of once the graphics card has read it. The `wgpu` renderer reads it under Vulkan, through a sampler that converts its gray and color, into a texture that is drawn as any picture is; nothing goes through the program's memory. `images::hardware_buffer_frames_drawn()` says whether the device can, which is asked for with what it takes wherever lurq asks for one, after a lost one too. See [Android](docs/src/content/docs/android.md).
+
+Fixed:
+
 - **`lurq_js`'s typings in the repository and the crate have what lurq gained in 0.87.0**: `Calendar`'s `autofocus` and `Listbox`'s `onChoose`. The typings an app writes itself (`lurq_js::write_typings`) had them.
 - **A page that takes the place of a video appears whole, and not only its first frame.** For half a second after a video has left the window its frames are still presented straight from the loop, and an animation or a transition that began with such a frame had its next one asked for by nothing: with the video gone the loop slept until the next input, the page as transparent as it starts. The next frame is asked for after that present too; on iOS, where the display's refreshes pace the frames, they go on for it, and it comes with the next one. A redraw asked for in the turn in which the half second ends is no longer left out either.
 
