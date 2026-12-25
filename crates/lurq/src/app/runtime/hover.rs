@@ -190,7 +190,6 @@ pub(super) fn pointer_focus(
   let focused_path = focused_path?;
   let stop = hits
     .iter()
-    .rev()
     .map(|(node, _)| *node)
     .find(|node| node.is_focusable() && !node.is_focus_disabled())?;
   if hover_path.contains(&stop.node_id()) {
