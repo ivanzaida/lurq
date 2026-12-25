@@ -20,6 +20,24 @@ Fixed:
 - **A text that may be cut and begins at half a pixel keeps the right edge of its last letter** (#448).
 - **Letters stand on the row of pixels nearest to their baseline**, in a text and in an input. Their row was cut off and not rounded, so at some sizes (13 px in a line of 16, 16 in 24) they stood a pixel too high beside an icon (#449).
 - **A Japanese line is drawn from one font on a system in another language.** Its kanji came from the Chinese font and its kana from the Japanese one, much lighter. A line that has kana is drawn from the Japanese font now, and Han characters alone from the font of the system's language, which was not found where the system names a region with it (`ja-JP`) (#450).
+- **A click goes to what was under both the press and the release.** A "Stop" that its press turned into another button, "Send", in the same place sent. An element built anew by the press is not clicked; what is around both is (#463).
+- **A popup, an overlay or a select's menu that opens last is over what was open**, as dialogs were already, whatever their order in the tree. An overlay that is always open is under what opens after it (#476).
+- **A signal written on another thread is always drawn.** A component could miss it where the window rendered something near it at that moment (#466).
+- **A memo whose sources two threads write ends with the newest result.** The slower computation could put its older one over it for good (#465).
+- **An effect no longer follows what a memo reads that its own write makes run** (#467).
+- **A signal written inside its own `with` says so.** It waited for itself forever; a build with debug assertions panics now, with the signal and what to do instead. A read inside `with` no longer hangs while another thread waits to write (#462).
+- **A change of the app's texts no longer hangs where a memo or an effect reads one**: `I18n::set_locale`, `set_fallback_locale`, `add_resource` and `add_resources` held the texts' lock while they told their readers (#458).
+- **Building a control while another thread writes the theme no longer hangs both.** The theme may be read again while a part of it is held (#461).
+- **Delete in a field whose `on_input` clears or shortens its text no longer panics**, and removes nothing more (#459).
+- **Typing in a field while another thread writes its text no longer panics.** An edit is made in the text there is by then (#460).
+- **A click into a field with `select_on_focus` leaves all of its text selected.** A press that is dragged on selects what it goes over (#464).
+- **A focus asked for together with new content of a popup or a dialog goes into it.** `Ctx::focus` and `event.focus_key` looked in what the layer held before (#469).
+- **`Ctx::focus` on a container goes to its first control that can take the focus**, past those that are disabled, inert or dropped (#470).
+- **`FocusGroup::follow_pointer` focuses the innermost element under the pointer**, as its documentation says (#474).
+- **`ElementRef::focus_visible_within` is right below an element with `on_focus` or `on_blur`** (#475).
+- **Text selected in a `VirtualizedList` is copied whole after its rows scroll away**, and a selection may run over more than the view: the rows it runs over stay built (#471).
+- **A selection over two Markdown documents copies the code of the first once** (#472).
+- **An empty text between two selected ones is an empty line of the copy** (#473).
 - The descriptions of `WinitWindow::with_start_without_focus` and `WindowHandle::request_close` stand at them, and not at `with_orientations` and `haptic` (#456).
 
 ## 0.88.0 — 2026-12-25
