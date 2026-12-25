@@ -14,10 +14,11 @@ use lurq::{
     ctx::{CollisionStrategy, Ctx},
     theme::{PaletteColor, ThemePalette},
   },
-  components::{Column, Placement, Row},
-  core::Signal,
+  components::{Column, Placement, Row, Text, TextOverflow},
+  core::{ElementRef, Signal},
   layout::{
     Alignment,
+    layout_kind::ShrinkLimit,
     quad::{Quad, QuadContent},
   },
   node::{Element, color::Color},
@@ -779,3 +780,93 @@ fn a_shadow_on_the_box_is_not_cut_at_the_room_around_it() {
     );
   }
 }
+
+const NAME: &str = "A name";
+const ALL: &str = "All about the row";
+
+/// A row with a tooltip, and a name in it whose own shows while it is cut in `room`.
+fn row_with_a_name(room: f32) -> Stage {
+  Stage::new(move |ctx| {
+    let name = ElementRef::new();
+    let words = Text::new(NAME)
+      .id("name")
+      .nowrap()
+      .text_overflow(TextOverflow::Elipsis)
+      .width(room)
+      .ref_element(name.clone());
+    let words = Tooltip::new("A name, whole")
+      .when_cut(&name)
+      .open_delay(Duration::ZERO)
+      .mount(ctx, words);
+    let row = Row::new().id("row").width(300.0).height(40.0).child(words);
+    Column::new()
+      .size(400.0, 300.0)
+      .padding(60.0)
+      .child(Tooltip::new(ALL).open_delay(Duration::ZERO).mount(ctx, row))
+      .into()
+  })
+}
+
+#[test]
+fn a_tooltip_with_nothing_to_say_leaves_the_one_around_it() {
+  let mut stage = row_with_a_name(100.0);
+  stage.hover("row");
+  assert!(stage.paints(ALL));
+  stage.hover("name");
+  assert!(stage.paints(ALL), "the name is whole: its tooltip says nothing");
+
+  let mut stage = row_with_a_name(20.0);
+  stage.hover("row");
+  assert!(stage.paints(ALL));
+  stage.hover("name");
+  assert!(stage.paints("A name, whole"));
+  assert!(!stage.paints(ALL), "one tooltip at a time");
+}
+
+/// A label that counts what `count` says.
+struct Counted;
+
+#[derive(Clone, lurq::DevtoolsInspectable)]
+struct Count(Signal<usize>);
+
+impl PartialEq for Count {
+  fn eq(&self, other: &Self) -> bool {
+    self.0.id() == other.0.id()
+  }
+}
+
+impl Component for Counted {
+  type Props = Count;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    Text::new(&format!("{} rows", ctx.props::<Count>().0.get()))
+  }
+}
+
+#[test]
+fn what_is_mounted_in_an_element_stays_as_it_is_while_its_tooltip_comes_and_goes() {
+  let count = Signal::new(1);
+  let counted = count.clone();
+  let mut stage = Stage::new(move |ctx| {
+    let label = ctx.mount::<Counted>(Count(counted.clone()));
+    let row = Row::new().id("row").size(200.0, 40.0).child(label);
+    Column::new()
+      .size(400.0, 300.0)
+      .padding(100.0)
+      .child(Tooltip::new(ALL).open_delay(Duration::ZERO).mount(ctx, row))
+      .into()
+  });
+  count.set(2);
+  stage.pass();
+  assert!(stage.paints("2 rows"));
+  stage.hover("row");
+  assert!(stage.paints(ALL) && stage.paints("2 rows"));
+  stage.tree.mouse_move(390.0, 290.0);
+  after(&mut stage, Duration::from_millis(200));
+  assert!(!stage.paints(ALL) && stage.paints("2 rows"));
+}
+
