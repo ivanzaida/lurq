@@ -65,8 +65,19 @@ dropped). When a decision is replaced, the old entry stays and says what replace
     it answered at once, of an empty document.
 - **Not taken.** `Reload` once more in the same view, for what is measured above; a limit on the whole load, which would
   cut a slow server short; the limits as options, until an app wants other ones.
-- **State.** Written, and compiled for Windows. The rules of the waiting are tested on a Mac; `tests/lost.rs`, which has a
-  page's process stand still, and all the tests over pages are not run with it yet: they need Windows.
+- **Measured on Windows afterwards (WebView2, the tests held to one core of the machine).** What GitHub's machine showed
+  is another matter: the load did end with another process, the network's.
+  - It ended between the load's `NavigationStarting` and its document: 7 pages of 8 loaded for ever. With the card's
+    process (0 of 15) or the storage's (0 of 14) each page came. `a_page_outlives_the_process_that_draws_it` of 0.88.0
+    failed in 4 runs of 4 on one core, with the very words of GitHub's log.
+  - It is WebView2's way with an address of data: a healthy page that goes to one hangs as well (6 of 6). Of a site's
+    page it says at once that the load was aborted, and lurq gave such a page up as crashed (6 of 7).
+  - `ProcessFailed` tells of it, always before the load's own end (17 of 17). A `Reload` in the same view is enough.
+- **Decided for that (Claude, 2026-12-25).** What was under way as the network's process ended is stopped. A page that was
+  coming back is loaded again at once in its own view, as often as `Revive` says; any other stays where it was, as with
+  a load that failed, for a form would be sent twice. The ten seconds stay for a process that stands still.
+- **State.** Built. The tests over pages pass on Windows 11, `tests/lost.rs` among them, and the one that failed on
+  GitHub's machine passed in 20 runs of 20 on one core. Not run on GitHub's machine yet.
 
 ## 2026-12-24
 

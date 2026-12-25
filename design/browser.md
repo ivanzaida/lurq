@@ -63,6 +63,11 @@ What is said below of WebView2 is of Windows; how the same is done on macOS is u
 - **A page that comes back is looked after until it is there** (`win/coming.rs`), for nothing is told of a load that is
   lost. Ten seconds in which it waits for the browser alone end it, and it is tried again in a new view: a `Reload` in
   the same one goes on with the process that does not answer. A server that was asked is waited for and not asked twice.
+- **A load ends with the process that loads for every page**, which WebView2 tells of (`Fall::Cut`): a page that was
+  coming back is loaded again at once, in its own view, and counts as one more fall for `Revive`. Any other stays where
+  it was. WebView2 never says that a load of a `data:` address ended so, until it is stopped.
+- The end of a load is known by its navigation's number: that of one which was stopped or left may come after the next
+  was asked for.
 - WebView2 says that a page hangs only where a person's input waits for it. So whatever takes a page away first has it
   answer, and ends its script where it does not in half a second (`Hosted::free`).
 - Who shows a page says whether it is seen, with its size (`FrameSink::size`). A window minimized, hidden or on another
@@ -175,8 +180,9 @@ The commit that raises the version raises it in both manifests, in what `lurq_br
 `lurq_browser_engine`), in `docs/src/content/docs/browser.md` and in `crates/lurq_browser/README.md`.
 
 `lurq-browser.yml` runs with that pull request. Its job `pages` runs a real browser on a machine with no graphics card and
-does not fail the run; nor does the last step of the job `macos`, which was never run there. `pages` was not green yet: in its third run one test of 119 failed,
-`a_page_outlives_the_process_that_draws_it`, which is under the known gaps. Once it passes, take `continue-on-error` out.
+does not fail the run; nor does the last step of the job `macos`, which was never run there. What failed in `pages` up to
+0.88.0 is found and mended (the decision of 2026-12-25 on a page that comes back). Once it is seen to pass, take
+`continue-on-error` out.
 
 ## Layout
 
@@ -316,9 +322,6 @@ lose its frames for a moment: the tests that count frames (`page::`) are run wit
 - An agent does not read a frame of another site on Windows: it has a session of its own. It presses there by the picture (`x`, `y`)
   and types where the caret is.
 - An agent drags nothing, and gives a page no file.
-- Where every process of the browser but its own ended at once, a page loaded again was seen to load for ever, on GitHub's
-  machine in six runs of eight. Such a load is tried again now (the decision of 2026-12-25). What it hangs on in WebView2
-  is not known.
 - Windows 10 was never tried. The capture of a visual is there since its version 1903.
 
 ### On macOS
