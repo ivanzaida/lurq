@@ -108,6 +108,7 @@ pub(crate) mod key_capture;
 mod key_scroll;
 mod keyed_focus;
 mod keys_first;
+mod layer_focus;
 mod leaving_layers;
 #[cfg(feature = "image")]
 mod loading_images;
@@ -921,6 +922,8 @@ pub struct Tree {
   hover_path: Vec<NodeId>,
   /// The row a group of rows stepped to that its list had not built: focused once it is (`nested_focus`).
   pending_row_focus: Option<nested_focus::PendingRowFocus>,
+  /// The focus the app asked for goes into an open layer that is to be built again first: see `layer_focus`.
+  focus_waits_for_layers: bool,
   /// The states of the nodes an interaction group around them lights: see `interaction_groups`.
   within_states: Vec<crate::node::interaction_state::InteractionState>,
   /// The disabled element the pointer is on: not hovered, but it heard the pointer come (`hover::enter_disabled`).
@@ -1508,6 +1511,7 @@ impl Tree {
       publishes_window_controls: false,
       hover_path: Vec::new(),
       pending_row_focus: None,
+      focus_waits_for_layers: false,
       within_states: Vec::new(),
       disabled_hover: None,
       active_path: Vec::new(),
@@ -7319,6 +7323,12 @@ impl Tree {
       .root
       .as_ref()
       .and_then(|root| focus_target_of_ref(root, &reference));
+    if !discard_missing && target.is_some_and(|target| self.is_in_stale_layer(target.input_id)) {
+      self.focus_waits_for_layers = true;
+      self.needs_redraw = true;
+      return;
+    }
+    self.focus_waits_for_layers = false;
     if target.is_some() || discard_missing {
       self.root_ctx.as_ref().unwrap().take_focus_request();
     }
@@ -8249,20 +8259,20 @@ impl Tree {
     }
     {
       crate::app::profile_support::frame_section!("ul:focus_request");
-      self.apply_focus_request();
+      self.apply_focus_request_after_event();
     }
     // A command an Edit menu's item or a tool asked for runs on what has the focus once the event is done and the
     // focus it moved is where it goes (a menu that closed gave it back), and what it changed is rendered.
     if self.run_requested_edits() && self.root_ctx.as_ref().is_some_and(Ctx::any_dirty) {
       crate::app::profile_support::frame_section!("ul:rebuild");
       self.rebuild_if_dirty();
-      self.apply_focus_request();
+      self.apply_focus_request_after_event();
     }
     // Going back or forward, asked for without input (a menu's item, a stack's back button), as an edit is.
     if self.run_requested_navigations() && self.root_ctx.as_ref().is_some_and(Ctx::any_dirty) {
       crate::app::profile_support::frame_section!("ul:rebuild");
       self.rebuild_if_dirty();
-      self.apply_focus_request();
+      self.apply_focus_request_after_event();
     }
     if let Some((group, key)) = self.pressed_focus_key.take() {
       self.focus_keyed_in_group(group, &key, false);

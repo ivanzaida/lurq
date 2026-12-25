@@ -31,6 +31,9 @@ impl Tree {
   /// where `keyboard` says so, so that it shows its ring, else as the input that asked left the focus. Nothing moves
   /// where the group or the stop is not there.
   pub(super) fn focus_keyed_in_group(&mut self, group: NodeId, key: &Arc<str>, keyboard: bool) {
+    if self.is_in_stale_layer(group) {
+      self.lay_out_rebuilt_for_input();
+    }
     let Some(root) = self.root.as_ref() else {
       return;
     };

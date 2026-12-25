@@ -19,6 +19,7 @@ mod element_lookup {
 mod element_ref_interaction;
 #[cfg(feature = "form")]
 mod focus_reconciliation;
+mod focus_requests;
 mod futures {
   mod created_in_create;
   mod future_action_restarts_from_state_watch;
