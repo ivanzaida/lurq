@@ -17,7 +17,7 @@ use lurq::{
   node::{Element, color::Color, dimension::Dimension},
 };
 
-use crate::support::run_pass;
+use crate::support::{run_pass, window::within};
 
 #[derive(lurq::DevtoolsInspectable)]
 struct Shared<T>(Arc<T>);
@@ -405,4 +405,22 @@ fn theme_clone_shares_state() {
   let t2 = t1.clone();
   t1.set_palette_color(PaletteColor::Primary, Color::from_hex("#123456"));
   assert_eq!(t2.palette_color(PaletteColor::Primary).to_hex(), "#123456");
+}
+
+#[test]
+fn the_theme_is_read_again_under_its_own_guard_while_another_thread_waits_to_write_it() {
+  let read = within(20, || {
+    let theme = Theme::new();
+    let before = theme.spacing_value(SpacingSize::Md);
+    let written = theme.clone();
+    let spacing = theme.spacing();
+    let writer = std::thread::spawn(move || written.set_spacing_value(SpacingSize::Md, 77.0));
+    // Long enough for the writer to be waiting for the lock.
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let nested = theme.spacing_value(SpacingSize::Md);
+    drop(spacing);
+    writer.join().unwrap();
+    (before == nested, theme.spacing_value(SpacingSize::Md))
+  });
+  assert_eq!(read, (true, 77.0.into()));
 }
