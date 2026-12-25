@@ -209,8 +209,7 @@ impl Hosted {
       }
     }
     if comes_back {
-      let plan = Rc::clone(&self.plan);
-      turns::next(move || plan.revive(Way::Again));
+      self.come_again(None);
     } else if !self.is_closing() {
       self.plan.lie(Life::Crashed(crash));
     }

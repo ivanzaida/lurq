@@ -16,9 +16,9 @@ use std::{
   time::{Duration, Instant},
 };
 
-use common::{Folder, crash, eval, open_with, site, start};
+use common::{Folder, crash, eval, open_with, site, start, within};
 #[cfg(windows)]
-use common::{Loader, Standstill, TEXT, loaded, within};
+use common::{Loader, Standstill, TEXT, loaded};
 #[cfg(windows)]
 use lurq_browser_engine::{Engine, EngineOptions, Page, Revive};
 use lurq_browser_engine::{Error, Life, PageEvent, PageOptions};
@@ -280,7 +280,8 @@ pub fn a_page_that_just_fell_goes_where_it_is_told() {
   for place in ["/one", "/two", "/three"] {
     crash(&page);
     page.go(&format!("{site}{}", &place[1..]));
-    assert_eq!(eval(&page, "location.pathname"), place);
+    // One that was back before it was told is where it was until the other document comes.
+    assert!(within(8000, || eval(&page, "location.pathname") == place));
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(eval(&page, "location.pathname"), place);
   }
