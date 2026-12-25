@@ -67,6 +67,7 @@ mod macos_caret;
 mod macos_controls;
 #[cfg(target_os = "macos")]
 mod macos_urls;
+mod monitors;
 mod native_resize;
 mod native_traits;
 mod notched_wheel;
@@ -181,6 +182,14 @@ impl WinitWindow {
       .attrs
       .with_position(Position::Physical(PhysicalPosition::new(x, y)));
     self
+  }
+
+  /// [`with_position`](Self::with_position) for a place the app remembered from the last time
+  /// ([`on_position_changed`](Self::on_position_changed)), whose monitor may be gone: where no monitor would show
+  /// enough of the window's top to take it by, it opens whole on the nearest one.
+  pub fn with_remembered_position(mut self, x: i32, y: i32) -> Self {
+    self.traits.keep_on_screen = true;
+    self.with_position(x, y)
   }
 
   pub fn with_min_size(mut self, width: u32, height: u32) -> Self {
@@ -730,7 +739,13 @@ impl ManagedWindow {
     };
     #[cfg(target_arch = "wasm32")]
     let attrs = web::window_attributes(attrs);
+    let attrs = if self.traits.keep_on_screen {
+      monitors::keep_on_screen(attrs, event_loop)
+    } else {
+      attrs
+    };
     let window = event_loop.create_window(attrs).unwrap();
+    self.tree.window().set_monitors(monitors::of(&window));
     #[cfg(target_arch = "wasm32")]
     {
       self.wheel_pointer = web::WheelPointer::watch(&window);
@@ -1421,6 +1436,10 @@ impl ManagedWindow {
         self.request_redraw();
       }
       WindowEvent::Focused(focused) => {
+        self.held_keys.focus_changed(focused);
+        if focused && let Some(window) = &self.window {
+          self.tree.window().set_monitors(monitors::of(window));
+        }
         self.tree.window().set_focused(focused);
         // The thread's system caret goes with the focus: given up at once when it is lost.
         if let Some(window) = &self.window {
@@ -1787,7 +1806,13 @@ impl ManagedSecondaryWindow {
     } else {
       attrs
     };
+    let attrs = if self.traits.keep_on_screen {
+      monitors::keep_on_screen(attrs, event_loop)
+    } else {
+      attrs
+    };
     let window = event_loop.create_window(attrs).unwrap();
+    tree.window().set_monitors(monitors::of(&window));
     native_traits::made(&window, &self.traits);
     #[cfg(windows)]
     size_loop::watch(&window, tree.window().loop_waker());
@@ -2121,6 +2146,10 @@ impl ManagedSecondaryWindow {
         }
       }
       WindowEvent::Focused(focused) => {
+        self.held_keys.focus_changed(focused);
+        if focused && let Some(window) = &self.window {
+          tree.window().set_monitors(monitors::of(window));
+        }
         tree.window().set_focused(focused);
         if let Some(window) = &self.window {
           self.ime.apply(window, tree);

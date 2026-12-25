@@ -149,6 +149,7 @@ fn a_secondary_window_is_made_with_the_ways_its_options_say() {
       skip_taskbar: true,
       no_activate: true,
       click_through: true,
+      keep_on_screen: false,
     }
   );
   assert_eq!(secondary.position(), Some((10, 20)));

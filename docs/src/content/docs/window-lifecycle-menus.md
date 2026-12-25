@@ -58,6 +58,24 @@ acceptance then exits winit normally. The primary handler should consider every
 document that application termination would close. Session-end vetoes and force
 termination are outside this API.
 
+## Opening where the window was the last time
+
+A place remembered from the last run may be on a monitor that is no longer there. `with_remembered_position` is
+`with_position` for such a place: where no monitor would show enough of the window's top to take it by, the window opens
+whole on the nearest one. `WindowOptions::remembered_position` does the same for a window the app opens.
+
+```rust
+let mut window = WinitWindow::new(app, tree).with_size(900, 600);
+if let Some((x, y)) = saved_position() {
+    window = window.with_remembered_position(x, y);
+}
+window.on_position_changed(|x, y| save_position(x, y)).run();
+```
+
+`WindowHandle::monitors()` lists the monitors, each with its place and size in physical pixels, its scale and whether it
+is the main one, for an app that places its windows itself. It is as the system said when the window was made or last got
+the focus.
+
 ## Building a native menu
 
 ```rust

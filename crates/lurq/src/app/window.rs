@@ -368,6 +368,7 @@ type CloseHandler = Arc<dyn Fn(CloseRequest) + Send + Sync>;
 
 pub(crate) mod controls;
 mod handle;
+pub(crate) mod monitors;
 pub(crate) mod parent;
 pub(crate) mod resize;
 #[cfg(test)]
@@ -378,6 +379,7 @@ pub(crate) mod traits;
 #[cfg(feature = "mcp")]
 pub(crate) use handle::DialogWindow;
 pub use handle::WindowHandle;
+pub use monitors::Monitor;
 use resize::ResizeRequest;
 
 /// A logical-pixel window region for a partial frame capture, matching the
@@ -513,6 +515,8 @@ pub(crate) fn set_in_loop_turn(in_turn: bool) {
 }
 
 struct WindowInner {
+  /// The desktop's, as the shell last asked for them.
+  monitors: Vec<Monitor>,
   #[cfg(feature = "mcp")]
   accepted_close: bool,
   /// The file dialog broker of the tree the window is of, where the tree registered one.
@@ -598,6 +602,7 @@ impl Window {
   pub fn new() -> Self {
     Self {
       inner: Arc::new(RwLock::new(WindowInner {
+        monitors: Vec::new(),
         #[cfg(feature = "mcp")]
         accepted_close: false,
         #[cfg(feature = "mcp")]
@@ -1021,6 +1026,19 @@ impl Window {
         return;
       }
       inner.info.scale_factor = scale_factor;
+      Self::bump_version(&mut inner)
+    };
+    self.version_signal.set(version);
+  }
+
+  #[cfg_attr(not(feature = "winit"), allow(dead_code))]
+  pub(crate) fn set_monitors(&self, monitors: Vec<Monitor>) {
+    let version = {
+      let mut inner = self.inner.write().unwrap();
+      if inner.monitors == monitors {
+        return;
+      }
+      inner.monitors = monitors;
       Self::bump_version(&mut inner)
     };
     self.version_signal.set(version);
