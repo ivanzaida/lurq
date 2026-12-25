@@ -197,3 +197,30 @@ fn the_tooltip_of_a_link_that_breaks_stands_under_its_last_row() {
   );
 }
 
+#[test]
+fn a_links_tooltip_is_no_wider_than_the_theme_says() {
+  const ADDRESS: &str =
+    "https://a.example/timetables/of-all-the-lines-that-go-to-the-sea-and-back-again-on-the-same-day";
+  let width = |most: Option<Option<f32>>| {
+    let mut theme = ThemeMarkdown {
+      link_tooltip_box: MarkdownBlockStyle {
+        background: Some(Color::from_hex(BOX).into()),
+        ..MarkdownBlockStyle::default()
+      },
+      link_tooltip_delay: Duration::ZERO,
+      ..ThemeMarkdown::default()
+    };
+    if let Some(most) = most {
+      theme.link_tooltip_max_width = most;
+    }
+    let (edges, _) = tooltip_in(theme, ADDRESS);
+    edges[2] - edges[0]
+  };
+  assert!(
+    (150.0..=200.0).contains(&width(None)),
+    "as `ui::Tooltip`: {}",
+    width(None)
+  );
+  assert!((250.0..=300.0).contains(&width(Some(Some(300.0)))));
+  assert!(width(Some(None)) > 400.0, "one line, as wide as it is");
+}

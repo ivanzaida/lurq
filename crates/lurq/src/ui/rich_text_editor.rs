@@ -2510,6 +2510,7 @@ impl RichTextEditorView {
       style: text_box::ink(theme, &part.rest()),
       text: markdown.link_tooltip.clone(),
       panel: markdown.link_tooltip_box.clone(),
+      max_width: markdown.link_tooltip_max_width,
     }))
   }
 

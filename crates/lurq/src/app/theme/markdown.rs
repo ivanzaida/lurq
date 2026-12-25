@@ -268,9 +268,9 @@ impl MarkdownFocusRing {
 ///
 /// Of this a document reads what an editor has no like of: a link's looks under the pointer and with the focus
 /// (`link_hovered`, `link_focused`, `link_focus_ring`, `link_radius`) and its tooltip (`link_tooltip`,
-/// `link_tooltip_box`, `link_tooltip_delay`), the number of a footnote's reference (`footnote_reference`) and the
-/// rule over the footnotes (`footnotes_rule_width`), the caption of a picture that stands alone
-/// (`image_caption`), the room from a box to a word beside it (`box_gap`), and the scale of a table's type
+/// `link_tooltip_box`, `link_tooltip_max_width`, `link_tooltip_delay`), the number of a footnote's reference
+/// (`footnote_reference`) and the rule over the footnotes (`footnotes_rule_width`), the caption of a picture that
+/// stands alone (`image_caption`), the room from a box to a word beside it (`box_gap`), and the scale of a table's type
 /// (`table_header`, `table_cell`). The rest is read by no document: a theme that set it styles the recipe's
 /// parts in its place, and a picture is drawn by `ui::Picture`, as an editor draws it.
 #[derive(Clone, PartialEq)]
@@ -329,6 +329,9 @@ pub struct ThemeMarkdown {
   pub link_tooltip: MarkdownInlineStyle,
   /// The box of a link's tooltip.
   pub link_tooltip_box: MarkdownBlockStyle,
+  /// The greatest width of a link's tooltip, in which its text wraps: 200, as [`ui::Tooltip`](crate::ui::Tooltip)'s.
+  /// `None` for a tooltip as wide as its text, up to the window.
+  pub link_tooltip_max_width: Option<f32>,
   /// How long the pointer rests on a link before its tooltip shows. Keyboard
   /// focus shows it at once.
   pub link_tooltip_delay: Duration,
@@ -614,6 +617,7 @@ impl Default for ThemeMarkdown {
       link_radius: BorderRadius::all(2.0),
       link_tooltip,
       link_tooltip_box,
+      link_tooltip_max_width: Some(200.0),
       link_tooltip_delay: Duration::from_millis(500),
       strikethrough: MarkdownInlineStyle {
         text: MarkdownTextStyle {
