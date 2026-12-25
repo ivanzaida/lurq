@@ -68,6 +68,7 @@ mod overlay;
 mod pager;
 mod pass_report;
 mod perf_overlay;
+mod pressed_element_replaced;
 mod rect_observers;
 #[cfg(feature = "image")]
 mod render_order;

@@ -5965,22 +5965,11 @@ impl Tree {
     {
       return None;
     }
-    for (press_index, target_id) in press.target_ids.iter().copied().enumerate() {
-      let Some(release_index) = release_target_ids
-        .iter()
-        .position(|release_id| *release_id == target_id)
-      else {
-        continue;
-      };
-
-      if press_index > 0
-        && release_index > 0
-        && distance_squared(press.position, position) <= DOUBLE_CLICK_DISTANCE * DOUBLE_CLICK_DISTANCE
-      {
-        return Some(ClickDispatchTarget::CurrentHit);
-      }
-
-      return Some(ClickDispatchTarget::Node(target_id));
+    // The innermost element that was under both, as a browser has it. What a render put under the pointer since the
+    // press was not pressed: a "Stop" that turned into "Send" does not send.
+    let pressed = press.target_ids.iter().find(|id| release_target_ids.contains(id));
+    if let Some(target_id) = pressed {
+      return Some(ClickDispatchTarget::Node(*target_id));
     }
 
     if press.target_ids.is_empty()
