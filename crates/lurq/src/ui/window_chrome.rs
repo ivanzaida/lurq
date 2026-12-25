@@ -892,21 +892,10 @@ impl WindowChromeView {
   /// The row a press stops at gives way in the bar as the element says it does: with its flex factors, its least
   /// width and its give-way order and limit, so an element that shrinks shrinks there too.
   fn own(element: Element) -> Element {
-    let flex = element.node.state_flex();
-    let rule = element.node.shrink_rule();
-    let min_width = element.node.state_frame().and_then(|frame| frame.min_width);
-    let mut row = Row::new()
+    let row = Row::new()
       .align_items(Alignment::Center)
       .on_mouse_down(|event: MouseEvent| event.stop_propagation());
-    if let Some(flex) = flex {
-      row = row.flex_full(flex.grow, flex.shrink, flex.basis);
-    }
-    if let Some(min_width) = min_width {
-      row = row.min_width(min_width);
-    }
-    let mut own: Element = row.child(element).into();
-    own.node.shrink_rule = rule;
-    own
+    super::shared::gives_way_as_what_it_holds(row, element)
   }
 
   /// What the app put at the start of the bar.

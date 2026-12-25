@@ -870,3 +870,41 @@ fn what_is_mounted_in_an_element_stays_as_it_is_while_its_tooltip_comes_and_goes
   assert!(!stage.paints(ALL) && stage.paints("2 rows"));
 }
 
+#[test]
+fn a_text_gives_way_with_a_tooltip_as_it_does_without() {
+  let width_of_the_name = |with_tooltip: bool, limit: ShrinkLimit| {
+    let mut stage = Stage::new(move |ctx| {
+      let cut = |id: &'static str, order: i32, words: &str| {
+        Text::new(words)
+          .nowrap()
+          .text_overflow(TextOverflow::Elipsis)
+          .id(id)
+          .min_width(0.0)
+          .flex_shrink(1.0)
+          .shrink_order(order)
+      };
+      let name = cut("name", 1, "A name that is long enough").shrink_limit(limit);
+      let name: Element = match with_tooltip {
+        true => Tooltip::new(NAME).mount(ctx, name),
+        false => name.into(),
+      };
+      Row::new()
+        .width(260.0)
+        .child(name)
+        .child(cut("detail", 0, "And a detail that is long too"))
+        .into()
+    });
+    stage.bounds("name").2
+  };
+  for limit in [ShrinkLimit::MinSize, ShrinkLimit::ContentOr(100.0)] {
+    let (with, without) = (width_of_the_name(true, limit), width_of_the_name(false, limit));
+    assert!(close(with, without), "{limit:?}: {with} with, {without} without");
+  }
+
+  // One that takes the room left takes it with a tooltip too.
+  let mut stage = Stage::new(|ctx| {
+    let name = Tooltip::new(NAME).mount(ctx, Text::new(NAME).id("name").flex(1.0));
+    Row::new().width(260.0).child(name).into()
+  });
+  assert!(close(stage.bounds("name").2, 260.0), "{:?}", stage.bounds("name"));
+}

@@ -1312,11 +1312,14 @@ fn says_something(node: &Node) -> bool {
 /// `element`, in a row of its own where its root lays out no children (a
 /// text, a wrapper of one child): what declares the overlay must be a
 /// container, or the overlay is never laid out. The row gives way where what
-/// holds it has no room, as the element would: a label cut with an ellipsis is
-/// cut in it.
+/// holds it has no room, as the element would, or by shrinking where the element
+/// says nothing of it: a label cut with an ellipsis is cut in it.
 fn holds_children(element: Element) -> Element {
   match element.node.layout_kind() {
     LayoutKind::Row { .. } | LayoutKind::Column { .. } | LayoutKind::Stack { .. } | LayoutKind::Grid(_) => element,
-    _ => Row::new().flex_shrink(1.0).min_width(0.0).child(element).into(),
+    _ => {
+      let row = Row::new().flex_shrink(1.0).min_width(0.0);
+      super::shared::gives_way_as_what_it_holds(row, element)
+    }
   }
 }
