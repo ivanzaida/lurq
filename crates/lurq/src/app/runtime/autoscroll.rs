@@ -15,6 +15,7 @@ use crate::{
   app::{
     events::{MouseButton, ScrollPhase, ScrollSource},
     hit_test::HitRect,
+    theme::ThemeAutoscrollMark,
   },
   core::NodeId,
   layout::{
@@ -22,7 +23,7 @@ use crate::{
     quad::ClipRect,
     render_list::RectCmd,
   },
-  node::{color::Color, cursor::CursorIcon, node::Node},
+  node::{BackgroundColor, color::Color, cursor::CursorIcon, node::Node},
   time::{Duration, Instant},
 };
 
@@ -40,9 +41,6 @@ const MAX_SPEED: f32 = 12_000.0;
 /// The longest time one step covers: after a stall (a slow pass, a window
 /// that was hidden) the content does not jump by the whole time.
 const MAX_STEP: Duration = Duration::from_millis(50);
-/// The radius of the mark drawn where the button went down, logical pixels.
-const MARK_RADIUS: f32 = 12.0;
-const MARK_DOT_RADIUS: f32 = 2.5;
 
 /// How far inside an edge of the container, in logical pixels, the band starts in which a drag's pointer
 /// scrolls it: the pointer scrolls from [`DEAD_ZONE`] into the band on, and faster the farther it goes, past the
@@ -439,7 +437,13 @@ impl Tree {
 
   /// Draws the mark where the button went down, in physical pixels, over the
   /// content.
-  pub(super) fn push_autoscroll_mark(&self, rects: &mut Vec<RectCmd>, order: usize, scale: f32) {
+  pub(super) fn push_autoscroll_mark(
+    &self,
+    mark: &ThemeAutoscrollMark,
+    rects: &mut Vec<RectCmd>,
+    order: usize,
+    scale: f32,
+  ) {
     let Some(autoscroll) = &self.autoscroll else {
       return;
     };
@@ -461,19 +465,16 @@ impl Tree {
       gradient: None,
       shadow: None,
     };
+    let clear = Color::new(0, 0, 0, 0);
+    let palette = self.layout_engine.palette();
+    let color = |color: &BackgroundColor| color.resolve_in(&palette, None).unwrap_or(clear);
     rects.push(circle(
-      MARK_RADIUS,
-      Color::new(255, 255, 255, 230),
-      1.0,
-      Color::new(75, 85, 99, 255),
+      mark.radius,
+      color(&mark.background),
+      mark.border_width,
+      color(&mark.border_color),
       order,
     ));
-    rects.push(circle(
-      MARK_DOT_RADIUS,
-      Color::new(75, 85, 99, 255),
-      0.0,
-      Color::new(0, 0, 0, 0),
-      order + 1,
-    ));
+    rects.push(circle(mark.dot_radius, color(&mark.dot_color), 0.0, clear, order + 1));
   }
 }

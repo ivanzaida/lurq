@@ -9,6 +9,7 @@ use crate::{
   node::{box_shadow::BoxShadow, color::Color, dimension::Dimension},
 };
 
+mod autoscroll_mark;
 mod border;
 mod breakpoints;
 mod caret;
@@ -28,6 +29,7 @@ mod text_marks;
 mod tokens;
 mod typography;
 
+pub use autoscroll_mark::ThemeAutoscrollMark;
 pub use border::{BorderSize, ThemeBorderSizes};
 pub use breakpoints::{Breakpoint, ThemeBreakpoints};
 pub use caret::{CaretHeight, CaretMode, ThemeCaret};
@@ -70,6 +72,7 @@ struct ThemeInner {
   breakpoints: ThemeBreakpoints,
   caret: ThemeCaret,
   scrollbar: ScrollBarStyle,
+  autoscroll_mark: ThemeAutoscrollMark,
   control_sizes: ThemeControlSizes,
   icon_sizes: ThemeIconSizes,
   densities: ThemeDensities,
@@ -176,6 +179,7 @@ impl Theme {
         breakpoints: definition.breakpoints,
         caret: definition.caret,
         scrollbar: definition.scrollbar,
+        autoscroll_mark: definition.autoscroll_mark,
         control_sizes: definition.control_sizes,
         icon_sizes: definition.icon_sizes,
         densities: definition.densities,
@@ -476,6 +480,18 @@ impl Theme {
 
   pub fn set_scrollbar(&self, scrollbar: ScrollBarStyle) {
     self.mutate_inner(|inner| inner.scrollbar = scrollbar);
+  }
+
+  /// The mark of the middle button's autoscroll.
+  pub fn autoscroll_mark(&self) -> ThemeRef<'_, ThemeAutoscrollMark> {
+    ThemeRef {
+      inner: self.inner.read().unwrap(),
+      value: |inner| &inner.autoscroll_mark,
+    }
+  }
+
+  pub fn set_autoscroll_mark(&self, mark: ThemeAutoscrollMark) {
+    self.mutate_inner(|inner| inner.autoscroll_mark = mark);
   }
 
   pub fn control_sizes(&self) -> ThemeRef<'_, ThemeControlSizes> {

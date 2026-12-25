@@ -4545,7 +4545,7 @@ impl Tree {
     let perf_overlay = self.perf_overlay_enabled.then_some(self.perf_overlay_stats);
     self.push_touch_text_marks(&mut rects, &mut glyphs, quad_count + 21_000, scale);
     self.push_touch_marks(&mut rects, quad_count * 2 + 30_000, scale);
-    self.push_autoscroll_mark(&mut rects, quad_count + 19_000, scale);
+    self.push_autoscroll_mark(&app.theme().autoscroll_mark(), &mut rects, quad_count + 19_000, scale);
     push_perf_meter(
       &mut rects,
       &mut glyphs,

@@ -12,7 +12,14 @@ use std::{
 };
 
 use lurq::{
-  app::{App, Tree, component::Component, ctx::Ctx, events::MouseButton},
+  app::{
+    App, Tree,
+    component::Component,
+    ctx::Ctx,
+    events::MouseButton,
+    theme::{PaletteColor, ThemeAutoscrollMark},
+    window::Appearance,
+  },
   components::{Column, Rect, Row, ScrollHorizontal, ScrollVertical, VirtualizedList},
   layout::layout_kind::ScrollState,
   node::{Element, color::Color, cursor::CursorIcon},
@@ -347,12 +354,13 @@ fn scroll_handlers_hear_the_autoscroll() {
 fn a_mark_is_drawn_where_the_button_went_down_while_it_runs() {
   let state = ScrollState::new();
   let mut page = Page::new(list(&state, true));
+  let disc = page.app.theme().palette_color(PaletteColor::Popover);
   let marks = |snapshot: &RenderSnapshot| {
     snapshot
       .rects
       .iter()
       .filter(|rect| {
-        rect.color == Color::new(255, 255, 255, 230)
+        rect.color == disc
           && (rect.x + rect.width / 2.0 - PRESS.0).abs() < 0.5
           && (rect.y + rect.height / 2.0 - PRESS.1).abs() < 0.5
       })
@@ -364,6 +372,49 @@ fn a_mark_is_drawn_where_the_button_went_down_while_it_runs() {
   assert_eq!(marks(&snapshot), 1, "the mark stays where the button went down");
   page.release(0.0, 60.0);
   assert_eq!(marks(&page.frames(1)), 0, "and goes with the release");
+}
+
+/// The discs around the press, from the back: their colors and widths.
+fn drawn_mark(page: &mut Page) -> Vec<(Color, f32)> {
+  page
+    .frames(1)
+    .rects
+    .iter()
+    .filter(|rect| {
+      rect.width == rect.height
+        && (rect.x + rect.width / 2.0 - PRESS.0).abs() < 0.5
+        && (rect.y + rect.height / 2.0 - PRESS.1).abs() < 0.5
+    })
+    .map(|rect| (rect.color, rect.width))
+    .collect()
+}
+
+#[test]
+fn the_mark_is_in_the_colors_of_the_theme_it_is_drawn_in() {
+  let state = ScrollState::new();
+  let mut page = Page::new(list(&state, true));
+  page.press();
+  page.hold_at(0.0, 60.0);
+  let mut discs = Vec::new();
+  for appearance in [Appearance::Light, Appearance::Dark] {
+    page.app.theme().set_appearance(appearance);
+    let theme = page.app.theme().clone();
+    let expected = [
+      (theme.palette_color(PaletteColor::Popover), 24.0),
+      (theme.palette_color(PaletteColor::MutedForeground), 5.0),
+    ];
+    assert_eq!(drawn_mark(&mut page), expected, "{appearance:?}");
+    discs.push(expected[0].0);
+  }
+  assert_ne!(discs[0], discs[1], "a dark window has a dark mark");
+
+  let red = Color::from_hex("#ff0000");
+  page.app.theme().set_autoscroll_mark(ThemeAutoscrollMark {
+    background: red.into(),
+    radius: 20.0,
+    ..ThemeAutoscrollMark::legacy()
+  });
+  assert_eq!(drawn_mark(&mut page), [(red, 40.0), (Color::new(75, 85, 99, 255), 5.0)]);
 }
 
 thread_local! {

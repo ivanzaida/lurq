@@ -1270,6 +1270,9 @@ about 12 logical pixels of the mark it stands still. Releasing the button, press
 ends it, and that release clicks nothing. The container's `on_scroll` handlers (and its scroll-reach handlers) hear each
 step, so a `VirtualizedList` mounts the rows it scrolls to.
 
+The mark is the theme's: `theme.autoscroll_mark()`, a `ThemeAutoscrollMark` with the disc's color and radius, its line
+and its dot, in the palette's `Popover` and `MutedForeground` unless `theme.set_autoscroll_mark(..)` says otherwise.
+
 The innermost container under the pointer that has it on and has content to scroll takes the press. A press on an
 element that takes the middle button itself is left to it: an `on_mouse_click(MouseButton::Middle, ...)` handler, a drag
 that starts with the middle button, or a `on_mouse_down` handler that calls `prevent_default()` (as a Markdown link does
