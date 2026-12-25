@@ -678,7 +678,7 @@ impl LayoutEngine {
   /// A text is painted on whole device pixels and a box where it is, so at a scale that is no whole number
   /// (150%) an offset of half a device pixel moved every label a pixel against its box, and back at the next
   /// step of the wheel. The scroll keeps the offset it was given: only where its content is drawn is rounded.
-  fn content_offset(&self, state: &ScrollState) -> Offset {
+  pub(crate) fn content_offset(&self, state: &ScrollState) -> Offset {
     let offset = state.content_offset();
     let scale = self.paint_scale.get();
     if !(scale.is_finite() && scale > 0.0) {

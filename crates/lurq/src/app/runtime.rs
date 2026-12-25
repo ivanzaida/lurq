@@ -5707,7 +5707,7 @@ impl Tree {
     let (Some(root), Some(layout), Some(focused)) = (&self.root, &self.last_layout, self.focused_node) else {
       return;
     };
-    if scroll_into_view::scroll_into_view(root, layout, focused) {
+    if scroll_into_view::scroll_into_view(&self.layout_engine, root, layout, focused) {
       self.needs_redraw = true;
     }
   }
