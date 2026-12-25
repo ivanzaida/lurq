@@ -49,6 +49,12 @@ fn unready(folder: &Folder) -> Engine {
   .unwrap()
 }
 
+/// Its document comes back before its body does.
+#[cfg(windows)]
+fn shows(page: &Page, text: &str) -> bool {
+  within(5000, || eval(page, "document.body?.innerText") == text)
+}
+
 /// Whether the page got its document within the time.
 #[cfg(windows)]
 fn arrives(heard: &Heard, within: Duration) -> bool {
@@ -87,12 +93,11 @@ fn a_page_whose_load_is_lost_comes_in_a_new_view() {
   eval(&page, "history.pushState(null, '', '/second')");
   let still = lose(&page, &heard, &folder, 1, || crash(&page));
   let from = Instant::now();
-  let said = page
-    .eval("[location.pathname, history.length, document.body.innerText]")
-    .wait();
+  let said = page.eval("[location.pathname, history.length]").wait();
   println!("a page whose load was lost is there in {:?}", from.elapsed());
   // Its history went with the view, and all else is as it was.
-  assert_eq!(said, Ok(json!(["/second", 1, "ok"])));
+  assert_eq!(said, Ok(json!(["/second", 1])));
+  assert!(shows(&page, "ok"));
   drop(still);
   crash(&page);
   assert_eq!(eval(&page, "location.pathname"), "/second");
@@ -125,7 +130,7 @@ fn a_page_that_does_not_come_back_says_so() {
   // The process it was to be shown in stands still yet.
   still.no_more();
   page.reload();
-  assert_eq!(eval(&page, "document.body.innerText"), "ok");
+  assert!(shows(&page, "ok"));
 }
 
 /// The network's process may end by itself, and the browser begins another.
@@ -167,7 +172,6 @@ fn pages_of_data_do_not_load_for_ever() {
       assert!(from.elapsed() < Duration::from_secs(5));
     }
   };
-  let shown = |page: &Page| eval(page, "document.body?.innerText");
   let loader = Loader::of(&folder);
   loader.stands_still();
   crash(&falls.0);
@@ -177,12 +181,12 @@ fn pages_of_data_do_not_load_for_ever() {
   let from = Instant::now();
   loader.ends();
   loaded(&goes.1);
-  assert!(within(5000, || shown(&falls.0) == "here"));
+  assert!(shows(&falls.0, "here"));
   assert!(from.elapsed() < Duration::from_secs(5), "{:?}", from.elapsed());
   // It stays where it was, as with any load that failed.
-  assert_eq!(shown(&goes.0), "here");
+  assert!(shows(&goes.0, "here"));
   goes.0.go("data:text/html,<body>there");
-  assert!(within(5000, || shown(&goes.0) == "there"));
+  assert!(shows(&goes.0, "there"));
 }
 
 /// A server that answers the first at once and each after it so late, and counts them. "/else" is always there.
