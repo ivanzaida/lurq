@@ -56,6 +56,7 @@ mod loop_wake {
   mod tokio_work_wakes_loop;
 }
 mod history_swipe;
+mod layer_order;
 mod middle_autoscroll;
 mod modal_kept;
 mod modal_resize;

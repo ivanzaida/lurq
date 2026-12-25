@@ -109,6 +109,7 @@ mod key_scroll;
 mod keyed_focus;
 mod keys_first;
 mod layer_focus;
+mod layer_order;
 mod leaving_layers;
 #[cfg(feature = "image")]
 mod loading_images;
@@ -1140,11 +1141,10 @@ pub struct Tree {
   focus_start: Option<tab_navigation::FocusStart>,
   /// The modals that take the focus among the layers the last pass built.
   built_focus_modals: Vec<NodeId>,
-  /// The open modals (dialogs, not the window's chrome), by the node that declares each, in the order they opened:
-  /// the one opened last is stacked over the others whatever their order in the tree. See [`modal_focus`].
-  modal_open_order: Vec<NodeId>,
-  /// The open modals met by the pass being built, to forget those that closed.
-  modals_met: Vec<NodeId>,
+  /// The open layers, by the node that declares each, in the order they opened: see [`layer_order`].
+  layer_open_order: Vec<NodeId>,
+  /// The open layers met by the pass being built, to forget those that closed.
+  layers_met: Vec<NodeId>,
   /// The modals the last pass built, each with the declaration it was built from and where: the next pass keeps
   /// the layer of one whose declaration and place did not change (issue #386).
   modals_built: Vec<(Arc<crate::app::ctx::ModalSpec>, crate::core::element_ref::ElementRect)>,
@@ -1645,8 +1645,8 @@ impl Tree {
       modal_focus: Vec::new(),
       focus_start: None,
       built_focus_modals: Vec::new(),
-      modal_open_order: Vec::new(),
-      modals_met: Vec::new(),
+      layer_open_order: Vec::new(),
+      layers_met: Vec::new(),
       modals_built: Vec::new(),
       hover_held_by_keys: false,
       typeahead: None,
@@ -9093,7 +9093,7 @@ impl Tree {
       self.overlay_layer_origins.clear();
       self.built_focus_modals.clear();
       self.modals_built.clear();
-      self.modal_open_order.clear();
+      self.layer_open_order.clear();
       self.overlay_focus_returns.clear();
       self.leaving_layers.clear();
       self.dropdown_anchors.clear();
@@ -9108,8 +9108,8 @@ impl Tree {
     let title_bar = self.window.handle().title_bar_inset().min(viewport.height);
     let mut layers = OverlayLayers::default();
     layers.modals_before = std::mem::take(&mut self.modals_built);
-    self.modals_met.clear();
-    self.stack_modals_in_open_order(&mut base_overlay_index.overlays);
+    self.layers_met.clear();
+    self.stack_in_open_order(&mut base_overlay_index.overlays);
     let mut dropdown_anchors = std::mem::take(&mut base_overlay_index.dropdown_anchors);
     let mut overlays = build_overlays_from_layout_index(
       base_overlay_index,
@@ -9168,7 +9168,7 @@ impl Tree {
         };
         translate_overlay_layout_index(&mut overlay_layout_index, origin_x, origin_y);
         dropdown_anchors.append(&mut overlay_layout_index.dropdown_anchors);
-        self.stack_modals_in_open_order(&mut overlay_layout_index.overlays);
+        self.stack_in_open_order(&mut overlay_layout_index.overlays);
         let nested_entries_start = layers.dismiss_entries.len();
         let nested = build_overlays_from_layout_index(
           overlay_layout_index,
@@ -9238,7 +9238,7 @@ impl Tree {
       self.request_redraw_at(at);
     }
     self.built_focus_modals = std::mem::take(&mut layers.focus_modals);
-    self.forget_closed_modals();
+    self.forget_closed_layers();
     // A layer that came back while it left goes on entering from where its exit had got to, and what had the focus
     // in it has it again.
     self.animation_engine.turn_round(&came_back, now);
