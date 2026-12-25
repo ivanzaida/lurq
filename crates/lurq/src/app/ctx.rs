@@ -5,7 +5,7 @@ use std::{
   collections::HashSet,
   sync::{
     Arc,
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    atomic::{AtomicU64, Ordering},
   },
   task::Context as TaskContext,
   time::Duration,
@@ -38,10 +38,12 @@ use crate::{
   time::Instant,
 };
 
+mod dirty_marks;
 mod frames;
 mod futures;
 pub(crate) mod thread_work;
 
+use dirty_marks::{DirtyAncestor, DirtyMarks, DirtyTarget};
 pub(crate) use frames::WindowFrames;
 pub use frames::{Frame, FrameCallback};
 pub use futures::{FutureAction, FutureHandle, FutureState, FutureStatus, StreamEmitter, StreamHandle};
@@ -1346,13 +1348,12 @@ impl HistoryRunner {
 }
 
 pub struct Ctx {
-  dirty: Arc<AtomicBool>,
-  subtree_dirty: Arc<AtomicBool>,
-  dirty_child_slots: Arc<Mutex<Vec<u64>>>,
-  ancestor_dirty_slots: Vec<DirtyAncestor>,
+  marks: Arc<DirtyMarks>,
+  /// The components above this one, each with the slot the way down to this one goes through.
+  ancestors: Arc<[DirtyAncestor]>,
   /// For a `for_each` group or item, the component whose render builds it: what it reads or makes is marked on that
   /// component, since its closure runs only in that render.
-  rendered_by: Option<RenderOwner>,
+  rendered_by: Option<DirtyTarget>,
   batch: Arc<BatchState>,
   props: Option<Box<dyn Any + Send>>,
   #[cfg(feature = "devtools")]
@@ -1443,21 +1444,6 @@ pub struct Ctx {
   holding: bool,
   /// The component was mounted where what is built takes no focus (`node::focus_scope`): it renders so too.
   unfocusable: bool,
-}
-
-#[derive(Clone)]
-struct DirtyAncestor {
-  subtree_dirty: Arc<AtomicBool>,
-  dirty_child_slots: Arc<Mutex<Vec<u64>>>,
-  child_slot_id: u64,
-}
-
-/// The flags a component is marked dirty by, kept by the `for_each` groups and items its render builds.
-#[derive(Clone)]
-struct RenderOwner {
-  dirty: Arc<AtomicBool>,
-  subtree_dirty: Arc<AtomicBool>,
-  ancestor_dirty_slots: Vec<DirtyAncestor>,
 }
 
 #[cfg(feature = "devtools")]
@@ -1843,7 +1829,7 @@ struct BatchState {
 #[derive(Default)]
 struct BatchStateInner {
   depth: usize,
-  pending_dirty: Vec<Arc<AtomicBool>>,
+  pending: Vec<DirtyTarget>,
 }
 
 struct BatchGuard<'a> {
@@ -1866,17 +1852,19 @@ impl BatchState {
     result
   }
 
-  /// Marks `dirty`, or holds the mark back until the batch ends. Returns whether the flag went from clean to
-  /// dirty now: a flag already dirty has its pass coming, so marking it again needs no wake.
-  fn mark_dirty(&self, dirty: &Arc<AtomicBool>) -> bool {
-    let mut inner = self.inner.lock();
-    if inner.depth == 0 {
-      drop(inner);
-      return !dirty.swap(true, Ordering::Relaxed);
+  /// Marks `target` dirty and wakes the loop where it was clean, or holds the mark back until the batch ends. What is
+  /// marked already has its pass coming, so marking it again needs no wake.
+  fn mark_dirty(&self, target: &DirtyTarget) {
+    {
+      let mut inner = self.inner.lock();
+      if inner.depth > 0 {
+        inner.pending.push(target.clone());
+        return;
+      }
     }
-
-    inner.pending_dirty.push(dirty.clone());
-    false
+    if target.mark() {
+      self.wake_loop();
+    }
   }
 
   fn end_batch(&self) {
@@ -1887,14 +1875,13 @@ impl BatchState {
       if inner.depth > 0 {
         return;
       }
-      std::mem::take(&mut inner.pending_dirty)
+      std::mem::take(&mut inner.pending)
     };
     let mut seen = HashSet::new();
     let mut newly_dirty = false;
-    for dirty in pending {
-      let ptr = Arc::as_ptr(&dirty) as usize;
-      if seen.insert(ptr) {
-        newly_dirty |= !dirty.swap(true, Ordering::Relaxed);
+    for target in pending {
+      if seen.insert(Arc::as_ptr(&target.marks)) {
+        newly_dirty |= target.mark();
       }
     }
     if newly_dirty {
@@ -1988,10 +1975,8 @@ impl Ctx {
 
   pub(crate) fn new() -> Self {
     Self {
-      dirty: Arc::new(AtomicBool::new(true)),
-      subtree_dirty: Arc::new(AtomicBool::new(true)),
-      dirty_child_slots: Arc::new(Mutex::new(Vec::new())),
-      ancestor_dirty_slots: Vec::new(),
+      marks: Arc::new(DirtyMarks::unrendered()),
+      ancestors: Arc::default(),
       rendered_by: None,
       batch: Arc::new(BatchState::default()),
       props: None,
@@ -2113,77 +2098,40 @@ impl Ctx {
   }
 
   pub fn is_dirty(&self) -> bool {
-    self.dirty.load(Ordering::Relaxed)
-  }
-
-  fn mark_dirty_targets(
-    batch: &BatchState,
-    dirty: &Arc<AtomicBool>,
-    subtree_dirty: &Arc<AtomicBool>,
-    ancestor_dirty_slots: &[DirtyAncestor],
-  ) {
-    // Every flag is marked; any that was clean wakes the loop once the marks are stored. Inside a batch, its
-    // end stores and wakes.
-    let mut newly_dirty = batch.mark_dirty(dirty);
-    newly_dirty |= batch.mark_dirty(subtree_dirty);
-    for ancestor in ancestor_dirty_slots {
-      newly_dirty |= batch.mark_dirty(&ancestor.subtree_dirty);
-      Self::mark_dirty_child_slot(&ancestor.dirty_child_slots, ancestor.child_slot_id);
-    }
-    if newly_dirty {
-      batch.wake_loop();
-    }
+    self.marks.is_dirty()
   }
 
   fn mark_self_dirty(&self) {
-    self.dirty.store(true, Ordering::Relaxed);
-    self.subtree_dirty.store(true, Ordering::Relaxed);
-    for ancestor in &self.ancestor_dirty_slots {
-      ancestor.subtree_dirty.store(true, Ordering::Relaxed);
-      Self::mark_dirty_child_slot(&ancestor.dirty_child_slots, ancestor.child_slot_id);
-    }
+    self.own_marks().mark();
   }
 
-  fn mark_dirty_child_slot(dirty_child_slots: &Mutex<Vec<u64>>, slot_id: u64) {
-    let mut dirty_child_slots = dirty_child_slots.lock();
-    if !dirty_child_slots.contains(&slot_id) {
-      dirty_child_slots.push(slot_id);
+  fn own_marks(&self) -> DirtyTarget {
+    DirtyTarget {
+      marks: self.marks.clone(),
+      ancestors: self.ancestors.clone(),
     }
   }
 
   /// The component whose render builds this context's output: this one, or, for a `for_each` group or item, the
   /// component that called `for_each`.
-  fn render_owner(&self) -> RenderOwner {
-    self.rendered_by.clone().unwrap_or_else(|| RenderOwner {
-      dirty: self.dirty.clone(),
-      subtree_dirty: self.subtree_dirty.clone(),
-      ancestor_dirty_slots: self.ancestor_dirty_slots.clone(),
-    })
+  fn render_owner(&self) -> DirtyTarget {
+    self.rendered_by.clone().unwrap_or_else(|| self.own_marks())
   }
 
   fn inherit_dirty_ancestors_from(&mut self, parent: &Ctx, slot_id: u64) {
-    self.ancestor_dirty_slots = parent.ancestor_dirty_slots.clone();
-    self.ancestor_dirty_slots.push(DirtyAncestor {
-      subtree_dirty: parent.subtree_dirty.clone(),
-      dirty_child_slots: parent.dirty_child_slots.clone(),
-      child_slot_id: slot_id,
-    });
-  }
-
-  fn update_subtree_dirty_from_children(&self) {
-    let dirty = self.is_dirty() || !self.dirty_child_slots.lock().is_empty();
-    self.subtree_dirty.store(dirty, Ordering::Relaxed);
-  }
-
-  fn take_dirty_child_slot_ids(&self) -> Vec<u64> {
-    let mut dirty_child_slots = self.dirty_child_slots.lock();
-    std::mem::take(&mut *dirty_child_slots)
+    self.ancestors = parent
+      .ancestors
+      .iter()
+      .cloned()
+      .chain([DirtyAncestor {
+        marks: parent.marks.clone(),
+        child_slot_id: slot_id,
+      }])
+      .collect();
   }
 
   pub(crate) fn clear_dirty(&self) {
-    self.dirty.store(false, Ordering::Relaxed);
-    self.subtree_dirty.store(false, Ordering::Relaxed);
-    self.dirty_child_slots.lock().clear();
+    self.marks.clear();
   }
 
   pub fn batch<R>(&self, f: impl FnOnce() -> R) -> R {
@@ -2228,18 +2176,14 @@ impl Ctx {
   ) -> impl Fn() + Send + Sync + 'static {
     // A `for_each` group or item has no render of its own (`ForEachSlot` renders nothing): what it depends on
     // renders the component whose render runs its closure.
-    let RenderOwner {
-      dirty,
-      subtree_dirty,
-      ancestor_dirty_slots,
-    } = self.render_owner();
+    let owner = self.render_owner();
     let batch = self.batch.clone();
     #[cfg(feature = "perf_profile")]
     let component = self.component_name;
     move || {
       #[cfg(feature = "perf_profile")]
-      crate::app::profiler::detail::note(&dirty, component, source);
-      Self::mark_dirty_targets(&batch, &dirty, &subtree_dirty, &ancestor_dirty_slots);
+      crate::app::profiler::detail::note(owner.marks.key(), component, source);
+      batch.mark_dirty(&owner);
     }
   }
 
@@ -2251,7 +2195,7 @@ impl Ctx {
     &self,
     trigger: impl FnOnce() -> Option<crate::app::profiler::RenderTrigger>,
   ) -> Option<crate::app::profiler::detail::ComponentSpan> {
-    crate::app::profiler::detail::component_render(&self.dirty, self.component_name, trigger)
+    crate::app::profiler::detail::component_render(self.marks.key(), self.component_name, trigger)
   }
 
   #[cfg(feature = "devtools")]
@@ -2834,7 +2778,7 @@ impl Ctx {
       } else {
         #[cfg(feature = "perf_profile")]
         crate::app::profiler::detail::note(
-          &slot.ctx.dirty,
+          slot.ctx.marks.key(),
           slot.ctx.component_name,
           crate::app::profiler::RenderSource {
             trigger: crate::app::profiler::RenderTrigger::Context,
@@ -2851,12 +2795,7 @@ impl Ctx {
   /// Marks this component dirty, with its ancestors' subtree flags, and
   /// wakes the loop when it was clean.
   fn mark_dirty(&self) {
-    Self::mark_dirty_targets(
-      &self.batch,
-      &self.dirty,
-      &self.subtree_dirty,
-      &self.ancestor_dirty_slots,
-    );
+    self.batch.mark_dirty(&self.own_marks());
   }
 
   #[cfg(feature = "devtools")]
@@ -4165,7 +4104,7 @@ impl Ctx {
   }
 
   pub(crate) fn any_dirty(&self) -> bool {
-    self.subtree_dirty.load(Ordering::Relaxed)
+    self.marks.any_dirty()
   }
 
   pub(crate) fn after_layout_recursive(&self) {
@@ -4287,7 +4226,7 @@ impl Ctx {
 
   pub(crate) fn refresh_dirty_subtrees(&mut self) -> Vec<(u64, Box<Node>)> {
     let mut replacements = Vec::new();
-    let dirty_child_slot_ids = self.take_dirty_child_slot_ids();
+    let dirty_child_slot_ids = self.marks.take_child_slots();
 
     for dirty_slot_id in dirty_child_slot_ids {
       let Some(index) = self.children.iter().position(|slot| slot.id == dirty_slot_id) else {
@@ -4331,7 +4270,7 @@ impl Ctx {
         slot.keep_rendered(&element.node);
         replacements.push((slot.id, element.node));
         if needs_followup_refresh {
-          Self::mark_dirty_child_slot(&self.dirty_child_slots, dirty_slot_id);
+          self.marks.mark_child(dirty_slot_id);
         }
         continue;
       } else {
@@ -4341,7 +4280,7 @@ impl Ctx {
       }
     }
 
-    self.update_subtree_dirty_from_children();
+    self.marks.settle();
     replacements
   }
 
@@ -4758,14 +4697,12 @@ mod tests {
     assert!(root.any_dirty());
     assert!(child.any_dirty());
     assert!(grandchild.any_dirty());
-    assert_eq!(*root.dirty_child_slots.lock(), vec![10]);
-    assert_eq!(*child.dirty_child_slots.lock(), vec![20]);
 
     grandchild.clear_dirty();
-    let _ = child.take_dirty_child_slot_ids();
-    let _ = root.take_dirty_child_slot_ids();
-    child.update_subtree_dirty_from_children();
-    root.update_subtree_dirty_from_children();
+    assert_eq!(root.marks.take_child_slots(), [10]);
+    assert_eq!(child.marks.take_child_slots(), [20]);
+    child.marks.settle();
+    root.marks.settle();
 
     assert!(!root.any_dirty());
     assert!(!child.any_dirty());
