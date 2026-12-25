@@ -180,6 +180,33 @@ pub fn a_script_gives_its_value_at_once() {
   }
 }
 
+/// Before macOS 27 the system has an address encoded that is so already.
+pub fn an_address_comes_to_the_page_as_it_was_given() {
+  let folder = Folder::new("address");
+  let engine = start(&folder);
+  let sees = |address: &str, script: &str, wanted: serde_json::Value| {
+    let (page, _events) = open_with(&engine, address, PageOptions::default());
+    let is = eval(&page, "location.href");
+    assert_eq!(eval(&page, script), wanted, "{address} is {is}");
+  };
+  let page = "[document.body.textContent, location.hash]";
+  sees(
+    "data:text/html;charset=utf-8,<i>a%25b?c</i>é#d#e",
+    page,
+    json!(["a%b?cé", "#d#e"]),
+  );
+  sees("data:text/html,%3Ci%3Ea?b%3C/i%3E#d", page, json!(["a?b", "#d"]));
+  sees("data:text/html,<i>50%25?</i>", page, json!(["50%?", ""]));
+  sees("data:text/html,<i>plain</i>#d", page, json!(["plain", "#d"]));
+  let site = site();
+  let whole = "location.pathname + location.search + location.hash";
+  sees(
+    &format!("{site}a|b%20c?d=<%25>#e f"),
+    whole,
+    json!("/a|b%20c?d=%3C%25%3E#e%20f"),
+  );
+}
+
 /// What `lurq_browser` does for an agent, by the engine alone.
 pub fn an_agent_reads_every_frame_and_sees_all_of_the_page() {
   static PAGES: [(&str, &str); 2] = [

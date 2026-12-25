@@ -56,6 +56,7 @@ fn main() {
     own: [
       the_pointer_a_finger_and_a_pen_reach_the_page,
       a_script_gives_its_value_at_once,
+      an_address_comes_to_the_page_as_it_was_given,
       an_agent_reads_every_frame_and_sees_all_of_the_page,
       a_page_that_hangs_on_a_press_is_told_of_and_gives_way_once_left,
     ],

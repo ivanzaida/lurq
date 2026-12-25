@@ -8,7 +8,7 @@ use objc2_core_foundation::{CFDictionary, CFNumber, CFString, CFType};
 use objc2_core_graphics::{
   CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowAlpha, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerPID,
 };
-use objc2_foundation::{NSArray, NSHTTPCookie};
+use objc2_foundation::{NSArray, NSHTTPCookie, NSString};
 use objc2_web_kit::WKWebView;
 use serde_json::Value;
 
@@ -69,7 +69,10 @@ pub fn cookies(page: &Page) -> Vec<String> {
   let address = eval(page, "location.href");
   let (told, heard) = mpsc::channel();
   on_main(move |mtm| {
-    let view = views(mtm).into_iter().find(|view| address == at(view)).unwrap();
+    let view = views(mtm)
+      .into_iter()
+      .find(|view| is_at(view, address.as_str().unwrap()))
+      .unwrap();
     let given = block2::RcBlock::new(move |all: NonNull<NSArray<NSHTTPCookie>>| {
       let all = unsafe { all.as_ref() };
       let _ = told.send(all.iter().map(|cookie| cookie.name().to_string()).collect());
@@ -110,9 +113,14 @@ pub fn views(mtm: MainThreadMarker) -> Vec<Retained<WKWebView>> {
   inside.filter_map(|view| view.downcast::<WKWebView>().ok()).collect()
 }
 
-fn at(view: &WKWebView) -> String {
-  let address = unsafe { view.URL() }.and_then(|address| address.absoluteString());
-  address.map(|address| address.to_string()).unwrap_or_default()
+/// The page says its address as it was given, and the system as it encodes it.
+fn is_at(view: &WKWebView, address: &str) -> bool {
+  let plain = |address: &NSString| {
+    let plain = address.stringByRemovingPercentEncoding();
+    plain.map_or_else(|| address.to_string(), |plain| plain.to_string())
+  };
+  let at = unsafe { view.URL() }.and_then(|at| at.absoluteString());
+  at.is_some_and(|at| plain(&at) == plain(&NSString::from_str(address)))
 }
 
 /// Only a test may know the processes: the names are not of the system's public interface.
@@ -133,15 +141,15 @@ enum Which {
   Network,
 }
 
-fn kill(which: &[Which], of: impl Fn(&str) -> bool + Send) {
+fn kill(which: &[Which], of: impl Fn(&WKWebView) -> bool + Send) {
   assert!(ends(which, of), "there is nothing to end");
 }
 
 /// False where there is none of those.
-fn ends(which: &[Which], of: impl Fn(&str) -> bool + Send) -> bool {
+fn ends(which: &[Which], of: impl Fn(&WKWebView) -> bool + Send) -> bool {
   let mut processes = on_main(move |mtm| {
     let views = views(mtm);
-    let all = views.iter().filter(|view| of(&at(view)));
+    let all = views.iter().filter(|view| of(view));
     all
       .flat_map(|view| which.iter().map(|which| process(view, *which)))
       .collect::<Vec<_>>()
@@ -168,7 +176,7 @@ pub fn crash(page: &Page) {
 
 /// The page at an address.
 pub fn crash_at(address: &str) {
-  kill(&[Which::Page], |at| address == at);
+  kill(&[Which::Page], |view| is_at(view, address));
 }
 
 /// The number of the process a page is drawn by.
@@ -176,7 +184,7 @@ pub fn process_at(address: &str) -> i32 {
   let of = |mtm| {
     views(mtm)
       .iter()
-      .find(|view| at(view) == address)
+      .find(|view| is_at(view, address))
       .map(|view| process(view, Which::Page))
   };
   on_main(of).unwrap()
