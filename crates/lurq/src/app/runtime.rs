@@ -14799,6 +14799,10 @@ fn collect_selected_selectable_text(
       bottom: abs_y + layout.size.height,
       text,
     });
+    // A document says what it holds itself: its blocks of code among it, which are drawn as texts of their own.
+    if matches!(node.node_kind(), NodeKind::TextInput { .. }) {
+      return;
+    }
   }
 
   for (child_layout, child_node) in layout.children.iter().zip(node.children()) {
