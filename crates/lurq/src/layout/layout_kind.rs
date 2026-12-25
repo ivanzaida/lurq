@@ -60,12 +60,15 @@ pub enum LayoutKind {
   LogicalModifier,
   ScrollModifier {
     state: ScrollState,
+    /// The state is one the app gave (`with_scroll_state`), not one made for this container: held by each copy of
+    /// the node beside its handle of the state, to tell the app's own handles from the copies'.
+    given: Option<Arc<()>>,
     direction: ScrollDirection,
     culling: bool,
     /// A middle-button press scrolls the container by how far the pointer
     /// moves from where the button went down; see
-    /// `Node::middle_button_autoscroll`.
-    middle_button_autoscroll: bool,
+    /// `Node::middle_button_autoscroll`. Unsaid, as the theme has it.
+    middle_button_autoscroll: Option<bool>,
   },
 }
 
@@ -307,6 +310,10 @@ struct ScrollStateInner {
   /// it stays there as the content grows, as rows measured one by one make it grow, until it is moved away.
   held_at_end_x: bool,
   held_at_end_y: bool,
+  /// What pulls the content step by step ([`ScrollState::pull_by_with_overflow`]) last took it away from its end:
+  /// it is not put back there, however near it still is.
+  pulled_from_end_x: bool,
+  pulled_from_end_y: bool,
   /// Vertical scroll requests that took effect: `set_scroll` calls and
   /// pending requests (see [`PendingScroll::is_request`]) resolved by a
   /// layout pass. Lets a scroll anchor captured earlier tell that it stands
@@ -525,6 +532,8 @@ impl ScrollState {
         sticks_to_end: false,
         held_at_end_x: false,
         held_at_end_y: false,
+        pulled_from_end_x: false,
+        pulled_from_end_y: false,
         scroll_y_requests: 0,
       })),
     }
@@ -685,6 +694,7 @@ impl ScrollState {
     inner.held = held;
     if !held {
       inner.page_target = None;
+      (inner.pulled_from_end_x, inner.pulled_from_end_y) = (false, false);
     }
   }
 
@@ -852,6 +862,21 @@ impl ScrollState {
     inner.layout_subscribers.mark();
   }
 
+  /// The vertical offset, or the one [`Self::keep_scroll_y_pending`] has queued in its place.
+  pub(crate) fn kept_scroll_y(&self) -> f32 {
+    let inner = self.inner.lock().unwrap();
+    match inner.pending_scroll_y {
+      Some(PendingScroll::Anchor(offset)) => offset,
+      _ => inner.scroll_y,
+    }
+  }
+
+  /// Whether an offset at the bottom goes with it as the content grows.
+  pub(crate) fn follows_end(&self) -> bool {
+    let inner = self.inner.lock().unwrap();
+    inner.sticks_to_end || inner.held_at_end_y
+  }
+
   /// Queue a vertical scroll to the top after the next layout measurement.
   pub fn scroll_to_top_pending(&self) {
     let mut inner = self.inner.lock().unwrap();
@@ -915,7 +940,8 @@ impl ScrollState {
     let was_at_bottom = (inner.sticks_to_end || inner.held_at_end_y)
       && inner.max_scroll_y > 0.0
       && inner.max_scroll_y - inner.scroll_y <= SCROLL_END_EPSILON
-      && inner.wheel_y.is_none();
+      && inner.wheel_y.is_none()
+      && !inner.pulled_from_end_y;
     let target = match inner.pending_scroll_y {
       Some(pending) => resolve_pending_scroll(
         pending,
@@ -1084,6 +1110,28 @@ impl ScrollState {
     (dx - consumed_x, dy - consumed_y)
   }
 
+  /// [`Self::scroll_sideways_by_with_overflow`] for what a person holds and moves in steps, a finger or an
+  /// autoscroll: a step away from an end the content sticks to leaves it, short as it may be, until
+  /// [`Self::end_pull`].
+  pub(crate) fn pull_by_with_overflow(&self, dx: f32, dy: f32) -> (f32, f32) {
+    let left = self.scroll_sideways_by_with_overflow(dx, dy);
+    let mut inner = self.inner.lock().unwrap();
+    let (moved_x, moved_y) = (inner.turned_by(dx - left.0), dy - left.1);
+    if moved_x != 0.0 {
+      inner.pulled_from_end_x = moved_x < 0.0;
+    }
+    if moved_y != 0.0 {
+      inner.pulled_from_end_y = moved_y < 0.0;
+    }
+    left
+  }
+
+  /// Nothing pulls the content any more: near the end it sticks to, it is at the end.
+  pub(crate) fn end_pull(&self) {
+    let mut inner = self.inner.lock().unwrap();
+    (inner.pulled_from_end_x, inner.pulled_from_end_y) = (false, false);
+  }
+
   /// Where the offset is going: where a wheel's scroll on its way leaves it
   /// ([`Tree::wheel`](crate::app::Tree::wheel)), and else where it is. [`Self::scroll_x`] and
   /// [`Self::scroll_y`] are the offset drawn now.
@@ -1174,6 +1222,11 @@ impl ScrollState {
 
   pub fn viewport_height(&self) -> f32 {
     self.inner.lock().unwrap().viewport_height
+  }
+
+  /// Whether something besides the copies of a node that hold `given` holds the state.
+  pub(crate) fn is_held_beside(&self, given: &Arc<()>) -> bool {
+    Arc::strong_count(&self.inner) > Arc::strong_count(given)
   }
 
   /// Whether two handles share the same underlying scroll state.
@@ -1562,15 +1615,17 @@ impl ScrollState {
     if start.max_scroll_y > 0.0 && !at_bottom && inner.wheel_y.is_none() {
       inner.held_at_end_y = false;
     }
-    let was_at_right = at_right && (inner.sticks_to_end || inner.held_at_end_x) && inner.wheel_x.is_none();
-    let was_at_bottom = at_bottom && (inner.sticks_to_end || inner.held_at_end_y) && inner.wheel_y.is_none();
+    let was_at_right =
+      at_right && (inner.sticks_to_end || inner.held_at_end_x) && inner.wheel_x.is_none() && !inner.pulled_from_end_x;
+    let was_at_bottom =
+      at_bottom && (inner.sticks_to_end || inner.held_at_end_y) && inner.wheel_y.is_none() && !inner.pulled_from_end_y;
     match inner.pending_scroll_x {
-      Some(PendingScroll::End) => inner.held_at_end_x = true,
+      Some(PendingScroll::End) => (inner.held_at_end_x, inner.pulled_from_end_x) = (true, false),
       Some(pending) if pending.is_request() => inner.held_at_end_x = false,
       _ => {}
     }
     match inner.pending_scroll_y {
-      Some(PendingScroll::End) => inner.held_at_end_y = true,
+      Some(PendingScroll::End) => (inner.held_at_end_y, inner.pulled_from_end_y) = (true, false),
       Some(pending) if pending.is_request() => inner.held_at_end_y = false,
       _ => {}
     }

@@ -354,6 +354,11 @@ impl Tooltip {
     self.hint.is_none() && self.fits()
   }
 
+  /// Whether the pointer on the element shows it now: the app does not show it itself, and it has something to say.
+  fn answers_the_pointer(&self) -> bool {
+    self.force_open.is_none() && !self.waits_for_cut() && !self.says().is_empty()
+  }
+
   /// What the tooltip says now: its hint while the text it names is whole, else its text.
   fn says(&self) -> Arc<str> {
     match &self.hint {
@@ -381,10 +386,7 @@ impl Tooltip {
   /// tooling: the app names its element.
   pub fn hang(mut self, anchor: &ElementRef, open: impl Into<OpenState>) -> Element {
     self.hung = Some((anchor.clone(), open.into()));
-    Element::component::<TooltipHost>(TooltipProps {
-      tooltip: Arc::new(self),
-      child: Element::new(),
-    })
+    Element::component::<TooltipHost>(TooltipProps(Arc::new(self)))
   }
 
   /// `overlay` at the tooltip's placement, with its collision, kept clear of its frame where it has one.
@@ -493,19 +495,13 @@ impl Tooltip {
   /// that element. The pointer and the focus are the element's, or those of
   /// anything in it.
   pub fn mount(self, ctx: &mut Ctx, element: impl Into<Element>) -> Element {
-    ctx.mount::<TooltipHost>(TooltipProps {
-      tooltip: Arc::new(self),
-      child: element.into(),
-    })
+    ctx.mount_with::<TooltipHost>(TooltipProps(Arc::new(self)), vec![element.into()])
   }
 
   /// Puts the tooltip on `element` as [`mount`](Self::mount) does, where no `Ctx` is at hand: it is mounted where a
   /// component renders the element, a builder's own element too.
   pub(crate) fn declared(self, element: impl Into<Element>) -> Element {
-    Element::component::<TooltipHost>(TooltipProps {
-      tooltip: Arc::new(self),
-      child: element.into(),
-    })
+    Element::component_with::<TooltipHost>(TooltipProps(Arc::new(self)), vec![element.into()])
   }
 
   /// The tooltip as it is drawn on `side`, in `theme`, its text wrapped or not.
@@ -851,14 +847,12 @@ impl Themed for Tooltip {
   }
 }
 
-/// A tooltip and the element it describes.
+/// A tooltip. The element it describes is the host's child, so that what is mounted in it stays as it is now while the
+/// host renders by itself, as the tooltip comes and goes.
 #[derive(Clone)]
-struct TooltipProps {
-  tooltip: Arc<Tooltip>,
-  child: Element,
-}
+struct TooltipProps(Arc<Tooltip>);
 
-/// The element is built anew by every render of what holds it, so props are
+/// The tooltip is built anew by every render of what holds it, so props are
 /// never the same as before.
 impl PartialEq for TooltipProps {
   fn eq(&self, _: &Self) -> bool {
@@ -913,6 +907,8 @@ struct TooltipHost {
   hide: Hide,
   /// The refs of the text [`Tooltip::when_cut`] names, for a holder that makes it anew at each build (issue #374).
   cut_refs: Mutex<CutRefs>,
+  /// The tooltip as last rendered, for the delay's end.
+  tooltip: Arc<Mutex<Option<Arc<Tooltip>>>>,
 }
 
 /// The texts a tooltip shown while one is cut reads, as its holder builds them again with new refs: for each, the
@@ -1035,11 +1031,19 @@ impl Component for TooltipHost {
       let hovered = hovered.clone();
       Arc::new(move || put(&hovered, false))
     };
+    let tooltip = Arc::new(Mutex::new(None::<Arc<Tooltip>>));
     let delay = {
-      let (hovered, hide) = (hovered.clone(), hide.clone());
+      let (hovered, hide, tooltip) = (hovered.clone(), hide.clone(), tooltip.clone());
       ctx.create_timeout(TOOLTIP_DELAY, move || {
         put(&hovered, true);
-        take_turn(id, &hide);
+        // One that shows nothing leaves the tooltip of what is around it.
+        if tooltip
+          .lock()
+          .as_ref()
+          .is_some_and(|tooltip| tooltip.answers_the_pointer())
+        {
+          take_turn(id, &hide);
+        }
       })
     };
     let grace = {
@@ -1089,11 +1093,13 @@ impl Component for TooltipHost {
       id,
       hide,
       cut_refs: Mutex::new(CutRefs::default()),
+      tooltip,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let TooltipProps { mut tooltip, child } = ctx.props::<TooltipProps>().clone();
+    let TooltipProps(mut tooltip) = ctx.props::<TooltipProps>().clone();
+    let child = ctx.children().first().cloned().unwrap_or_default();
     if tooltip.disabled {
       return child;
     }
@@ -1109,6 +1115,7 @@ impl Component for TooltipHost {
         Arc::make_mut(&mut tooltip).when_cut = reads;
       }
     }
+    *self.tooltip.lock() = Some(tooltip.clone());
     if let Some((anchor, open)) = &tooltip.hung {
       return self.hung(&tooltip, anchor, open.is_open());
     }
@@ -1135,6 +1142,10 @@ impl Component for TooltipHost {
     let view = self.view(&tooltip, &theme, &anchor);
     // One that waits for its text to be cut shows nothing while it is whole.
     let shows = !view.text.is_empty() && tooltip.force_open.unwrap_or(asked && !tooltip.waits_for_cut());
+    // One that has something to say only now, its text cut while the pointer rests on it, takes its turn now.
+    if shows && tooltip.answers_the_pointer() && self.hovered.get_untracked() {
+      take_turn(self.id, &self.hide);
+    }
     // A tooltip that went from under the pointer is told of no leave: the pointer is on it no longer.
     if !shows || (tooltip.force_open.is_none() && !allowed.get()) {
       self.pointer.lock().on_tooltip = false;
@@ -1190,7 +1201,7 @@ impl Component for TooltipHost {
         self.pointer.clone(),
         open_delay,
       );
-      let (id, hide) = (self.id, self.hide.clone());
+      let (id, hide, tooltip) = (self.id, self.hide.clone(), tooltip.clone());
       move || {
         pointer.lock().on_element = true;
         grace.cancel();
@@ -1201,7 +1212,9 @@ impl Component for TooltipHost {
         if wait.is_zero() || warm() {
           delay.cancel();
           hovered.set(true);
-          take_turn(id, &hide);
+          if tooltip.answers_the_pointer() {
+            take_turn(id, &hide);
+          }
         } else {
           delay.restart();
         }
@@ -1222,7 +1235,7 @@ impl Component for TooltipHost {
         if !hovered.get_untracked() {
           return;
         }
-        if tooltip.waits_for_cut() {
+        if !tooltip.answers_the_pointer() {
           // Nothing showed: nothing to move onto, and the next tooltip along waits for its delay.
           hovered.set(false);
         } else if allowed.get_untracked() {
@@ -1271,6 +1284,7 @@ impl Component for TooltipHost {
         .on_mouse_enter(enter.clone())
         .on_mouse_leave(leave.clone())
         .on_mouse_down(press.clone());
+      node.events.press_watchers += 1;
       if described {
         NodeUpdate::describe(&mut node, Arc::from("a11y_description"), text.clone());
       }
@@ -1299,11 +1313,14 @@ fn says_something(node: &Node) -> bool {
 /// `element`, in a row of its own where its root lays out no children (a
 /// text, a wrapper of one child): what declares the overlay must be a
 /// container, or the overlay is never laid out. The row gives way where what
-/// holds it has no room, as the element would: a label cut with an ellipsis is
-/// cut in it.
+/// holds it has no room, as the element would, or by shrinking where the element
+/// says nothing of it: a label cut with an ellipsis is cut in it.
 fn holds_children(element: Element) -> Element {
   match element.node.layout_kind() {
     LayoutKind::Row { .. } | LayoutKind::Column { .. } | LayoutKind::Stack { .. } | LayoutKind::Grid(_) => element,
-    _ => Row::new().flex_shrink(1.0).min_width(0.0).child(element).into(),
+    _ => {
+      let row = Row::new().flex_shrink(1.0).min_width(0.0);
+      super::shared::gives_way_as_what_it_holds(row, element)
+    }
   }
 }

@@ -116,6 +116,8 @@ struct ThemeInner {
   reduce_fades: bool,
   /// See [`Theme::set_smooth_scroll`].
   smooth_scroll: bool,
+  /// See [`Theme::set_middle_button_autoscroll`].
+  middle_button_autoscroll: bool,
   /// The app's keyframes, and whether each plays in phase: see [`Theme::set_keyframes`].
   keyframes: Arc<Vec<(crate::animation::Keyframes, bool)>>,
   version: u64,
@@ -213,6 +215,7 @@ impl Theme {
         system_reduced_motion: false,
         reduce_fades: false,
         smooth_scroll: true,
+        middle_button_autoscroll: false,
         keyframes: Arc::default(),
         version: 0,
       })),
@@ -330,6 +333,9 @@ impl Theme {
     });
   }
 
+  /// The color of one role now. A render follows the theme it was given by [`Ctx::theme`](crate::app::ctx::Ctx::theme)
+  /// or [`ui::current_theme`](crate::ui::current_theme): it is rendered again when the theme changes. Read from a
+  /// handle kept from elsewhere (the app's `App::theme`) it is the color of the moment.
   pub fn palette_color(&self, palette_color: impl Into<PaletteColor>) -> Color {
     self.inner.read().palette.get(palette_color)
   }
@@ -900,6 +906,7 @@ impl Theme {
     });
   }
 
+  /// The style of one role of text now, followed by a render as [`palette_color`](Self::palette_color) is.
   pub fn typography_style(&self, typography_style: impl Into<TypographyStyle>) -> TextStyle {
     self.inner.read().typography.get(typography_style)
   }
@@ -995,6 +1002,23 @@ impl Theme {
   pub fn set_smooth_scroll(&self, smooth: bool) {
     if self.inner.read().smooth_scroll != smooth {
       self.mutate_inner(|inner| inner.smooth_scroll = smooth);
+    }
+  }
+
+  /// Whether every scroll container scrolls with the middle button held, unless it says otherwise itself.
+  pub fn middle_button_autoscroll(&self) -> bool {
+    self.inner.read().middle_button_autoscroll
+  }
+
+  /// Turns the scrolling with the middle button held
+  /// ([`middle_button_autoscroll`](crate::components::ScrollVertical::middle_button_autoscroll)) on or off in every
+  /// scroll container of the windows that draw with this theme: the app's own, and those lurq scrolls itself (the body
+  /// of a dialog, a menu, a list, a text field of several lines). One that says it itself stays as it says. Off by
+  /// default. As smooth scrolling, it is the app's or the person's, not part of a [`ThemeDefinition`], and stays when
+  /// one is applied.
+  pub fn set_middle_button_autoscroll(&self, autoscroll: bool) {
+    if self.inner.read().middle_button_autoscroll != autoscroll {
+      self.mutate_inner(|inner| inner.middle_button_autoscroll = autoscroll);
     }
   }
 

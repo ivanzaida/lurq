@@ -8,11 +8,14 @@ Added:
 - **`MouseEvent::click_count`: which press of a run a press, its release and its click are**, as the DOM's `detail`: 2 for the second of a double click. One `on_click` can do a first thing at once and another on the second click, where `on_dblclick` holds back every single click. `lurq_js` has it as `clickCount` (#454).
 - **`WinitWindow::with_remembered_position` and `WindowOptions::remembered_position`: a window opens where it was the last time, unless no monitor would show it there**; then it opens whole on the nearest one. `WindowHandle::monitors()` lists the monitors with their places, sizes and scales (#455).
 - **The mark of the middle button's autoscroll is the theme's: `Theme::autoscroll_mark`, `ThemeAutoscrollMark`** (#453).
+- **`ui::ScrollArea::middle_button_autoscroll`, and one switch for every scroll container: `Theme::set_middle_button_autoscroll`.** With it on, what lurq scrolls itself scrolls toward the pointer while the middle button is held too: the body of a dialog, a drawer and a sheet, a menu, a listbox, the command palette and a text field of several lines. A container that says it itself stays as it says. A theme's renderer of a scroll area is given the app's `ScrollState` (`ScrollAreaView::scroll_state`) (#493).
+- **`ThemeMarkdown::link_tooltip_max_width`**: where the tooltip of a link in `Markdown` wraps, 200 unless set (#485).
 
 Changed:
 
 - **The mark of the autoscroll is in the palette's colors**, dark in a dark window, where it was a white disc in every one. `ThemeDefinition::legacy()` keeps the white one, and `ThemeAutoscrollMark::legacy()` has it for any theme.
 - **The close button of `components::WindowControls` asks the window to close, as `ui::WindowControls` does.** It closed it whatever the handler of `on_close_requested` said, so an app with unsaved work was not asked. Its `on_close` is called first, as before. An app whose `on_close` asks for the close itself has its handler asked once, not twice (#447).
+- **The component that mounts a `WindowChrome` no longer renders at each step the window is moved or resized.** With a bar of its own (`ChromeTitleBar::draw`) it does for a resize, not for a move: what shows where the window is reads `ctx.window()` itself (#491).
 
 Fixed:
 
@@ -38,6 +41,21 @@ Fixed:
 - **Text selected in a `VirtualizedList` is copied whole after its rows scroll away**, and a selection may run over more than the view: the rows it runs over stay built (#471).
 - **A selection over two Markdown documents copies the code of the first once** (#472).
 - **An empty text between two selected ones is an empty line of the copy** (#473).
+- **A press on a button, an input or another element that takes it in a `ChromeTitleBar` does not move the window.** The system took the press, and no click came (#468).
+- **The outline of `WindowChrome` goes round the window's rounded corners, and is not drawn round a maximized window or a full screen.** A screenshot on Windows cuts the corners by 8 pixels, as the system does, and not by 10 (#489).
+- **A scroll container drawn at the same place with another `ScrollState` scrolls that one.** It went on with the one before (#477).
+- **Two elements scrolled into view in one frame are each brought there.** The ways added up, and both were missed; Tab pressed twice before a frame too (#478).
+- **What `observe_rect_before_paint` changes after a scroll into view is drawn in the same frame** (#479).
+- **A slow autoscroll, a drag at the edge or a finger leaves the end of a list that sticks to it.** Steps of two pixels or less were put back (#480).
+- **The Esc that ends an autoscroll is heard by nothing else while it is held** (#481).
+- **A row added or removed above the view of a `VirtualizedList` mounts no others.** Every row never measured was mounted, 256 a render (#490).
+- **A tooltip with nothing to say (`when_cut`, the text whole) leaves the tooltip of what is around it.** What is mounted in an element with a tooltip no longer goes back to how it was first drawn as the tooltip comes (#482).
+- **A text with a tooltip keeps its `shrink_order`, `shrink_limit` and flex factors** (#483).
+- **The tooltip of a Markdown link that breaks stands under its last row** (#484), **and wraps a long address**, which was one line from edge to edge of the window (#485).
+- **The copy button of a short code block in `Markdown` shows that it copied** (#486).
+- **A render that reads `ui::current_theme()` is rendered again as the theme changes**, as with `ctx.theme()` (#487).
+- **`border_inside` is drawn over the element's `background_image`** (#488).
+- **A `ui::Button`'s description is told to tooling as its description** (#492).
 - The descriptions of `WinitWindow::with_start_without_focus` and `WindowHandle::request_close` stand at them, and not at `with_orientations` and `haptic` (#456).
 
 ## 0.88.0 — 2026-12-25

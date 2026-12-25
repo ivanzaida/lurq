@@ -1002,8 +1002,9 @@ impl Component for ScrollPage {
       (
         "middle_button_autoscroll",
         "bool",
-        "false",
-        "A press of the middle button scrolls toward the pointer, the faster the farther it is.",
+        "the theme's",
+        "A press of the middle button scrolls toward the pointer, the faster the farther it is. Off unless \
+         Theme::set_middle_button_autoscroll has it on everywhere.",
       ),
     ];
     let playground = self.play(ctx);

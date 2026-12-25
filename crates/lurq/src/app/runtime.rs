@@ -153,6 +153,7 @@ mod selected_text_lines;
 mod tab_navigation;
 #[cfg(all(test, feature = "markdown"))]
 mod table_copy_tests;
+mod taken_press;
 mod touch;
 mod touch_pointer;
 #[cfg(test)]
@@ -937,6 +938,8 @@ pub struct Tree {
   stale_layout_said: bool,
   /// The middle-button autoscroll under way (`middle_button_autoscroll`).
   autoscroll: Option<autoscroll::Autoscroll>,
+  /// Whether a container that says nothing of it autoscrolls, as the theme said at the last pass.
+  autoscrolls_everywhere: bool,
   /// The scroll containers a mouse's wheel left on their way ([`Tree::wheel`]).
   wheel_scrolls: Vec<wheel_scroll::WheelScroll>,
   /// Whether a notch of the wheel is animated, as the theme said at the last pass: it is not with motion
@@ -1005,6 +1008,8 @@ pub struct Tree {
   /// A left press that only closed popups (`OutsidePress::Consume`); its
   /// release is swallowed too.
   swallowed_press: Option<MouseButton>,
+  /// The Esc that ended an autoscroll is still held: see `autoscroll::autoscroll_takes_key_down`.
+  escape_swallowed: bool,
   /// What a press's handler asked the focus to go to ([`MouseEvent::focus_key`]): the focus group around the focus
   /// as it was pressed, and the key. Carried out once the render the press causes is done.
   pressed_focus_key: Option<(NodeId, Arc<str>)>,
@@ -1523,6 +1528,7 @@ impl Tree {
       dragging_scroll: None,
       stale_layout_said: false,
       autoscroll: None,
+      autoscrolls_everywhere: false,
       wheel_scrolls: Vec::new(),
       wheel_motion: true,
       dragging_slider: None,
@@ -1564,6 +1570,7 @@ impl Tree {
       click_press: None,
       press_repeat: None,
       swallowed_press: None,
+      escape_swallowed: false,
       pressed_focus_key: None,
       suppressed_click: None,
       needs_redraw: true,
@@ -3647,30 +3654,18 @@ impl Tree {
     self.animation_engine.begin_pass();
     let mut layout_updated = {
       crate::app::profile_support::frame_section!("update_layout");
-      self.update_layout(app)
+      self.update_layout_before_paint(app)
     };
-    // An element's size changed what a component that watches it before paint renders (a timeline that folds its
-    // sides to one in a narrow room), or the sizes it gives its parts through their refs (a splitter that keeps a
-    // pane at its least size): render and lay out again, so this frame already shows the form that fits. What is
-    // laid out again may be measured anew (a splitter in a pane that changed), so this goes on until nothing it
-    // watches changes, a few times at most.
-    for _ in 0..BEFORE_PAINT_PASSES {
-      if !(crate::core::element_ref::take_observed_before_paint() && self.changed_before_paint()) {
-        break;
-      }
-      layout_updated |= self.update_layout(app);
-    }
-    crate::core::element_ref::take_observed_before_paint();
     // A scroll-into-view request moved a container: lay out again so this
     // frame already shows the element where it was revealed.
     if self.resolve_pending_scroll_into_view() {
-      layout_updated |= self.update_layout(app);
+      layout_updated |= self.update_layout_before_paint(app);
     }
     // The layout may have moved content under a pointer that held still: the
     // hover follows, and what its handlers change (a tooltip that goes) is
     // laid out again so this frame already shows it.
     if layout_updated && self.refresh_hover_at_pointer() {
-      self.update_layout(app);
+      self.update_layout_before_paint(app);
     }
     // The tree may have been built again, and the pointer may be on something else now.
     {
@@ -5283,11 +5278,7 @@ impl Tree {
     {
       return;
     }
-    if (key == "Escape" || code == "Escape") && self.end_autoscroll() {
-      // Esc ends the autoscroll and does nothing else; the release that
-      // follows clicks nothing.
-      self.swallowed_press = Some(MouseButton::Middle);
-      self.apply_reactive_updates_after_event();
+    if self.autoscroll_takes_key_down(&key, &code) {
       return;
     }
     self.note_key_press_modality(&key, ctrl, alt, meta);
@@ -5427,7 +5418,9 @@ impl Tree {
       self.rebuild_if_dirty();
     }
     let composing = self.is_composition_key_up(&key, &code);
-    if self.dispatch_captured_key(false, &key, &code, shift, ctrl, alt, meta, false, composing) {
+    if self.autoscroll_takes_key_up(&key, &code)
+      || self.dispatch_captured_key(false, &key, &code, shift, ctrl, alt, meta, false, composing)
+    {
       return;
     }
     let mut evt = KeyboardEvent {
@@ -5759,7 +5752,7 @@ impl Tree {
     let (Some(root), Some(layout), Some(focused)) = (&self.root, &self.last_layout, self.focused_node) else {
       return;
     };
-    if scroll_into_view::scroll_into_view(root, layout, focused) {
+    if scroll_into_view::scroll_into_view(&self.layout_engine, root, layout, focused) {
       self.needs_redraw = true;
     }
   }
@@ -6481,6 +6474,9 @@ impl Tree {
               break 'mouse_dispatch;
             }
           }
+          if taken_press::takes_press(node, evt.button) {
+            evt.control.take_press();
+          }
         }
         MouseEventKind::Up => {
           for handler in &node.events.on_mouse_up {
@@ -6856,7 +6852,7 @@ impl Tree {
     if button == MouseButton::Middle
       && matches!(evt.kind, MouseEventKind::Down)
       && !evt.default_prevented()
-      && let Some(target) = autoscroll::autoscroll_target(&hits)
+      && let Some(target) = autoscroll::autoscroll_target(&hits, self.autoscrolls_everywhere)
     {
       drop(hits);
       self.begin_autoscroll(target, lx, ly);
@@ -7646,6 +7642,8 @@ impl Tree {
             input.source,
           );
           overflow
+        } else if self.touch_scroll_latched {
+          state.pull_by_with_overflow(dx, dy)
         } else {
           state.scroll_sideways_by_with_overflow(dx, dy)
         };
@@ -8673,6 +8671,23 @@ impl Tree {
   fn changed_before_paint(&self) -> bool {
     self.root_ctx.as_ref().is_some_and(Ctx::any_dirty)
       || self.root.as_ref().is_some_and(has_dirty_element_ref_recursive)
+  }
+
+  /// Lays out what this frame shows. An element's size may change what a component that watches it before paint
+  /// renders (a timeline that folds its sides to one in a narrow room), or the sizes it gives its parts through
+  /// their refs (a splitter that keeps a pane at its least size): it is rendered and laid out again, so this frame
+  /// already shows the form that fits. What is laid out again may be measured anew (a splitter in a pane that
+  /// changed), so this goes on until nothing it watches changes, a few times at most.
+  fn update_layout_before_paint(&mut self, app: &mut App) -> bool {
+    let mut updated = self.update_layout(app);
+    for _ in 0..BEFORE_PAINT_PASSES {
+      if !(crate::core::element_ref::take_observed_before_paint() && self.changed_before_paint()) {
+        break;
+      }
+      updated |= self.update_layout(app);
+    }
+    crate::core::element_ref::take_observed_before_paint();
+    updated
   }
 
   fn update_layout(&mut self, app: &mut App) -> bool {
@@ -12495,18 +12510,10 @@ impl Tree {
   }
 
   fn screenshot_window_clip(&self) -> Option<RenderFrameCaptureWindowClip> {
-    let info = self.window.info();
-    if info.is_decorated || info.is_maximized || info.is_full_screen {
+    if self.window.info().is_decorated {
       return None;
     }
-
-    use crate::app::WindowCornerRadius;
-    let logical_radius = match self.window.corner_radius() {
-      WindowCornerRadius::Rounded => 10.0,
-      WindowCornerRadius::RoundedSmall => 4.0,
-      WindowCornerRadius::Default | WindowCornerRadius::None => return None,
-    };
-    let radius = logical_radius * self.scale_factor();
+    let radius = self.window.corner_rounding() * self.scale_factor();
     (radius > 0.0).then_some(RenderFrameCaptureWindowClip {
       width: self.viewport_physical.width,
       height: self.viewport_physical.height,

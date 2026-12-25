@@ -37,9 +37,10 @@ fn make_scroll(child: Node, direction: ScrollDirection) -> Node {
     direction_scope: None,
     layout_kind: crate::layout::layout_kind::LayoutKind::ScrollModifier {
       state: ScrollState::new(),
+      given: None,
       direction,
       culling: true,
-      middle_button_autoscroll: false,
+      middle_button_autoscroll: None,
     },
     frame: FrameConstraints::default(),
     padding: Padding::default(),

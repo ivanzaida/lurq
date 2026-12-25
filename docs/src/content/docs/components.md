@@ -229,7 +229,10 @@ fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
 `WindowControls::on_close` is called as the close button is pressed, before the window is asked to close: a handler of `on_close_requested` may keep it open, for a confirmation dialog as shown in [Window lifecycle](../window-lifecycle-menus/#closing-a-window).
 
 Apps provide title-bar slots and content. They should not manually call `window.start_drag()` or render resize handles for
-normal custom chrome. `WindowChrome` handles title-bar drag, double-click maximize, the system's menu of the window on a
+normal custom chrome. A press on what takes it in the bar (a `Button`, a text input, an element with an `on_mouse_down`)
+is that element's, and does not drag the window; a press on a text or an icon there does. The component that mounts the
+chrome is rendered again as the window is maximized or fills the screen, and not as it is moved, resized or brought to
+the front. `WindowChrome` handles title-bar drag, double-click maximize, the system's menu of the window on a
 right press (`WindowHandle::show_system_menu`, which only Windows has: Restore, Move, Size, Minimize, Maximize, Close),
 resize edge and corner hit zones, control-button event propagation, and platform drag/resize fallbacks in the active
 shell. The system knows the three controls too: `WindowControls` marks each with `.window_control(..)`, so on Windows
@@ -239,8 +242,10 @@ draws. A title bar the app draws in its own way marks its controls the same way;
 
 `ChromeTitleBar::draw(|window, height| ..)` draws the whole bar from the app's own element in place of its leading,
 title, center, trailing and controls, given the window (to read whether it is maximized or in front, and to minimize,
-maximize and close it) and the bar's height; the bar still drags the window wherever nothing in it takes the press.
-`ui::WindowChrome` draws its bar so, on the design system's recipe, as Windows, macOS, GNOME and KDE draw theirs: see
+maximize and close it) and the bar's height; the bar still drags the window wherever nothing in it takes the press. As it
+may show any of it, the component that mounts such a chrome is rendered again as the window is resized or brought to the
+front too, but not as it is moved.
+`ui::WindowChrome` draws its bar on the design system's recipe, as Windows, macOS, GNOME and KDE draw theirs: see
 [Window Chrome](../design-system/#window-chrome).
 
 Use `WindowChrome::overlay(...)` for fullscreen modals or app-level overlay layers that should cover content but stay
@@ -248,7 +253,9 @@ below chrome resize hit zones. `WindowChrome` renders content first, then overla
 handles, so modal layers do not make an undecorated window impossible to resize.
 
 `ChromeBorderPolicy` decides the frame outline. `PlatformDefault` paints a 1px line in the theme's `Border` on Windows
-and none elsewhere; `Visible { size, color }` paints the given line; `Hidden` paints none. Custom chrome also sets
+and none elsewhere; `Visible { size, color }` paints the given line; `Hidden` paints none. The line goes round the
+corners of the window where the system rounds them (`set_rounded_corners(true)`), and a maximized or full-screen window
+has none. Custom chrome also sets
 `WindowBorderColor::None` on the window, because Windows 11 DWM otherwise draws its own 1px border around undecorated
 windows, which would show even with `Hidden`. The title bar is the theme's `Muted`, and its bottom line is separate:
 `ChromeTitleBar::new()` draws a 1px `Border` bottom border, and `border_bottom(None)` removes it.

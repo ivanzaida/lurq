@@ -1,5 +1,6 @@
 //! Middle-button autoscroll (lurq#78), for scroll containers that turn it on
-//! (`middle_button_autoscroll`). A middle press over such a container marks
+//! (`middle_button_autoscroll`), or every one where the theme does
+//! (`Theme::set_middle_button_autoscroll`). A middle press over such a container marks
 //! where the button went down; while the button is held, the content scrolls
 //! toward the pointer, faster the farther the pointer is from the mark, on
 //! the axes the container scrolls. The release, Esc or the pointer leaving
@@ -56,6 +57,12 @@ pub(super) struct DragScroll {
   /// The container's box in the window when the drag began: x, y, width, height, logical pixels.
   viewport: (f32, f32, f32, f32),
   last_step: Instant,
+}
+
+impl Drop for DragScroll {
+  fn drop(&mut self) {
+    self.state.end_pull();
+  }
 }
 
 /// How far `at` is into the band at either end of `start..start + size`, signed toward the end it is at: none
@@ -132,6 +139,12 @@ pub(super) struct Autoscroll {
   scrolled: bool,
 }
 
+impl Drop for Autoscroll {
+  fn drop(&mut self) {
+    self.state.end_pull();
+  }
+}
+
 /// The speed one axis scrolls at, in logical pixels a second, for the
 /// pointer `offset` pixels from the mark on that axis: none inside the dead
 /// zone, then growing with the distance, signed as the offset.
@@ -193,11 +206,15 @@ fn takes_middle_button(node: &Node) -> bool {
 
 /// The scroll container a middle press on `hits` (innermost first)
 /// autoscrolls: the innermost one that has it on and can scroll, unless an
-/// element inside it takes the middle button itself.
-pub(super) fn autoscroll_target<H>(hits: &[(&Node, H)]) -> Option<(NodeId, ScrollState, ScrollDirection)> {
+/// element inside it takes the middle button itself. `everywhere` is whether
+/// one that says nothing of it has it on.
+pub(super) fn autoscroll_target<H>(
+  hits: &[(&Node, H)],
+  everywhere: bool,
+) -> Option<(NodeId, ScrollState, ScrollDirection)> {
   for (node, _) in hits {
     if let Some((state, direction)) = node.scroll_container()
-      && node.has_middle_button_autoscroll()
+      && node.has_middle_button_autoscroll(everywhere)
       && overflows(&state, direction)
     {
       return Some((node.node_id(), state, direction));
@@ -285,7 +302,7 @@ impl Tree {
     let seconds = elapsed.as_secs_f32();
     let state = scroll.state.clone();
     let previous = (state.scroll_left(), state.scroll_y());
-    state.scroll_sideways_by_with_overflow(vx * seconds, vy * seconds);
+    state.pull_by_with_overflow(vx * seconds, vy * seconds);
     if (state.scroll_left(), state.scroll_y()) == previous {
       return;
     }
@@ -368,6 +385,26 @@ impl Tree {
     true
   }
 
+  /// Takes an Esc pressed during an autoscroll: it ends it and does nothing else, and neither do the repeats of
+  /// the key held on, nor the release of either the key or the button. Another key pressed ends the repeats.
+  pub(super) fn autoscroll_takes_key_down(&mut self, key: &str, code: &str) -> bool {
+    if key != "Escape" && code != "Escape" {
+      self.escape_swallowed = false;
+      return false;
+    }
+    if self.end_autoscroll() {
+      self.swallowed_press = Some(MouseButton::Middle);
+      self.escape_swallowed = true;
+      self.apply_reactive_updates_after_event();
+    }
+    self.escape_swallowed
+  }
+
+  /// Takes the release of the Esc that ended an autoscroll.
+  pub(super) fn autoscroll_takes_key_up(&mut self, key: &str, code: &str) -> bool {
+    (key == "Escape" || code == "Escape") && std::mem::take(&mut self.escape_swallowed)
+  }
+
   /// The node the autoscroll scrolls: its own, or, when a rebuild replaced
   /// it, the node that now holds its scroll state.
   fn autoscroll_node(&self, autoscroll: &Autoscroll) -> Option<NodeId> {
@@ -397,7 +434,7 @@ impl Tree {
     let (x, y) = autoscroll.pointer;
     let previous = (state.scroll_left(), state.scroll_y());
     let previous_max_scroll_y = (state.content_height() - state.viewport_height()).max(0.0);
-    state.scroll_sideways_by_with_overflow(vx * seconds, vy * seconds);
+    state.pull_by_with_overflow(vx * seconds, vy * seconds);
     if (state.scroll_left(), state.scroll_y()) == previous {
       return;
     }

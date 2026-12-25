@@ -41,6 +41,10 @@ fn tooltip_edges_saying(words: &'static str, tooltip_box: MarkdownBlockStyle) ->
     link_tooltip_delay: Duration::ZERO,
     ..ThemeMarkdown::default()
   };
+  tooltip_in(theme, words)
+}
+
+fn tooltip_in(theme: ThemeMarkdown, words: &'static str) -> (Edges, Edges) {
   let (mut app, mut tree) = mount(
     MarkdownProps::new("See [KON-1](/tasks/1) for details.")
       .theme(theme)
@@ -154,4 +158,69 @@ fn a_link_shown_as_going_nowhere_keeps_its_tooltip_under_the_cursor_it_asks_for(
   pass(&mut app, &mut tree);
   assert_eq!(tree.cursor(), lurq::node::CursorIcon::Default);
   shown(&tree, "No such task");
+}
+
+/// Two passes: the tooltip measures itself in the first of them.
+fn settle(app: &mut lurq::app::App, tree: &mut Tree) {
+  pass(app, tree);
+  pass(app, tree);
+}
+
+#[test]
+fn the_tooltip_of_a_link_that_breaks_stands_under_its_last_row() {
+  let theme = ThemeMarkdown {
+    link_tooltip_box: MarkdownBlockStyle {
+      background: Some(Color::from_hex(BOX).into()),
+      ..MarkdownBlockStyle::default()
+    },
+    link_tooltip_delay: Duration::ZERO,
+    ..ThemeMarkdown::default()
+  };
+  let (mut app, mut tree) = mount(
+    MarkdownProps::new("See [the timetable of the whole year](/2026) first.")
+      .theme(theme)
+      .link_presentation(|_| MarkdownLinkPresentation::link().tooltip(WORDS))
+      .width(150.0),
+  );
+  let link = bounds_of(&mut tree, "the timetable of the whole year");
+  assert!(link.x > 5.0, "it starts within a row: {link:?}");
+  tree.mouse_move(link.x + 2.0, link.y + 2.0);
+  settle(&mut app, &mut tree);
+  let (tooltip, _) = shown(&tree, WORDS);
+  assert!(
+    tooltip[1] >= link.y + 2.0 * link.height,
+    "under the second row at least: {tooltip:?}, the first {link:?}"
+  );
+  assert!(
+    tooltip[0] < link.x - 5.0,
+    "from the start of the rows after the first: {tooltip:?}, the first {link:?}"
+  );
+}
+
+#[test]
+fn a_links_tooltip_is_no_wider_than_the_theme_says() {
+  const ADDRESS: &str =
+    "https://a.example/timetables/of-all-the-lines-that-go-to-the-sea-and-back-again-on-the-same-day";
+  let width = |most: Option<Option<f32>>| {
+    let mut theme = ThemeMarkdown {
+      link_tooltip_box: MarkdownBlockStyle {
+        background: Some(Color::from_hex(BOX).into()),
+        ..MarkdownBlockStyle::default()
+      },
+      link_tooltip_delay: Duration::ZERO,
+      ..ThemeMarkdown::default()
+    };
+    if let Some(most) = most {
+      theme.link_tooltip_max_width = most;
+    }
+    let (edges, _) = tooltip_in(theme, ADDRESS);
+    edges[2] - edges[0]
+  };
+  assert!(
+    (150.0..=200.0).contains(&width(None)),
+    "as `ui::Tooltip`: {}",
+    width(None)
+  );
+  assert!((250.0..=300.0).contains(&width(Some(Some(300.0)))));
+  assert!(width(Some(None)) > 400.0, "one line, as wide as it is");
 }

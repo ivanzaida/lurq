@@ -211,6 +211,7 @@ impl ReadState {
         style: drawn.style.clone(),
         text: theme.link_tooltip.clone(),
         panel: theme.link_tooltip_box.clone(),
+        max_width: theme.link_tooltip_max_width,
       })
     });
     Read {

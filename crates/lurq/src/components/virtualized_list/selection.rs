@@ -4,8 +4,11 @@ use std::{collections::HashSet, ops::RangeInclusive, sync::Arc};
 
 use parking_lot::Mutex;
 
-use super::{MEASURE_CHUNK, VirtualizedRuntime};
+use super::VirtualizedRuntime;
 use crate::{core::Signal, node::selected_rows::SelectedRows};
+
+/// How many rows a selection has built in one render at the most, of those that never were.
+const MEASURE_CHUNK: usize = 256;
 
 /// A selection from one row to another, by their keys: from the first row, or to the last, where there is none.
 #[derive(PartialEq)]

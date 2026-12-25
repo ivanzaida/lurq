@@ -1149,6 +1149,9 @@ pub struct EventHandlers {
   pub press_repeats: bool,
   /// Tab passes the node by, though it takes the focus otherwise: see `tab_stop` of an element.
   pub(crate) skips_tab: bool,
+  /// How many of the handlers of `on_mouse_down` only watch the press, as a tooltip's that goes at it, and take it
+  /// from nothing around the node.
+  pub(crate) press_watchers: usize,
   /// A press of the node with the pointer leaves the focus where it was: see `focus_on_press` of an element.
   pub(crate) press_keeps_focus: bool,
   /// Run as a press that repeats is let go, wherever the pointer is, or taken by the OS: the end of the gesture.
@@ -2694,7 +2697,7 @@ impl NodeUpdate for Node {
       ..
     } = &mut self.layout_kind
     {
-      *middle_button_autoscroll = enabled;
+      *middle_button_autoscroll = Some(enabled);
     }
   }
 
@@ -3070,8 +3073,8 @@ impl NodeUpdate for Node {
   }
 
   fn with_scroll_state(&mut self, existing: crate::layout::layout_kind::ScrollState) {
-    if let LayoutKind::ScrollModifier { state, .. } = &mut self.layout_kind {
-      *state = existing;
+    if let LayoutKind::ScrollModifier { state, given, .. } = &mut self.layout_kind {
+      (*state, *given) = (existing, Some(Arc::new(())));
     }
   }
 }
@@ -4861,8 +4864,10 @@ impl Node {
     self
   }
 
-  /// Middle-button autoscroll for a scroll container, off by default: with it
-  /// on, pressing the middle button over the container and moving the pointer
+  /// Middle-button autoscroll for a scroll container, off unless the theme has
+  /// it on everywhere
+  /// ([`Theme::set_middle_button_autoscroll`](crate::app::theme::Theme::set_middle_button_autoscroll)):
+  /// with it on, pressing the middle button over the container and moving the pointer
   /// away from where it went down scrolls the content toward the pointer,
   /// faster the farther the pointer is (on the axes the container scrolls),
   /// until the button is released, Esc is pressed or the pointer leaves the
@@ -4878,15 +4883,16 @@ impl Node {
   }
 
   /// Whether a middle-button press may autoscroll this scroll container
-  /// ([`Self::middle_button_autoscroll`]).
-  pub(crate) fn has_middle_button_autoscroll(&self) -> bool {
-    matches!(
-      self.layout_kind,
+  /// ([`Self::middle_button_autoscroll`]), as `everywhere` says where it says
+  /// nothing itself.
+  pub(crate) fn has_middle_button_autoscroll(&self, everywhere: bool) -> bool {
+    match self.layout_kind {
       LayoutKind::ScrollModifier {
-        middle_button_autoscroll: true,
+        middle_button_autoscroll: Some(own),
         ..
-      }
-    )
+      } => own,
+      _ => everywhere,
+    }
   }
 
   pub fn hit_test(mut self, behavior: HitTestBehavior) -> Self {
@@ -5829,9 +5835,7 @@ impl Node {
   }
 
   pub fn with_scroll_state(mut self, existing: crate::layout::layout_kind::ScrollState) -> Self {
-    if let LayoutKind::ScrollModifier { state, .. } = &mut self.layout_kind {
-      *state = existing;
-    }
+    NodeUpdate::with_scroll_state(&mut self, existing);
     self
   }
 
@@ -6798,17 +6802,25 @@ impl Node {
       _ => {}
     }
 
+    let brings_scroll_state = self.brings_scroll_state(old);
     if let (
-      LayoutKind::ScrollModifier { state, direction, .. },
+      LayoutKind::ScrollModifier {
+        state,
+        given,
+        direction,
+        ..
+      },
       LayoutKind::ScrollModifier {
         state: old_state,
+        given: old_given,
         direction: old_direction,
         ..
       },
     ) = (&mut self.layout_kind, &old.layout_kind)
       && direction == old_direction
+      && !brings_scroll_state
     {
-      *state = old_state.clone();
+      (*state, *given) = (old_state.clone(), old_given.clone());
     }
 
     // The children that are leaving `old` are continued by no child: the rest are matched as if they were
@@ -6861,6 +6873,23 @@ impl Node {
       }
     }
     own_layout_matches && child_layout_signatures_match
+  }
+
+  /// Whether this scroll container goes on with the state it was given and not with `old`'s. One that nothing else
+  /// holds was made for this build alone, as `with_scroll_state(ScrollState::new())` in a render makes it: no one
+  /// can tell it from `old`'s but by the place it would lose.
+  fn brings_scroll_state(&self, old: &Node) -> bool {
+    match (&self.layout_kind, &old.layout_kind) {
+      (
+        LayoutKind::ScrollModifier {
+          state,
+          given: Some(given),
+          ..
+        },
+        LayoutKind::ScrollModifier { state: old_state, .. },
+      ) => !state.ptr_eq(old_state) && state.is_held_beside(given),
+      _ => false,
+    }
   }
 
   fn can_preserve_runtime_state_from(&self, old: &Node) -> bool {
@@ -7010,7 +7039,7 @@ impl Node {
           direction: old_direction,
           ..
         },
-      ) => direction == old_direction,
+      ) => direction == old_direction && !self.brings_scroll_state(old),
       _ => false,
     }
   }
