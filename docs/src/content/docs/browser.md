@@ -335,6 +335,9 @@ these are what it may notice:
 - **A finger is told to the page as a pointer, and a pen as a mouse.** Fields of a month and of a week are fields of
   text, as in Safari.
 - **A page in a window that is wholly covered** is one nobody sees, and is not drawn meanwhile.
+- **Two programs with no bundle's identifier at once**, as two of `cargo run` are, are one to the system's capture, and a
+  page of either may stand still. An app in a bundle has an identifier; a bare file is given one by an `Info.plist` linked
+  into it (`-sectcreate __TEXT __info_plist`).
 
 ## What it lacks
 

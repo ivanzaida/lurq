@@ -238,8 +238,8 @@ window past every monitor and gives it no focus, so that the person's own mouse 
 it in every run that is not theirs. The gallery has it too. On macOS a point of such a window stays on the screen, or its
 page would not be drawn.
 
-Two programs with no bundle of their own, as tests are, are one to macOS as it captures their windows, and one may then
-lose its frames for a moment: the tests that count frames (`page::`) are run with no other beside them.
+The tests that count frames (`page::`) are run with no other program of the kind beside them: macOS tells programs with no
+bundle's identifier, as tests are, one from another no better than it must (see the known gaps).
 
 ## Rules
 
@@ -355,6 +355,11 @@ lose its frames for a moment: the tests that count frames (`page::`) are run wit
 - The image itself is not copied from the menu, only its address. Fields of a month and of a week are of text.
 - What a form gave is asked for anew, by its address alone, as the page is reloaded or gone back to.
 - `open()` gives a page a window that then closes, where the app refuses it later and not at once.
+- **Two programs with one bundle's identifier, or with none, are one to the system's capture** (`replayd`): it tells one
+  the windows of the other, or gives it no frame. Of a test repeated beside another such program 4 of 33 had no frame for
+  ten seconds, and 1 of 25 with one identifier for both; with an identifier of its own for each, none of 109. An app in a
+  bundle has one. One that is run as a bare file (`cargo run`) is given one by an `Info.plist` in the file itself
+  (`-sectcreate __TEXT __info_plist`).
 - A page in a window that is wholly covered is one nobody sees, and its last picture stays meanwhile.
 - A page was found by AppKit's own accessibility, and not yet heard with VoiceOver, nor read by a tool of another program.
 - An input method was tried through lurq's own events, and not with one of the system's by hand.
