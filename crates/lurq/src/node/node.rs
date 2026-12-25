@@ -1149,6 +1149,9 @@ pub struct EventHandlers {
   pub press_repeats: bool,
   /// Tab passes the node by, though it takes the focus otherwise: see `tab_stop` of an element.
   pub(crate) skips_tab: bool,
+  /// How many of the handlers of `on_mouse_down` only watch the press, as a tooltip's that goes at it, and take it
+  /// from nothing around the node.
+  pub(crate) press_watchers: usize,
   /// A press of the node with the pointer leaves the focus where it was: see `focus_on_press` of an element.
   pub(crate) press_keeps_focus: bool,
   /// Run as a press that repeats is let go, wherever the pointer is, or taken by the OS: the end of the gesture.

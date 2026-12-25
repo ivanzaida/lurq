@@ -148,6 +148,7 @@ mod selected_text_lines;
 mod tab_navigation;
 #[cfg(all(test, feature = "markdown"))]
 mod table_copy_tests;
+mod taken_press;
 mod touch;
 mod touch_pointer;
 #[cfg(test)]
@@ -6424,6 +6425,9 @@ impl Tree {
             if evt.immediate_propagation_stopped() {
               break 'mouse_dispatch;
             }
+          }
+          if taken_press::takes_press(node, evt.button) {
+            evt.control.take_press();
           }
         }
         MouseEventKind::Up => {

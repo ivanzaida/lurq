@@ -505,6 +505,10 @@ impl ChromeTitleBar {
       .align_items(Alignment::Center)
       .background(self.background)
       .on_mouse_down(move |event: MouseEvent| {
+        // The system owns a press that moves the window, and ends it with no click.
+        if event.control.press_taken() {
+          return;
+        }
         if event.button == MouseButton::Left {
           // The time the window was given the press at, not the time its handler runs at.
           let now = event.time;
@@ -1060,6 +1064,57 @@ mod tests {
       self.tree.mouse_up(x, y, button);
       asked
     }
+  }
+
+  #[test]
+  fn a_press_that_an_element_of_the_bar_takes_does_not_move_the_window() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::super::{Button, Text, TextInput};
+
+    let clicks = Arc::new(AtomicUsize::new(0));
+    let clicked = clicks.clone();
+    for drawn in [false, true] {
+      let clicked = clicked.clone();
+      let mut shown = Shown::of(drawn, move |ctx| {
+        let clicked = clicked.clone();
+        let name = Text::new("Notes").id("name");
+        let name = crate::ui::Tooltip::new("All of them").mount(ctx, name);
+        Row::new()
+          .spacing(10.0)
+          .child(Button::new("Menu").id("menu").on_click(move |_: MouseEvent| {
+            clicked.fetch_add(1, Ordering::Relaxed);
+          }))
+          .child(
+            TextInput::new(crate::core::Signal::new(String::new()))
+              .id("find")
+              .width(100.0),
+          )
+          .child(name)
+          .child(
+            Row::new()
+              .size(20.0, 20.0)
+              .id("heard")
+              .on_mouse_down(|_: MouseEvent| {}),
+          )
+          .into()
+      });
+      for (id, moves) in [("menu", false), ("find", false), ("heard", false), ("name", true)] {
+        let at = shown.middle(id);
+        assert_eq!(
+          shown.press_asks(at, MouseButton::Left, WindowCommand::StartDrag),
+          moves,
+          "{id}"
+        );
+      }
+      assert!(shown.press_asks((600.0, 10.0), MouseButton::Left, WindowCommand::StartDrag));
+      let menu = shown.middle("menu");
+      assert!(
+        shown.press_asks(menu, MouseButton::Right, WindowCommand::ShowSystemMenu),
+        "a right press is not the button's"
+      );
+    }
+    assert_eq!(clicks.load(Ordering::Relaxed), 2, "the button's press is a click");
   }
 
   #[test]

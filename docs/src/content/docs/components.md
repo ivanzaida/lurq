@@ -229,7 +229,10 @@ fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
 `WindowControls::on_close` is a cleanup callback before unconditional close. For a confirmation dialog, use a custom button calling `window.request_close()` as shown in [Window lifecycle](../window-lifecycle-menus/#closing-a-window).
 
 Apps provide title-bar slots and content. They should not manually call `window.start_drag()` or render resize handles for
-normal custom chrome. `WindowChrome` handles title-bar drag, double-click maximize, the system's menu of the window on a
+normal custom chrome. A press on what takes it in the bar (a `Button`, a text input, an element with an `on_mouse_down`)
+is that element's, and does not drag the window; a press on a text or an icon there does. The component that mounts the
+chrome is rendered again as the window is maximized or fills the screen, and not as it is moved, resized or brought to
+the front. `WindowChrome` handles title-bar drag, double-click maximize, the system's menu of the window on a
 right press (`WindowHandle::show_system_menu`, which only Windows has: Restore, Move, Size, Minimize, Maximize, Close),
 resize edge and corner hit zones, control-button event propagation, and platform drag/resize fallbacks in the active
 shell. The system knows the three controls too: `WindowControls` marks each with `.window_control(..)`, so on Windows

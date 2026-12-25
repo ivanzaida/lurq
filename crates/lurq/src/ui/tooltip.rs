@@ -1284,6 +1284,7 @@ impl Component for TooltipHost {
         .on_mouse_enter(enter.clone())
         .on_mouse_leave(leave.clone())
         .on_mouse_down(press.clone());
+      node.events.press_watchers += 1;
       if described {
         NodeUpdate::describe(&mut node, Arc::from("a11y_description"), text.clone());
       }
