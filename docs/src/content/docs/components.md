@@ -226,7 +226,7 @@ fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
 }
 ```
 
-`WindowControls::on_close` is a cleanup callback before unconditional close. For a confirmation dialog, use a custom button calling `window.request_close()` as shown in [Window lifecycle](../window-lifecycle-menus/#closing-a-window).
+`WindowControls::on_close` is called as the close button is pressed, before the window is asked to close: a handler of `on_close_requested` may keep it open, for a confirmation dialog as shown in [Window lifecycle](../window-lifecycle-menus/#closing-a-window).
 
 Apps provide title-bar slots and content. They should not manually call `window.start_drag()` or render resize handles for
 normal custom chrome. `WindowChrome` handles title-bar drag, double-click maximize, the system's menu of the window on a

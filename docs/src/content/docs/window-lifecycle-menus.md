@@ -43,27 +43,13 @@ if let Some(request) = pending.lock().unwrap().take() {
 - With no handler (or after `clear_close_requested_handler()`), requests close
   immediately as in previous releases.
 
-The built-in `WindowControls` close button invokes its optional `on_close`
-callback and then calls unconditional `close()`. That callback cannot veto
-closing in 0.20.0. For drawn chrome that needs confirmation, replace the built-in
-controls with your own button:
+The close button of the built-in `WindowControls`, of `lurq::components` as of `lurq::ui`, calls its optional
+`on_close` and then asks the window to close (`request_close()`), so the handler above may keep the window open.
+Through 0.88.0 the one of `lurq::components` closed it whatever the handler said.
 
-```rust
-use lurq::components::{Button, ChromeTitleBar};
-
-let window = ctx.window();
-let title_bar = ChromeTitleBar::new()
-    .without_controls()
-    .trailing(Button::new("Close").on_click(move |event: lurq::app::events::MouseEvent| {
-        window.request_close();
-        event.prevent_default();
-        event.stop_immediate_propagation();
-    }));
-```
-
-Pass `title_bar` to `WindowChrome::title_bar`. Handlers should return promptly; display a
-dialog instead of blocking the event loop. Repeated OS requests are delivered
-individually, so an application can keep or replace its pending decision.
+Handlers should return promptly; display a dialog instead of blocking the event loop. Repeated OS requests are
+delivered individually, so an application can keep or replace its pending decision; an app that asks more than once in
+one turn of the loop is asked back once.
 
 On macOS, lurq also handles `applicationShouldTerminate:` (Dock Quit and the
 standard Quit action). It answers `NSTerminateCancel` and queues an OS request
@@ -188,9 +174,8 @@ cargo run -p lurq --example lifecycle --features mcp
 
 It has a dirty checkbox, a deferred confirmation dialog, drawn chrome, a
 Preferences window, and File/Edit/Help menus. Save is enabled only while dirty.
-Use its explicit request-close action or an OS close request to test vetoes;
-the example's built-in chrome close button still has the unconditional-close
-behavior described above.
+Its request-close action, the close button of its drawn chrome and an OS close request
+all ask the handler.
 On Windows, exercise native close and MCP together with:
 
 ```sh

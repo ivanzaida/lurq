@@ -573,6 +573,10 @@ impl WindowInner {
     if command == WindowCommand::Close {
       self.accepted_close = true;
     }
+    // However often the app asks in one turn (a close button and its handler), the window is asked once.
+    if command == WindowCommand::RequestClose(CloseRequestSource::App) && self.commands.contains(&command) {
+      return;
+    }
     self.commands.push(command);
   }
 

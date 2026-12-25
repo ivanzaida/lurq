@@ -100,7 +100,6 @@ impl Component for Lifecycle {
   #[allow(deprecated)]
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let window = ctx.window();
-    let drawn_close = window.clone();
     let opener = ctx.window_opener();
     let (cancel_pending, cancel_dialog) = (self.pending.clone(), self.dialog.clone());
     let (confirm_pending, confirm_dialog) = (self.pending.clone(), self.dialog.clone());
@@ -203,7 +202,7 @@ impl Component for Lifecycle {
               ..Default::default()
             },
           ))
-          .controls(WindowControls::new().on_close(move || drawn_close.request_close())),
+          .controls(WindowControls::new()),
       )
       .content(content)
       .mount(ctx)
