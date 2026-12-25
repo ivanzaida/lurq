@@ -290,9 +290,6 @@ impl WinitWindow {
     self
   }
 
-  /// Show the initial window without activating the application or taking keyboard focus.
-  /// Intended for app instances driven through automation rather than local input.
-  /// Winit supports this startup behavior on Windows and macOS.
   /// The ways a phone's app lets its content be turned: `Orientation`s joined with `|`. Without it the app
   /// turns every way its `Info.plist` names. It does nothing on a desktop.
   pub fn with_orientations(self, orientations: impl Into<crate::app::window::Orientations>) -> Self {
@@ -304,6 +301,9 @@ impl WinitWindow {
     self
   }
 
+  /// Show the initial window without activating the application or taking keyboard focus.
+  /// Intended for app instances driven through automation rather than local input.
+  /// Winit supports this startup behavior on Windows and macOS.
   pub fn with_start_without_focus(mut self, start_without_focus: bool) -> Self {
     self.start_without_focus = start_without_focus;
     self.attrs = self.attrs.with_active(!start_without_focus);

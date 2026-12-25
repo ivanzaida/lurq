@@ -107,6 +107,7 @@ impl WindowHandle {
     Ok(())
   }
 
+  /// Queue a vetoable request; unlike `close`, this invokes the handler.
   pub fn request_close(&self) {
     self
       .window
