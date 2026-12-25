@@ -172,6 +172,11 @@ pub fn loaded(heard: &mpsc::Receiver<PageEvent>) {
   }
 }
 
+/// What the page says, once its document is read: one that has only begun has no body.
+pub const TEXT: &str = "new Promise(is => document.readyState === 'loading'
+  ? addEventListener('DOMContentLoaded', is) : is()).then(() => document.body.innerText)";
+
+#[track_caller]
 pub fn eval(page: &Page, script: &str) -> Value {
   page.eval(script).wait().unwrap()
 }

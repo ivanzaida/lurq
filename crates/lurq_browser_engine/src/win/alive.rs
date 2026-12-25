@@ -36,8 +36,7 @@ pub(crate) struct Alive {
   pub(crate) fallen: Cell<Option<Crash>>,
   stuck: Cell<bool>,
   loading: Cell<bool>,
-  /// The navigation whose document has not come yet, by WebView2's number; and the one that was cut.
-  pub(super) under_way: Cell<Option<u64>>,
+  /// The load that ended with what loads for every page.
   cut: Cell<Option<u64>>,
   hidden: Cell<bool>,
   asleep: Cell<bool>,
@@ -53,7 +52,6 @@ impl Default for Alive {
       fallen: Cell::default(),
       stuck: Cell::default(),
       loading: Cell::default(),
-      under_way: Cell::default(),
       cut: Cell::default(),
       hidden: Cell::default(),
       asleep: Cell::default(),
@@ -81,9 +79,9 @@ impl Hosted {
       self.view.add_NavigationStarting(
         &NavigationStartingEventHandler::create(Box::new(move |_, going| {
           if let (Some(page), Some(going)) = (page.upgrade(), going) {
-            let mut navigation = 0;
-            going.NavigationId(&mut navigation)?;
-            page.alive.under_way.set(Some(navigation));
+            let mut load = 0;
+            going.NavigationId(&mut load)?;
+            page.coming.begins(load);
             page.alive.loading.set(true);
             *page.plan.going.borrow_mut() = text(|out| going.Uri(out));
           }
@@ -103,11 +101,11 @@ impl Hosted {
       )?;
       let page = Rc::downgrade(self);
       self.view.add_NavigationCompleted(
-        &NavigationCompletedEventHandler::create(Box::new(move |_, over| {
-          if let (Some(page), Some(over)) = (page.upgrade(), over) {
-            let mut navigation = 0;
-            over.NavigationId(&mut navigation)?;
-            page.loaded(navigation);
+        &NavigationCompletedEventHandler::create(Box::new(move |_, ended| {
+          if let (Some(page), Some(ended)) = (page.upgrade(), ended) {
+            let mut load = 0;
+            ended.NavigationId(&mut load)?;
+            page.loaded(load);
           }
           Ok(())
         })),
@@ -120,7 +118,6 @@ impl Hosted {
     if self.is_closing() {
       return;
     }
-    self.alive.under_way.set(None);
     // `Source` is empty where the address is of data.
     if let Some(address) = self.plan.going.take() {
       *self.plan.at.borrow_mut() = Some(address);
@@ -135,46 +132,45 @@ impl Hosted {
     }
   }
 
-  fn loaded(self: &Rc<Self>, navigation: u64) {
-    if self.is_closing() {
+  fn loaded(self: &Rc<Self>, load: u64) {
+    let fallen = self.alive.fallen.get();
+    if self.is_closing() || fallen.is_some() && self.coming.is_another(load) {
       return;
-    }
-    if self.coming.told.get() && self.alive.under_way.get() != Some(navigation) {
-      // It was told to go elsewhere meanwhile, and is on its way there.
-      return;
-    }
-    if self.alive.under_way.get() == Some(navigation) {
-      self.alive.under_way.set(None);
     }
     self.alive.loading.set(false);
     let going = self.plan.going.take();
-    let is_cut = self.alive.cut.take() == Some(navigation);
-    match self.alive.fallen.get().filter(|_| self.coming.told.take()) {
-      Some(_) if is_cut && self.plan.is_revived() => {
-        let plan = Rc::clone(&self.plan);
-        let way = match going {
-          Some(address) if plan.at.borrow().as_ref() != Some(&address) => Way::To(address),
-          _ => Way::Again,
-        };
-        turns::next(move || plan.revive(way));
-      }
+    let is_cut = self.alive.cut.take() == Some(load);
+    match fallen {
+      Some(_) if is_cut && self.plan.comes_back() && self.plan.is_revived() => self.come_again(going),
       // It went nowhere: the app did not let it, or it was a file.
-      Some(crash) => self.plan.lie(Life::Crashed(crash)),
-      None => self.plan.say(PageEvent::Loading(false)),
+      Some(crash) if self.plan.comes_back() => self.plan.lie(Life::Crashed(crash)),
+      _ => self.plan.say(PageEvent::Loading(false)),
     }
+  }
+
+  fn come_again(&self, going: Option<String>) {
+    let (plan, watched) = (Rc::clone(&self.plan), self.plan.watched.get());
+    turns::next(move || {
+      // It may have been told to go elsewhere meanwhile, or to stop.
+      if plan.watched.get() == watched && plan.comes_back() {
+        let elsewhere = going.filter(|going| plan.at.borrow().as_ref() != Some(going));
+        plan.revive(elsewhere.map_or(Way::Again, Way::To));
+      }
+    });
   }
 
   /// Of a load that was cut WebView2 says that it is over, but not where the address is of data: until it is stopped,
   /// that one never ends.
   fn cut(self: &Rc<Self>) {
-    let Some(navigation) = self.alive.under_way.get() else {
+    let under_way = |page: &Self| page.coming.begun().filter(|_| page.plan.going.borrow().is_some());
+    let Some(load) = under_way(self) else {
       return;
     };
-    self.alive.cut.set(Some(navigation));
+    self.alive.cut.set(Some(load));
     let page = Rc::downgrade(self);
     turns::next(move || {
       if let Some(page) = page.upgrade()
-        && page.alive.under_way.get() == Some(navigation)
+        && under_way(&page) == Some(load)
       {
         let _ = unsafe { page.view.Stop() };
       }
@@ -188,8 +184,7 @@ impl Hosted {
     }
     self.alive.fallen.set(Some(crash));
     self.plan.fell.set(Some(crash));
-    self.coming.told.set(false);
-    self.alive.under_way.set(None);
+    self.coming.is_left();
     let alive = &self.alive;
     for off in [&alive.stuck, &alive.loading, &alive.asleep] {
       off.set(false);
@@ -280,9 +275,13 @@ impl Hosted {
   pub(super) fn come(self: &Rc<Self>, way: Way) {
     self.coming.hear(&self.view, self.plan.of.options.journal.network);
     let Way::Again = way else { return self.comes(way) };
-    let page = Rc::downgrade(self);
+    let (page, watched) = (Rc::downgrade(self), self.plan.watched.get());
     self.cdp("Page.getNavigationHistory", &json!({}), move |said| {
-      let Some(page) = page.upgrade() else { return };
+      // It may have been told to go elsewhere meanwhile, or to stop.
+      let is_awaited = |page: &Rc<Self>| page.plan.watched.get() == watched && page.plan.comes_back();
+      let Some(page) = page.upgrade().filter(is_awaited) else {
+        return;
+      };
       let said = said.unwrap_or_default();
       let now = &said["entries"][said["currentIndex"].as_u64().unwrap_or_default() as usize];
       let address = page.plan.at.borrow().clone();
@@ -298,11 +297,11 @@ impl Hosted {
     if let Way::To(address) = &way {
       *self.plan.going.borrow_mut() = Some(address.clone());
     }
-    self.coming.told.set(true);
-    self.alive.under_way.set(None);
+    self.coming.told.set(self.coming.told.get() + 1);
     if !self.act(way)
       && let Some(crash) = self.alive.fallen.get()
     {
+      self.coming.is_left();
       self.plan.lie(Life::Crashed(crash));
     }
   }

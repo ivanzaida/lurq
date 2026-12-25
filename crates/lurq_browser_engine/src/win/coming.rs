@@ -24,8 +24,10 @@ use crate::{
 /// How a page that fell is loaded.
 #[derive(Default)]
 pub(super) struct Coming {
-  /// It was told to go somewhere, and nothing came of it yet.
-  pub(super) told: Cell<bool>,
+  /// How many of the loads it was told of have not begun.
+  pub(super) told: Cell<usize>,
+  /// The last that began, by the browser's number.
+  by: Cell<Option<u64>>,
   /// The process it was to be shown in may stand still for good, and the view would go on with it.
   is_lost: Cell<bool>,
   is_heard: Cell<bool>,
@@ -37,8 +39,30 @@ pub(super) struct Coming {
 
 impl Coming {
   pub(super) fn came(&self) {
-    self.told.set(false);
+    self.told.set(0);
     self.is_lost.set(false);
+  }
+
+  /// One led on by the server begins again, with the number it had.
+  pub(super) fn begins(&self, load: u64) {
+    if self.by.replace(Some(load)) != Some(load) {
+      self.told.set(self.told.get().saturating_sub(1));
+    }
+  }
+
+  /// The browser says of a load that it ended when another may be on its way.
+  pub(super) fn is_another(&self, load: u64) -> bool {
+    self.told.get() > 0 || self.by.get() != Some(load)
+  }
+
+  /// The load that is on its way, and no other was asked for.
+  pub(super) fn begun(&self) -> Option<u64> {
+    self.by.get().filter(|_| self.told.get() == 0)
+  }
+
+  pub(super) fn is_left(&self) {
+    self.told.set(0);
+    self.by.set(None);
   }
 
   /// The app calls the protocol by itself.
@@ -147,7 +171,7 @@ impl Plan {
   /// The load is not stopped: a server that answers at last still has its page shown.
   fn give_up(&self) {
     if let Some(page) = Host::page(self.of.id) {
-      page.coming.told.set(false);
+      page.coming.is_left();
     }
     if let Some(crash) = self.fell.get() {
       self.lie(Life::Crashed(crash));

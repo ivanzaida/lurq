@@ -207,7 +207,7 @@ pub fn a_page_closes_with_what_it_asked_unanswered() {
       other => drop(asked.send(other)),
     });
     let page = engine.open(&format!("{address}{path}"), options, Arc::new(Nowhere), |_| {});
-    let request = heard.recv_timeout(Duration::from_secs(10));
+    let request = heard.recv_timeout(common::STARTS);
     (page, request.unwrap_or_else(|_| panic!("{path} asked nothing")))
   };
   let paths = PAGES.iter().map(|(path, _)| &path[1..]);

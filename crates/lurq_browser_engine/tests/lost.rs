@@ -16,9 +16,9 @@ use std::{
   time::{Duration, Instant},
 };
 
-use common::{Folder, crash, eval, open_with, start};
+use common::{Folder, crash, eval, open_with, site, start};
 #[cfg(windows)]
-use common::{Loader, Standstill, loaded, site, within};
+use common::{Loader, Standstill, TEXT, loaded, within};
 #[cfg(windows)]
 use lurq_browser_engine::{Engine, EngineOptions, Page, Revive};
 use lurq_browser_engine::{Error, Life, PageEvent, PageOptions};
@@ -47,12 +47,6 @@ fn unready(folder: &Folder) -> Engine {
     ..Default::default()
   })
   .unwrap()
-}
-
-/// Its document comes back before its body does.
-#[cfg(windows)]
-fn shows(page: &Page, text: &str) -> bool {
-  within(5000, || eval(page, "document.body?.innerText") == text)
 }
 
 /// Whether the page got its document within the time.
@@ -93,11 +87,14 @@ fn a_page_whose_load_is_lost_comes_in_a_new_view() {
   eval(&page, "history.pushState(null, '', '/second')");
   let still = lose(&page, &heard, &folder, 1, || crash(&page));
   let from = Instant::now();
-  let said = page.eval("[location.pathname, history.length]").wait();
+  let said = page
+    .eval(&format!(
+      "({TEXT}).then(text => [location.pathname, history.length, text])"
+    ))
+    .wait();
   println!("a page whose load was lost is there in {:?}", from.elapsed());
   // Its history went with the view, and all else is as it was.
-  assert_eq!(said, Ok(json!(["/second", 1])));
-  assert!(shows(&page, "ok"));
+  assert_eq!(said, Ok(json!(["/second", 1, "ok"])));
   drop(still);
   crash(&page);
   assert_eq!(eval(&page, "location.pathname"), "/second");
@@ -130,7 +127,7 @@ fn a_page_that_does_not_come_back_says_so() {
   // The process it was to be shown in stands still yet.
   still.no_more();
   page.reload();
-  assert!(shows(&page, "ok"));
+  assert_eq!(eval(&page, TEXT), "ok");
 }
 
 /// The network's process may end by itself, and the browser begins another.
@@ -181,12 +178,12 @@ fn pages_of_data_do_not_load_for_ever() {
   let from = Instant::now();
   loader.ends();
   loaded(&goes.1);
-  assert!(shows(&falls.0, "here"));
+  assert_eq!(eval(&falls.0, TEXT), "here");
   assert!(from.elapsed() < Duration::from_secs(5), "{:?}", from.elapsed());
   // It stays where it was, as with any load that failed.
-  assert!(shows(&goes.0, "here"));
+  assert_eq!(eval(&goes.0, TEXT), "here");
   goes.0.go("data:text/html,<body>there");
-  assert!(shows(&goes.0, "there"));
+  assert!(within(5000, || eval(&goes.0, TEXT) == "there"));
 }
 
 /// A server that answers the first at once and each after it so late, and counts them. "/else" is always there.
@@ -263,10 +260,28 @@ pub fn a_page_that_waits_for_its_server_goes_elsewhere_or_stops() {
   assert_eq!(owed.wait(), Ok(json!("/else")));
   assert!(from.elapsed() < Duration::from_secs(8));
 
-  let (address, page, _heard, owed) = open();
-  page.stop();
-  assert_eq!(owed.wait(), Err(Error::Crashed));
-  assert_eq!(page.eval("1").wait(), Err(Error::Crashed));
-  page.go(&format!("{address}else"));
-  assert_eq!(eval(&page, "location.pathname"), "/else");
+  // What the browser says of the load that was stopped may come after the page was told to go.
+  for _ in 0..3 {
+    let (address, page, _heard, owed) = open();
+    page.stop();
+    assert_eq!(owed.wait(), Err(Error::Crashed));
+    assert_eq!(page.eval("1").wait(), Err(Error::Crashed));
+    page.go(&format!("{address}else"));
+    assert_eq!(eval(&page, "location.pathname"), "/else");
+  }
+}
+
+#[cfg_attr(windows, test)]
+pub fn a_page_that_just_fell_goes_where_it_is_told() {
+  let folder = Folder::new("told");
+  let engine = start(&folder);
+  let site = site();
+  let (page, _heard) = open_with(&engine, &site, PageOptions::default());
+  for place in ["/one", "/two", "/three"] {
+    crash(&page);
+    page.go(&format!("{site}{}", &place[1..]));
+    assert_eq!(eval(&page, "location.pathname"), place);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(eval(&page, "location.pathname"), place);
+  }
 }

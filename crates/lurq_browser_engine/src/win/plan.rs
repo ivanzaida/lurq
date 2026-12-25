@@ -263,15 +263,14 @@ impl Plan {
 
   fn open(&self, hosted: &Rc<Hosted>) {
     let address = self.at.borrow().clone();
-    let is_led = address.is_some();
-    if let Some(address) = address {
-      hosted.go(&address);
-    }
     // One that comes back is there with its document, and not before.
-    let comes = self.fell.get().filter(|_| is_led && self.comes_back());
+    let comes = self.fell.get().filter(|_| address.is_some() && self.comes_back());
     if let Some(crash) = comes {
       hosted.alive.fallen.set(Some(crash));
-      hosted.coming.told.set(true);
+      hosted.coming.told.set(1);
+    }
+    if let Some(address) = address {
+      hosted.go(&address);
     }
     if comes.is_some() || self.is_open(hosted) {
       self.say(PageEvent::Ready);
