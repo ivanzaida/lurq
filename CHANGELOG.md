@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Added:
+
+- **`images::HardwareBufferFrames`: the frames of an app's own video decoder on Android are drawn from where the decoder left them.** Each is an `AHardwareBuffer`, as an `ImageReader` gives it, with the part of it that is the picture, its colors and a lease that is let go of once the graphics card has read it. The `wgpu` renderer reads it under Vulkan, through a sampler that converts its gray and color, into a texture that is drawn as any picture is; nothing goes through the program's memory. `images::hardware_buffer_frames_drawn()` says whether the device can, which is asked for with what it takes wherever lurq asks for one, after a lost one too. See [Android](docs/src/content/docs/android.md).
+
 Fixed:
 
 - **`lurq_js`'s typings in the repository and the crate have what lurq gained in 0.87.0**: `Calendar`'s `autofocus` and `Listbox`'s `onChoose`. The typings an app writes itself (`lurq_js::write_typings`) had them.
