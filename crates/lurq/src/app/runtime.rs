@@ -3635,30 +3635,18 @@ impl Tree {
     self.animation_engine.begin_pass();
     let mut layout_updated = {
       crate::app::profile_support::frame_section!("update_layout");
-      self.update_layout(app)
+      self.update_layout_before_paint(app)
     };
-    // An element's size changed what a component that watches it before paint renders (a timeline that folds its
-    // sides to one in a narrow room), or the sizes it gives its parts through their refs (a splitter that keeps a
-    // pane at its least size): render and lay out again, so this frame already shows the form that fits. What is
-    // laid out again may be measured anew (a splitter in a pane that changed), so this goes on until nothing it
-    // watches changes, a few times at most.
-    for _ in 0..BEFORE_PAINT_PASSES {
-      if !(crate::core::element_ref::take_observed_before_paint() && self.changed_before_paint()) {
-        break;
-      }
-      layout_updated |= self.update_layout(app);
-    }
-    crate::core::element_ref::take_observed_before_paint();
     // A scroll-into-view request moved a container: lay out again so this
     // frame already shows the element where it was revealed.
     if self.resolve_pending_scroll_into_view() {
-      layout_updated |= self.update_layout(app);
+      layout_updated |= self.update_layout_before_paint(app);
     }
     // The layout may have moved content under a pointer that held still: the
     // hover follows, and what its handlers change (a tooltip that goes) is
     // laid out again so this frame already shows it.
     if layout_updated && self.refresh_hover_at_pointer() {
-      self.update_layout(app);
+      self.update_layout_before_paint(app);
     }
     // The tree may have been built again, and the pointer may be on something else now.
     {
@@ -8616,6 +8604,23 @@ impl Tree {
   fn changed_before_paint(&self) -> bool {
     self.root_ctx.as_ref().is_some_and(Ctx::any_dirty)
       || self.root.as_ref().is_some_and(has_dirty_element_ref_recursive)
+  }
+
+  /// Lays out what this frame shows. An element's size may change what a component that watches it before paint
+  /// renders (a timeline that folds its sides to one in a narrow room), or the sizes it gives its parts through
+  /// their refs (a splitter that keeps a pane at its least size): it is rendered and laid out again, so this frame
+  /// already shows the form that fits. What is laid out again may be measured anew (a splitter in a pane that
+  /// changed), so this goes on until nothing it watches changes, a few times at most.
+  fn update_layout_before_paint(&mut self, app: &mut App) -> bool {
+    let mut updated = self.update_layout(app);
+    for _ in 0..BEFORE_PAINT_PASSES {
+      if !(crate::core::element_ref::take_observed_before_paint() && self.changed_before_paint()) {
+        break;
+      }
+      updated |= self.update_layout(app);
+    }
+    crate::core::element_ref::take_observed_before_paint();
+    updated
   }
 
   fn update_layout(&mut self, app: &mut App) -> bool {
