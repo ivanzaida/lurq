@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+Added:
+
+- **`KeyboardEvent::repeat`: a key that is held and that the system repeats is told apart from its press.** A shortcut that should run once ran again and again while it was held. A shell that drives a `Tree` itself tells a repeat with `Tree::key_repeat`. `lurq_js` has it as `repeat` (#451).
+- **`MouseEvent::click_count`: which press of a run a press, its release and its click are**, as the DOM's `detail`: 2 for the second of a double click. One `on_click` can do a first thing at once and another on the second click, where `on_dblclick` holds back every single click. `lurq_js` has it as `clickCount` (#454).
+- **`WinitWindow::with_remembered_position` and `WindowOptions::remembered_position`: a window opens where it was the last time, unless no monitor would show it there**; then it opens whole on the nearest one. `WindowHandle::monitors()` lists the monitors with their places, sizes and scales (#455).
+- **The mark of the middle button's autoscroll is the theme's: `Theme::autoscroll_mark`, `ThemeAutoscrollMark`** (#453).
+
+Changed:
+
+- **The mark of the autoscroll is in the palette's colors**, dark in a dark window, where it was a white disc in every one. `ThemeDefinition::legacy()` keeps the white one, and `ThemeAutoscrollMark::legacy()` has it for any theme.
+- **The close button of `components::WindowControls` asks the window to close, as `ui::WindowControls` does.** It closed it whatever the handler of `on_close_requested` said, so an app with unsaved work was not asked. Its `on_close` is called first, as before. An app whose `on_close` asks for the close itself has its handler asked once, not twice (#447).
+
+Fixed:
+
+- **A key held in another program as the window gets the focus presses nothing in it.** Windows and X11 told of it as of a press, and its repeats came on every system, so an Enter still down pressed the button the window opened on. It counts once it was let go and pressed again (#446).
+- **A text that may be cut and begins at half a pixel keeps the right edge of its last letter** (#448).
+- **Letters stand on the row of pixels nearest to their baseline**, in a text and in an input. Their row was cut off and not rounded, so at some sizes (13 px in a line of 16, 16 in 24) they stood a pixel too high beside an icon (#449).
+- **A Japanese line is drawn from one font on a system in another language.** Its kanji came from the Chinese font and its kana from the Japanese one, much lighter. A line that has kana is drawn from the Japanese font now, and Han characters alone from the font of the system's language, which was not found where the system names a region with it (`ja-JP`) (#450).
+- The descriptions of `WinitWindow::with_start_without_focus` and `WindowHandle::request_close` stand at them, and not at `with_orientations` and `haptic` (#456).
+
 ## 0.88.0 — 2026-12-25
 
 Added:
