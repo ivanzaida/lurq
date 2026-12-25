@@ -4,6 +4,8 @@
 // `mod` would look for `tests/selection.rs`.
 #[path = "support/selection.rs"]
 pub mod selection;
+#[path = "support/window.rs"]
+pub mod window;
 
 use std::{
   num::NonZeroIsize,
