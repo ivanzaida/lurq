@@ -144,6 +144,7 @@ mod scroll_rest;
 #[cfg(all(test, feature = "screenshot"))]
 mod scrolled_text_clip_tests;
 mod select_menu;
+mod select_on_focus;
 mod selected_text_lines;
 mod tab_navigation;
 #[cfg(all(test, feature = "markdown"))]
@@ -6187,6 +6188,9 @@ impl Tree {
     if let Some(drag) = self.dragging_text_selection.clone() {
       match evt.kind {
         MouseEventKind::Move => {
+          let Some(drag) = self.begun_selection_drag(drag, lx, ly) else {
+            return;
+          };
           if let (Some(root), Some(result)) = (&self.root, &self.last_layout) {
             drag.update_with_tree(root, result, lx, ly, &self.layout_engine.radii());
           } else {
@@ -6196,10 +6200,12 @@ impl Tree {
           return;
         }
         MouseEventKind::Up => {
-          if let (Some(root), Some(result)) = (&self.root, &self.last_layout) {
-            drag.update_with_tree(root, result, lx, ly, &self.layout_engine.radii());
-          } else {
-            drag.update(lx, ly);
+          if let Some(drag) = self.begun_selection_drag(drag.clone(), lx, ly) {
+            if let (Some(root), Some(result)) = (&self.root, &self.last_layout) {
+              drag.update_with_tree(root, result, lx, ly, &self.layout_engine.radii());
+            } else {
+              drag.update(lx, ly);
+            }
           }
           let has_selection = drag.has_selection(self.root.as_ref());
           drag.finish(self.root.as_ref());
@@ -6525,6 +6531,7 @@ impl Tree {
             rect.local_x - rect.x - padding.left,
             rect.local_y - rect.y - vertical_offset,
           );
+          let waits_from = (!state.is_focused() && state.selects_on_focus()).then_some((lx, ly));
           // A press on the box of a checklist's item checks it as the click ends, and leaves the caret and the
           // selection where they were.
           if !state.check_at_point(text_x, text_y) {
@@ -6542,6 +6549,7 @@ impl Tree {
               x: rect.x + padding.left,
               y: rect.y + vertical_offset,
               transform: rect.transform,
+              waits_from,
             });
           }
           pending_focus = Some(FocusTarget {
@@ -6602,6 +6610,7 @@ impl Tree {
             x: rect.x,
             y: rect.y,
             transform: rect.transform,
+            waits_from: None,
           });
           builtin_needs_redraw = true;
         }
@@ -11012,6 +11021,8 @@ struct TextSelectionDrag {
   x: f32,
   y: f32,
   transform: Transform2D,
+  /// Where the press was, while it leaves the selection the focus made: see `select_on_focus`.
+  waits_from: Option<(f32, f32)>,
 }
 
 /// Where a selection of the selectable texts started: the text pressed and

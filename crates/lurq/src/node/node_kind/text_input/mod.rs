@@ -480,6 +480,11 @@ impl TextInputState {
     self.inner.lock().select_on_focus = selects;
   }
 
+  /// Whether all its text is selected as the focus comes. A masked input's is not.
+  pub(crate) fn selects_on_focus(&self) -> bool {
+    self.inner.lock().selects_on_focus()
+  }
+
   pub(crate) fn set_kept_selection(&self, kept: Option<Option<crate::node::TextColor>>) {
     self.inner.lock().kept_selection = kept;
   }
@@ -832,6 +837,10 @@ impl TextInputState {
 }
 
 impl TextInputInner {
+  fn selects_on_focus(&self) -> bool {
+    self.select_on_focus && self.mask.is_none()
+  }
+
   fn scroll_y(&self) -> f32 {
     self.scroll.scroll_y()
   }

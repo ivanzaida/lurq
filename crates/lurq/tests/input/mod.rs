@@ -54,6 +54,7 @@ mod text_input {
   mod scrollbar_edge;
   mod scrollbar_lane;
   mod scrollbar_visibility;
+  mod select_on_focus;
   mod soft_wrap_selection;
   mod style;
   #[cfg(feature = "markdown")]

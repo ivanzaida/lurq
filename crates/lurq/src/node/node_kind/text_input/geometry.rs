@@ -591,9 +591,9 @@ impl TextInputState {
     if !focused {
       inner.composition = None;
     }
-    // An input told so has all its text selected as the focus comes: what is typed takes its place. A press
-    // that brings the focus then puts the caret where it is.
-    if focused && inner.select_on_focus && inner.mask.is_none() {
+    // An input told so has all its text selected as the focus comes: what is typed takes its place. A click that
+    // brings the focus leaves it so (`app/runtime/select_on_focus.rs`).
+    if focused && inner.selects_on_focus() {
       let end = self.value.with_untracked(String::len);
       inner.selection_anchor = (end > 0).then_some(0);
       inner.caret = end;
