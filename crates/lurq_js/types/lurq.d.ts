@@ -1657,7 +1657,7 @@ declare module "lurq" {
   export const DataGrid: (props: DataGridProps) => LurqElement
 
   /** lurq::ui's Calendar, built from its own setters. */
-  export interface CalendarProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
+  export interface CalendarProps extends Omit<Modifiers, "disabled" | "autofocus" | "id" | "focusable"> {
     /** What `Calendar` needs: its `value`. */
     value?: (string | null) | Signal<string | null>
     /** The month the calendar shows, the app's: the first of them where it shows several. The buttons of its heading and the keys that leave it set it. */
@@ -1680,6 +1680,8 @@ declare module "lurq" {
     today?: string
     /** Whether the calendar takes no input. */
     disabled?: boolean
+    /** Whether the day Tab would enter at, the chosen one or today, takes the focus as the calendar comes to be: in a popup that opens on it, which the button of the month before would have otherwise. */
+    autofocus?: boolean
     /** What stands under the months, across the panel, in the part `Footer`: the app's own buttons (Today, Clear), a line of what the days mean. What is in it is the app's, and is not in the focus group of the days: a button in it is a stop of Tab of its own. A second footer takes the place of the first. */
     footer?: Child
     /** How the headings are laid out: the month between the buttons, by default, or the month first and both buttons at the end (`CalendarHeading::MonthThenNav`). */
@@ -3498,6 +3500,8 @@ declare module "lurq" {
     checkboxes?: boolean
     /** Called with what is chosen after each press or key that changes it, after the signal is set: the value of a listbox of one, `&Option<T>` of an `optional` one, and the whole new set of one of any number. It is not called for what is already so (a press of the chosen option), nor when the app sets the signal. A second handler is called after the first. A handler of another type does not compile: */
     onChange?: (value0: string | number | boolean | null) => any
+    /** Called with the value of an option a person chooses, by a press, Enter or Space, whether or not it is what is chosen already, as `on_change` is not: what closes a popup that holds the listbox. Where the choice follows the focus the arrows choose too. A second handler is called after the first. */
+    onChoose?: (value0: string | number | boolean | null) => any
     /** What the listbox is called, to what reads the tree. The field it is in shows its label. */
     label?: string
     /** Whether what is chosen is wrong, or nothing is and something has to be: its edge is in the destructive color. */
@@ -3533,6 +3537,8 @@ declare module "lurq" {
     checkboxes?: boolean
     /** Called with what is chosen after each press or key that changes it, after the signal is set: the value of a listbox of one, `&Option<T>` of an `optional` one, and the whole new set of one of any number. It is not called for what is already so (a press of the chosen option), nor when the app sets the signal. A second handler is called after the first. A handler of another type does not compile: */
     onChange?: (value0: string | number | boolean | null) => any
+    /** Called with the value of an option a person chooses, by a press, Enter or Space, whether or not it is what is chosen already, as `on_change` is not: what closes a popup that holds the listbox. Where the choice follows the focus the arrows choose too. A second handler is called after the first. */
+    onChoose?: (value0: string | number | boolean | null) => any
     /** What the listbox is called, to what reads the tree. The field it is in shows its label. */
     label?: string
     /** Whether what is chosen is wrong, or nothing is and something has to be: its edge is in the destructive color. */
@@ -3568,6 +3574,8 @@ declare module "lurq" {
     checkboxes?: boolean
     /** Called with what is chosen after each press or key that changes it, after the signal is set: the value of a listbox of one, `&Option<T>` of an `optional` one, and the whole new set of one of any number. It is not called for what is already so (a press of the chosen option), nor when the app sets the signal. A second handler is called after the first. A handler of another type does not compile: */
     onChange?: (value0: (string | number | boolean | null) | (string | number | boolean | null)[]) => any
+    /** Called with the value of an option a person chooses, by a press, Enter or Space, whether or not it is what is chosen already, as `on_change` is not: what closes a popup that holds the listbox. Where the choice follows the focus the arrows choose too. A second handler is called after the first. */
+    onChoose?: (value0: string | number | boolean | null) => any
     /** What the listbox is called, to what reads the tree. The field it is in shows its label. */
     label?: string
     /** Whether what is chosen is wrong, or nothing is and something has to be: its edge is in the destructive color. */
