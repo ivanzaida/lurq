@@ -1,5 +1,6 @@
 mod app_lifetime;
 mod click;
+mod click_count;
 mod cursor;
 mod declared_component;
 mod double_click;

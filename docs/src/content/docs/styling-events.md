@@ -606,7 +606,19 @@ The hover moves whenever the pointer comes onto another node, from a row onto th
 
 While DevTools is open on the window, every change of the hover is drawn, since DevTools shows which elements are hovered. Otherwise the pointer moving over elements with none of the above draws nothing, however many of them it crosses. `ElementRef::hovered()` and `InteractionState::is_hovered()` are plain reads, not signals: they are up to date after every pointer move, but a change of them renders no component and asks for no frame. A component that renders again when the pointer comes onto an element sets a signal from `on_mouse_enter` and `on_mouse_leave`.
 
-`MouseEvent` includes `x`, `y`, `button`, `kind`, `target_id`, `pointer_kind` (what pressed: `PointerKind::Mouse`, `Touch` or `Pen`, as a browser's `pointerType`; a key's click and input synthesized as the mouse's are `Mouse`), the modifiers `shift`, `ctrl`, `alt` and `meta` (Cmd on macOS, the Windows key on Windows), and `from_keyboard`: a click that Enter on a focused link, or Enter or Space on a focused button, made, with the key's modifiers, `button` `Left` and `x`, `y` at 0. A shell that drives a `Tree` itself passes Meta with `Tree::mouse_move_with_meta`, `mouse_down_with_meta` and `mouse_up_with_meta`. See [Event Control](#event-control) for `prevent_default()` and propagation methods.
+`MouseEvent` includes `x`, `y`, `button`, `kind`, `target_id`, `pointer_kind` (what pressed: `PointerKind::Mouse`, `Touch` or `Pen`, as a browser's `pointerType`; a key's click and input synthesized as the mouse's are `Mouse`), the modifiers `shift`, `ctrl`, `alt` and `meta` (Cmd on macOS, the Windows key on Windows), `click_count` (which press of a run it is, as a browser's `detail`), and `from_keyboard`: a click that Enter on a focused link, or Enter or Space on a focused button, made, with the key's modifiers, `button` `Left` and `x`, `y` at 0. A shell that drives a `Tree` itself passes Meta with `Tree::mouse_move_with_meta`, `mouse_down_with_meta` and `mouse_up_with_meta`. See [Event Control](#event-control) for `prevent_default()` and propagation methods.
+
+`on_dblclick` holds back every single click of its element until the time for a second one is over. An element that does its first thing at once reads `click_count` in `on_click` instead: 1 for the first click, 2 for the second of a double click, 3 for the third. A press goes on with the run where it is of the same button, near the one before it and within the time of a double click; a click a key makes is a first one.
+
+```rust
+ListItem::new("report.pdf").on_click(move |event: MouseEvent| {
+  if event.click_count == 2 {
+    open();
+  } else {
+    select();
+  }
+})
+```
 
 Each `on_*` modifier appends a handler for that rendered node, so a node can have multiple handlers for the same event. Inline closures are render output: when the node is rendered again, the rendered handler list should replace the previous list.
 

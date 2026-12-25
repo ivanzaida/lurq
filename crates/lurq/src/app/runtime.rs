@@ -123,6 +123,7 @@ mod overlay_layers;
 mod page_focus;
 mod paste;
 mod press_repeat;
+mod press_run;
 #[cfg(all(test, feature = "screenshot", feature = "perf_profile"))]
 mod profiler_screenshot_tests;
 #[cfg(all(target_arch = "wasm32", feature = "clipboard"))]
@@ -983,6 +984,7 @@ pub struct Tree {
   text_input_caret_visible: bool,
   cursor: CursorIcon,
   click_tracker: ClickTracker,
+  press_run: press_run::PressRun,
   text_click_tracker: TextClickTracker,
   /// How far apart, in physical pixels, two presses may land and still be one double click, when a shell set
   /// it; see `set_double_click_distance`.
@@ -1546,6 +1548,7 @@ impl Tree {
       text_input_caret_visible: true,
       cursor: CursorIcon::Default,
       click_tracker: ClickTracker::default(),
+      press_run: press_run::PressRun::default(),
       text_click_tracker: TextClickTracker::default(),
       double_click_distance: None,
       double_click_interval: None,
@@ -4904,6 +4907,13 @@ impl Tree {
       return;
     }
     let position = (x, y);
+    self.press_run.press(
+      self.press_now(),
+      position,
+      button,
+      self.double_click_distance.unwrap_or(DOUBLE_CLICK_DISTANCE),
+      self.double_click_interval.unwrap_or(DOUBLE_CLICK_INTERVAL),
+    );
     let target_ids = self.hit_target_ids_at(x, y);
     let transient_root = self.root.as_ref().and_then(|root| {
       target_ids.iter().copied().find(|target_id| {
@@ -5152,6 +5162,7 @@ impl Tree {
           modifiers,
           click_target_id,
           self.pointer_kind_now(),
+          self.press_run.count(button),
         );
         self.needs_redraw = true;
       }
@@ -5908,6 +5919,7 @@ impl Tree {
     // its handlers see the source of that input, so an MCP click stays
     // synthetic input.
     self.touch_pointer.replaying = Some(click.kind);
+    self.press_run.replaying = Some(click.count);
     with_input_source(click.source, || {
       self.dispatch_mouse_with_click_target(
         click.position.0,
@@ -5927,6 +5939,7 @@ impl Tree {
       self.apply_reactive_updates_after_event();
     });
     self.touch_pointer.replaying = None;
+    self.press_run.replaying = None;
   }
 
   /// Whether the element a finger clicks, or one it is in, listens for a double tap: its click waits for one.
@@ -6096,6 +6109,10 @@ impl Tree {
       meta: modifiers.meta,
       from_keyboard: false,
       pointer_kind: self.pointer_kind_now(),
+      click_count: match kind {
+        MouseEventKind::Move => 0,
+        _ => self.press_run.count(button),
+      },
       target_id: NodeId::UNASSIGNED,
       time: self.press_now(),
       control,
@@ -6381,6 +6398,7 @@ impl Tree {
         meta: evt.meta,
         from_keyboard: false,
         pointer_kind: evt.pointer_kind,
+        click_count: evt.click_count,
         target_id: hits
           .first()
           .map(|(node, _)| node.node_id())
@@ -11279,6 +11297,7 @@ impl ClickTracker {
     modifiers: MouseModifiers,
     target_id: NodeId,
     kind: crate::app::events::PointerKind,
+    count: u32,
   ) {
     self.pending_click = Some(PendingClick {
       time: now,
@@ -11288,6 +11307,7 @@ impl ClickTracker {
       target_id,
       source: input_source(),
       kind,
+      count,
     });
   }
 
@@ -11307,6 +11327,8 @@ struct PendingClick {
   source: InputSource,
   /// What pressed: a click held back for a finger's double tap is still a finger's when it is told.
   kind: crate::app::events::PointerKind,
+  /// Which press of its run it was.
+  count: u32,
 }
 
 struct ClickPress {
@@ -11356,6 +11378,7 @@ impl MouseModifiers {
       meta: self.meta,
       from_keyboard: true,
       pointer_kind: crate::app::events::PointerKind::Mouse,
+      click_count: 1,
       target_id,
       time: Instant::now(),
       control: EventControl::new(),
@@ -11827,6 +11850,7 @@ impl<'t> ElementHandle<'t> {
       meta: false,
       from_keyboard: false,
       pointer_kind: crate::app::events::PointerKind::Mouse,
+      click_count: 1,
       target_id: self.node_id,
       time: Instant::now(),
       control: EventControl::new(),

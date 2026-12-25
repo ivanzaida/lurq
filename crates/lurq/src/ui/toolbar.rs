@@ -49,6 +49,7 @@ pub(crate) fn keyboard_click() -> MouseEvent {
     meta: false,
     from_keyboard: true,
     pointer_kind: PointerKind::Mouse,
+    click_count: 1,
     target_id: NodeId::UNASSIGNED,
     time: crate::time::Instant::now(),
     control: EventControl::new(),

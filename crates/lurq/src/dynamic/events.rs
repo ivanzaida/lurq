@@ -31,6 +31,7 @@ pub(crate) fn mouse(event: &MouseEvent) -> DynValue {
     ("meta", flag(event.meta)),
     ("from_keyboard", flag(event.from_keyboard)),
     ("pointer", DynValue::string(pointer)),
+    ("click_count", DynValue::Number(event.click_count.into())),
   ])
 }
 

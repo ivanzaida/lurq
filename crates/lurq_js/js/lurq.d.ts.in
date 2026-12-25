@@ -348,6 +348,8 @@
     meta: boolean
     fromKeyboard: boolean
     pointer: "mouse" | "touch" | "pen"
+    /** Which press of a run: 2 for the second of a double click. */
+    clickCount: number
     preventDefault(): void
     stopPropagation(): void
   }
