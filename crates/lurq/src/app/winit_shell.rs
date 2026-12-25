@@ -52,6 +52,7 @@ mod frame_pacing;
 #[cfg(test)]
 mod frame_pacing_tests;
 mod frame_source;
+mod held_keys;
 mod history_swipes;
 mod ime;
 #[cfg(target_os = "ios")]
@@ -477,6 +478,7 @@ struct ManagedWindow {
   cursor_pos: (f64, f64),
   cursor: CursorIcon,
   modifiers: ModifiersState,
+  held_keys: held_keys::HeldKeys,
   attrs: Option<WindowAttributes>,
   /// The window's ways with the desktop, as the app last said them.
   traits: WindowTraits,
@@ -565,6 +567,7 @@ impl ManagedWindow {
       cursor_pos: (0.0, 0.0),
       cursor: CursorIcon::Default,
       modifiers: ModifiersState::empty(),
+      held_keys: held_keys::HeldKeys::default(),
       attrs: Some(attrs),
       traits: WindowTraits::default(),
       start_without_focus,
@@ -1520,34 +1523,26 @@ impl ManagedWindow {
         self.modifiers = modifiers.state();
       }
       WindowEvent::Ime(ime) => {
+        self.held_keys.composed();
         self.tree.ime(ime::to_ime_event(ime));
         self.check_redraw();
       }
-      WindowEvent::KeyboardInput { event, .. } => {
+      WindowEvent::KeyboardInput {
+        event, is_synthetic, ..
+      } => {
+        let Some(input) = self
+          .held_keys
+          .input(event.physical_key, event.state, event.repeat, is_synthetic)
+        else {
+          return false;
+        };
         if is_open_devtools_shortcut(&event, self.modifiers) {
           self.tree.open_devtools();
           self.apply_cursor();
           self.check_redraw();
           return false;
         }
-        match event.state {
-          ElementState::Pressed => self.tree.key_down_with_meta(
-            key_to_string(&event),
-            physical_key_to_string(&event.physical_key),
-            self.modifiers.shift_key(),
-            self.modifiers.control_key(),
-            self.modifiers.alt_key(),
-            self.modifiers.super_key(),
-          ),
-          ElementState::Released => self.tree.key_up_with_meta(
-            key_to_string(&event),
-            physical_key_to_string(&event.physical_key),
-            self.modifiers.shift_key(),
-            self.modifiers.control_key(),
-            self.modifiers.alt_key(),
-            self.modifiers.super_key(),
-          ),
-        }
+        give_key(&mut self.tree, input, &event, self.modifiers);
         self.apply_cursor();
         self.check_redraw();
       }
@@ -1677,6 +1672,7 @@ struct ManagedSecondaryWindow {
   cursor_pos: (f64, f64),
   cursor: CursorIcon,
   modifiers: ModifiersState,
+  held_keys: held_keys::HeldKeys,
   attrs: Option<WindowAttributes>,
   /// The window's ways with the desktop, as the app last said them.
   traits: WindowTraits,
@@ -1741,6 +1737,7 @@ impl ManagedSecondaryWindow {
       cursor_pos: (0.0, 0.0),
       cursor: CursorIcon::Default,
       modifiers: ModifiersState::empty(),
+      held_keys: held_keys::HeldKeys::default(),
       attrs: Some({
         let attrs = native_traits::with_traits(
           WindowAttributes::default()
@@ -2212,28 +2209,20 @@ impl ManagedSecondaryWindow {
         self.modifiers = modifiers.state();
       }
       WindowEvent::Ime(ime) => {
+        self.held_keys.composed();
         tree.ime(ime::to_ime_event(ime));
         self.check_redraw(tree);
       }
-      WindowEvent::KeyboardInput { event, .. } => {
-        match event.state {
-          ElementState::Pressed => tree.key_down_with_meta(
-            key_to_string(&event),
-            physical_key_to_string(&event.physical_key),
-            self.modifiers.shift_key(),
-            self.modifiers.control_key(),
-            self.modifiers.alt_key(),
-            self.modifiers.super_key(),
-          ),
-          ElementState::Released => tree.key_up_with_meta(
-            key_to_string(&event),
-            physical_key_to_string(&event.physical_key),
-            self.modifiers.shift_key(),
-            self.modifiers.control_key(),
-            self.modifiers.alt_key(),
-            self.modifiers.super_key(),
-          ),
-        }
+      WindowEvent::KeyboardInput {
+        event, is_synthetic, ..
+      } => {
+        let Some(input) = self
+          .held_keys
+          .input(event.physical_key, event.state, event.repeat, is_synthetic)
+        else {
+          return false;
+        };
+        give_key(tree, input, &event, self.modifiers);
         self.apply_cursor(tree);
         self.check_redraw(tree);
       }
@@ -3225,6 +3214,23 @@ fn key_to_string(event: &winit::event::KeyEvent) -> String {
   }
 }
 
+fn give_key(tree: &mut Tree, input: held_keys::KeyInput, event: &winit::event::KeyEvent, modifiers: ModifiersState) {
+  let give = match input {
+    held_keys::KeyInput::Press => Tree::key_down_with_meta,
+    held_keys::KeyInput::Repeat => Tree::key_repeat,
+    held_keys::KeyInput::Release => Tree::key_up_with_meta,
+  };
+  give(
+    tree,
+    key_to_string(event),
+    physical_key_to_string(&event.physical_key),
+    modifiers.shift_key(),
+    modifiers.control_key(),
+    modifiers.alt_key(),
+    modifiers.super_key(),
+  );
+}
+
 fn is_open_devtools_shortcut(event: &winit::event::KeyEvent, modifiers: ModifiersState) -> bool {
   event.state == ElementState::Pressed
     && modifiers.control_key()
@@ -3235,7 +3241,8 @@ fn is_open_devtools_shortcut(event: &winit::event::KeyEvent, modifiers: Modifier
 }
 
 fn is_open_devtools_window_event(event: &WindowEvent, modifiers: ModifiersState) -> bool {
-  matches!(event, WindowEvent::KeyboardInput { event, .. } if is_open_devtools_shortcut(event, modifiers))
+  matches!(event, WindowEvent::KeyboardInput { event, is_synthetic: false, .. }
+    if is_open_devtools_shortcut(event, modifiers))
 }
 
 fn named_key_to_string(key: NamedKey) -> &'static str {

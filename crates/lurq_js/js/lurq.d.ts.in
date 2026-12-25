@@ -361,6 +361,8 @@
     ctrl: boolean
     alt: boolean
     meta: boolean
+    /** The key is held and the system repeats it. */
+    repeat: boolean
     textInputFocused: boolean
     preventDefault(): void
     stopPropagation(): void

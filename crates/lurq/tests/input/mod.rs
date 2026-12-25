@@ -10,9 +10,10 @@ mod text {
 mod clipboard_content;
 mod edit_commands;
 mod key_capture;
-mod text_composer;
+mod key_repeat;
 mod keys_first;
 mod paste;
+mod text_composer;
 
 mod synthetic {
   mod injection;

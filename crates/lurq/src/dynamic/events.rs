@@ -43,6 +43,7 @@ pub(crate) fn key(event: &KeyboardEvent) -> DynValue {
     ("ctrl", flag(event.ctrl)),
     ("alt", flag(event.alt)),
     ("meta", flag(event.meta)),
+    ("repeat", flag(event.repeat)),
     ("text_input_focused", flag(event.text_input_focused)),
   ])
 }

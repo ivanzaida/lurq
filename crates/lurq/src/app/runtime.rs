@@ -5239,18 +5239,38 @@ impl Tree {
   pub fn key_down_with_meta(&mut self, key: String, code: String, shift: bool, ctrl: bool, alt: bool, meta: bool) {
     #[cfg(feature = "perf_profile")]
     let input = self.profiling.input(crate::app::profiler::InputKind::Keyboard);
-    self.dispatch_key_down(key, code, shift, ctrl, alt, meta);
+    self.dispatch_key_down(key, code, shift, ctrl, alt, meta, false);
     #[cfg(feature = "perf_profile")]
     self.end_profiled_input(input);
   }
 
-  fn dispatch_key_down(&mut self, key: String, code: String, shift: bool, ctrl: bool, alt: bool, meta: bool) {
+  /// [`key_down_with_meta`](Self::key_down_with_meta) for a key that is down already and that the system repeats:
+  /// all of it happens again, and the handlers read [`KeyboardEvent::repeat`].
+  pub fn key_repeat(&mut self, key: String, code: String, shift: bool, ctrl: bool, alt: bool, meta: bool) {
+    #[cfg(feature = "perf_profile")]
+    let input = self.profiling.input(crate::app::profiler::InputKind::Keyboard);
+    self.dispatch_key_down(key, code, shift, ctrl, alt, meta, true);
+    #[cfg(feature = "perf_profile")]
+    self.end_profiled_input(input);
+  }
+
+  #[allow(clippy::too_many_arguments)]
+  fn dispatch_key_down(
+    &mut self,
+    key: String,
+    code: String,
+    shift: bool,
+    ctrl: bool,
+    alt: bool,
+    meta: bool,
+    repeat: bool,
+  ) {
     {
       crate::app::profile_support::frame_section!("ul:rebuild");
       self.rebuild_if_dirty();
     }
     if !ime::is_input_methods(&key)
-      && self.dispatch_captured_key(true, &key, &code, shift, ctrl, alt, meta, self.is_composing())
+      && self.dispatch_captured_key(true, &key, &code, shift, ctrl, alt, meta, repeat, self.is_composing())
     {
       return;
     }
@@ -5283,6 +5303,7 @@ impl Tree {
       ctrl,
       alt,
       meta,
+      repeat,
       target_id: NodeId::UNASSIGNED,
       text_input_focused: self.text_input_focused(),
       composing: self.is_composing(),
@@ -5397,7 +5418,7 @@ impl Tree {
       self.rebuild_if_dirty();
     }
     let composing = self.is_composition_key_up(&key, &code);
-    if self.dispatch_captured_key(false, &key, &code, shift, ctrl, alt, meta, composing) {
+    if self.dispatch_captured_key(false, &key, &code, shift, ctrl, alt, meta, false, composing) {
       return;
     }
     let mut evt = KeyboardEvent {
@@ -5407,6 +5428,7 @@ impl Tree {
       ctrl,
       alt,
       meta,
+      repeat: false,
       target_id: NodeId::UNASSIGNED,
       text_input_focused: self.text_input_focused(),
       composing,
