@@ -15,6 +15,7 @@ use objc2_web_kit::{
   WKNavigationAction, WKNavigationActionPolicy, WKNavigationResponse, WKNavigationResponsePolicy, WKNavigationType,
   WKWebView, WKWebViewConfiguration, WKWebpagePreferences, WKWindowFeatures,
 };
+use url::Position;
 
 use super::{Host, hosted::Hosted, makes, mtm};
 use crate::{
@@ -66,14 +67,34 @@ pub(super) fn address(of: Option<&NSURL>) -> String {
 }
 
 pub(super) fn url(address: &str) -> Option<Retained<NSURL>> {
-  let mut parsed = url::Url::parse(address).ok()?;
-  // A page that is its own address does not run past a `?` before macOS 27.
-  if parsed.scheme() == "data" && parsed.query().is_some() {
-    let (page, part) = address.split_once('#').unwrap_or((address, ""));
-    parsed = url::Url::parse(&page.replace('?', "%3F")).ok()?;
-    parsed.set_fragment(Some(part).filter(|part| !part.is_empty()));
+  let parsed = url::Url::parse(address).ok()?;
+  let given = |address: &str| NSURL::URLWithString_encodingInvalidCharacters(&NSString::from_str(address), false);
+  given(parsed.as_str()).or_else(|| given(&encoded(&parsed)))
+}
+
+/// With nothing left for the system to encode. Before macOS 27 it encodes each `%` once more where it finds anything:
+/// `%3C` comes to the page as itself, and not as `<`.
+fn encoded(address: &url::Url) -> String {
+  let (host, rest) = address.as_str().split_at(address[..Position::BeforePath].len());
+  let mut said = host.to_owned();
+  let mut is_part = false;
+  for (at, byte) in rest.bytes().enumerate() {
+    let is_code = || {
+      let code = rest.as_bytes().get(at + 1..at + 3);
+      code.is_some_and(|code| code.iter().all(u8::is_ascii_hexdigit))
+    };
+    let stays = match byte {
+      b'%' => is_code(),
+      b'#' => !std::mem::replace(&mut is_part, true),
+      _ => byte.is_ascii_alphanumeric() || b"-._~:/?@!$&'()*+,;=".contains(&byte),
+    };
+    if stays {
+      said.push(char::from(byte));
+    } else {
+      said.push_str(&format!("%{byte:02X}"));
+    }
   }
-  NSURL::URLWithString(&NSString::from_str(parsed.as_str()))
+  said
 }
 
 /// Who asks: `https://example.com/`, or nothing.
@@ -255,10 +276,15 @@ mod tests {
   use super::*;
 
   #[test]
-  fn a_page_that_is_its_own_address_has_no_query() {
+  fn what_is_encoded_in_an_address_is_not_encoded_again() {
     let is = |given: &str| address(url(given).as_deref());
-    assert_eq!(is("data:text/html,<i>a?b?#c?d"), "data:text/html,%3Ci%3Ea%3Fb%3F#c?d");
-    assert_eq!(is("data:text/plain,a#b"), "data:text/plain,a#b");
-    assert_eq!(is("https://a.b/c?d=e"), "https://a.b/c?d=e");
+    assert_eq!(
+      is("data:text/html,<i>a%25b?c</i>#d#e"),
+      "data:text/html,%3Ci%3Ea%25b?c%3C/i%3E#d%23e"
+    );
+    assert_eq!(is("data:text/plain,50% [é]"), "data:text/plain,50%25%20%5B%C3%A9%5D");
+    assert_eq!(is("http://a.b/c|d%20e?f=<"), "http://a.b/c%7Cd%20e?f=%3C");
+    assert_eq!(is("http://[::1]:80/a b"), "http://[::1]/a%20b");
+    assert_eq!(is("https://a.b/c?d=e#f"), "https://a.b/c?d=e#f");
   }
 }
