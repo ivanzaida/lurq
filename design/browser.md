@@ -280,9 +280,9 @@ bundle's identifier, as tests are, one from another no better than it must (see 
 - **The person's cursor is never moved.** `SendPointerInput` of WebView2 takes the system's cursor to where the finger is:
   the tests of touch pulled Ivan's mouse to (100, 100) while he worked (2026-12-24). Fingers and a pen go through the
   DevTools protocol, which does not, and the test of them fails where the cursor follows.
-- **A page has the focus while its view has it**, or an agent types in it, or no view shows it (`WebPage::has_focus`). A
-  press gives WebView2 the system's focus besides, whatever the page is told, so it is taken away again
-  (`SetFocus(None)`): given to the page's `Seat` it could make that window active over the app's.
+- **On Windows a page has the focus while its view has it**, or an agent types in it, or no view shows it
+  (`WebPage::has_focus`). A press gives WebView2 the system's focus besides, whatever the page is told, so it is taken
+  away again (`SetFocus(None)`): given to the page's `Seat` it could make that window active over the app's.
 - **What a page asks takes the keys only from the page** (`over/asks.rs`), and is drawn over the page alone: a dialog over
   the window took what a person was writing in another field, and Enter sent it to the site.
 - **A script of our own is run without `userGesture`.** With it the page's own scripts may open windows for five seconds.
@@ -337,6 +337,9 @@ bundle's identifier, as tests are, one from another no better than it must (see 
 
 ### On macOS
 
+- A page believes that it has the focus always. WebKit has it go by the page's window, and gives a window that is not
+  the key one no move of the pointer: told of the focus as on Windows, no page without it heard the pointer (13 tests of
+  `over::`, 2026-12-27). To be tried: no first responder in a window that stays the key one.
 - Tab does not leave a page, nor come into it from an end: WebKit has no public call for either. Asking for the caret is a
   user's gesture to the page there, for WebKit runs each script of an app's as one.
 - `Page::cdp`, `Page::on_cdp` and `Page::memory` are refused, and an agent has no tool of the protocol: WebKit has none for

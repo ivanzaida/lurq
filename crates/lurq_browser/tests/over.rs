@@ -543,8 +543,9 @@ pub fn a_list_nobody_pressed_leaves_the_keys_and_the_first_press() {
   }
 }
 
-#[cfg_attr(windows, test)]
-pub fn a_page_is_told_whether_it_has_the_focus() {
+#[cfg(windows)]
+#[test]
+fn a_page_is_told_whether_it_has_the_focus() {
   let mut f = open("over-focus", "en", PageOptions::default());
   f.until("it came with none", |f| f.is("document.hasFocus()", false));
   for button in [MouseButton::Left, MouseButton::Middle] {

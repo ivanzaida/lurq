@@ -207,7 +207,8 @@ impl Page {
     self.plan(move |plan| plan.zooms(zoom));
   }
 
-  /// Whether what shows the page has the focus. A page is told that it has it until this says otherwise.
+  /// Whether what shows the page has the focus. A page is told that it has it until this says otherwise, and on
+  /// macOS always.
   pub fn focus(&self, has: bool) {
     self.plan(move |plan| plan.focuses(has));
   }

@@ -70,8 +70,8 @@ WebView::new(&page).captures_keys(false)
 ```
 
 A page is a stop of Tab: Tab goes into it at its first stop, and from its last to what follows the page in the window;
-Shift+Tab goes the other way. A page is told when it loses the focus, as in a browser. On macOS Tab passes the page by,
-and stays in it once it is there.
+Shift+Tab goes the other way. A page is told when it loses the focus, as in a browser. On macOS it believes that it
+has the focus always, and Tab passes it by, and stays in it once it is there.
 
 ### Its zoom
 
