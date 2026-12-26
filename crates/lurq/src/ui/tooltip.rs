@@ -1101,7 +1101,9 @@ impl Component for TooltipHost {
     let TooltipProps(mut tooltip) = ctx.props::<TooltipProps>().clone();
     let child = ctx.children().first().cloned().unwrap_or_default();
     if tooltip.disabled {
-      return child;
+      // In the row it has while the tooltip is on: turned off by the press that focuses it, a field stays the node
+      // it is, with its caret and the drag that began in it.
+      return holds_children(child);
     }
     // A label built anew with a new ref is read by the ref of the last layout until the new one is laid out: else
     // it reads as whole, and the tooltip it shows goes as its holder renders.
