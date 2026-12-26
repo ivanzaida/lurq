@@ -9,6 +9,17 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-26
+
+### A handler may watch a press and not take it
+
+- **Question.** Since 0.89.0 the title bar of a window lets go of a press that something in it hears, so a row there with
+  an `on_mouse_down` that only wants to know of the press holds the window (#501). How does an app say so?
+- **Decision (Ivan, 2026-12-26).** With a handler of its own, `on_mouse_down_passive`, as lurq's tooltips watched a
+  press already. `EventControl::press_taken` and `Ctx::window_following` stay lurq's own.
+- **Why.** An `on_mouse_down` is most often a control's, and a control dragged as the window would be the worse fault.
+- **State.** Built on `fix/issues-498-503`.
+
 ## 2026-12-25
 
 ### On macOS the pages are drawn by the system's WebKit

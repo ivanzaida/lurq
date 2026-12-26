@@ -738,6 +738,7 @@ pub(crate) trait NodeUpdate {
   fn on_dblclick(&mut self, f: impl IntoMouseEventHandler);
   fn off_dblclick(&mut self, f: impl IntoMouseEventHandler);
   fn on_mouse_down(&mut self, f: impl IntoMouseEventHandler);
+  fn on_mouse_down_passive(&mut self, f: impl IntoMouseEventHandler);
   fn off_mouse_down(&mut self, f: impl IntoMouseEventHandler);
   fn on_mouse_up(&mut self, f: impl IntoMouseEventHandler);
   fn off_mouse_up(&mut self, f: impl IntoMouseEventHandler);
@@ -1152,13 +1153,20 @@ pub struct EventHandlers {
   pub press_repeats: bool,
   /// Tab passes the node by, though it takes the focus otherwise: see `tab_stop` of an element.
   pub(crate) skips_tab: bool,
-  /// How many of the handlers of `on_mouse_down` only watch the press, as a tooltip's that goes at it, and take it
+  /// Those of the handlers of `on_mouse_down` that only watch the press, as a tooltip's that goes at it, and take it
   /// from nothing around the node.
-  pub(crate) press_watchers: usize,
+  pub(crate) press_watchers: Vec<Callback<MouseEvent>>,
   /// A press of the node with the pointer leaves the focus where it was: see `focus_on_press` of an element.
   pub(crate) press_keeps_focus: bool,
   /// Run as a press that repeats is let go, wherever the pointer is, or taken by the OS: the end of the gesture.
   pub on_press_end: Vec<VoidCallback>,
+}
+
+impl EventHandlers {
+  fn watch_mouse_down(&mut self, handler: Callback<MouseEvent>) {
+    self.press_watchers.push(handler.clone());
+    self.on_mouse_down.push(handler);
+  }
 }
 
 /// The styles few nodes set, behind one guard: a guard holds a watch handle
@@ -2126,8 +2134,16 @@ impl NodeUpdate for Node {
     self.events.on_mouse_down.push(f.into_event_handler());
   }
 
+  fn on_mouse_down_passive(&mut self, f: impl IntoMouseEventHandler) {
+    self.events.watch_mouse_down(f.into_event_handler());
+  }
+
   fn off_mouse_down(&mut self, f: impl IntoMouseEventHandler) {
     let handler = f.into_event_handler();
+    self
+      .events
+      .press_watchers
+      .retain(|existing| !existing.same_handler(&handler));
     self
       .events
       .on_mouse_down
@@ -4244,8 +4260,20 @@ impl Node {
     self
   }
 
+  /// Hears a press as [`on_mouse_down`](Self::on_mouse_down) does, and leaves it to what is around: a title bar drags
+  /// the window by a press that is only watched ([`ChromeTitleBar`](crate::components::ChromeTitleBar)). For what
+  /// closes the app's menus at any press, or counts them.
+  pub fn on_mouse_down_passive(mut self, f: impl IntoMouseEventHandler) -> Self {
+    self.events.watch_mouse_down(f.into_event_handler());
+    self
+  }
+
   pub fn off_mouse_down(mut self, f: impl IntoMouseEventHandler) -> Self {
     let handler = f.into_event_handler();
+    self
+      .events
+      .press_watchers
+      .retain(|existing| !existing.same_handler(&handler));
     self
       .events
       .on_mouse_down

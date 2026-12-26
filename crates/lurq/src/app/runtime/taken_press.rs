@@ -16,7 +16,10 @@ pub(super) fn takes_press(node: &Node, button: MouseButton) -> bool {
   }
   !events.on_click.is_empty()
     || !events.on_dblclick.is_empty()
-    || events.on_mouse_down.len() > events.press_watchers
+    || events
+      .on_mouse_down
+      .iter()
+      .any(|heard| !events.press_watchers.iter().any(|watcher| watcher.same_handler(heard)))
     || !events.on_mouse_up.is_empty()
     || node.is_focusable()
 }

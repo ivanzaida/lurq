@@ -784,7 +784,8 @@ impl Component for HoverCardHost {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let HoverCardProps { card, child } = ctx.props::<HoverCardProps>().clone();
     if card.disabled {
-      return child;
+      // As a disabled tooltip: turning it off does not make another node of the element.
+      return holds_children(child);
     }
     let theme = current_theme();
     self.opening.set_duration(length(card.open_delay, &theme));
