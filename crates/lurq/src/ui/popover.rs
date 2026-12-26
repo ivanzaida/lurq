@@ -114,6 +114,7 @@ pub struct Popover {
   dismiss_on_outside_press: bool,
   switch_on_anchor_press: bool,
   keeps_focus: bool,
+  outside_press: Option<OutsidePress>,
   label: Option<Arc<str>>,
   described: Option<Arc<str>>,
   on_dismiss: Vec<Arc<dyn Fn() + Send + Sync>>,
@@ -149,6 +150,7 @@ impl Popover {
       dismiss_on_outside_press: true,
       switch_on_anchor_press: true,
       keeps_focus: false,
+      outside_press: None,
       label: None,
       described: None,
       on_dismiss: Vec::new(),
@@ -323,6 +325,13 @@ impl Popover {
     self
   }
 
+  /// Whether the press outside that closes the popover also reaches what is under the pointer. It does not
+  /// ([`OutsidePress::Consume`]), unless the popover [keeps the focus](Self::keeps_focus) where it is.
+  pub fn outside_press(mut self, outside_press: OutsidePress) -> Self {
+    self.outside_press = Some(outside_press);
+    self
+  }
+
   /// Draws the panel where the popover is declared, whether or not it is
   /// open, and not over the window beside its anchor: for a gallery, a
   /// screenshot, a test. Its trigger is not drawn, and Escape and a press
@@ -431,8 +440,9 @@ impl Popover {
       .dismiss_on_outside_click(self.dismiss_on_outside_press)
       .takes_focus(!self.keeps_focus)
       .switch_on_anchor_press(self.switch_on_anchor_press);
-    if self.keeps_focus {
-      popup = popup.outside_press(OutsidePress::PassThrough);
+    let passes = self.keeps_focus.then_some(OutsidePress::PassThrough);
+    if let Some(outside_press) = self.outside_press.or(passes) {
+      popup = popup.outside_press(outside_press);
     }
     if let Some(within) = self.within {
       let side = |side: SpacingValue| side.resolve(&spacing, 0.0);

@@ -1130,6 +1130,8 @@ struct ElementRequests {
   /// The focus is to go on as Tab would from where it is, or was, and back where nothing follows: see
   /// [`FocusHandle::focus_onward`].
   focus_onward: bool,
+  /// The focus is to go as Tab takes it, or with `true` as Shift+Tab does: see [`FocusHandle::tab`].
+  focus_tab: Option<bool>,
   /// The elements to scroll into view, in the order they were asked for: two parts of a window may each ask in
   /// one pass (a side bar for its selected item, a strip of tabs for its tab), and each is shown.
   scroll_into_view: Vec<ElementRef>,
@@ -1187,6 +1189,14 @@ impl FocusHandle {
   /// chip a person removed. The focus is never left to nothing.
   pub fn focus_onward(&self) {
     self.requests.lock().focus_onward = true;
+    self.wake();
+  }
+
+  /// Moves the focus as Tab does, or with `back` as Shift+Tab does. For an element that takes the Tab key itself, as
+  /// a web page or a terminal does, and is left by it at its end. Where it is the only stop, the focus leaves it and
+  /// comes back: it hears both.
+  pub fn tab(&self, back: bool) {
+    self.requests.lock().focus_tab = Some(back);
     self.wake();
   }
 }
@@ -3225,6 +3235,7 @@ impl Ctx {
       || requests.blur
       || requests.scroll_to_top
       || requests.focus_onward
+      || requests.focus_tab.is_some()
   }
 
   /// Runs a command of editing on what has the focus, as its key does: Undo, Redo, Cut, Copy, Paste or Select All.
@@ -3397,13 +3408,17 @@ impl Ctx {
     safe_area
   }
 
-  /// What moves the focus from a handler, which has no `Ctx`: [`FocusHandle::focus`] and
-  /// [`FocusHandle::focus_onward`].
+  /// What moves the focus from a handler, which has no `Ctx`: [`FocusHandle::focus`],
+  /// [`FocusHandle::focus_onward`] and [`FocusHandle::tab`].
   pub fn focus_handle(&self) -> FocusHandle {
     FocusHandle {
       requests: self.element_requests.clone(),
       window: self.window.clone(),
     }
+  }
+
+  pub(crate) fn take_focus_tab_request(&self) -> Option<bool> {
+    self.element_requests.lock().focus_tab.take()
   }
 
   pub(crate) fn take_focus_onward_request(&self) -> bool {

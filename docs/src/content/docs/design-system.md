@@ -1416,6 +1416,7 @@ Popover::new(open.clone(), anchor.clone())
 | `dismiss_on_escape(bool)`, `dismiss_on_outside_press(bool)` | Whether Escape, and a press outside it and its anchor, close it: both `true` by default |
 | `switch_on_anchor_press(bool)` | Whether its anchor is the trigger of a dropdown: while another popup is open, a press of it closes that one and goes on to the anchor. `true` by default; `false` for a popover the app opens by itself at an element a press does something else to (a question at a card), where such a press only closes the other popup, as a press elsewhere does |
 | `keeps_focus(bool)` | It leaves the focus where it is as it opens, in the app's field or panel, in place of taking it: a list of choices under a field being typed in, a [calendar](#calendar) whose keys its panel reads (`Calendar::keys(CalendarKeys::Panel)`). A press outside it then goes on to what it was on, as well as closing it. `false` by default |
+| `outside_press(OutsidePress)` | Whether the press outside that closes it also reaches what is under the pointer (`PassThrough`) or only closes it (`Consume`). `Consume` by default, and `PassThrough` for one that keeps the focus |
 | `inline(bool)` | Draws the panel where it is declared, open or not, without its trigger and not over the window: for a gallery, a screenshot, a test |
 | `state(name, on)`, `style(part, ..)`, `rules(&recipe)`, `id`, `key` | As a [button](#button) has them. `id` is the id of the panel |
 
