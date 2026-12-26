@@ -98,11 +98,13 @@ impl WebPage {
   /// The person takes the page over: an agent's acts wait until it is given back.
   pub fn take_over(&self) {
     tell(self.at_work(), AtWork::Person);
+    self.tells_of_the_focus();
   }
 
   /// The page is the agent's to go on in, or what it asked is done.
   pub fn give_back(&self) {
     tell(self.at_work(), AtWork::NoAgent);
+    self.tells_of_the_focus();
   }
 
   /// It reads, or does something: `acts`. A page the person took over is still theirs.
@@ -110,6 +112,7 @@ impl WebPage {
     let hands = &self.0.hands;
     if acts {
       hands.turn(AtWork::NoAgent, AtWork::Agent);
+      self.tells_of_the_focus();
     }
     hands
       .awake
@@ -123,6 +126,7 @@ impl WebPage {
         && page.hands.acts.load(Ordering::Relaxed) == act
       {
         page.hands.turn(AtWork::Agent, AtWork::NoAgent);
+        WebPage(Arc::clone(&page)).tells_of_the_focus();
         let awake = page.hands.awake.lock().unwrap().take();
         drop(awake);
       }

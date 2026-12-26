@@ -19,7 +19,7 @@ use lurq::{
     ctx::Ctx,
     events::{ImeEvent, MouseButton},
   },
-  components::{Column, Row},
+  components::{Column, Row, TextInput},
   core::{Locale, Signal},
   node::Element,
 };
@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use stage::Stage;
 
 #[derive(Clone)]
-struct Shown(WebPage, Signal<bool>);
+struct Shown(WebPage, Signal<bool>, Signal<String>, Signal<bool>);
 
 impl PartialEq for Shown {
   fn eq(&self, other: &Self) -> bool {
@@ -38,7 +38,7 @@ impl PartialEq for Shown {
 
 impl DevtoolsInspectable for Shown {}
 
-/// The page is 40 pixels below the window's top.
+/// The page is 40 pixels below the window's top, under a field of the window's own.
 struct Root;
 
 impl Component for Root {
@@ -49,10 +49,16 @@ impl Component for Root {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Shown(page, is_there) = ctx.props::<Shown>().clone();
-    let view = is_there.get().then(|| WebView::new(&page));
+    let Shown(page, is_there, beside, says_stuck) = ctx.props::<Shown>().clone();
+    let view = is_there
+      .get()
+      .then(|| WebView::new(&page).shows_stuck(says_stuck.get()));
+    let field = TextInput::new(beside)
+      .id("beside")
+      .tab_index(0)
+      .size(200.0, 30.0);
     Column::new()
-      .child(Row::new().size(1280.0, 40.0))
+      .child(Row::new().size(1280.0, 40.0).child(field))
       .child(Row::new().size(1280.0, 720.0).with_children(view))
   }
 }
@@ -71,6 +77,8 @@ struct Fixture {
   stage: Stage,
   page: WebPage,
   is_there: Signal<bool>,
+  beside: Signal<String>,
+  says_stuck: Signal<bool>,
   site: String,
   _browser: Browser,
   _folder: Folder,
@@ -88,12 +96,16 @@ fn open(name: &str, locale: &str, options: PageOptions) -> Fixture {
   let page = browser.open(&site, options);
   let (mut app, mut tree) = (App::new(), Tree::new());
   app.set_locale(Locale::for_tag(locale));
-  let is_there = Signal::new(true);
-  tree.mount_root::<Root>(&mut app, Shown(page.clone(), is_there.clone()));
+  let (is_there, beside) = (Signal::new(true), Signal::new(String::new()));
+  let says_stuck = Signal::new(true);
+  let shown = Shown(page.clone(), is_there.clone(), beside.clone(), says_stuck.clone());
+  tree.mount_root::<Root>(&mut app, shown);
   let mut f = Fixture {
     stage: Stage::new(app, tree),
     page,
     is_there,
+    beside,
+    says_stuck,
     site,
     _browser: browser,
     _folder: folder,
@@ -128,9 +140,13 @@ impl Fixture {
       if from.elapsed() > limit {
         let got = self
           .page
-          .eval("[String(window.got), at.value]")
+          .eval("[String(window.got), window.at?.value, document.hasFocus(), document.activeElement?.id]")
           .wait_for(Duration::from_millis(300));
-        panic!("not so in time: {what}; shown: {:?}; got {got:?}", self.stage.texts());
+        let focused = self.focused();
+        panic!(
+          "not so in time: {what}; shown: {:?}; focused {focused:?}; got {got:?}",
+          self.stage.texts()
+        );
       }
       std::thread::sleep(Duration::from_millis(20));
     }
@@ -144,6 +160,18 @@ impl Fixture {
   /// At a point of the page.
   fn press(&mut self, x: f32, y: f32) {
     self.stage.press(x, y + 40.0, MouseButton::Left);
+  }
+
+  /// In the window's own field.
+  fn press_beside(&mut self) {
+    self.stage.press(100.0, 15.0, MouseButton::Left);
+    self.until("the field beside has the focus", |f| {
+      f.focused().as_deref() == Some("beside")
+    });
+  }
+
+  fn focused(&self) -> Option<String> {
+    self.stage.tree.focused_element()?.id().map(str::to_owned)
   }
 
   fn shows(&mut self, text: &str) {
@@ -376,6 +404,8 @@ pub fn a_page_that_waits_can_be_left() {
 pub fn a_site_signs_a_person_in() {
   let mut f = open("over-sign-in", "en", PageOptions::default());
   let secret = format!("{}secret", f.site);
+  // The page has the keys, so what it asks takes them.
+  f.press(600.0, 700.0);
   f.page.go(&secret);
   f.shows("Sign in to 127.0.0.1");
   f.until("the field has the focus", |f| f.stage.tree.ime_allowed());
@@ -458,4 +488,119 @@ pub fn a_page_that_crashed_says_so_and_is_loaded_again() {
   f.until("it is loaded anew", |f| {
     f.page.eval("said.length").wait() == Ok(json!(0))
   });
+}
+
+#[cfg_attr(windows, test)]
+pub fn what_a_page_asks_leaves_the_keys_to_the_field_beside_it() {
+  let mut f = open("over-beside", "en", PageOptions::default());
+  f.press_beside();
+  f.eval("window.got = 'nothing'; setTimeout(() => { got = prompt('Your name?') }, 100); 0");
+  for _ in 0..30 {
+    f.writes("d");
+    f.stage.pass();
+    std::thread::sleep(Duration::from_millis(20));
+  }
+  f.shows("Your name?");
+  f.writes("e");
+  f.stage.key("Enter");
+  assert_eq!(f.beside.get_untracked(), format!("{}e", "d".repeat(30)));
+  f.shows("Your name?");
+
+  // It is a step of Tab away, and the page has the keys once it is answered.
+  f.press_beside();
+  f.stage.key("Tab");
+  f.until("the dialog has the keys", |f| {
+    f.stage.pass();
+    f.stage.tree.ime_allowed() && f.focused().as_deref() != Some("beside")
+  });
+  f.writes("Maria");
+  f.stage.key("Enter");
+  f.until("it is answered", |f| f.is("got", "Maria"));
+  f.is_gone("Your name?");
+  f.until("the page has the focus", |f| f.is("document.hasFocus()", true));
+}
+
+#[cfg_attr(windows, test)]
+pub fn a_list_nobody_pressed_leaves_the_keys_and_the_first_press() {
+  let mut f = open("over-uncalled", "en", PageOptions::default());
+  f.press_beside();
+  f.eval("s.showPicker(); 0");
+  f.shows("four");
+  f.writes("abc");
+  assert_eq!(f.beside.get_untracked(), "abc");
+  f.stage.press_what_says("four");
+  f.until("four is chosen", |f| f.is("s.value", "4"));
+
+  // One press beside a list, or a picker, that has the keys closes it and is the field's.
+  for (at, shown) in [((60.0, 35.0), "one"), ((205.0, 75.0), "December 2026")] {
+    f.beside.set(String::new());
+    f.press(at.0, at.1);
+    f.shows(shown);
+    f.press_beside();
+    f.is_gone(shown);
+    f.writes("x");
+    assert_eq!(f.beside.get_untracked(), "x");
+  }
+}
+
+#[cfg_attr(windows, test)]
+pub fn a_page_is_told_whether_it_has_the_focus() {
+  let mut f = open("over-focus", "en", PageOptions::default());
+  f.until("it came with none", |f| f.is("document.hasFocus()", false));
+  for button in [MouseButton::Left, MouseButton::Middle] {
+    f.stage.press(600.0, 700.0, button);
+    f.until("a press gives it", |f| f.is("document.hasFocus()", true));
+    f.press_beside();
+    f.until("and one beside takes it", |f| f.is("document.hasFocus()", false));
+  }
+}
+
+#[cfg(windows)]
+#[test]
+fn tab_goes_through_a_page_and_on() {
+  let mut f = open("over-tab", "en", PageOptions::default());
+  f.eval("document.body.innerHTML = '<button id=a>a</button><button id=b>b</button>'; 0");
+  let is_at = |f: &mut Fixture, id: &str| {
+    f.until(id, |f| f.is("document.hasFocus() && document.activeElement.id", id));
+  };
+  for _ in 0..2 {
+    f.press_beside();
+    f.stage.key("Tab");
+    is_at(&mut f, "a");
+    f.stage.key("Tab");
+    is_at(&mut f, "b");
+    f.stage.key("Tab");
+    f.until("it goes on", |f| f.focused().as_deref() == Some("beside"));
+    for down in [true, false] {
+      let tree = &mut f.stage.tree;
+      match down {
+        true => tree.key_down("Tab".into(), "Tab".into(), true, false, false),
+        false => tree.key_up("Tab".into(), "Tab".into(), true, false, false),
+      };
+    }
+    is_at(&mut f, "b");
+  }
+}
+
+#[cfg_attr(windows, test)]
+pub fn the_zoom_is_the_apps_to_read_and_change() {
+  let f = open("over-zoom", "en", PageOptions::default());
+  let before = f.eval("devicePixelRatio").as_f64().unwrap();
+  assert_eq!(f.page.zoom().get_untracked(), 1.0);
+  f.page.set_zoom(1.5);
+  assert!(common::within(5000, || f.eval("devicePixelRatio").as_f64() == Some(before * 1.5)));
+  assert!(common::within(5000, || f.page.zoom().get_untracked() == 1.5));
+}
+
+#[cfg_attr(windows, test)]
+pub fn that_a_page_does_not_answer_may_be_the_apps_to_say() {
+  let mut f = open("over-stuck", "en", PageOptions::default());
+  f.press_beside();
+  f.page.life().set(Life::Stuck);
+  let words = Locale::for_tag("en").web.stuck.to_string();
+  f.shows(&words);
+  assert_eq!(f.focused().as_deref(), Some("beside"));
+  f.says_stuck.set(false);
+  f.is_gone(&words);
+  f.page.life().set(Life::Awake);
 }

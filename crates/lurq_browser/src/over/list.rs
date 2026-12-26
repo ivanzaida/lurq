@@ -22,6 +22,7 @@ const MANY: usize = 100;
 pub(super) struct OpenList {
   open: Signal<bool>,
   field: ElementRef,
+  takes_focus: bool,
 }
 
 impl Component for OpenList {
@@ -29,6 +30,7 @@ impl Component for OpenList {
 
   fn create(ctx: &mut Ctx) -> Self {
     Self {
+      takes_focus: ctx.props::<Open>().place.has_focus(),
       open: Signal::new(true),
       field: ctx.element_ref(),
     }
@@ -61,7 +63,9 @@ impl Component for OpenList {
       .open(self.open.clone())
       .placement(Placement::BottomStart)
       .collision(CollisionStrategy::FlipThenClamp)
-      .takes_focus(true)
+      .takes_focus(self.takes_focus)
+      .tab_after_anchor(true)
+      .outside_press(OutsidePress::PassThrough)
       .on_dismiss(open.closer());
     layer().child(field).child(popup)
   }

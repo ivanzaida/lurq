@@ -9,6 +9,20 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-26
+
+### What a page asks is over the page, and takes the keyboard only from the page
+
+- **Question.** A `prompt`, a sign-in, a list or a picker of a page took the keyboard out of whatever field of the app
+  one was writing in, and what was typed went to the site (#504). Where are they drawn, and when do they get the focus?
+- **Decision (Ivan, 2026-12-26).** Over the page, not over the window. They take the focus only while the page has it;
+  else they wait for a press or for Tab. The first press beside a list or a picker reaches what it is on. That a page
+  does not react can be left to the app.
+- **How.** The dialog is drawn in place over the page (`lurq_browser/src/over/asks.rs`), and is no modal of the window:
+  Tab and the pointer go on beside it. `WebView::shows_stuck(false)` leaves the hanging page to the app.
+- **State.** Built on `fix/browser-issues-497-508`, each part held by a test over a real page on Windows. On macOS it
+  compiles and was not run.
+
 ## 2026-12-25
 
 ### On macOS the pages are drawn by the system's WebKit

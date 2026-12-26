@@ -66,7 +66,7 @@ impl Browser {
     make: impl FnOnce(&Engine, PageOptions, Arc<Sink>, Hears) -> Page,
   ) -> WebPage {
     let (over, sink) = (Over::new(), Arc::new(Sink::new()));
-    let said = Said::new(address, over.clone());
+    let said = Said::new(address, options.zoom, over.clone());
     let (told, data) = (said.clone(), self.data(&options.profile));
     let (asks, drawn, shown) = (options.on_request, over.clone(), Arc::clone(&sink));
     options.on_request = Arc::new(move |request| {
@@ -93,6 +93,7 @@ impl Browser {
       #[cfg(target_os = "macos")]
       known: agent::Known::default(),
       stands: Mutex::default(),
+      focused: Mutex::default(),
     }))
   }
 }
@@ -119,6 +120,8 @@ struct Opened {
   #[cfg(target_os = "macos")]
   known: agent::Known,
   stands: Mutex<Option<view::Stands>>,
+  /// Whether the view that shows it has the focus: `None` where no view does.
+  focused: Mutex<Option<bool>>,
 }
 
 impl PartialEq for WebPage {
@@ -186,6 +189,17 @@ impl WebPage {
     &self.0.said.full_screen
   }
 
+  /// How large it is shown: 1 is as it is made. The person changes it by the wheel with Ctrl, which WebView2 takes by
+  /// itself.
+  pub fn zoom(&self) -> &Signal<f64> {
+    &self.0.said.zoom
+  }
+
+  /// For an app's own keys and buttons. WebView2 keeps it between 0.25 and 5.
+  pub fn set_zoom(&self, zoom: f64) {
+    self.0.page.zoom(zoom);
+  }
+
   /// Whether it is awake, asleep, stuck, crashed, or could not be made. Its view says so, with what to do.
   pub fn life(&self) -> &Signal<Life> {
     &self.0.said.life
@@ -244,6 +258,19 @@ impl WebPage {
     }
   }
 
+  /// Its view has the focus, or has it not, or there is none.
+  pub(crate) fn has_focus(&self, has: Option<bool>) {
+    *self.0.focused.lock().unwrap() = has;
+    self.tells_of_the_focus();
+  }
+
+  /// What an agent types goes to a page that has the focus, and one that nothing shows has it always.
+  pub(crate) fn tells_of_the_focus(&self) {
+    let is_an_agents = self.at_work().with_untracked(|at| *at == AtWork::Agent);
+    let has = self.0.focused.lock().unwrap().unwrap_or(true);
+    self.0.page.focus(has || is_an_agents);
+  }
+
   pub(crate) fn scale(&self) -> f64 {
     self.0.sink.scale()
   }
@@ -291,6 +318,9 @@ struct Said {
   cursor: Signal<u32>,
   close_wanted: Signal<bool>,
   full_screen: Signal<bool>,
+  zoom: Signal<f64>,
+  /// How often Tab left the page, and whether it was with Shift the last time.
+  leaves: Signal<(u64, bool)>,
   over: Over,
 }
 
@@ -302,7 +332,7 @@ fn tell<T: SignalValue + PartialEq + Clone + Send + Sync + 'static>(signal: &Sig
 }
 
 impl Said {
-  fn new(address: &str, over: Over) -> Self {
+  fn new(address: &str, zoom: f64, over: Over) -> Self {
     Self {
       address: Signal::new(address.to_owned()),
       title: Signal::new(String::new()),
@@ -313,6 +343,8 @@ impl Said {
       cursor: Signal::new(view::ARROW),
       close_wanted: Signal::new(false),
       full_screen: Signal::new(false),
+      zoom: Signal::new(zoom),
+      leaves: Signal::new((0, false)),
       over,
     }
   }
@@ -335,6 +367,8 @@ impl Said {
       PageEvent::Cursor(cursor) => tell(&self.cursor, cursor),
       PageEvent::CloseWanted => tell(&self.close_wanted, true),
       PageEvent::FullScreen(full) => tell(&self.full_screen, full),
+      PageEvent::Zoom(zoom) => tell(&self.zoom, zoom),
+      PageEvent::FocusLeaves { back } => self.leaves.update(|leaves| *leaves = (leaves.0 + 1, back)),
       PageEvent::Life(life) => {
         let life = life.into();
         if matches!(life, Life::Crashed(_) | Life::Failed(_)) {

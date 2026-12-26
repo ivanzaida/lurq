@@ -280,6 +280,12 @@ bundle's identifier, as tests are, one from another no better than it must (see 
 - **The person's cursor is never moved.** `SendPointerInput` of WebView2 takes the system's cursor to where the finger is:
   the tests of touch pulled Ivan's mouse to (100, 100) while he worked (2026-12-24). Fingers and a pen go through the
   DevTools protocol, which does not, and the test of them fails where the cursor follows.
+- **A page has the focus while its view has it**, or an agent types in it, or no view shows it (`WebPage::has_focus`). A
+  press gives WebView2 the system's focus besides, whatever the page is told, so it is taken away again
+  (`SetFocus(None)`): given to the page's `Seat` it could make that window active over the app's.
+- **What a page asks takes the keys only from the page** (`over/asks.rs`), and is drawn over the page alone: a dialog over
+  the window took what a person was writing in another field, and Enter sent it to the site.
+- **A script of our own is run without `userGesture`.** With it the page's own scripts may open windows for five seconds.
 - **A page that is told it has the focus is never hidden.** `Emulation.setFocusEmulationEnabled` keeps it drawing, so it
   is taken off before `SetIsVisible(false)`.
 - **The browser is never given a folder it cannot write to.** It tells of that in a window of its own and not to the app,
@@ -317,8 +323,7 @@ bundle's identifier, as tests are, one from another no better than it must (see 
   protocol have no way to take them, or none is used yet.
 - That an address of another app is opened once allowed (`ShellExecuteW`) is held by no test, for it would open one.
 - lurq's own accessibility is not merged (`feat/accessibility`), so what lurq draws over a page, an `alert` among it, is
-  not told yet. Neither is that the focus came to a page from the app's own controls, until it moves in the page: a page
-  believes that it has the focus always.
+  not told yet. Neither is that the focus came to a page from the app's own controls, until it moves in the page.
 - What is under the pointer or a finger is lurq's window for what reads the screen, not the page's element there
   (`ElementFromPoint`).
 - A page was read by a client of UI Automation, and not yet heard with Narrator or NVDA. The browser's window is of
@@ -332,6 +337,8 @@ bundle's identifier, as tests are, one from another no better than it must (see 
 
 ### On macOS
 
+- Tab does not leave a page, nor come into it from an end: WebKit has no public call for either. Asking for the caret is a
+  user's gesture to the page there, for WebKit runs each script of an app's as one.
 - `Page::cdp`, `Page::on_cdp` and `Page::memory` are refused, and an agent has no tool of the protocol: WebKit has none for
   an app.
 - A script that never ends is ended only by making the page anew, without its history. A hang is found by asking the page

@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+Added:
+
+- **`WebPage::zoom` and `WebPage::set_zoom`**: how large an open page is shown can be read, as a signal, and changed (#506).
+- **Tab leaves a web page at its end, for what follows it in the window, and comes into it at its first stop**; Shift+Tab goes the other way. On Windows only (#507).
+- **`WebView::shows_stuck(false)`** leaves it to the app to say that a page does not answer (#504).
+- **`ui::Popover::outside_press`**: whether the press that closes a popover also reaches what is under the pointer.
+- **`FocusHandle::tab`** moves the focus as Tab does, for an element that takes the Tab key itself.
+
+Changed:
+
+- **What a page asks is drawn over the page and not over the window, and takes the keyboard only from the page.** While a person writes in another field, a `prompt`, a sign-in, a list or a picker waits for a press or for Tab; what was typed went to the site. The first press beside a list or a picker reaches what it is on (#504).
+- **A page is told when its view loses the focus**: `document.hasFocus()` is false and its caret stops. A page that no view shows, and one an agent works in, has it as before (#505).
+- **`Ctx::focus` of an element that holds one marked `autofocus` focuses that one**, not the first in it, unless the element takes the focus itself.
+
+Fixed:
+
+- **A page that crashed no longer sends its form again** after a link to a place in it, `#there`, was followed (#497).
+- **Asking a page for its caret is no longer a person's press to it**: the page could open a window by itself. On macOS it still is, for WebKit has no other way (#508).
+
 ## 0.89.0 — 2026-12-26
 
 Added:

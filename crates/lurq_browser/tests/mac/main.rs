@@ -45,6 +45,11 @@ fn main() {
       a_site_signs_a_person_in,
       a_right_is_asked_for_and_remembered,
       a_page_that_crashed_says_so_and_is_loaded_again,
+      what_a_page_asks_leaves_the_keys_to_the_field_beside_it,
+      a_list_nobody_pressed_leaves_the_keys_and_the_first_press,
+      a_page_is_told_whether_it_has_the_focus,
+      the_zoom_is_the_apps_to_read_and_change,
+      that_a_page_does_not_answer_may_be_the_apps_to_say,
     ],
     agent: [
       an_act_is_answered_once_what_it_began_is_over,
