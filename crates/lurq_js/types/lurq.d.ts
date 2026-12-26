@@ -616,6 +616,8 @@ declare module "lurq" {
     offDblclick?: (event: MouseEvent) => void
     /** The node's `on_mouse_down`. */
     onMouseDown?: (event: MouseEvent) => void
+    /** The node's `on_mouse_down_passive`. */
+    onMouseDownPassive?: (event: MouseEvent) => void
     /** The node's `off_mouse_down`. */
     offMouseDown?: (event: MouseEvent) => void
     /** The node's `on_mouse_up`. */
