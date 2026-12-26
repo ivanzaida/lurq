@@ -17,7 +17,7 @@ use lurq::{
 };
 use lurq_browser_engine::{Dialog as Kind, Fault, Lasts, Permission, Question, Reply, Request, Right, SignIn, Site};
 
-use super::{Asked, Once, Place, file, layer};
+use super::{Asked, Once, Place, asks::Keys, file, layer};
 
 /// The characters of a page's own text that are shown: a page may say more than a screen holds.
 const LONGEST: usize = 2000;
@@ -219,6 +219,10 @@ impl Wanted {
     true
   }
 
+  pub(super) fn is_files(&self) -> bool {
+    matches!(self.ask, Ask::Files(_))
+  }
+
   pub(super) fn is_dialog(&self) -> bool {
     matches!(self.ask, Ask::Dialog { .. })
   }
@@ -297,13 +301,16 @@ struct OpenQuestion {
   /// The checkbox: the answer lasts, or the page is to ask no more.
   checked: Signal<bool>,
   shows_detail: Signal<bool>,
+  keys: Keys,
 }
 
 impl Component for OpenQuestion {
   type Props = Open;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let typed = match &ctx.props::<Open>().asked.what.ask {
+    let open = ctx.props::<Open>().clone();
+    let (over, number) = (open.place.over().clone(), open.asked.number);
+    let typed = match &open.asked.what.ask {
       Ask::Dialog { suggested, .. } => suggested.clone(),
       _ => String::new(),
     };
@@ -313,13 +320,14 @@ impl Component for OpenQuestion {
       password: Signal::new(String::new()),
       checked: Signal::new(false),
       shows_detail: Signal::new(false),
+      keys: Keys::new(ctx, &open.place, move || !over.asks(number)),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let open = ctx.props::<Open>().clone();
     let words = current_locale();
-    match &open.asked.what.ask {
+    let dialog: Element = match &open.asked.what.ask {
       Ask::Dialog {
         address, kind, text, ..
       } => self.dialog(&open, &words.web, address, *kind, text),
@@ -337,7 +345,14 @@ impl Component for OpenQuestion {
         self.right(&open, &words.web, address, right, detail, may_last)
       }
       Ask::Files(_) => Row::new().into(),
-    }
+    };
+    let (over, checked) = (open.place.over().clone(), self.checked.clone());
+    let escape = open.answers(move |ask| {
+      if matches!(ask, Ask::Dialog { .. }) && checked.get_untracked() {
+        over.be_quiet();
+      }
+    });
+    self.keys.over(dialog, Some(Arc::new(escape)))
   }
 }
 
@@ -379,6 +394,7 @@ fn wants(words: &WebWords, right: &Right) -> String {
 impl OpenQuestion {
   fn asks(&self, variant: MessageBoxVariant, title: &str, text: &str) -> MessageBox {
     MessageBox::new(self.open.clone())
+      .inline(true)
       .variant(variant)
       .title(title)
       .description(text)
@@ -443,12 +459,11 @@ impl OpenQuestion {
     give: Arc<dyn Fn() + Send + Sync>,
     refuse: Arc<dyn Fn() + Send + Sync>,
   ) -> Element {
-    let (cancel, enter) = (Arc::clone(&refuse), Arc::clone(&give));
+    let (cancel, enter) = (refuse, Arc::clone(&give));
     let mut dialog = Dialog::new(self.open.clone())
+      .inline(true)
       .title(title)
       .close_button(false)
-      .dismiss_on_veil(false)
-      .on_dismiss(move || refuse())
       .on_confirm(move || enter())
       .child(fields)
       .footer(

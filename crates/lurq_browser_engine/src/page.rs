@@ -16,7 +16,7 @@ use crate::{
   kept,
   pending::{Promise, pending},
   settling::{Sent, settled},
-  sys::{Bell, Host, Hosted, Spoken, Thread, Way, close, turns},
+  sys::{Bell, Host, Hosted, Plan, Spoken, Thread, Way, close, turns},
 };
 
 /// Told of the page, or why there is none.
@@ -200,6 +200,31 @@ impl Page {
       let at: Option<Vec<_>> = said.as_array().map(|at| at.iter().filter_map(Value::as_f64).collect());
       Ok(at.and_then(|at| at.try_into().ok()))
     })
+  }
+
+  /// How large the page is shown: 1 is as it is made. It stays so for a page that crashed and is loaded again.
+  pub fn zoom(&self, zoom: f64) {
+    self.plan(move |plan| plan.zooms(zoom));
+  }
+
+  /// Whether what shows the page has the focus. A page is told that it has it until this says otherwise.
+  pub fn focus(&self, has: bool) {
+    self.plan(move |plan| plan.focuses(has));
+  }
+
+  /// The focus goes into the page at its first stop of Tab, or with `back` at its last. The page asks for the focus to
+  /// go on with `PageEvent::FocusLeaves`. On macOS it stays where it was in the page.
+  pub fn enter(&self, back: bool) {
+    self.with(move |page| page.enter(back));
+  }
+
+  fn plan(&self, work: impl FnOnce(&Rc<Plan>) + Send + 'static) {
+    let id = self.0.id;
+    self.0.thread.run(move || {
+      if let Some(plan) = Host::plan(id) {
+        work(&plan);
+      }
+    });
   }
 
   /// Where the page is shown, or whether it is, is no longer as it was.

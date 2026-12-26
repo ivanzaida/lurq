@@ -7385,6 +7385,17 @@ impl Tree {
     {
       self.scroll_state_to(&state, x, y);
     }
+    if let Some(back) = self.root_ctx.as_ref().and_then(Ctx::take_focus_tab_request) {
+      let had = self
+        .focused_node
+        .zip(self.focused_event_node)
+        .map(|(input_id, event_id)| FocusTarget { input_id, event_id });
+      self.focus_tab(back);
+      if let Some(target) = had.filter(|had| self.focused_node == Some(had.input_id)) {
+        self.blur_focus();
+        self.focus_node(target);
+      }
+    }
     if self.root_ctx.as_ref().is_some_and(Ctx::take_focus_onward_request) {
       self.focus_onward();
     }
@@ -12407,7 +12418,22 @@ fn focus_target_of_ref(root: &Node, reference: &OwnedElementRef, dropped: &[Node
       }
       node.children().iter().find_map(|child| control(child, dropped))
     }
-    return control(root, dropped).map(|input_id| FocusTarget {
+    fn marked(node: &Node, dropped: &[NodeId]) -> Option<NodeId> {
+      if node.is_disabled() || node.is_inert() || dropped.contains(&node.node_id()) {
+        return None;
+      }
+      if node.is_autofocus() && node.is_focusable() {
+        return Some(node.node_id());
+      }
+      node.children().iter().find_map(|child| marked(child, dropped))
+    }
+    // A dialog drawn in place says where the focus goes in it, as one over the window does.
+    let within = if root.is_focusable() {
+      None
+    } else {
+      marked(root, dropped)
+    };
+    return within.or_else(|| control(root, dropped)).map(|input_id| FocusTarget {
       input_id,
       event_id: root.node_id(),
     });

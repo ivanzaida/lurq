@@ -182,6 +182,13 @@ pub enum PageEvent {
   /// A script closed its window, as a sign-in does once it is done. The page stays until it is let go of.
   CloseWanted,
   FullScreen(bool),
+  /// How large the page is shown now: the person turned the wheel with Ctrl, or the app said so.
+  Zoom(f64),
+  /// Tab went past the page's last stop, or with `back` Shift+Tab past its first: the focus is to go on to what follows
+  /// the page. WebKit does not tell of it.
+  FocusLeaves {
+    back: bool,
+  },
 }
 
 pub(crate) type CdpResult = Result<Value, Error>;

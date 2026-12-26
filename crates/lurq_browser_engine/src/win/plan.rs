@@ -79,12 +79,18 @@ pub(crate) struct Plan {
   pub(super) is_on_its_way: Cell<bool>,
   /// By its number, who looks after the page as it comes back: the one before ends.
   pub(super) watched: Cell<u64>,
+  /// As it is now, for a view made anew.
+  pub(super) zoom: Cell<f64>,
+  /// Whether what shows the page has the focus. A page that nothing shows is told that it has it.
+  pub(super) focused: Cell<bool>,
   heard: RefCell<Vec<Heard>>,
 }
 
 impl Plan {
   pub(super) fn new(of: Making, address: Option<String>) -> Rc<Self> {
     Rc::new(Self {
+      zoom: Cell::new(of.options.zoom),
+      focused: Cell::new(true),
       of,
       stage: OnceCell::new(),
       at: RefCell::new(address),
@@ -101,6 +107,32 @@ impl Plan {
 
   pub(super) fn say(&self, event: PageEvent) {
     (self.of.on_event)(event);
+  }
+
+  pub(crate) fn zooms(&self, mut zoom: f64) {
+    self.zoom.set(zoom);
+    if let Some(page) = Host::page(self.of.id) {
+      let set = unsafe {
+        page
+          .controller
+          .SetZoomFactor(zoom)
+          .and_then(|()| page.controller.ZoomFactor(&mut zoom))
+      };
+      if set.is_err() {
+        return;
+      }
+      self.zoom.set(zoom);
+    }
+    // WebView2 tells only of what the person did.
+    self.say(PageEvent::Zoom(zoom));
+  }
+
+  pub(crate) fn focuses(&self, has: bool) {
+    if self.focused.replace(has) != has
+      && let Some(page) = Host::page(self.of.id)
+    {
+      page.focuses();
+    }
   }
 
   pub(super) fn is_held_awake(&self) -> bool {
@@ -186,7 +218,7 @@ impl Plan {
           .SetUserAgent(&HSTRING::from(agent))?;
       }
       view.cast::<ICoreWebView2_8>()?.SetIsMuted(options.muted)?;
-      controller.SetZoomFactor(options.zoom)?;
+      controller.SetZoomFactor(self.zoom.get())?;
       let [red, green, blue] = options.background;
       controller
         .cast::<ICoreWebView2Controller2>()?
@@ -222,8 +254,8 @@ impl Plan {
     let (id, view) = (self.of.id, &hosted.view);
     requests::ask(id, view, &options.profile, &options.on_request, &self.of.on_event)?;
     let wants = wants::ask(id, view, &options.on_request)?;
-    // The hidden window never has the focus, so the page is told that it does.
-    hosted.has_focus(true);
+    // The hidden window never has the focus, so the page is told whether it does.
+    hosted.has_focus(self.focused.get());
     self.heard.borrow().iter().for_each(|heard| hear(view, heard));
     HOST.with_borrow_mut(|host| {
       if let Some(host) = host {

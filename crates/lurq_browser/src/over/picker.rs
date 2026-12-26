@@ -3,7 +3,7 @@ use std::sync::Arc;
 use lurq::{
   app::{
     component::Component,
-    ctx::{Ctx, Placement},
+    ctx::{Ctx, OutsidePress, Placement},
     events::MouseEvent,
     theme::SpacingSize,
   },
@@ -24,6 +24,7 @@ pub(super) struct OpenPicker {
   month: Signal<Option<YearMonth>>,
   time: Signal<Option<Time>>,
   color: Signal<Color>,
+  takes_focus: bool,
 }
 
 fn month(text: &str) -> Option<YearMonth> {
@@ -88,12 +89,14 @@ impl Component for OpenPicker {
   type Props = Open;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let asked = Arc::clone(&ctx.props::<Open>().asked);
+    let open = ctx.props::<Open>().clone();
+    let asked = Arc::clone(&open.asked);
     let (kind, value) = match &asked.what {
       What::Picker { of, .. } => (of.kind, of.value.as_str()),
       _ => (PickerKind::Date, ""),
     };
     Self {
+      takes_focus: open.place.has_focus(),
       open: Signal::new(true),
       field: ctx.element_ref(),
       date: Signal::new(date(kind, value)),
@@ -137,6 +140,11 @@ struct Give {
 }
 
 impl Give {
+  fn closes(&self) -> impl Fn() + Send + Sync + 'static + use<> {
+    let close = Arc::clone(&self.close);
+    move || close()
+  }
+
   fn value(&self, value: String) {
     if let What::Picker { reply, .. } = &self.asked.what {
       reply.give(value);
@@ -146,19 +154,25 @@ impl Give {
 }
 
 impl OpenPicker {
-  fn popup(&self, give: &Give, panel: impl Into<Element>) -> Popup {
-    let close = Arc::clone(&give.close);
+  fn popup(&self, dismiss: impl Fn() + Send + Sync + 'static, panel: impl Into<Element>) -> Popup {
     Popup::new(self.field.clone(), panel)
       .open(self.open.clone())
       .placement(Placement::BottomStart)
-      .takes_focus(true)
-      .on_dismiss(move || close())
+      .takes_focus(self.takes_focus)
+      .tab_after_anchor(true)
+      // The first press beside it is the window's.
+      .outside_press(OutsidePress::PassThrough)
+      .on_dismiss(dismiss)
   }
 
-  fn popover(&self, content: impl Into<Element>) -> Popover {
+  /// For what draws no panel of its own.
+  fn popover(&self, dismiss: impl Fn() + Send + Sync + 'static, content: impl Into<Element>) -> Popover {
     Popover::new(self.open.clone(), self.field.clone())
       .width(Length::Auto)
       .placement(Placement::BottomStart)
+      .keeps_focus(!self.takes_focus)
+      .outside_press(OutsidePress::PassThrough)
+      .on_dismiss(dismiss)
       .child(content)
   }
 
@@ -222,7 +236,7 @@ impl OpenPicker {
           .on_click(move |_: MouseEvent| now.value(write(today))),
       );
     }
-    self.popup(give, days.footer(foot).mount(ctx)).into()
+    self.popup(give.closes(), days.footer(foot).mount(ctx)).into()
   }
 
   fn months(&self, ctx: &mut Ctx, of: &PickerFor, give: &Give) -> Element {
@@ -243,7 +257,7 @@ impl OpenPicker {
       .spacing(SpacingSize::Sm)
       .child(months.mount(ctx))
       .with_children(self.clear(of, give));
-    self.popup(give, panel).into()
+    self.popup(give.closes(), panel).into()
   }
 
   fn clock(&self, of: &PickerFor) -> TimePicker<Option<Time>> {
@@ -277,12 +291,11 @@ impl OpenPicker {
           None => (done.close)(),
         }),
       );
-    let close = Arc::clone(&give.close);
     let content = Column::new()
       .spacing(SpacingSize::Sm)
       .child(clock.mount(ctx))
       .child(foot);
-    self.popover(content).on_dismiss(move || close()).into()
+    self.popover(give.closes(), content).into()
   }
 
   fn colors(&self, of: &PickerFor, dismiss: impl Fn() + Send + Sync + 'static) -> Element {
@@ -291,7 +304,7 @@ impl OpenPicker {
       .alpha(false)
       .bare(true)
       .swatches(suggested);
-    self.popover(picker).on_dismiss(dismiss).into()
+    self.popover(dismiss, picker).into()
   }
 }
 

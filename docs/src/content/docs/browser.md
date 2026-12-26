@@ -69,6 +69,20 @@ unless told otherwise:
 WebView::new(&page).captures_keys(false)
 ```
 
+A page is a stop of Tab: Tab goes into it at its first stop, and from its last to what follows the page in the window;
+Shift+Tab goes the other way. A page is told when it loses the focus, as in a browser. On macOS Tab passes the page by,
+and stays in it once it is there.
+
+### Its zoom
+
+`page.zoom()` is a signal, 1 at the size the page was made for, and `page.set_zoom(1.25)` changes it. On Windows Ctrl with
+the wheel does too. No key is taken for it: an app that wants Ctrl+0 has it with `captures_keys(false)`.
+
+### One that does not answer
+
+That a page hangs is said over it, with a button that stops it. `WebView::shows_stuck(false)` leaves it to the app, which
+goes by `page.life()` and `page.stop()`.
+
 ### With no window
 
 A page that no view ever showed goes on as if it were seen: it loads, runs its scripts and can be asked:
@@ -87,6 +101,10 @@ hears its events.
 right button, the list of a `<select>`, the pickers of dates, times and colors, `alert` and its kin, a site's sign-in, a bad
 certificate, a question for the camera or a download. Nothing has to be asked for. A page that no view shows is refused at
 once, for nobody could answer it.
+
+All of it is over the page and not over the window, so the rest of the app goes on. It takes the keyboard only from the
+page: while a person writes elsewhere, a dialog waits for a press or for Tab, and nothing typed goes to the site. The
+first press beside a list or a picker closes it and reaches what it is on.
 
 An app takes what it wants to answer itself, and gives the rest back, changed or as it came:
 

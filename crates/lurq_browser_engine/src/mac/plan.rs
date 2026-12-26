@@ -82,6 +82,10 @@ pub(crate) struct Plan {
   pub(super) loads: RefCell<Option<Awaited>>,
   /// By its number, who looks after the page as it comes back: the one before ends.
   pub(super) watched: Cell<u64>,
+  /// As it is now, for a view made anew.
+  pub(super) zoom: Cell<f64>,
+  /// Whether what shows the page has the focus. A page that nothing shows is told that it has it.
+  pub(super) focused: Cell<bool>,
   /// Whether it opened another, or was opened by one, and the two know of each other.
   pub(super) is_related: Cell<bool>,
   /// When it was last to be looked at, and whether that goes on.
@@ -92,6 +96,8 @@ pub(crate) struct Plan {
 impl Plan {
   pub(super) fn new(of: Making, address: Option<String>) -> Rc<Self> {
     Rc::new(Self {
+      zoom: Cell::new(of.options.zoom),
+      focused: Cell::new(true),
       stage: OnceCell::new(),
       capture: Capture::new(Arc::clone(&of.bell), Arc::clone(&of.sink), of.options.frame_rate),
       of,
@@ -116,6 +122,22 @@ impl Plan {
 
   pub(super) fn stage(&self) -> &Retained<Stage> {
     self.stage.get_or_init(|| Stage::new(mtm(), self.of.options.background))
+  }
+
+  pub(crate) fn zooms(&self, zoom: f64) {
+    self.zoom.set(zoom);
+    if let Some(page) = Host::page(self.of.id) {
+      page.lay(self.laid.get().unwrap_or(((1280, 720), 1.0)));
+    }
+    self.say(PageEvent::Zoom(zoom));
+  }
+
+  pub(crate) fn focuses(&self, has: bool) {
+    if self.focused.replace(has) != has
+      && let Some(page) = Host::page(self.of.id)
+    {
+      page.focuses();
+    }
   }
 
   pub(super) fn is_held_awake(&self) -> bool {
@@ -194,7 +216,7 @@ impl Plan {
     self.of.spoken.joins(&hosted.view);
     hosted.lay(self.laid.get().unwrap_or(((1280, 720), 1.0)));
     self.stage().show(true);
-    self.stage().has_focus(true);
+    self.stage().has_focus(self.focused.get());
     HOSTS.with_borrow_mut(|all| all.pages.insert(self.of.id, Rc::clone(&hosted)));
     hosted
   }

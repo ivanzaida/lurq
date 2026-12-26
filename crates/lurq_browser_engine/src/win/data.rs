@@ -291,7 +291,7 @@ pub(crate) fn in_site(profile: &Profile, site: &Site, script: &str, answer: Prom
         &NavigationCompletedEventHandler::create(Box::new(move |view, _| {
           if let (Some(view), Some(held)) = (view, held.take()) {
             let told = told.clone();
-            evaluate(&view, &script, move |value| {
+            evaluate(&view, &script, false, move |value| {
               told.answer(value);
               drop(held);
             });

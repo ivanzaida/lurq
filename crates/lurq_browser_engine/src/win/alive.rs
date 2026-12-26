@@ -6,12 +6,15 @@ use std::{
   time::{Duration, Instant},
 };
 
-use serde_json::json;
+use serde_json::{Value, json};
 use webview2_com::{
   ContentLoadingEventHandler, GetProcessExtendedInfosCompletedHandler, Microsoft::Web::WebView2::Win32::*,
   NavigationCompletedEventHandler, NavigationStartingEventHandler, TrySuspendCompletedHandler,
 };
-use windows::core::{HSTRING, Interface, Result};
+use windows::{
+  Win32::UI::Input::KeyboardAndMouse::SetFocus,
+  core::{HSTRING, Interface, Result},
+};
 
 use super::{
   HOST, Host,
@@ -59,6 +62,22 @@ impl Default for Alive {
       watched: Cell::default(),
     }
   }
+}
+
+/// Whether a form led to the document the page is at. A place in it, `#there`, is an entry of its own that says `link`,
+/// and the browser keeps the form with that one too.
+fn is_of_a_form(history: &Value) -> bool {
+  let document = |entry: &Value| {
+    let address = entry["url"].as_str().unwrap_or_default();
+    address.split('#').next().unwrap_or_default().to_owned()
+  };
+  let now = history["currentIndex"].as_u64().unwrap_or_default() as usize;
+  let entries = history["entries"].as_array().and_then(|all| all.get(..=now));
+  let mut back = entries.unwrap_or_default().iter().rev().peekable();
+  let at = back.peek().map(|entry| document(entry));
+  back
+    .take_while(|entry| at.as_ref() == Some(&document(entry)))
+    .any(|entry| entry["transitionType"] == "form_submit")
 }
 
 impl Hosted {
@@ -281,12 +300,10 @@ impl Hosted {
       let Some(page) = page.upgrade().filter(is_awaited) else {
         return;
       };
-      let said = said.unwrap_or_default();
-      let now = &said["entries"][said["currentIndex"].as_u64().unwrap_or_default() as usize];
       let address = page.plan.at.borrow().clone();
       page.comes(match address {
         // Loaded again as it was, a form would be sent again.
-        Some(address) if now["transitionType"] == "form_submit" => Way::To(address),
+        Some(address) if is_of_a_form(&said.unwrap_or_default()) => Way::To(address),
         _ => Way::Again,
       });
     });
@@ -336,7 +353,18 @@ impl Hosted {
     }
     let _ = unsafe { self.controller.SetIsVisible(!hide) };
     // A page that has the focus draws on, hidden or not.
-    self.has_focus(!hide);
+    self.has_focus(!hide && self.plan.focused.get());
+  }
+
+  /// The view that shows it got the focus, or lost it.
+  pub(super) fn focuses(&self) {
+    let has = self.plan.focused.get();
+    self.has_focus(has && !self.alive.hidden.get());
+    if !has {
+      // A press in the page gives WebView2 the system's focus, whatever the page is told. Given to a window it would
+      // make that one active; to none, it is only taken away.
+      let _ = unsafe { SetFocus(None) };
+    }
   }
 
   pub(super) fn has_focus(&self, has: bool) {

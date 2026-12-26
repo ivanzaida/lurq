@@ -43,8 +43,8 @@ use capture::Laid;
 pub use capture::Lease;
 use hosted::OnEvent;
 pub(crate) use hosted::{Hosted, close};
-pub(crate) use plan::Way;
-use plan::{Making, Plan};
+use plan::Making;
+pub(crate) use plan::{Plan, Way};
 pub use spoken::InWindow;
 pub(crate) use spoken::Spoken;
 use webview2_com::{

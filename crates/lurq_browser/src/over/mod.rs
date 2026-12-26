@@ -1,5 +1,6 @@
 //! What a page opens, and what became of it, drawn over it with lurq's components.
 
+mod asks;
 mod file;
 mod list;
 mod menu;
@@ -16,7 +17,7 @@ use std::sync::{
 use lurq::{
   app::{
     component::{Component, DevtoolsInspectable},
-    ctx::Ctx,
+    ctx::{Ctx, FocusHandle},
     events::MouseEvent,
   },
   components::Row,
@@ -266,6 +267,17 @@ impl Over {
     self.is_quiet.store(true, Ordering::Relaxed);
   }
 
+  /// Whether something over the whole page waits for a person: the page has no use for the keys.
+  pub fn is_asking(&self) -> bool {
+    let is_drawn = |asked: &Arc<question::Asking>| !asked.what.is_files();
+    self.questions.with_untracked(|all| all.first().is_some_and(is_drawn))
+  }
+
+  fn asks(&self, number: u64) -> bool {
+    let is = |asked: &Arc<question::Asking>| asked.number == number;
+    self.questions.with_untracked(|all| all.iter().any(is))
+  }
+
   /// Refuses all that is open: the page is another.
   pub fn clear(&self) {
     self.open(None);
@@ -292,11 +304,15 @@ impl Over {
 pub(crate) struct Place {
   pub page: WebPage,
   pub anchor: ElementRef,
+  /// What the page asks, while it asks something.
+  pub asks: ElementRef,
+  pub focus: FocusHandle,
+  pub shows_stuck: bool,
 }
 
 impl PartialEq for Place {
   fn eq(&self, other: &Self) -> bool {
-    self.page == other.page
+    self.page == other.page && self.shows_stuck == other.shows_stuck
   }
 }
 
@@ -305,6 +321,11 @@ impl DevtoolsInspectable for Place {}
 impl Place {
   fn over(&self) -> &Over {
     &self.page.0.over
+  }
+
+  /// Whether the keys go to the page. What it opens takes them only then: a person may be writing elsewhere.
+  fn has_focus(&self) -> bool {
+    self.anchor.focus_signal().get_untracked()
   }
 }
 
@@ -317,11 +338,7 @@ fn layer() -> Row {
 }
 
 /// Beside the page and not in it: what is pressed here would go on to the page.
-pub(crate) fn mount(ctx: &mut Ctx, page: &WebPage, anchor: &ElementRef, shows_agent: bool) -> Vec<Element> {
-  let place = Place {
-    page: page.clone(),
-    anchor: anchor.clone(),
-  };
+pub(crate) fn mount(ctx: &mut Ctx, place: Place, shows_agent: bool) -> Vec<Element> {
   let work = shows_agent.then(|| ctx.mount_keyed::<work::WorkHost>("work", place.clone()));
   let over = [
     ctx.mount::<rest::RestHost>(place.clone()),

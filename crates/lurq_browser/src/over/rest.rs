@@ -1,7 +1,14 @@
 //! What became of the page: it crashed, does not answer, or could not be made.
 
+use std::sync::Arc;
+
 use lurq::{
-  app::{component::Component, ctx::Ctx, events::MouseEvent, theme::PaletteColor},
+  app::{
+    component::{Component, DevtoolsInspectable},
+    ctx::Ctx,
+    events::MouseEvent,
+    theme::PaletteColor,
+  },
   components::Row,
   core::Signal,
   layout::Alignment,
@@ -9,7 +16,7 @@ use lurq::{
   ui::{Button, EmptyState, MessageBox, MessageBoxRole, MessageBoxVariant, current_locale, icons},
 };
 
-use super::{Place, layer};
+use super::{Place, asks::Keys, layer};
 use crate::Life;
 
 pub(super) struct RestHost {
@@ -35,7 +42,8 @@ impl Component for RestHost {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let page = ctx.props::<Place>().page.clone();
+    let place = ctx.props::<Place>().clone();
+    let page = place.page.clone();
     let words = current_locale().web.clone();
     let lies = |title: &str, text: &str| {
       let page = page.clone();
@@ -57,17 +65,54 @@ impl Component for RestHost {
     match page.life().get() {
       Life::Crashed(_) => lies(&words.crashed, &words.crashed_text),
       Life::Failed(_) => lies(&words.not_started, ""),
-      Life::Stuck => {
-        let stopped = page.clone();
-        let asks = MessageBox::new(self.asks.clone())
-          .variant(MessageBoxVariant::Warning)
-          .title(&words.stuck)
-          .description(&words.stuck_text)
-          .answer(&words.wait, MessageBoxRole::Cancel, || {})
-          .answer(&words.stop, MessageBoxRole::Default, move || stopped.stop());
-        layer().child(asks)
+      Life::Stuck if place.shows_stuck && self.asks.get() => {
+        let asks = self.asks.clone();
+        layer().child(ctx.mount::<OpenStuck>(Stuck { place, asks }))
       }
       _ => layer(),
     }
+  }
+}
+
+#[derive(Clone)]
+struct Stuck {
+  place: Place,
+  asks: Signal<bool>,
+}
+
+impl PartialEq for Stuck {
+  fn eq(&self, other: &Self) -> bool {
+    self.place == other.place
+  }
+}
+
+impl DevtoolsInspectable for Stuck {}
+
+struct OpenStuck(Keys);
+
+impl Component for OpenStuck {
+  type Props = Stuck;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let Stuck { place, asks } = ctx.props::<Stuck>().clone();
+    Self(Keys::new(ctx, &place, move || !asks.get_untracked()))
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Stuck { place, asks } = ctx.props::<Stuck>().clone();
+    let words = current_locale().web.clone();
+    let waits = Arc::new(move || asks.set(false));
+    let (wait, stop) = (Arc::clone(&waits), Arc::clone(&waits));
+    let dialog = MessageBox::new(Signal::new(true))
+      .inline(true)
+      .variant(MessageBoxVariant::Warning)
+      .title(&words.stuck)
+      .description(&words.stuck_text)
+      .answer(&words.wait, MessageBoxRole::Cancel, move || wait())
+      .answer(&words.stop, MessageBoxRole::Default, move || {
+        stop();
+        place.page.stop();
+      });
+    self.0.over(dialog, Some(waits))
   }
 }

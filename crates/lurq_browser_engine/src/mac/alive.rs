@@ -380,7 +380,15 @@ impl Hosted {
       return;
     }
     self.plan.stage().show(!hide);
-    self.plan.stage().has_focus(!hide);
+    self.plan.stage().has_focus(!hide && self.plan.focused.get());
+  }
+
+  /// The view that shows it got the focus, or lost it.
+  pub(super) fn focuses(&self) {
+    self
+      .plan
+      .stage()
+      .has_focus(self.plan.focused.get() && !self.alive.hidden.get());
   }
 
   fn wake(self: &Rc<Self>) {

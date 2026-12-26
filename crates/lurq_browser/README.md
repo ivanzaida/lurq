@@ -50,6 +50,10 @@ right button, the list of a `<select>`, the pickers of dates, times and colors, 
 certificate, a question for the camera or a download. Nothing has to be asked for. A page that no view shows is refused at
 once, for nobody could answer it.
 
+All of it is over the page and not over the window, so the rest of the app goes on. It takes the keyboard only from the
+page: while a person writes elsewhere, a dialog waits for a press or for Tab, and nothing typed goes to the site. The
+first press beside a list or a picker closes it and reaches what it is on.
+
 An app takes what it wants to answer itself, and gives the rest back, changed or as it came:
 
 ```rust,no_run
