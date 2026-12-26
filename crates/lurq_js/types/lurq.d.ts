@@ -7209,6 +7209,8 @@ declare module "lurq" {
     switchOnAnchorPress?: boolean
     /** Whether the popover leaves the focus where it is as it opens, in the app's field or panel, in place of taking it: a list of choices under a field being typed in, a calendar whose keys the app reads where it keeps the focus (`Calendar::keys`). A press outside it then closes it, where it closes it, and goes on to what it was on. `false` by default: the focus goes into the popover and back as it closes. */
     keepsFocus?: boolean
+    /** Whether the press outside that closes the popover also reaches what is under the pointer. It does not (`OutsidePress::Consume`), unless the popover keeps the focus where it is. */
+    outsidePress?: "consume" | "passThrough"
     /** Draws the panel where the popover is declared, whether or not it is open, and not over the window beside its anchor: for a gallery, a screenshot, a test. Its trigger is not drawn, and Escape and a press outside do not close it. */
     inline?: boolean
     /** Puts the popover in a state the theme's recipe names, or takes it out. */
