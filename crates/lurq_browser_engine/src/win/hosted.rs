@@ -119,8 +119,15 @@ pub(super) fn cdp(view: &ICoreWebView2, method: &str, params: &Value, answered: 
   sessions::call(view, "", method, params, answered);
 }
 
-pub(super) fn evaluate(view: &ICoreWebView2, script: &str, answered: impl FnOnce(CdpResult) + 'static) {
-  let params = json!({ "expression": script, "returnByValue": true, "awaitPromise": true, "userGesture": true });
+/// `as_pressed` lets the script do what a browser allows only after a press: open a window, show a picker. The page's
+/// own scripts may then do it too, so it is for the app's scripts alone.
+pub(super) fn evaluate(
+  view: &ICoreWebView2,
+  script: &str,
+  as_pressed: bool,
+  answered: impl FnOnce(CdpResult) + 'static,
+) {
+  let params = json!({ "expression": script, "returnByValue": true, "awaitPromise": true, "userGesture": as_pressed });
   cdp(view, "Runtime.evaluate", &params, move |said| {
     answered(said.and_then(|mut said| match said.get("exceptionDetails") {
       Some(thrown) => {
@@ -295,12 +302,12 @@ impl Hosted {
   }
 
   pub(crate) fn eval(&self, script: &str, answer: Promise<Value>) {
-    evaluate(&self.view, script, move |said| answer.keep(said));
+    evaluate(&self.view, script, true, move |said| answer.keep(said));
   }
 
   /// The browser does all in the order it is told.
   pub(crate) fn eval_after_input(&self, script: &str, answer: Promise<Value>) {
-    self.eval(script, answer);
+    evaluate(&self.view, script, false, move |said| answer.keep(said));
   }
 
   pub(crate) fn storage(&self, area: Area, answer: Promise<Items>) {
