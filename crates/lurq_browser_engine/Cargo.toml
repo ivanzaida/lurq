@@ -1,6 +1,6 @@
 [package]
 name = "lurq_browser_engine"
-version = "0.88.0"
+version = "0.89.0"
 edition = "2024"
 description = "The browser under lurq_browser: pages of the engine the system has, drawn into textures another renderer draws from."
 license = "MIT"

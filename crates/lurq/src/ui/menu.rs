@@ -455,7 +455,8 @@ impl Menu {
   /// Leaves the focus in the app's field as the menu opens, where a person goes on typing: a combobox's list, the
   /// commands after a `/`, the people after an `@`. The panel takes no focus, nor does a press of an item; one item is
   /// the active one (state [`MenuItemState::Active`], `a11y_selected` to tooling), the first that can be chosen as the
-  /// menu opens and the one the pointer comes onto. Where what the menu holds changes while it is open (a row that
+  /// menu opens and the one the pointer moves onto; an item that comes to lie under a pointer that holds still is not
+  /// marked. Where what the menu holds changes while it is open (a row that
   /// opens its own rows under it), the active item stays the item of the same [`key`](MenuItem::key) where there is
   /// one that can be chosen, and its section stays where it is scrolled to; an item with no key, or one gone, gives
   /// way to the first, as in a list that typing filters. While the field `keys` was
@@ -1694,7 +1695,8 @@ impl MenuItem {
       open,
       recipe: theme
         .resolve::<MenuItem>(&case, Some(&self.rules))
-        .owned_by(self.id.as_ref()),
+        .owned_by(self.id.as_ref())
+        .unlit(self.keys.as_ref().is_some_and(|keys| !keys.active)),
       submenu: self.submenu,
       page: self.page.is_some(),
       stays: self.stays,
@@ -1928,15 +1930,28 @@ impl MenuItemView {
       let choose = choose.clone();
       root = root.on_click(move |_| choose());
     }
+    // The pointer that comes onto an item opens its submenu, and closes the others'.
+    let reach = (!self.disabled && !self.submenu_on_press && (self.submenu.is_some() || !self.submenus.is_empty()))
+      .then(|| self.reach());
     // In a menu that keeps the focus in the app's field: the item takes none, tells the keys what it does, and is
-    // the active one under the pointer.
+    // the active one where the pointer moves on it. One that comes to lie under a pointer that holds still, as the
+    // menu opens, is filtered or scrolls, is entered too, and is not what the person chose.
     if let Some(keys) = &self.keys {
       keys.keys.register(keys.index, choose, aside);
-      let (pointed, index) = (keys.keys.clone(), keys.index);
+      let (pointed, left, index) = (keys.keys.clone(), keys.keys.clone(), keys.index);
       root = root
         .focusable(false)
         .describe("a11y_selected", if keys.active { "true" } else { "false" })
-        .on_mouse_enter(move || pointed.point(index));
+        .on_mouse_move(move |_| {
+          if pointed.point(index)
+            && let Some(reach) = &reach
+          {
+            reach();
+          }
+        })
+        .on_mouse_leave(move || left.leave(index));
+    } else if let Some(reach) = reach {
+      root = root.on_mouse_enter(reach);
     }
     // Right shows the page of an item that has one.
     if self.page
@@ -1951,9 +1966,6 @@ impl MenuItemView {
             stays();
           }
         });
-    }
-    if !self.disabled && !self.submenu_on_press && (self.submenu.is_some() || !self.submenus.is_empty()) {
-      root = root.on_mouse_enter(self.reach());
     }
     // Right opens the submenu while the item has the focus, which goes to the submenu's first item.
     if !self.disabled

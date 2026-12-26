@@ -1538,7 +1538,8 @@ the menu opens under a field a person goes on typing in, and the focus stays the
 `aria-activedescendant`). `Menu::keeps_focus(&keys)` takes a `MenuKeys`, made once by the app with the field's
 `ElementRef`, as a `DateMemory` is. The panel takes no focus, and a press of an item leaves the focus in the field;
 one item is the active one (state `MenuItemState::Active`, `a11y_selected` to tooling), the first that can be chosen as
-the menu opens, and the one the pointer comes onto. Where what the menu holds changes while it is open (an account
+the menu opens, and the one the pointer moves onto. An item that comes to lie under a pointer that holds still, as the
+menu opens, is filtered or scrolls, is neither marked nor lit, and opens no submenu. Where what the menu holds changes while it is open (an account
 that opens its models under it), the active item stays the item of the same `key` (`MenuItem::key`), where there is
 one that can be chosen, and the section stays where it is scrolled to. An item with no key, or one that is gone,
 gives way to the first, as in a list that typing filters. While the field has the focus
@@ -3704,7 +3705,7 @@ Mentions::new(comment.clone(), &mentions)
 | `focusable(bool)` | `false`: nothing of it ever takes the focus, by a press, by Tab, by the arrows or by a request (`ctx.focus`), and a press still does what it did and leaves the focus where it was: a control over an editor. What the app put in it keeps its own. It takes the focus unless told otherwise |
 
 - Typing a trigger at the start of the text or after a space opens the list under it while it offers something. Up and
-  Down move the offer that Enter (or Tab) chooses, a click chooses one, the pointer moves the active one, and Escape
+  Down move the offer that Enter (or Tab) chooses, a click chooses one, a pointer that moves marks the one it is on, and Escape
   puts the list away while the caret stays in that word, so that Enter is a new line again. A disabled offer is
   passed by: Up and Down go over it, the pointer does not light it, and a click on it chooses nothing. The keys stay in the
   field the whole time: the list takes no focus, and a press on it does not blur the field.
@@ -4863,7 +4864,7 @@ CommandPalette::new(open.clone())
 | `disabled(bool)`, `on_select(Fn())`, `id`, `key` | Dimmed, and passed by; called when it is run, after the palette closed; the row's id and key |
 
 - It stands near the top of the window over the veil, as the engine's `Modal`: the focus goes to its input as it opens and back to what had it as it closes, and Tab stays inside it, as a [dialog](#dialog)'s does.
-- The focus stays in the input. Down and Up move the highlight through the rows that are shown, across groups and round at the ends, past a disabled one, and scroll the list to it; the pointer moves it too, and a row shows it as a menu item shows the keyboard's focus. Enter runs the highlighted command and closes the palette; a click on a row does the same. Escape clears what was typed, and closes the palette when nothing is. Typing puts the highlight on the first row it shows.
+- The focus stays in the input. Down and Up move the highlight through the rows that are shown, across groups and round at the ends, past a disabled one, and scroll the list to it; a pointer that moves takes it to the row it is on, and one that holds still while rows come under it does not; a row shows it as a menu item shows the keyboard's focus. Enter runs the highlighted command and closes the palette; a click on a row does the same. Escape clears what was typed, and closes the palette when nothing is. Typing puts the highlight on the first row it shows.
 - To what reads the tree it is a `dialog` holding a `combobox` (the input, `expanded`, with the highlighted command's label as its `a11y_activedescendant`) and a `listbox` of `option`s with `a11y_selected`.
 - Parts: `CommandPalettePart::Veil`, `Panel`, `Search` (the row at the top), `SearchIcon`, `Input` (laid over the theme's input), `Key` (laid over the [Kbd](#kbd) key of the search row's Escape and of the footer), `Results` (what scrolls: its most height), `List` (the room around the rows), `GroupLabel`, `Row` (laid over a menu item's root), `Detail`, `Empty`, `Status`, `Footer`, `FooterHint`. The rows are a [menu](#menu)'s items: a theme's rules for `MenuItem` style them too. States: `CommandPaletteState::Loading`, `Empty`.
 - In the design the panel is 420 wide on `Popover` in an edge of 1 in `Border`, `radius-xl`, the large shadow, 72 from the top of the window over `Scrim`. The search row is 44 high, 14 in, with 10 between the magnifier of 16 in `MutedForeground`, the input in the body's type (no edge or fill of its own) and the key, and a line of `Border` under it. The list is padded 4 and scrolls past 320; a group's label is 12/500 in `MutedForeground`, padded 6 and 8; a row is a menu item, 32 high on `Highlight` while it is highlighted. The keys are the theme's [Kbd](#kbd), in the platform's names (`Enter` is ↩ on a Mac), and a row's shortcut is a Kbd's plain text, as a menu writes it, with the menu item's `Shortcut` part laid over its label.

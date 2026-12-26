@@ -25,7 +25,7 @@ Elsewhere the crate is empty, so an app for more systems takes it for these two 
 
 ```toml
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
-lurq_browser = "0.88.0"
+lurq_browser = "0.89.0"
 ```
 
 It has lurq's version, and goes with the lurq of that version. The feature `mcp` serves an agent's tools by the app's MCP
