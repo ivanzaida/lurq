@@ -5387,7 +5387,7 @@ impl Tree {
       if handled || self.dismiss_top_overlay_on_escape(&key, &code) {
         self.needs_redraw = true;
       } else if edit.is_none() && navigation.is_none() {
-        let blurred_text_input = self.blur_focused_text_input_on_key(&key, &code);
+        let blurred_text_input = self.blur_focused_text_input_on_key(&key, &code, click_modifiers);
         let cleared_text_selection = self.clear_selectable_text_selection_on_key(&key, &code);
         if blurred_text_input || cleared_text_selection || self.dispatch_text_input(&evt) {
           self.needs_redraw = true;
@@ -7156,9 +7156,11 @@ impl Tree {
     })
   }
 
-  fn blur_focused_text_input_on_key(&mut self, key: &str, code: &str) -> bool {
+  fn blur_focused_text_input_on_key(&mut self, key: &str, code: &str, modifiers: MouseModifiers) -> bool {
     let escape = matches!(key, "Escape") || code == "Escape";
-    let enter = matches!(key, "Enter") || code == "Enter";
+    // Enter with a modifier is a shortcut of the app's, and the field is written in after it.
+    let enter = (matches!(key, "Enter") || code == "Enter")
+      && !(modifiers.shift || modifiers.ctrl || modifiers.alt || modifiers.meta);
     if !escape && !enter {
       return false;
     }
