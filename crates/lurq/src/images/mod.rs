@@ -4,6 +4,8 @@ mod card_frame_parts;
 mod card_frames;
 #[cfg(feature = "image")]
 mod decoded;
+#[cfg(any(windows, target_os = "android", target_os = "macos"))]
+mod frames_way;
 #[cfg(target_os = "android")]
 mod hardware_buffers;
 mod image_data;
@@ -17,7 +19,7 @@ mod wgpu_external;
 mod yuv_colors;
 
 #[cfg(any(windows, target_os = "android"))]
-pub use card_frame_parts::{CardCrop, CardFramesWay, CardLease};
+pub use card_frame_parts::{CardCrop, CardLease};
 #[cfg(all(windows, any(feature = "wgpu", feature = "dx12")))]
 pub(crate) use card_frames::part_of;
 #[cfg(windows)]
@@ -30,6 +32,8 @@ pub use decoded::{
   DEFAULT_BUDGET_BYTES, DecodedImages, ImageDecodeError, ImageKey, ImageLoadState, ImageSizeCap, ImageSource,
   decode_image, decoded_images, wait_for_decoded_images,
 };
+#[cfg(any(windows, target_os = "android", target_os = "macos"))]
+pub use frames_way::CardFramesWay;
 #[cfg(target_os = "android")]
 pub use hardware_buffers::{
   HardwareBuffer, HardwareBufferFrame, HardwareBufferFrames, hardware_buffer_frames_drawn,

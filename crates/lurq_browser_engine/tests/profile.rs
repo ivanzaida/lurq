@@ -1,5 +1,6 @@
-//! Needs the machine's WebView2. No window is opened.
-#![cfg(windows)]
+//! Needs the machine's WebView2 or WebKit. No window is seen.
+#![cfg(any(windows, target_os = "macos"))]
+#![cfg_attr(target_os = "macos", allow(dead_code, reason = "run by `mac/main.rs`"))]
 
 mod common;
 
@@ -8,7 +9,7 @@ use std::{
   time::Duration,
 };
 
-use common::{Folder, eval, open_with, site, start};
+use common::{Folder, cookies, eval, open_with, site, start};
 use lurq_browser_engine::{Data, Engine, Page, PageOptions, Profile};
 use serde_json::{Value, json};
 
@@ -37,14 +38,8 @@ fn clear(engine: &Engine, profile: &Profile) {
 }
 
 fn kept(page: &Page) -> Value {
-  let cookies = page.cdp("Network.getCookies", json!({})).wait().unwrap();
-  let mut names: Vec<_> = cookies["cookies"]
-    .as_array()
-    .unwrap()
-    .iter()
-    .map(|cookie| cookie["name"].clone())
-    .collect();
-  names.sort_by_key(Value::to_string);
+  let mut names = cookies(page);
+  names.sort();
   json!({ "cookies": names, "local": eval(page, "localStorage.getItem('kept')"), "tab": eval(page, "sessionStorage.getItem('kept')") })
 }
 
@@ -56,8 +51,8 @@ fn sessions() -> [Profile; 2] {
   ["2c98f014-405a-40e3-90d4-1424fd2196a8", "b"].map(|id| Profile::kept(format!("session-{id}")))
 }
 
-#[test]
-fn what_is_kept_is_kept_apart() {
+#[cfg_attr(windows, test)]
+pub fn what_is_kept_is_kept_apart() {
   let (folder, site) = (Folder::new("kept"), site());
   let [one, two] = sessions();
   let engine = start(&folder);
@@ -67,6 +62,8 @@ fn what_is_kept_is_kept_apart() {
   drop(engine);
 
   std::thread::sleep(Duration::from_secs(1));
+  // The system has a place of its own for them on macOS.
+  #[cfg(windows)]
   assert!(!files_with(&folder.0, &["MARKER-LOCAL"]).is_empty());
 
   let engine = start(&folder);
@@ -81,8 +78,8 @@ fn what_is_kept_is_kept_apart() {
   assert_eq!(kept(&open(&engine, &Profile::kept("shared"), &site)), lasting);
 }
 
-#[test]
-fn a_temporary_profile_is_shared_while_it_lasts_and_leaves_nothing() {
+#[cfg_attr(windows, test)]
+pub fn a_temporary_profile_is_shared_while_it_lasts_and_leaves_nothing() {
   let (folder, site) = (Folder::new("temporary"), site());
   let engine = start(&folder);
   let first = open(&engine, &Profile::default(), &format!("{site}in"));

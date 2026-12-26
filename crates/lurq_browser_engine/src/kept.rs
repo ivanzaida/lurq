@@ -4,17 +4,15 @@ use std::{
   collections::HashMap,
   marker::PhantomData,
   rc::Rc,
-  sync::{Arc, Mutex},
+  sync::Arc,
   time::{Duration, Instant},
 };
 
-use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Deferral;
-use windows::{
-  System::{DispatcherQueue, DispatcherQueueHandler},
-  core::Result,
+use crate::{
+  OnRequest, Reply, Request,
+  pending::ON_THE_BROWSERS_THREAD,
+  sys::{Result, turns::Queue},
 };
-
-use crate::{OnRequest, Reply, Request, pending::ON_THE_BROWSERS_THREAD};
 
 type Answered<T> = Box<dyn FnOnce(Option<T>)>;
 
@@ -33,19 +31,19 @@ thread_local! {
 }
 
 /// A value that stays on the browser's thread, held from any.
-pub(super) struct Kept<T: 'static> {
+pub(crate) struct Kept<T: 'static> {
   id: Option<u64>,
-  queue: DispatcherQueue,
+  queue: Queue,
   kind: PhantomData<fn() -> T>,
 }
 
 impl<T: 'static> Kept<T> {
-  pub(super) fn new(page: u64, value: T) -> Result<Self> {
+  pub(crate) fn new(page: u64, value: T) -> Result<Self> {
     Self::refused_by(page, value, drop, false)
   }
 
   fn refused_by(page: u64, value: T, refuse: fn(Box<dyn Any>), holds: bool) -> Result<Self> {
-    let queue = DispatcherQueue::GetForCurrentThread()?;
+    let queue = Queue::here()?;
     let id = NEXT.replace(NEXT.get() + 1);
     let value = Box::new(value);
     KEPT.with_borrow_mut(|kept| {
@@ -67,7 +65,7 @@ impl<T: 'static> Kept<T> {
   }
 
   /// `None` on any other thread.
-  pub(super) fn take(mut self) -> Option<T> {
+  pub(crate) fn take(mut self) -> Option<T> {
     let kept = KEPT.with_borrow_mut(|kept| kept.remove(&self.id.take()?))?;
     kept.value.downcast().ok().map(|value| *value)
   }
@@ -80,24 +78,21 @@ impl<T: 'static> Drop for Kept<T> {
     if ON_THE_BROWSERS_THREAD.get() {
       return forget();
     }
-    let _ = self.queue.TryEnqueue(&DispatcherQueueHandler::new(move || {
-      forget();
-      Ok(())
-    }));
+    self.queue.run(forget);
   }
 }
 
 /// For how long the page has stood still for the app to answer it.
-pub(super) fn stands_still(page: u64) -> Option<Duration> {
+pub(crate) fn stands_still(page: u64) -> Option<Duration> {
   let since = |kept: &OfPage| kept.holds.filter(|_| kept.page == page);
   KEPT
     .with_borrow(|kept| kept.values().filter_map(since).min())
     .map(|since| since.elapsed())
 }
 
-/// Refuses what the pages closed still ask: a page closed with its menu unanswered ends the whole process. Let go of
-/// and not refused, WebView2 would do as it does by itself: save the file, open a dialog of its own.
-pub(super) fn let_go(closes: impl Fn(u64) -> bool) {
+/// Refuses what the pages closed still ask: in WebView2 a page closed with its menu unanswered ends the whole process.
+/// Let go of and not refused, the browser would do as it does by itself: save the file, open a dialog of its own.
+pub(crate) fn let_go(closes: impl Fn(u64) -> bool) {
   let left: Vec<_> = KEPT.with_borrow_mut(|kept| kept.extract_if(|_, kept| closes(kept.page)).collect());
   left.into_iter().for_each(|(_, kept)| (kept.refuse)(kept.value));
 }
@@ -108,17 +103,8 @@ fn refuse<T: 'static>(answered: Box<dyn Any>) {
   }
 }
 
-/// WebView2 waits, and often the page's scripts with it, until this is dropped.
-pub(super) struct Later(pub(super) ICoreWebView2Deferral);
-
-impl Drop for Later {
-  fn drop(&mut self) {
-    let _ = unsafe { self.0.Complete() };
-  }
-}
-
 /// Has the app answer, and answers what it leaves.
-pub(super) fn asker(on_request: &OnRequest) -> Rc<dyn Fn(Request)> {
+pub(crate) fn asker(on_request: &OnRequest) -> Rc<dyn Fn(Request)> {
   let on = Arc::clone(on_request);
   Rc::new(move |request| {
     if let Some(left) = on(request) {
@@ -128,29 +114,24 @@ pub(super) fn asker(on_request: &OnRequest) -> Rc<dyn Fn(Request)> {
 }
 
 /// A reply that may come from any thread, for `answered`, which stays on this one.
-pub(super) fn reply<T: Send + 'static>(page: u64, answered: impl FnOnce(Option<T>) + 'static) -> Result<Reply<T>> {
+pub(crate) fn reply<T: Send + 'static>(page: u64, answered: impl FnOnce(Option<T>) + 'static) -> Result<Reply<T>> {
   reply_of(page, false, answered)
 }
 
 /// The same, for what the page stands still until it is given.
-pub(super) fn awaited<T: Send + 'static>(page: u64, answered: impl FnOnce(Option<T>) + 'static) -> Result<Reply<T>> {
+pub(crate) fn awaited<T: Send + 'static>(page: u64, answered: impl FnOnce(Option<T>) + 'static) -> Result<Reply<T>> {
   reply_of(page, true, answered)
 }
 
 fn reply_of<T: Send + 'static>(page: u64, holds: bool, answered: impl FnOnce(Option<T>) + 'static) -> Result<Reply<T>> {
-  let queue = DispatcherQueue::GetForCurrentThread()?;
+  let queue = Queue::here()?;
   let answered: Answered<T> = Box::new(answered);
   let kept = Kept::refused_by(page, answered, refuse::<T>, holds)?;
   Ok(Reply::new(move |answer| {
-    let answer = Mutex::new(Some((kept, answer)));
-    let _ = queue.TryEnqueue(&DispatcherQueueHandler::new(move || {
-      let given = answer.lock().unwrap().take();
-      if let Some((kept, answer)) = given
-        && let Some(answered) = kept.take()
-      {
+    queue.run(move || {
+      if let Some(answered) = kept.take() {
         answered(answer);
       }
-      Ok(())
-    }));
+    });
   }))
 }

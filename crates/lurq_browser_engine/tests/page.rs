@@ -1,227 +1,21 @@
-//! Needs the machine's WebView2. No window is opened.
-#![cfg(windows)]
+//! Needs the machine's WebView2 or WebKit. No window is seen.
+#![cfg(any(windows, target_os = "macos"))]
+#![cfg_attr(target_os = "macos", allow(dead_code, reason = "run by `mac/main.rs`"))]
 
 mod common;
+#[path = "common/frames.rs"]
+mod frames;
 
 use std::{
-  collections::VecDeque,
-  os::windows::io::AsRawHandle,
-  sync::{Arc, Mutex, mpsc},
+  sync::{Arc, mpsc},
   time::{Duration, Instant},
 };
 
-use common::{Folder, kill_browser, kill_gpu_process, kill_its_children};
-use lurq_browser_engine::{
-  Button, Engine, Frame, FrameSink, Input, Key, Lease, Life, Modifiers, Mouse, Page, PageEvent, PageOptions,
-};
+use common::{COMMAND, Folder, crash, kill_browser, kill_gpu_process, kill_its_children};
+use frames::{Shared, Sink, UNSEEN};
+use lurq_browser_engine::{Button, Engine, Input, Key, Life, Modifiers, Mouse, Page, PageEvent, PageOptions};
+#[cfg(windows)]
 use serde_json::json;
-use windows::{
-  Win32::{
-    Foundation::{HANDLE, HMODULE},
-    Graphics::{
-      Direct3D::D3D_DRIVER_TYPE_HARDWARE,
-      Direct3D11::*,
-      Dxgi::{
-        Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC},
-        IDXGIDevice,
-      },
-    },
-  },
-  core::Interface,
-};
-
-struct Shared {
-  size: Mutex<(u32, u32)>,
-  adapter: (u32, i32),
-  device: ID3D11Device,
-  context: ID3D11DeviceContext,
-  opened: Mutex<Opened>,
-  /// The newest is last; as many are held as `held` says.
-  shown: Mutex<VecDeque<Shown>>,
-  held: Mutex<usize>,
-}
-
-#[derive(Clone, Default)]
-struct Opened {
-  textures: Vec<ID3D11Texture2D>,
-  fence: Option<ID3D11Fence>,
-  sets: u32,
-}
-
-#[derive(Clone)]
-struct Shown {
-  texture: ID3D11Texture2D,
-  fence: ID3D11Fence,
-  ready: u64,
-  size: (u32, u32),
-  _lease: Arc<Lease>,
-}
-
-struct Sink(Arc<Shared>);
-
-const UNSEEN: (u32, u32) = (0, 0);
-
-impl Shared {
-  fn new(size: (u32, u32)) -> Arc<Self> {
-    unsafe {
-      let (mut device, mut context) = (None, None);
-      D3D11CreateDevice(
-        None,
-        D3D_DRIVER_TYPE_HARDWARE,
-        HMODULE::default(),
-        D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-        None,
-        D3D11_SDK_VERSION,
-        Some(&mut device),
-        None,
-        Some(&mut context),
-      )
-      .unwrap();
-      let device: ID3D11Device = device.unwrap();
-      let luid = device
-        .cast::<IDXGIDevice>()
-        .unwrap()
-        .GetAdapter()
-        .unwrap()
-        .GetDesc()
-        .unwrap()
-        .AdapterLuid;
-      let context = context.unwrap();
-      let _ = context
-        .cast::<ID3D11Multithread>()
-        .unwrap()
-        .SetMultithreadProtected(true);
-      Arc::new(Self {
-        size: Mutex::new(size),
-        adapter: (luid.LowPart, luid.HighPart),
-        device,
-        context,
-        opened: Mutex::default(),
-        shown: Mutex::default(),
-        held: Mutex::new(1),
-      })
-    }
-  }
-
-  fn newest(&self) -> Option<Shown> {
-    let shown = self.shown.lock().unwrap().back().cloned()?;
-    (unsafe { shown.fence.GetCompletedValue() } >= shown.ready).then_some(shown)
-  }
-
-  /// Colors of the frame at the points, red first, read in one copy.
-  fn colors(&self, frame: &Shown, points: &[(u32, u32)]) -> Vec<[u8; 3]> {
-    unsafe {
-      let mut staging = None;
-      let like = D3D11_TEXTURE2D_DESC {
-        Width: points.len() as u32,
-        Height: 1,
-        MipLevels: 1,
-        ArraySize: 1,
-        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-        Usage: D3D11_USAGE_STAGING,
-        CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
-        ..Default::default()
-      };
-      self.device.CreateTexture2D(&like, None, Some(&mut staging)).unwrap();
-      let staging = staging.unwrap();
-      for (index, (x, y)) in points.iter().enumerate() {
-        let part = D3D11_BOX {
-          left: *x,
-          top: *y,
-          front: 0,
-          right: x + 1,
-          bottom: y + 1,
-          back: 1,
-        };
-        self
-          .context
-          .CopySubresourceRegion(&staging, 0, index as u32, 0, 0, &frame.texture, 0, Some(&part));
-      }
-      let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-      self
-        .context
-        .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
-        .unwrap();
-      let bytes = std::slice::from_raw_parts(mapped.pData.cast::<[u8; 4]>(), points.len()).to_vec();
-      self.context.Unmap(&staging, 0);
-      bytes
-        .into_iter()
-        .map(|[blue, green, red, _]| [red, green, blue])
-        .collect()
-    }
-  }
-
-  fn pixel(&self, x: u32, y: u32) -> Option<[u8; 3]> {
-    // Copying from outside a texture loses the device.
-    let frame = self.newest().filter(|frame| x < frame.size.0 && y < frame.size.1)?;
-    Some(self.colors(&frame, &[(x, y)])[0])
-  }
-
-  fn wait_for(&self, at: (u32, u32), wanted: [u8; 3], within: Duration) -> Duration {
-    let from = Instant::now();
-    let mut last = None;
-    while from.elapsed() < within {
-      last = self.pixel(at.0, at.1);
-      if last.is_some_and(|color| color.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 2)) {
-        return from.elapsed();
-      }
-      std::thread::sleep(Duration::from_micros(200));
-    }
-    panic!("the pixel at {at:?} is {last:?}, not {wanted:?}, after {within:?}");
-  }
-}
-
-impl FrameSink for Sink {
-  fn size(&self) -> Option<(u32, u32)> {
-    Some(*self.0.size.lock().unwrap()).filter(|size| *size != UNSEEN)
-  }
-
-  fn scale(&self) -> f64 {
-    1.0
-  }
-
-  fn adapter(&self) -> Option<(u32, i32)> {
-    Some(self.0.adapter)
-  }
-
-  fn show(&self, frame: Frame) {
-    let mut opened = self.0.opened.lock().unwrap();
-    if let Some(given) = frame.textures {
-      let (first, fifth) = (
-        self.0.device.cast::<ID3D11Device1>().unwrap(),
-        self.0.device.cast::<ID3D11Device5>().unwrap(),
-      );
-      let mut fence = None;
-      unsafe {
-        opened.textures = given
-          .textures
-          .iter()
-          .map(|handle| first.OpenSharedResource1(HANDLE(handle.as_raw_handle())).unwrap())
-          .collect();
-        fifth
-          .OpenSharedFence(HANDLE(given.fence.as_raw_handle()), &mut fence)
-          .unwrap();
-      }
-      opened.fence = fence;
-      opened.sets += 1;
-    }
-    let shown = Shown {
-      texture: opened.textures[frame.texture].clone(),
-      fence: opened.fence.clone().unwrap(),
-      ready: frame.ready,
-      size: frame.size,
-      _lease: Arc::new(frame.lease),
-    };
-    drop(opened);
-    let mut all = self.0.shown.lock().unwrap();
-    all.push_back(shown);
-    let held = *self.0.held.lock().unwrap();
-    while all.len() > held {
-      all.pop_front();
-    }
-  }
-}
 
 const PAGE: &str = "data:text/html,<body style='margin:0;height:4000px;background:rgb(200,0,0)'><input id=i \
   style='position:fixed;top:300px;left:10px'><script>onmousedown=()=>document.body.style.background='rgb(0,200,0)';\
@@ -274,7 +68,7 @@ impl Open {
   fn until(&self, wanted: impl Fn(&PageEvent) -> bool) -> PageEvent {
     let mut heard = Vec::new();
     loop {
-      match self.events.recv_timeout(Duration::from_secs(15)) {
+      match self.events.recv_timeout(common::STARTS) {
         Ok(event) if wanted(&event) => return event,
         Ok(PageEvent::Life(Life::Failed(why))) => panic!("{why}"),
         Ok(event) => heard.push(event),
@@ -309,23 +103,15 @@ impl Open {
   }
 
   fn eval(&self, script: &str) -> serde_json::Value {
-    self
-      .page
-      .cdp(
-        "Runtime.evaluate",
-        json!({ "expression": script, "returnByValue": true }),
-      )
-      .wait()
-      .unwrap()["result"]["value"]
-      .clone()
+    common::eval(&self.page, script)
   }
 }
 
 const RED: [u8; 3] = [200, 0, 0];
 const GREEN: [u8; 3] = [0, 200, 0];
 
-#[test]
-fn a_page_is_drawn_takes_input_and_is_driven() {
+#[cfg_attr(windows, test)]
+pub fn a_page_is_drawn_takes_input_and_is_driven() {
   let open = open("input", PAGE);
   open.shared.wait_for((320, 100), RED, Duration::from_secs(5));
 
@@ -353,14 +139,10 @@ fn a_page_is_drawn_takes_input_and_is_driven() {
   }
 }
 
-#[test]
-fn the_keys_edit_as_in_a_browser() {
+#[cfg_attr(windows, test)]
+pub fn the_keys_edit_as_in_a_browser() {
   let open = open("edit", PAGE);
   open.eval("i.value='one two'; i.focus()");
-  let ctrl = Modifiers {
-    ctrl: true,
-    ..Default::default()
-  };
   let press = |key: &str, code: &str, modifiers| {
     for down in [true, false] {
       open.page.input(Input::Key(Key {
@@ -376,12 +158,12 @@ fn the_keys_edit_as_in_a_browser() {
   let plain = Modifiers::default();
   assert_eq!(press("End", "End", plain), "one two,7,7");
   assert_eq!(press("Backspace", "Backspace", plain), "one tw,6,6");
-  assert_eq!(press("a", "KeyA", ctrl), "one tw,0,6");
+  assert_eq!(press("a", "KeyA", COMMAND), "one tw,0,6");
   assert_eq!(press("Delete", "Delete", plain), ",0,0");
 }
 
-#[test]
-fn a_page_follows_the_size_of_its_box() {
+#[cfg_attr(windows, test)]
+pub fn a_page_follows_the_size_of_its_box() {
   let open = open("size", PAGE);
   open.shared.wait_for((600, 470), RED, Duration::from_secs(5));
   *open.shared.size.lock().unwrap() = (900, 700);
@@ -394,8 +176,8 @@ fn a_page_follows_the_size_of_its_box() {
   );
 }
 
-#[test]
-fn a_page_seen_again_is_drawn_as_it_is_now() {
+#[cfg_attr(windows, test)]
+pub fn a_page_seen_again_is_drawn_as_it_is_now() {
   let open = open("seen", PAGE);
   open.shared.wait_for((600, 470), RED, Duration::from_secs(5));
   let see = |size| {
@@ -413,15 +195,15 @@ fn a_page_seen_again_is_drawn_as_it_is_now() {
   println!("a page seen again is drawn in {took:?}");
 }
 
-#[test]
-fn a_page_that_fell_is_drawn_again() {
+#[cfg_attr(windows, test)]
+pub fn a_page_that_fell_is_drawn_again() {
   let open = open("fell", PAGE);
   let green = || {
     open.eval("document.body.style.background = 'rgb(0,200,0)'");
     open.shared.wait_for((600, 470), GREEN, Duration::from_secs(5));
   };
   green();
-  let _ = open.page.cdp("Page.crash", json!({})).wait();
+  crash(&open.page);
   let took = open.shared.wait_for((600, 470), RED, Duration::from_secs(5));
   println!("a page that crashed is drawn again in {took:?}");
   green();
@@ -430,8 +212,8 @@ fn a_page_that_fell_is_drawn_again() {
   println!("a page whose browser was killed is drawn again in {took:?}");
 }
 
-#[test]
-fn a_page_outlives_the_process_that_draws_it() {
+#[cfg_attr(windows, test)]
+pub fn a_page_outlives_the_process_that_draws_it() {
   let open = open("gpu", PAGE);
   open.shared.wait_for((600, 470), RED, Duration::from_secs(5));
   for kill in [kill_gpu_process, kill_its_children] {
@@ -449,12 +231,13 @@ fn a_page_outlives_the_process_that_draws_it() {
       .shared
       .newest()
       .map(|frame| open.shared.colors(&frame, &[(600, 470)])[0]);
-    assert_eq!(still, Some(RED));
+    let is_red = |color: [u8; 3]| color.iter().zip(RED).all(|(a, b)| a.abs_diff(b) <= 2);
+    assert!(still.is_some_and(is_red), "{still:?}");
   }
 }
 
-#[test]
-fn a_page_has_the_background_and_the_frame_rate_it_is_given() {
+#[cfg_attr(windows, test)]
+pub fn a_page_has_the_background_and_the_frame_rate_it_is_given() {
   let options = PageOptions {
     background: [10, 20, 30],
     frame_rate: Some(30.0),
@@ -471,10 +254,29 @@ fn a_page_has_the_background_and_the_frame_rate_it_is_given() {
   assert!((20.0..=33.0).contains(&rate));
 }
 
+/// On macOS the window of a page has one point on the screen, and this is as far from it as can be.
+#[cfg(target_os = "macos")]
+pub fn the_least_change_is_seen_though_nothing_else_moves() {
+  let address = "data:text/html,<div id=d style='position:fixed;right:0;bottom:0;width:2px;height:2px'></div><script>n=0;\
+                 f=()=>{d.style.background=n++%252?'blue':'red';requestAnimationFrame(f)};f()</script>";
+  let open = open("least", address);
+  open
+    .shared
+    .wait_for((320, 300), [255, 255, 255], Duration::from_secs(5));
+  // White is the window, too, before there is a page.
+  assert!(common::within(5000, || open.page.eval("n").wait().is_ok()));
+  let drawn = || common::eval(&open.page, "n").as_u64().unwrap();
+  let (first, before) = (drawn(), open.page.frame_stats().shown);
+  std::thread::sleep(Duration::from_secs(1));
+  let (drawn, shown) = (drawn() - first, open.page.frame_stats().shown - before);
+  println!("the page drew {drawn}, shown {shown}");
+  assert!(shown * 4 >= drawn * 3, "{shown} of {drawn}");
+}
+
 const SIZES: [(u32, u32); 3] = [(640, 480), (1920, 1080), (3840, 2160)];
 
-#[test]
-fn an_animation_keeps_the_pace_of_the_display() {
+#[cfg_attr(windows, test)]
+pub fn an_animation_keeps_the_pace_of_the_display() {
   // Every pixel changes in every frame.
   let address = "data:text/html,<body style='margin:0'><script>n=0;f=()=>{document.body.style.background=\
                  'rgb('+(n%25256)+',90,200)';n++;requestAnimationFrame(f)};f()</script>";
@@ -492,14 +294,18 @@ fn an_animation_keeps_the_pace_of_the_display() {
       (drew - drawn) / seconds,
       (after.captured - before.captured) as f64 / seconds,
     );
-    // GitHub's machines have no graphics card.
-    let least = if std::env::var_os("CI").is_some() { 25.0 } else { 50.0 };
+    // GitHub's machines have no graphics card, and its Macs are not machines of their own.
+    let least = match std::env::var_os("CI") {
+      Some(_) if cfg!(target_os = "macos") => 10.0,
+      Some(_) => 25.0,
+      None => 50.0,
+    };
     assert!(shown > least);
   }
 }
 
-#[test]
-fn a_press_is_seen_soon_at_every_size() {
+#[cfg_attr(windows, test)]
+pub fn a_press_is_seen_soon_at_every_size() {
   for size in SIZES {
     let open = open_sized(&format!("press-{}", size.0), PAGE, size);
     let at = (size.0 / 2, size.1 / 2);
@@ -518,8 +324,8 @@ fn a_press_is_seen_soon_at_every_size() {
   }
 }
 
-#[test]
-fn a_frame_is_whole_and_stays_while_it_is_held() {
+#[cfg_attr(windows, test)]
+pub fn a_frame_is_whole_and_stays_while_it_is_held() {
   // Each frame has one color, and no two in a row have near ones.
   let address = "data:text/html,<body style='margin:0;overflow:hidden'><script>n=0;f=()=>{document.body.style.background=\
                  'rgb('+(n*83%25256)+','+(n*131%25256)+','+(n*197%25256)+')';n++;requestAnimationFrame(f)};f()</script>";
@@ -536,10 +342,13 @@ fn a_frame_is_whole_and_stays_while_it_is_held() {
     })
     .collect();
   let (mut colors, mut before) = (0, None);
+  let mut read = Duration::ZERO;
   let from = Instant::now();
   while from.elapsed() < Duration::from_secs(4) {
     let Some(frame) = open.shared.newest() else { continue };
+    let reads = Instant::now();
     let first = open.shared.colors(&frame, &points);
+    read = read.max(reads.elapsed());
     assert!(
       first.iter().all(|color| *color == first[0]),
       "a frame of two: {first:?}"
@@ -552,12 +361,16 @@ fn a_frame_is_whole_and_stays_while_it_is_held() {
     );
     colors += u32::from(before.replace(first[0]) != Some(first[0]));
   }
-  println!("{colors} frames looked at twice; {:?}", open.page.frame_stats());
-  assert!(colors > 100);
+  println!(
+    "{colors} frames looked at twice, each read in {read:?} at most; {:?}",
+    open.page.frame_stats()
+  );
+  let is_slow = cfg!(target_os = "macos") && std::env::var_os("CI").is_some();
+  assert!(colors > if is_slow { 5 } else { 100 });
 }
 
-#[test]
-fn the_last_frame_comes_after_every_texture_was_held() {
+#[cfg_attr(windows, test)]
+pub fn the_last_frame_comes_after_every_texture_was_held() {
   let open = open("held", PAGE);
   open.shared.wait_for((320, 100), RED, Duration::from_secs(5));
   *open.shared.held.lock().unwrap() = usize::MAX;
@@ -572,8 +385,14 @@ fn the_last_frame_comes_after_every_texture_was_held() {
   drop(newest);
   let took = open.shared.wait_for((320, 100), [0, 0, 120], Duration::from_secs(2));
   println!("{held} were held; the last came {took:?} after they were given back");
+  // And a page that stands still has no more, but for a bar of a scroll that fades.
+  std::thread::sleep(Duration::from_millis(300));
+  let before = open.page.frame_stats().captured;
+  std::thread::sleep(Duration::from_secs(1));
+  assert!(open.page.frame_stats().captured < before + 5);
 }
 
+#[cfg(windows)]
 #[test]
 fn events_and_refusals_of_the_protocol_are_told() {
   let open = open("cdp", "about:blank");

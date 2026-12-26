@@ -1,7 +1,7 @@
 name: lurq_browser
 
-# The web pages of an app (design/browser.md): two crates for Windows, outside the workspace's default members, so they
-# are named here.
+# The web pages of an app (design/browser.md): two crates for Windows and macOS, outside the workspace's default members,
+# so they are named here.
 
 on:
   push:
@@ -134,3 +134,52 @@ jobs:
       - name: Over real pages
         # Two at a time: each has a browser of its own.
         run: cargo test -p lurq_browser_engine -p lurq_browser --features lurq_browser/mcp --no-fail-fast --tests -- --test-threads=2
+
+  macos:
+    needs: version
+    if: needs.version.outputs.bumped == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: lurq-browser-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+
+      - name: Each by itself
+        # Built together, each has what the other asks of the crates both use.
+        run: |
+          cargo check -p lurq_browser_engine
+          cargo check -p lurq_browser
+          cargo check -p lurq_browser --features mcp,lurq/devtools
+
+      - name: What needs no browser, and the README's code
+        run: |
+          cargo test -p lurq_browser_engine -p lurq_browser --features lurq_browser/mcp --lib
+          cargo test -p lurq_browser --features mcp --doc
+
+      - name: Clippy
+        run: cargo clippy -p lurq_browser -p lurq_browser_engine --features lurq_browser/mcp --all-targets
+
+      - name: Over real pages
+        # By the WebKit of the machine, one after another. They were never run on GitHub's before: until they are seen to
+        # pass there, a failure here does not fail the run.
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          failed=0
+          cargo test -p lurq_browser_engine --test mac || failed=1
+          cargo test -p lurq_browser --features mcp --test mac || failed=1
+          exit $failed

@@ -1,81 +1,22 @@
-//! A window past every monitor, for a tree to be driven in.
+//! A window nobody sees, for a tree to be driven in.
 #![allow(dead_code)]
+
+#[cfg(target_os = "macos")]
+#[path = "mac.rs"]
+mod sys;
+#[cfg(windows)]
+#[path = "win.rs"]
+mod sys;
 
 use std::{
   cell::RefCell,
-  num::NonZeroIsize,
   time::{Duration, Instant},
 };
 
-use lurq::{
-  app::{App, Tree, events::MouseButton},
-  raw_window_handle::{
-    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle,
-  },
-};
-use windows::{
-  Win32::{
-    Foundation::HWND,
-    Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute},
-    UI::WindowsAndMessaging::{
-      CreateWindowExW, DestroyWindow, SW_SHOWNOACTIVATE, ShowWindow, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
-    },
-  },
-  core::w,
-};
-
-/// Past every monitor, and never with the focus.
-pub struct Away(pub HWND);
-
-impl Away {
-  pub fn new() -> Self {
-    let styles = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-    let window = unsafe {
-      CreateWindowExW(
-        styles,
-        w!("STATIC"),
-        None,
-        WS_POPUP,
-        30000,
-        30000,
-        1280,
-        760,
-        None,
-        None,
-        None,
-        None,
-      )
-    };
-    let window = Self(window.unwrap());
-    let _ = unsafe { ShowWindow(window.0, SW_SHOWNOACTIVATE) };
-    window
-  }
-
-  pub fn cloak(&self, cloak: bool) {
-    let cloak = i32::from(cloak);
-    unsafe { DwmSetWindowAttribute(self.0, DWMWA_CLOAK, (&raw const cloak).cast(), 4) }.unwrap();
-  }
-}
-
-impl Drop for Away {
-  fn drop(&mut self) {
-    let _ = unsafe { DestroyWindow(self.0) };
-  }
-}
-
-impl HasWindowHandle for Away {
-  fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
-    let handle = Win32WindowHandle::new(NonZeroIsize::new(self.0.0 as isize).unwrap());
-    // SAFETY: the window lives as long as this.
-    Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::Win32(handle)) })
-  }
-}
-
-impl HasDisplayHandle for Away {
-  fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
-    Ok(DisplayHandle::windows())
-  }
-}
+use lurq::app::{App, Tree, events::MouseButton};
+#[allow(unused_imports)]
+pub use sys::UNSEEN;
+pub use sys::{Away, pass};
 
 pub struct Stage {
   pub app: App,
@@ -94,7 +35,7 @@ impl Stage {
   }
 
   pub fn pass(&mut self) {
-    self.tree.pass(&mut self.app, &self.window);
+    pass(&mut self.tree, &mut self.app, &self.window);
   }
 
   pub fn until<T>(&mut self, what: &str, is: impl Fn(&mut Self) -> Option<T>) -> T {

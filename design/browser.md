@@ -1,9 +1,11 @@
 # The browser: `lurq_browser` and `lurq_browser_engine`
 
 Pages of the browser engine the system has, in an app built on lurq: in its layout, in a window, or with no window,
-driven by a person and an agent at once. Windows alone (WebView2); elsewhere the crates are empty. For who takes it there
-is a guide, `docs/src/content/docs/browser.md`, and a page of the gallery, `/engine/web-view`. The decisions are in
-[decisions.md](decisions.md), 2026-12-23.
+driven by a person and an agent at once. Windows (WebView2) and macOS 14.4 and later (WebKit); elsewhere the crates are
+empty. For who takes it there is a guide, `docs/src/content/docs/browser.md`, and a page of the gallery,
+`/engine/web-view`. The decisions are in [decisions.md](decisions.md), 2026-12-23 and 2026-12-25.
+
+What is said below of WebView2 is of Windows; how the same is done on macOS is under [On macOS](#on-macos).
 
 ## What it is made of
 
@@ -20,7 +22,7 @@ is a guide, `docs/src/content/docs/browser.md`, and a page of the gallery, `/eng
     │   Rules         what was decided for a site, and for how long
     │   Pending       every answer that comes later
     │
-  win/               WebView2, and nothing of it outside
+  win/   mac/        WebView2, WebKit, and nothing of them outside
 ```
 
 1. **A page lives by itself, and a window only shows it.** It may be shown in a layout, moved to another window with no
@@ -43,7 +45,7 @@ is a guide, `docs/src/content/docs/browser.md`, and a page of the gallery, `/eng
 
 ### Answers and threads
 
-- The browser has one thread, and every COM object of WebView2 is used there. A call from any other thread is sent to it
+- The browser has one thread (on macOS the app's main one), and every COM object of WebView2 is used there. A call from any other thread is sent to it
   and gives a `Pending`: a future of no runtime's, which may be waited for (`wait`) or given what to do (`then`).
 - Waiting on the browser's own thread, in a handler, would never end: it is an error at once (`Error::OwnThread`).
 - An answer always comes: a page that ends answers what it owes with `Error::Gone`, and one that crashes with
@@ -54,10 +56,18 @@ is a guide, `docs/src/content/docs/browser.md`, and a page of the gallery, `/eng
 
 - **`Plan` outlives the page.** It is what the page is made of and made again of (`win/plan.rs`): its options, where it
   is, the hidden window, the visual its frames are captured from. `Hosted` is the page in one browser, and falls with it.
-- What is asked while a page is being made, or brought back, waits in its state (`Opening`). Of one that lies (`Down`) it
-  is refused at once.
+- What is asked while a page is being made (`Opening`), or brought back (`Coming`), waits in its state. Of one that lies
+  (`Down`) it is refused at once. Where a page is to go, and that it is to stop, does not wait for one that comes back.
 - A page that crashed is reloaded in its own view, with its history. Where the browser fell a new view is made, and the
   history is lost, as a temporary profile's data is.
+- **A page that comes back is looked after until it is there** (`win/coming.rs`), for nothing is told of a load that is
+  lost. Ten seconds in which it waits for the browser alone end it, and it is tried again in a new view: a `Reload` in
+  the same one goes on with the process that does not answer. A server that was asked is waited for and not asked twice.
+- **A load ends with the process that loads for every page**, which WebView2 tells of (`Fall::Cut`): a page that was
+  coming back is loaded again at once, in its own view, and counts as one more fall for `Revive`. Any other stays where
+  it was. WebView2 never says that a load of a `data:` address ended so, until it is stopped.
+- The end of a load is known by its navigation's number: that of one which was stopped or left may come after the next
+  was asked for.
 - WebView2 says that a page hangs only where a person's input waits for it. So whatever takes a page away first has it
   answer, and ends its script where it does not in half a second (`Hosted::free`).
 - Who shows a page says whether it is seen, with its size (`FrameSink::size`). A window minimized, hidden or on another
@@ -70,9 +80,9 @@ what a page says. No DevTools port. A cookie's value and a snapshot are never in
 
 ### What a page opens
 
-- **Lists and pickers are taken by a script in a world of its own** (`win/fields.js`), which the page's scripts do not see.
+- **Lists and pickers are taken by a script in a world of its own** (`js/fields.js`), which the page's scripts do not see.
   It lets the page have the event first, for a page may draw a list itself, and then keeps the browser from opening its
-  own. `showPicker()` alone is replaced in the page's world (`win/pickers.js`).
+  own. `showPicker()` alone is replaced in the page's world (`js/pickers.js`).
 - The script is heard through a binding made for each frame. One for all to come would need `Runtime.enable`, which keeps
   what a page writes to its console and which a page can tell.
 - Where a field is, the DevTools protocol says and not the script: a frame of another site is a session of its own, and
@@ -87,8 +97,8 @@ what a page says. No DevTools port. A cookie's value and a snapshot are never in
 
 ### An agent at its desk
 
-- **An act is watched, done, and answered once the page settled** (`win/settling.rs`): no request that began since is under
-  way, nothing loads, and the document stands still for a while. The document is asked in the world of `win/fields.js`, so
+- **An act is watched, done, and answered once the page settled** (`settling.rs`): no request that began since is under
+  way, nothing loads, and the document stands still for a while. The document is asked in the world of `js/fields.js`, so
   the page sees nothing of it. A page that changes all the time (a clock) counts as settled after a second and a half.
 - What holds the page ends the wait: a dialog, a script that never ends. No act waits for what cannot come, and none is
   owed an answer for ever.
@@ -114,10 +124,44 @@ what a page says. No DevTools port. A cookie's value and a snapshot are never in
 - The seat goes where the page goes, at each move of the window (`win/shown.rs`), for the browser counts from it.
 - lurq's own elements over the page (its dialogs, its lists) are told by lurq's accessibility, not by this.
 
+### On macOS
+
+WebKit gives an app no DevTools protocol, and no picture of a page: it draws into windows alone. So the same is had by
+other means (`mac/`).
+
+- **WebKit works on the main thread, which is the browser's.** `Pending::wait` there is `Error::OwnThread`. The tests over
+  pages have a runner of their own for it (`tests/mac/harness.rs`), which runs them on another thread.
+- **A page is drawn in a window of its own, its `Stage`, and captured from there** by ScreenCaptureKit, which gives each
+  frame as an `IOSurface`. `SCShareableContent.currentProcess` needs no right to record the screen. One point of the
+  window is on a screen, in a corner, over all else, for WebKit stops a page whose window is covered or past the
+  screens. It takes no press, is never the key window, and says that it stands where the page is shown, so that what
+  WebKit places by it (an input method's candidates, a list of the system's) is there.
+- **The page is drawn once more on that one point, almost clear** (`mac/twice.rs`, a `CAReplicatorLayer`). The system
+  draws a screen anew for what changes on it, and gives a capture its frames then. Without the second drawing a change
+  elsewhere in the page was seen once something else on the screen moved: of 60 frames a second 30 came beside another
+  program's animation and 3 on a still desktop. With it all 60 came in each run (2026-12-25), at no cost while a page
+  stands still.
+- **Keys and presses are `NSEvent`s given to the view**, so the page's events are trusted, and neither the cursor nor the
+  app's focus moves. WebKit gives a key the page did not take to the app again: the stage lets it go no further.
+- **What the protocol tells, two scripts tell**: one in a world of our own (`js/own.js`: the focus, where things are, what
+  loads, who asks) and one in the page's (`js/page.js`: `fetch`, the console, what a page asks of the browser). They are
+  in every frame, and `mac/ears.rs` hears them. The page sees the second no better than it must: each function it wraps
+  says that it is WebKit's.
+- **What changes a page's storage is done once the process that keeps it answered** (`mac/data.rs`): told and not waited
+  for, a change was read back as it was before it, once in fifteen times on a busy machine.
+- **A page that hangs cannot be stopped.** A script that never ends is asked whether it answers, and where it does not in
+  half a second the page is made anew, in a new view. A page that opens dialogs without end is left the same way.
+- **An agent reads a page by a script** (`agent/tree.js` in `lurq_browser`), told as Chromium tells its accessibility
+  tree, so the rest of the agent is one for both systems. It reads frames of other sites too.
+- **What reads the screen finds WebKit's own view** among the children of the app's (`mac/spoken.rs`).
+- **Only public API is used.** What private API would give (sound of `AudioContext` off, what a page takes of the memory,
+  a process ended by its number, a page's `beforeunload`) is under the known gaps.
+
 ### The platform's border
 
-Public types name nothing of WebView2. `Frame` is the exception: how a texture is shared is the system's. `win/` is the
-only module that names WebView2; another system is a module beside it with the same functions, behind `cfg`.
+Public types name nothing of WebView2 or WebKit. `Frame` is the exception: how a texture is shared is the system's.
+`win/` and `mac/` are the only modules that name them, with the same functions, one for each system behind `cfg`. In
+`lurq_browser` it is the same with `sink/` and with `agent/win.rs` and `agent/mac.rs`.
 
 ### To be ready for production
 
@@ -132,8 +176,7 @@ only module that names WebView2; another system is a module beside it with the s
 | 6 | An agent on many pages, a person who takes over, waiting for the page to settle | built |
 | 7 | Accessibility: a page is found by what reads the screen, in the window that shows it | built |
 | 8 | Release: a workflow on Windows, a page of the docs, a page of the gallery; the crates published | built |
-
-macOS comes after: it has no engine of the system's that gives its frames.
+| 9 | macOS: all of the above by the system's WebKit | built |
 
 ### Its releases
 
@@ -141,23 +184,33 @@ The crates have lurq's version and go out with each release of lurq, after it (`
 The commit that raises the version raises it in both manifests, in what `lurq_browser` needs (`lurq`,
 `lurq_browser_engine`), in `docs/src/content/docs/browser.md` and in `crates/lurq_browser/README.md`.
 
-`lurq-browser.yml` runs with that pull request. Its job `pages` runs a real browser on a machine with no graphics card and
-does not fail the run. It was not green yet: in its third run one test of 119 failed,
-`a_page_outlives_the_process_that_draws_it`, which is under the known gaps. Once it passes, take `continue-on-error` out.
+`lurq-browser.yml` runs with that pull request, and by hand on a branch. Its job `pages` runs a real browser on a machine
+with no graphics card and does not fail the run; nor does the last step of the job `macos` (macOS 26, a virtual machine):
+read their logs, for the mark is green whatever fails. `pages` passed whole for the first time on 2026-12-25, and what
+failed in it up to 0.88.0 is found and mended (the decision of that day on a page that comes back); `macos` did on
+2026-12-26. When both have in a few runs more, take `continue-on-error` out.
 
 ## Layout
 
 - `crates/lurq_browser_engine`: the browser with no lurq in it. What an app sees: `page.rs`, `data.rs`, `journal.rs`,
-  `request.rs`, `rules.rs`, `pending.rs`, `site.rs`, `input.rs`. What does it on Windows: `win/mod.rs` (its thread),
+  `request.rs`, `rules.rs`, `pending.rs`, `site.rs`, `input.rs`. What both systems do alike: `settling.rs` (when an act is
+  over), `kept.rs` (what the app is asked, by its number), `patience.rs`, and the scripts of `js/`. What does it on Windows: `win/mod.rs` (its thread),
   `win/hosted.rs` (a page there), `win/hand.rs` (the pointer, fingers, a pen, what is dragged), `win/seat.rs` (where the
-  page is on the screen), `win/plan.rs` (what a page is made again of), `win/alive.rs` (it falls, comes back, hides,
-  sleeps), `win/asked.rs` (what is owed an answer), `win/capture.rs` (its frames),
+  page is on the screen), `win/plan.rs` (what a page is made again of), `win/alive.rs` (it falls, hides, sleeps),
+  `win/coming.rs` (it comes back, or is seen not to; for how long it is waited for is in `patience.rs`), `win/asked.rs`
+  (what is owed an answer), `win/capture.rs` (its frames),
   `win/wants.rs` (dialogs, files, sign-ins, the menu), `win/fields.rs` (lists and pickers),
-  `win/settling.rs` (when an act is over), `win/spoken.rs` (a page for what reads the screen),
-  `win/requests.rs` (the other requests), `win/profile.rs`, `win/data.rs`, `win/journal.rs`.
+  `win/spoken.rs` (a page for what reads the screen), `win/requests.rs` (the other requests), `win/profile.rs`,
+  `win/data.rs`, `win/journal.rs`. On macOS, where the name is not the same: `mac/stage.rs` (the window it is drawn in),
+  `mac/view.rs` (WebKit's view, as a class of ours), `mac/world.rs` (scripts and their answers), `mac/ears.rs` and
+  `mac/heard.rs` (what the scripts tell), `mac/loads.rs` and `mac/traffic.rs` (what loads), `mac/keys.rs` and
+  `mac/pressed.rs` (keys and presses as events of the system's), `mac/asks.rs` and `mac/wants.rs` (what a page wants),
+  `mac/trust.rs` (sign-ins, certificates), `mac/makes.rs` (a page made for another), `mac/agent.rs` (what only an agent
+  asks).
 - `crates/lurq_browser`: `Browser`, `WebPage`, the `WebView` component, `over/` (what is drawn over it), `hands.rs` (who works
   in a page), `agent/` (`desk.rs` its pages and calls, `tools.rs` what it is told of them, `acts.rs`, `reads.rs`, `signs.rs`,
-  and `mcp.rs` with the feature `mcp`). `examples/browser.rs` is a small browser.
+  `tree.js` and `mac.rs`, `win.rs` for what each system does of it, and `mcp.rs` with the feature `mcp`), `sink/` (where a
+  page is shown, and its frames for lurq). `examples/browser.rs` is a small browser.
 
 ## Commands
 
@@ -171,10 +224,22 @@ cargo clippy -p lurq_browser -p lurq_browser_engine --features lurq_browser/mcp 
 cargo run -p lurq_browser --features mcp --example browser -- https://example.com --mcp --away
 ```
 
-The tests need WebView2 and a graphics card, and no window of theirs is seen: those that need one have it past every
-monitor. The one of the system's own list is ignored, for it shows it. No workflow runs them. `--away` puts the example's
+On macOS the same tests are one program of each crate, for WebKit needs the main thread. It takes the parts of the names
+to run, and `--list`:
+
+```sh
+cargo test -p lurq_browser_engine --test mac
+cargo test -p lurq_browser --features mcp --test mac -- over:: agent::a_desk
+```
+
+The tests need WebView2 or WebKit and a graphics card, and no window of theirs is seen: those that need one have it past
+every monitor. The one of the system's own list is ignored, for it shows it. `--away` puts the example's
 window past every monitor and gives it no focus, so that the person's own mouse and keys do not reach it: use
-it in every run that is not theirs.
+it in every run that is not theirs. The gallery has it too. On macOS a point of such a window stays on the screen, or its
+page would not be drawn.
+
+The tests that count frames (`page::`) are run with no other program of the kind beside them: macOS tells programs with no
+bundle's identifier, as tests are, one from another no better than it must (see the known gaps).
 
 ## Rules
 
@@ -182,7 +247,7 @@ it in every run that is not theirs.
 - **A frame is never copied**, not through the CPU and not on the card. lurq draws from the texture Windows captured the
   page into (`WebPage::frames_way` says `Card`), and holds it by its `Lease` until it is drawn. Only tests read pixels
   back.
-- **COM objects of WebView2 stay on the browser's thread.** From elsewhere, go through `Page::with`. Handlers run on
+- **COM objects of WebView2, and all of WebKit, stay on the browser's thread.** From elsewhere, go through `Page::with`. Handlers run on
   that thread and must not block it.
 - **A controller is never closed in a call of its own handlers**: the program goes down with an access violation. It is
   closed on the next turn of the loop (`close_later`).
@@ -200,8 +265,8 @@ it in every run that is not theirs.
   process with it.
 - **A browser is not started in a folder before the last one there is over** (`wait_for_the_last`): it would be the same
   one, with the temporary profiles in it. Two programs of one folder share them still.
-- **Places are in physical pixels of the page**, as the frame is: `Input`, `MenuFor::at`, `Page::caret`. WebView2 and the
-  DevTools protocol speak in pixels of the scale of 1, so each is converted where it is met. A test of a place is made at
+- **Places are in physical pixels of the page**, as the frame is: `Input`, `MenuFor::at`, `Page::caret`. WebView2, WebKit
+  and the DevTools protocol speak in pixels of the scale of 1, so each is converted where it is met. A test of a place is made at
   150%, where the two differ.
 - **A drag is told one event at a time.** The browser looks for what is under each apart, so a drop sent at once may come
   before what it drops has entered, and nothing is dropped.
@@ -228,6 +293,8 @@ it in every run that is not theirs.
   person's Edge or Chrome. Tests and hand runs use a temporary one.
 - **What reads sign-ins is a right of its own.** The tools of cookies, storage, scripts and CDP are of `agent::FULL`,
   apart from the others (`agent::SCOPE`). A cookie's value is in no `Debug`, and the log tool gives no query.
+- **No private name of WebKit is in the crates**: an app with one is not taken by the App Store. The tests alone use them,
+  to crash a page.
 - **`engine` does not depend on lurq.** The two meet at `FrameSink`.
 - **State of a page is in `Signal::new`**, owned by no component, so only what reads it renders. Compare before `set`.
 - **A file is 600 lines at most.** One that outgrows it is split by what its parts do.
@@ -258,10 +325,42 @@ it in every run that is not theirs.
   another program, and NVDA leaves out what is not in the window in front: it is to be tried.
 - A page asleep gives its memory back only where Windows needs it. None is closed to be loaded anew when it is wanted.
 - A frame of another site that hangs is not told of: WebView2 speaks of the page's own process.
-- An agent does not read a frame of another site: it has a session of its own. It presses there by the picture (`x`, `y`)
+- An agent does not read a frame of another site on Windows: it has a session of its own. It presses there by the picture (`x`, `y`)
   and types where the caret is.
 - An agent drags nothing, and gives a page no file.
-- Where every process of the browser but its own ends at once, a page loaded again was seen to load for ever, on GitHub's
-  machine in two runs of three; never here. It is not traced. `reload` is a person's way out.
 - Windows 10 was never tried. The capture of a visual is there since its version 1903.
-- macOS is not begun: it has no WebView2.
+
+### On macOS
+
+- `Page::cdp`, `Page::on_cdp` and `Page::memory` are refused, and an agent has no tool of the protocol: WebKit has none for
+  an app.
+- A script that never ends is ended only by making the page anew, without its history. A hang is found by asking the page
+  after a person's press, and not told by WebKit.
+- **The process of a page that hung works on until the app ends, on a whole core**, whether the page was left, made anew
+  or closed: WebKit ends none that has not taken its leave. It does so at the lowest priority, and gives way to
+  everything else, but for one that owes the app the answer of a script (`Page::eval`): that one goes before others. So
+  whether a page answers is asked with no script (`world::once_answers`). To end it takes a private name of WebKit's.
+- Why a page crashed is not told (`Cause::Unknown`), and `Part::Browser` and `Part::Frame` never are.
+- `Dialog::Leave` is never asked: a page's `beforeunload` is passed over.
+- A place, notifications and the other rights WebKit has no public question for are refused. The camera and the microphone
+  need the words of the app's `Info.plist`, and are asked for once in a document.
+- `PageOptions::muted` leaves what a script plays by `AudioContext`. `PageOptions::autofill`, `EngineOptions::switches` and
+  `EngineOptions::language` do nothing. `EngineOptions::folder` names the kept profiles, and what they keep is where macOS
+  has it.
+- A finger is a pointer to the page and gives no `TouchEvent`; a pen is a mouse with no pressure. The way of a wheel is in
+  points under a zoom too.
+- The journal is of scripts in the page: it has nothing of workers, and of a picture or a style only that it was asked for
+  and for how long.
+- A page that plays does not sleep, nor do two that know of each other by a window. `freeze` and `resume` are not told.
+- The image itself is not copied from the menu, only its address. Fields of a month and of a week are of text.
+- What a form gave is asked for anew, by its address alone, as the page is reloaded or gone back to.
+- `open()` gives a page a window that then closes, where the app refuses it later and not at once.
+- **Two programs with one bundle's identifier, or with none, are one to the system's capture** (`replayd`): it tells one
+  the windows of the other, or gives it no frame. Of a test repeated beside another such program 4 of 33 had no frame for
+  ten seconds, and 1 of 25 with one identifier for both; with an identifier of its own for each, none of 109. An app in a
+  bundle has one. One that is run as a bare file (`cargo run`) is given one by an `Info.plist` in the file itself
+  (`-sectcreate __TEXT __info_plist`).
+- A page in a window that is wholly covered is one nobody sees, and its last picture stays meanwhile.
+- A page was found by AppKit's own accessibility, and not yet heard with VoiceOver, nor read by a tool of another program.
+- An input method was tried through lurq's own events, and not with one of the system's by hand.
+- The system's own lists and pickers (`PageOptions::system_pickers`) were not looked at.

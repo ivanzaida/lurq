@@ -1,5 +1,6 @@
-//! When a page is done with what was done to it. Needs the machine's WebView2. No window is opened.
-#![cfg(windows)]
+//! When a page is done with what was done to it. Needs the machine's WebView2 or WebKit. No window is seen.
+#![cfg(any(windows, target_os = "macos"))]
+#![cfg_attr(target_os = "macos", allow(dead_code, reason = "run by `mac/main.rs`"))]
 
 mod common;
 
@@ -43,8 +44,8 @@ fn after(page: &Page, act: &str, limit: u64) -> (Settled, Duration, String) {
 
 const SECOND: Duration = Duration::from_secs(1);
 
-#[test]
-fn a_page_settles_once_all_an_act_began_is_over() {
+#[cfg_attr(windows, test)]
+pub fn a_page_settles_once_all_an_act_began_is_over() {
   let (_folder, _engine, page) = open("settles", PageOptions::default());
   let (settled, took, _) = after(&page, "1", 8000);
   assert_eq!(settled, Settled::Quiet);
@@ -58,8 +59,8 @@ fn a_page_settles_once_all_an_act_began_is_over() {
   assert_eq!((settled, said.as_str()), (Settled::Quiet, "next"));
 }
 
-#[test]
-fn what_never_ends_does_not_keep_a_page_from_settling() {
+#[cfg_attr(windows, test)]
+pub fn what_never_ends_does_not_keep_a_page_from_settling() {
   let (_folder, _engine, page) = open("restless", PageOptions::default());
   // Someone asked before, so the requests are known.
   after(&page, "1", 8000);
@@ -72,8 +73,8 @@ fn what_never_ends_does_not_keep_a_page_from_settling() {
   assert!(took < SECOND * 4, "a clock counts: {took:?}");
 }
 
-#[test]
-fn a_page_that_does_not_settle_says_why() {
+#[cfg_attr(windows, test)]
+pub fn a_page_that_does_not_settle_says_why() {
   let options = answering(|request| match request {
     Request::Dialog { reply, .. } => std::mem::forget(reply),
     other => other.by_default(),

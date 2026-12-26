@@ -127,7 +127,8 @@ impl Desk {
   /// What the agent is told of.
   pub fn tools(&self) -> Vec<ToolSpec> {
     let options = &self.0.options;
-    let has = |tool: &&Tool| options.opens.is_some() || !matches!(tool, Tool::Open | Tool::Close);
+    let opens = |tool: &&Tool| options.opens.is_some() || !matches!(tool, Tool::Open | Tool::Close);
+    let has = |tool: &&Tool| tool.is_had() && opens(tool);
     let tools = options.tools.iter().filter(has);
     tools.map(|tool| tool.spec(&options.prefix)).collect()
   }

@@ -1,6 +1,6 @@
-//! The page of `lurq_browser`'s `WebView`: a page of the web in lurq's layout, by the browser engine Windows has. The
-//! demo had no page of it. The web pages shown are in `crate::web_pages`, on Windows; elsewhere the crate is empty, and
-//! the page says so.
+//! The page of `lurq_browser`'s `WebView`: a page of the web in lurq's layout, by the browser engine the system has.
+//! The demo had no page of it. The web pages shown are in `crate::web_pages`, on Windows and macOS; elsewhere the crate
+//! is empty, and the page says so.
 
 use std::sync::Arc;
 
@@ -31,7 +31,7 @@ pub struct WebViewPage {
   address: Signal<&'static str>,
   captures_keys: Signal<bool>,
   shows_agent: Signal<bool>,
-  #[cfg(windows)]
+  #[cfg(any(windows, target_os = "macos"))]
   web: crate::web_pages::Web,
 }
 
@@ -39,15 +39,15 @@ pub struct WebViewPage {
 #[derive(Clone)]
 struct Stage {
   size: usize,
-  #[cfg(windows)]
+  #[cfg(any(windows, target_os = "macos"))]
   props: crate::web_pages::PageProps,
 }
 
 impl Stage {
   fn build(&self, ctx: &mut Ctx) -> Element {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     let shown: Element = ctx.mount::<crate::web_pages::LivePage>(self.props.clone());
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     let shown: Element = {
       let _ = ctx;
       nowhere()
@@ -65,7 +65,7 @@ impl Stage {
   }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn nowhere() -> Element {
   use lurq::layout::{Alignment, layout_kind::Justify};
   Column::new()
@@ -74,7 +74,7 @@ fn nowhere() -> Element {
     .align_items(Alignment::Center)
     .justify(Justify::Center)
     .child(crate::kit::quiet(
-      "lurq_browser is for Windows: there is no web page here yet.",
+      "lurq_browser is for Windows and macOS: there is no web page here yet.",
       12.0,
     ))
     .into()
@@ -86,7 +86,7 @@ impl WebViewPage {
     let (captures_keys, shows_agent) = (self.captures_keys.get(), self.shows_agent.get());
     let stage = Stage {
       size,
-      #[cfg(windows)]
+      #[cfg(any(windows, target_os = "macos"))]
       props: crate::web_pages::PageProps {
         web: self.web.clone(),
         scene: crate::web_pages::Scene::Play,
@@ -118,12 +118,12 @@ impl WebViewPage {
       code.push("    .shows_agent(false)".to_owned());
     }
     let go = {
-      #[cfg(windows)]
+      #[cfg(any(windows, target_os = "macos"))]
       let web = self.web.clone();
       let to = self.address.clone();
       move |address: &'static str| {
         to.set(address);
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         web.go(crate::web_pages::Scene::Play, address);
       }
     };
@@ -227,7 +227,7 @@ impl Component for WebViewPage {
       address: ctx.signal(""),
       captures_keys: ctx.signal(true),
       shows_agent: ctx.signal(true),
-      #[cfg(windows)]
+      #[cfg(any(windows, target_os = "macos"))]
       web: Default::default(),
     }
   }
@@ -282,7 +282,8 @@ impl Component for WebViewPage {
         "eval, cdp",
         "Pending<Value>",
         "",
-        "Runs a script, or any method of the Chrome DevTools Protocol. A Pending is a future, or is waited for.",
+        "Runs a script, or, on Windows, any method of the Chrome DevTools Protocol. A Pending is a future, or is waited \
+         for.",
       ),
       (
         "PageOptions::profile",
@@ -322,22 +323,22 @@ impl Component for WebViewPage {
       ),
     ];
     let playground = self.play(ctx);
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     let (agent, life): (Element, Element) = {
       use crate::web_pages::{AgentScene, LifeScene, SceneProps};
       let props = SceneProps { web: self.web.clone() };
       (ctx.mount::<AgentScene>(props.clone()), ctx.mount::<LifeScene>(props))
     };
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     let (agent, life) = (nowhere(), nowhere());
     self.frame.page(
       ctx,
       Header {
         breadcrumb: &["Engine", "Web View"],
         title: "Web View",
-        description: "A page of the web in lurq's layout, by the browser engine Windows has. lurq draws it from the \
-                      texture Windows drew it into, so it is under what is over it as any element is, and what it \
-                      opens is lurq's: menus, lists, pickers, dialogs. In a crate of its own, lurq_browser.",
+        description: "A page of the web in lurq's layout, by the browser engine the system has. lurq draws it from \
+                      the picture the engine drew, with no copy, so it is under what is over it as any element is, and \
+                      what it opens is lurq's: menus, lists, pickers, dialogs. In a crate of its own, lurq_browser.",
         import: Some("use lurq_browser::{Browser, EngineOptions, PageOptions, WebView};"),
         status: Some("Preview"),
         since: None,
@@ -398,8 +399,8 @@ impl Component for WebViewPage {
         Section::new(
           "What becomes of a page",
           "The app holds one WebPage through it all, and life says how it is. One that crashed is loaded again by \
-           itself, twice a minute at most; here it waits for the button. One nobody sees sleeps where the app says so, \
-           and wakes when it is shown or asked something.",
+           itself, twice a minute at most; here it waits for the button. One that hangs says so once a person presses in \
+           it. One nobody sees sleeps where the app says so, and wakes when it is shown or asked something.",
           self.frame.demo(
             2,
             life,

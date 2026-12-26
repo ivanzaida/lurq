@@ -50,10 +50,10 @@ struct Told {
 }
 
 #[derive(Default)]
-pub struct Bell {
+pub(crate) struct Bell {
   told: Mutex<Told>,
   rung: Condvar,
-  pub stats: Mutex<FrameStats>,
+  pub(crate) stats: Mutex<FrameStats>,
 }
 
 impl Bell {

@@ -1,5 +1,6 @@
-//! Needs the machine's WebView2. No window is opened.
-#![cfg(windows)]
+//! Needs the machine's WebView2 or WebKit. No window is seen.
+#![cfg(any(windows, target_os = "macos"))]
+#![cfg_attr(target_os = "macos", allow(dead_code, reason = "run by `mac/main.rs`"))]
 
 mod common;
 
@@ -11,7 +12,7 @@ use std::{
   time::Duration,
 };
 
-use common::{Folder, Nowhere, answering, eval, open_with, press_until, site, site_with, start, within};
+use common::{Folder, Nowhere, answering, eval, open_with, press_until, sends_mail, site, site_with, start, within};
 use lurq_browser_engine::{Dialog, Engine, Fault, Opens, Page, PageEvent, PageOptions, Profile, Request, SignIn};
 use rustls::pki_types::PrivatePkcs8KeyDer;
 use serde_json::json;
@@ -54,8 +55,8 @@ fn opening(engine: &Engine, profile: Profile) -> (PageOptions, mpsc::Receiver<Op
   (options, pages, events)
 }
 
-#[test]
-fn a_sign_in_in_a_window_tells_the_page_that_opened_it() {
+#[cfg_attr(windows, test)]
+pub fn a_sign_in_in_a_window_tells_the_page_that_opened_it() {
   let (folder, address) = (Folder::new("popup"), popups());
   let engine = start(&folder);
   let (options, pages, events) = opening(&engine, Profile::default());
@@ -75,14 +76,28 @@ fn a_sign_in_in_a_window_tells_the_page_that_opened_it() {
   assert!(within(15000, || eval(&page, "child.closed") == true));
 }
 
-#[test]
-fn a_window_that_comes_to_nothing_does_not_hold_the_page() {
+#[cfg_attr(windows, test)]
+pub fn a_window_that_comes_to_nothing_does_not_hold_the_page() {
   let (folder, address) = (Folder::new("popup-none"), popups());
   let engine = start(&folder);
   // Of another profile, which the two may not share a sign-in with.
   let (options, _pages, _events) = opening(&engine, Profile::kept("other"));
   let (page, _events) = open_with(&engine, &address, options);
-  assert_eq!(eval(&page, "begin()"), false);
+  // WebKit has the script go on before the app says anything.
+  let is_none = || {
+    eval(
+      &page,
+      if cfg!(windows) {
+        "begin()"
+      } else {
+        "child?.closed !== true"
+      },
+    ) == false
+  };
+  if cfg!(target_os = "macos") {
+    eval(&page, "begin()");
+  }
+  assert!(within(if cfg!(windows) { 1 } else { 5000 }, is_none));
 
   let other = engine.clone();
   let gone = answering(move |request| match request {
@@ -103,8 +118,8 @@ fn a_window_that_comes_to_nothing_does_not_hold_the_page() {
   assert_eq!(page.eval("begin()").wait_for(Duration::from_secs(15)), Ok(json!(false)));
 }
 
-#[test]
-fn a_dialog_is_the_apps_to_answer() {
+#[cfg_attr(windows, test)]
+pub fn a_dialog_is_the_apps_to_answer() {
   let (folder, address) = (Folder::new("dialogs"), site());
   let engine = start(&folder);
   let asked = Arc::new(Mutex::new(Vec::new()));
@@ -144,8 +159,8 @@ fn a_dialog_is_the_apps_to_answer() {
   assert_eq!(eval(&page, script), json!([null, false, null]));
 }
 
-#[test]
-fn files_are_chosen_by_the_app_in_a_frame_of_another_site_too() {
+#[cfg_attr(windows, test)]
+pub fn files_are_chosen_by_the_app_in_a_frame_of_another_site_too() {
   const CHOOSER: &str = "<body style='margin:0'><input type=file multiple accept='.txt, image/*' style='width:400px;height:200px' \
                          onchange='Promise.all([...files].map(file => file.text())).then(all => top.postMessage(all.join(), \"*\"))'>";
   const FRAMED: &str = "<body style='margin:0'><script>onmessage = said => document.title = said.data; onload = () => { \
@@ -195,8 +210,8 @@ fn files_are_chosen_by_the_app_in_a_frame_of_another_site_too() {
   );
 }
 
-#[test]
-fn a_sign_in_of_http_is_given_or_refused() {
+#[cfg_attr(windows, test)]
+pub fn a_sign_in_of_http_is_given_or_refused() {
   let (folder, address) = (Folder::new("http"), site());
   let engine = start(&folder);
   let secret = format!("{address}secret");
@@ -256,8 +271,8 @@ fn untrusted() -> String {
   address
 }
 
-#[test]
-fn a_certificate_no_one_trusts_is_refused_unless_the_app_says_so() {
+#[cfg_attr(windows, test)]
+pub fn a_certificate_no_one_trusts_is_refused_unless_the_app_says_so() {
   let (folder, address) = (Folder::new("certificate"), untrusted());
   let engine = start(&folder);
   let (page, _events) = open_with(&engine, &address, PageOptions::default());
@@ -281,8 +296,8 @@ fn a_certificate_no_one_trusts_is_refused_unless_the_app_says_so() {
   assert!(within(3000, || eval(&page, "document.body.textContent") == "secret"));
 }
 
-#[test]
-fn another_program_is_not_opened_unasked_and_a_full_screen_is_told() {
+#[cfg_attr(windows, test)]
+pub fn another_program_is_not_opened_unasked_and_a_full_screen_is_told() {
   let (folder, address) = (Folder::new("outside"), site());
   let engine = start(&folder);
   let (asked, heard) = mpsc::channel();
@@ -295,11 +310,7 @@ fn another_program_is_not_opened_unasked_and_a_full_screen_is_told() {
   match heard.recv_timeout(Duration::from_secs(15)) {
     Ok((to, of)) => assert_eq!((to.as_str(), of), ("mailto:nobody@example.invalid", address.clone())),
     // A machine with no program for mail is asked nothing.
-    Err(_) => {
-      let query = ["query", r"HKCR\mailto\shell\open\command"];
-      let has_one = std::process::Command::new("reg").args(query).output().unwrap();
-      assert!(!has_one.status.success());
-    }
+    Err(_) => assert!(!sends_mail()),
   }
 
   eval(

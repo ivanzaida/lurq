@@ -192,12 +192,14 @@
     }
   }, true);
 
-  const opens = ({ key, altKey, ctrlKey, metaKey, shiftKey }) =>
-    (altKey && !ctrlKey && !metaKey && (key === 'ArrowDown' || key === 'ArrowUp')) ||
+  // On a Mac an arrow opens a list too.
+  const isMac = 'lurqSay' in globalThis;
+  const opens = ({ key, altKey, ctrlKey, metaKey, shiftKey }, field) =>
+    ((altKey || (isMac && field instanceof HTMLSelectElement)) && !ctrlKey && !metaKey && (key === 'ArrowDown' || key === 'ArrowUp')) ||
     (key === 'F4' && !altKey && !ctrlKey && !metaKey && !shiftKey);
   addEventListener('keydown', event => {
-    const field = event.isTrusted && opens(event) && fieldOf(event);
-    if (field && field.type !== 'color') after(event, () => ask(field));
+    const field = event.isTrusted && fieldOf(event);
+    if (field && opens(event, field) && field.type !== 'color') after(event, () => ask(field));
   }, true);
   addEventListener('keypress', event => {
     const field = event.isTrusted && event.key === ' ' && fieldOf(event);

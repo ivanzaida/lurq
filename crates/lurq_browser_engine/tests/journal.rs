@@ -1,5 +1,6 @@
-//! Needs the machine's WebView2. No window is opened.
-#![cfg(windows)]
+//! Needs the machine's WebView2 or WebKit. No window is seen.
+#![cfg(any(windows, target_os = "macos"))]
+#![cfg_attr(target_os = "macos", allow(dead_code, reason = "run by `mac/main.rs`"))]
 
 mod common;
 
@@ -8,7 +9,7 @@ use std::{
   time::{Duration, Instant},
 };
 
-use common::{Folder, open_with, site, site_with, start};
+use common::{Folder, WHY_IT_FAILED, open_with, site, site_with, start};
 use lurq_browser_engine::{End, Entry, JournalOptions, Level, Page, PageOptions, What};
 
 fn journaled(journal: JournalOptions) -> PageOptions {
@@ -42,8 +43,8 @@ fn said(text: &'static str) -> impl Fn(&What) -> bool {
 const TALK: &str = "<title>t</title><script>console.log('first', {a: 1, b: [2]}, 3);\nconsole.warn('careful');\
                     fetch('/data'); fetch('/missing', {method: 'POST'}); setTimeout(() => { nope.nope })</script>";
 
-#[test]
-fn a_page_is_written_down_from_its_first_word() {
+#[cfg_attr(windows, test)]
+pub fn a_page_is_written_down_from_its_first_word() {
   let (folder, address) = (Folder::new("journal"), site_with(&[("/", TALK)]));
   let engine = start(&folder);
   let (page, _events) = open_with(&engine, &address, journaled(JournalOptions::all()));
@@ -63,7 +64,7 @@ fn a_page_is_written_down_from_its_first_word() {
   until(
     &page,
     0,
-    |what| matches!(what, What::Error { text, .. } if text.starts_with("ReferenceError: nope")),
+    |what| matches!(what, What::Error { text, .. } if text.starts_with("ReferenceError: ") && text.contains("nope")),
   );
   until(&page, 0, |what| *what == What::Went(address.clone()));
   let ended = |path: &'static str, with: &'static str| {
@@ -82,8 +83,8 @@ fn a_page_is_written_down_from_its_first_word() {
   assert_eq!((after.number, page.journal().since(mark).missed), (mark + 2, 0));
 }
 
-#[test]
-fn a_frame_of_another_site_and_a_worker_are_heard() {
+#[cfg_attr(windows, test)]
+pub fn a_frame_of_another_site_and_a_worker_are_heard() {
   const FRAMES: &str = "<script>const frame = document.createElement('iframe'); \
                         frame.src = location.href.replace('127.0.0.1', 'localhost') + 'inner'; \
                         onload = () => document.body.append(frame); \
@@ -94,6 +95,7 @@ fn a_frame_of_another_site_and_a_worker_are_heard() {
   let engine = start(&folder);
   let (page, _events) = open_with(&engine, &address, journaled(JournalOptions::all()));
   until(&page, 0, said("inner"));
+  #[cfg(windows)]
   until(&page, 0, said("worker"));
   until(
     &page,
@@ -102,8 +104,8 @@ fn a_frame_of_another_site_and_a_worker_are_heard() {
   );
 }
 
-#[test]
-fn only_what_is_wanted_is_kept_and_a_request_that_failed_says_why() {
+#[cfg_attr(windows, test)]
+pub fn only_what_is_wanted_is_kept_and_a_request_that_failed_says_why() {
   let (folder, address) = (Folder::new("wanted"), site());
   let engine = start(&folder);
   let (silent, _events) = open_with(&engine, &address, PageOptions::default());
@@ -132,7 +134,7 @@ fn only_what_is_wanted_is_kept_and_a_request_that_failed_says_why() {
     )
   });
   assert!(
-    matches!(&failed.what, What::Request { end: End::Failed(why), .. } if why.contains("ERR_")),
+    matches!(&failed.what, What::Request { end: End::Failed(why), .. } if why.contains(WHY_IT_FAILED)),
     "{failed:?}"
   );
   assert!(*heard.lock().unwrap() > 0);

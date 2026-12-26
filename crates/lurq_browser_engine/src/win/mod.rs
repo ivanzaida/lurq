@@ -4,24 +4,25 @@
 mod alive;
 mod asked;
 mod capture;
+mod coming;
 pub(crate) mod data;
 mod fall;
 mod fields;
 mod hand;
 mod hosted;
 mod journal;
-mod kept;
-mod page;
+mod keys;
+mod later;
 mod plan;
 mod processes;
 mod profile;
 mod requests;
 mod seat;
 mod sessions;
-mod settling;
 mod shown;
 mod spoken;
-mod turns;
+mod traffic;
+pub(crate) mod turns;
 mod wants;
 
 use std::{
@@ -37,16 +38,19 @@ use std::{
   thread::JoinHandle,
 };
 
+pub(crate) use capture::Bell;
+use capture::Laid;
 pub use capture::Lease;
-use capture::{Bell, Laid};
-use hosted::{Hosted, OnEvent};
-use page::{Opened, State};
-pub use page::{Page, StaysAwake, Watch};
+use hosted::OnEvent;
+pub(crate) use hosted::{Hosted, close};
+pub(crate) use plan::Way;
 use plan::{Making, Plan};
 pub use spoken::InWindow;
+pub(crate) use spoken::Spoken;
 use webview2_com::{
   CoreWebView2EnvironmentOptions, CreateCoreWebView2EnvironmentCompletedHandler, Microsoft::Web::WebView2::Win32::*,
 };
+pub(crate) use windows::core::Result;
 use windows::{
   System::{DispatcherQueue, DispatcherQueueController, DispatcherQueueHandler},
   UI::Composition::Compositor,
@@ -64,11 +68,12 @@ use windows::{
       },
     },
   },
-  core::{HSTRING, Interface, Result, w},
+  core::{HSTRING, Interface, w},
 };
 
 use crate::{
-  EngineOptions, Error, FrameSink, Journal, PageEvent, PageOptions, Profile, ProfileData,
+  EngineOptions, Error, FrameSink, Journal, Page, PageEvent, PageOptions, Profile, ProfileData, kept,
+  page::{Opened, State},
   pending::ON_THE_BROWSERS_THREAD,
 };
 
@@ -96,7 +101,7 @@ thread_local! {
   static HOST: RefCell<Option<Host>> = const { RefCell::new(None) };
 }
 
-struct Host {
+pub(crate) struct Host {
   options: EngineOptions,
   compositor: Compositor,
   window: HWND,
@@ -112,11 +117,11 @@ struct Host {
 }
 
 impl Host {
-  fn page(id: u64) -> Option<Rc<Hosted>> {
+  pub(crate) fn page(id: u64) -> Option<Rc<Hosted>> {
     HOST.with_borrow(|host| host.as_ref()?.pages.get(&id).cloned())
   }
 
-  fn plan(id: u64) -> Option<Rc<Plan>> {
+  pub(crate) fn plan(id: u64) -> Option<Rc<Plan>> {
     HOST.with_borrow(|host| host.as_ref()?.plans.get(&id).cloned())
   }
 
@@ -153,14 +158,14 @@ impl Host {
 #[derive(Clone)]
 pub struct Engine(Arc<Thread>);
 
-struct Thread {
+pub(crate) struct Thread {
   queue: DispatcherQueue,
   joined: Mutex<Option<JoinHandle<()>>>,
   pages: AtomicU64,
 }
 
 impl Thread {
-  fn run(&self, work: impl FnOnce() + Send + 'static) -> bool {
+  pub(crate) fn run(&self, work: impl FnOnce() + Send + 'static) -> bool {
     let work = Mutex::new(Some(work));
     self
       .queue

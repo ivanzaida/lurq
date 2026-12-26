@@ -1,6 +1,6 @@
 ---
 title: Web Pages
-description: Pages of the web in an app's layout, in windows, or with no window, on the browser engine Windows has; profiles, permissions, cookies, a page's log, and an agent that works in them.
+description: Pages of the web in an app's layout, in windows, or with no window, on the browser engine the system has; profiles, permissions, cookies, a page's log, and an agent that works in them.
 ---
 
 # Web Pages
@@ -8,27 +8,29 @@ description: Pages of the web in an app's layout, in windows, or with no window,
 The `lurq_browser` crate puts web pages into a lurq app: in its layout, in a window of their own, or with no window at
 all. A person and an agent may work in the same page.
 
-- **No browser is shipped.** Pages are drawn by the Edge engine Windows has (WebView2). It is no window over the app's:
-  lurq draws the page as any element, under what is over it.
-- **No frame is copied.** lurq draws from the texture Windows drew the page into.
+- **No browser is shipped.** Pages are drawn by the engine the system has: Edge's on Windows (WebView2), Safari's on
+  macOS (WebKit). It is no window over the app's: lurq draws the page as any element, under what is over it.
+- **No frame is copied.** lurq draws from the texture the system drew the page into.
 - **The app decides.** Profiles, permissions, downloads and what an agent may do are options. Their defaults are the safe
   ones: a profile that is gone with the app, no permission, no download.
 
-It is for Windows. It was made and tried on Windows 11, and has not been tried on Windows 10 yet. There is no other
-system yet.
+It is for Windows and for macOS 14.4 and later. It was made and tried on Windows 11 and macOS 27, and has not been tried
+on Windows 10 yet. There is no other system yet.
+
+The same code runs on both. What differs is in [On macOS](#on-macos).
 
 ## Setup
 
-Elsewhere the crate is empty, so an app for more systems takes it for Windows alone:
+Elsewhere the crate is empty, so an app for more systems takes it for these two alone:
 
 ```toml
-[target.'cfg(windows)'.dependencies]
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 lurq_browser = "0.88.0"
 ```
 
 It has lurq's version, and goes with the lurq of that version. The feature `mcp` serves an agent's tools by the app's MCP
-server. WebView2 is a part of Windows 11, and of nearly every Windows 10. Where it is missing nothing panics: the page
-says that the browser did not start.
+server. WebKit is a part of macOS. WebView2 is a part of Windows 11, and of nearly every Windows 10. Where it is missing
+nothing panics: the page says that the browser did not start.
 
 ## A page
 
@@ -76,7 +78,8 @@ let page = browser.open("https://example.com", PageOptions::default());
 let title = page.eval("document.title").await?;
 ```
 
-`page.cdp(method, params)` calls any method of the Chrome DevTools Protocol, and `page.on_cdp(event, ..)` hears its events.
+On Windows `page.cdp(method, params)` calls any method of the Chrome DevTools Protocol, and `page.on_cdp(event, ..)`
+hears its events.
 
 ## What a page opens
 
@@ -213,16 +216,19 @@ fn try_again(page: &WebPage) {
 ```
 
 Where the whole browser falls, it is started again and each page is loaded where it was. What was asked of a page that
-crashed is answered with `Error::Crashed`, and what is asked after waits until the page is back. Unless told, a page
-that nobody sees is hidden, as a tab in the back is, and does not sleep. One that no view ever showed goes on as if it
-were seen, for an agent to work in. `page.memory()` is what its processes take.
+crashed is answered with `Error::Crashed`, and what is asked after waits until the page is back. Where the browser does
+nothing for ten seconds as it brings a page back, the page is made anew, without its history, as often as `revive` says;
+then it is `Life::Crashed`. A server has five minutes to answer. `reload`, `go` and `stop` need not wait for any of it.
+
+Unless told, a page that nobody sees is hidden, as a tab in the back is, and does not sleep. One that no view ever
+showed goes on as if it were seen, for an agent to work in. On Windows `page.memory()` is what its processes take.
 
 ## What reads the screen
 
-What reads the screen through UI Automation, as Narrator does, finds a page in the window that shows it, with its
-headings, links, fields and text, as it finds one in Edge: it reads the page, presses and writes in it, and is told where
-the focus goes. There is nothing to turn on, and the browser makes this tree only once a tool asks. A page that no window
-shows is not found.
+What reads the screen, as Narrator and VoiceOver do, finds a page in the window that shows it, with its headings, links,
+fields and text, as it finds one in Edge or Safari: it reads the page, presses and writes in it, and is told where the
+focus goes. There is nothing to turn on, and the browser makes this tree only once a tool asks. A page that no window
+shows is not found. A page on macOS was not yet heard with VoiceOver.
 
 ## An agent
 
@@ -301,14 +307,44 @@ desk has more than one.
 | `answer` | Answers an `alert`, a `confirm` or a `prompt`. |
 | `ask_person` | Shows its words over the page and waits for "Done". |
 | `log`, `frames` | The page's console, errors and requests; how its frames come to the screen. |
-| `eval`, `cookies`, `storage`, `cdp` | Not given unless asked for: each reads the person's sign-ins. |
+| `eval`, `cookies`, `storage`, `cdp` | Not given unless asked for: each reads the person's sign-ins. `cdp` is on Windows alone. |
+
+## On macOS
+
+WebKit works on the app's main thread, and gives an app less than WebView2 does. An app is written the same way, and
+these are what it may notice:
+
+- **Do not wait on the main thread.** A `Pending` may be waited for (`wait`) from any other; on that one it is an error at
+  once (`Error::OwnThread`), for the page could never answer. Await it, or give it what to do (`then`).
+- **There is no DevTools protocol.** `cdp` is refused, `on_cdp` hears nothing, and an agent has no tool for it. `memory()`
+  is refused too.
+- **The camera and the microphone** need the words of the app's `Info.plist` (`NSCameraUsageDescription`,
+  `NSMicrophoneUsageDescription`), and macOS asks the person once besides. The place and notifications are not asked for: a
+  page is told no.
+- **A script that never ends** cannot be ended alone. `stop`, `go` and `reload` make the page anew, without its history.
+- **A page asks to be left** (`beforeunload`) and is not heard: it is left.
+- **Why a page crashed** is not told (`Cause::Unknown`).
+- **The journal** is written by scripts in the page: it has its console, its errors, and the requests of its documents,
+  scripts and pictures, those of other sites' frames too, and nothing of its workers. How a request ended is known of its
+  documents and scripts alone.
+- **`PageOptions::muted`** silences a page's sounds and films, and not what a script makes by `AudioContext`.
+  `PageOptions::autofill`, `EngineOptions::switches` and `EngineOptions::language` do nothing: the language is the
+  person's.
+- **`EngineOptions::folder`** tells the kept profiles of one app from another's. What they keep is where macOS has it,
+  under `~/Library/WebKit`.
+- **A finger is told to the page as a pointer, and a pen as a mouse.** Fields of a month and of a week are fields of
+  text, as in Safari.
+- **A page in a window that is wholly covered** is one nobody sees, and is not drawn meanwhile.
+- **Two programs with no bundle's identifier at once**, as two of `cargo run` are, are one to the system's capture, and a
+  page of either may stand still. An app in a bundle has an identifier; a bare file is given one by an `Info.plist` linked
+  into it (`-sectcreate __TEXT __info_plist`).
 
 ## What it lacks
 
-- Windows alone has it.
+- Linux has none of it, nor have the phones.
 - `print()`, `showOpenFilePicker` and a client's certificate open windows of the system's.
 - What is dragged out of a page to another program goes nowhere.
-- An agent does not read a frame of another site. It presses there by the picture, and types.
+- On Windows an agent does not read a frame of another site. It presses there by the picture, and types.
 
 [design/browser.md](https://github.com/ivanzaida/lurq/blob/master/design/browser.md) has the rest.
 
@@ -316,7 +352,7 @@ desk has more than one.
 
 `examples/browser.rs` is a small browser. In a checkout of lurq:
 
-```powershell
+```sh
 cargo run -p lurq_browser --features mcp --example browser -- https://example.com
 ```
 

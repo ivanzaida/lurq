@@ -1,5 +1,6 @@
-//! What a page opens, drawn by lurq over a real page. Needs the machine's WebView2; its window is past every monitor.
-#![cfg(windows)]
+//! What a page opens, drawn by lurq over a real page. Its window is past every monitor.
+#![cfg(any(windows, target_os = "macos"))]
+#![cfg_attr(target_os = "macos", allow(dead_code, reason = "run by `mac/main.rs`"))]
 
 #[path = "../../lurq_browser_engine/tests/common/mod.rs"]
 mod common;
@@ -71,6 +72,7 @@ struct Fixture {
   page: WebPage,
   is_there: Signal<bool>,
   site: String,
+  _browser: Browser,
   _folder: Folder,
 }
 
@@ -93,13 +95,16 @@ fn open(name: &str, locale: &str, options: PageOptions) -> Fixture {
     page,
     is_there,
     site,
+    _browser: browser,
     _folder: folder,
   };
   // A page just begun takes a moment to be led the pointer.
-  f.until("the page hears the pointer", |f| {
+  f.within(common::STARTS, "the page hears the pointer", |f| {
     f.stage.tree.mouse_move(600.0, 700.0);
     f.stage.tree.mouse_move(601.0, 700.0);
-    f.page.eval("window.moves > 0").wait() == Ok(json!(true))
+    // macOS takes a moment to say that a new window is seen, and until then the page has no scale of the screen.
+    let is_laid = cfg!(windows) || f.page.frame_stats().captured > 0;
+    is_laid && f.page.eval("window.moves > 0").wait() == Ok(json!(true))
   });
   f
 }
@@ -110,13 +115,17 @@ impl Fixture {
   }
 
   fn until(&mut self, what: &str, is: impl Fn(&mut Self) -> bool) {
+    self.within(Duration::from_secs(10), what, is);
+  }
+
+  fn within(&mut self, limit: Duration, what: &str, is: impl Fn(&mut Self) -> bool) {
     let from = Instant::now();
     loop {
       self.stage.pass();
       if is(self) {
         return;
       }
-      if from.elapsed() > Duration::from_secs(10) {
+      if from.elapsed() > limit {
         let got = self
           .page
           .eval("[String(window.got), at.value]")
@@ -145,13 +154,23 @@ impl Fixture {
     self.until(&format!("{text} is gone"), |f| f.stage.says(text).is_none());
   }
 
+  #[cfg(target_os = "macos")]
+  fn can_be_asked(&mut self) {
+    common::has_a_camera();
+    self.eval("window.was = 1");
+    self.page.reload();
+    self.until("the page knows of a camera", |f| {
+      f.page.eval("!window.was && typeof navigator.mediaDevices").wait() == Ok(json!("object"))
+    });
+  }
+
   fn writes(&mut self, text: &str) {
     self.stage.tree.ime(ImeEvent::Commit(text.into()));
   }
 }
 
-#[test]
-fn a_list_is_lurqs() {
+#[cfg_attr(windows, test)]
+pub fn a_list_is_lurqs() {
   let mut f = open("over-list", "en", PageOptions::default());
   f.press(60.0, 35.0);
   f.shows("four");
@@ -185,8 +204,8 @@ fn a_list_is_lurqs() {
   );
 }
 
-#[test]
-fn suggestions_are_lurqs_and_the_field_is_typed_in() {
+#[cfg_attr(windows, test)]
+pub fn suggestions_are_lurqs_and_the_field_is_typed_in() {
   let mut f = open("over-suggestions", "en", PageOptions::default());
   f.eval(
     "document.body.insertAdjacentHTML('beforeend', '<input id=city list=cities style=top:300px><datalist id=cities>\
@@ -218,8 +237,8 @@ fn suggestions_are_lurqs_and_the_field_is_typed_in() {
   assert_eq!(drawn_by_the_system(), []);
 }
 
-#[test]
-fn a_date_a_time_and_a_color_are_lurqs() {
+#[cfg_attr(windows, test)]
+pub fn a_date_a_time_and_a_color_are_lurqs() {
   let mut f = open("over-pickers", "en", PageOptions::default());
   f.press(205.0, 75.0);
   f.shows("December 2026");
@@ -230,12 +249,15 @@ fn a_date_a_time_and_a_color_are_lurqs() {
   f.stage.press_what_says("Clear");
   f.until("it is empty", |f| f.is("day.value", ""));
 
-  f.press(205.0, 115.0);
-  f.stage.press_what_says("9");
-  f.until("a week is chosen", |f| f.is("week.value", "2026-W50"));
-  f.press(205.0, 235.0);
-  f.stage.press_what_says("Mar");
-  f.until("a month is chosen", |f| f.is("month.value", "2026-03"));
+  // They are fields of text on macOS.
+  if cfg!(windows) {
+    f.press(205.0, 115.0);
+    f.stage.press_what_says("9");
+    f.until("a week is chosen", |f| f.is("week.value", "2026-W50"));
+    f.press(205.0, 235.0);
+    f.stage.press_what_says("Mar");
+    f.until("a month is chosen", |f| f.is("month.value", "2026-03"));
+  }
 
   f.press(205.0, 155.0);
   f.stage.press_what_says("14");
@@ -257,8 +279,8 @@ fn a_date_a_time_and_a_color_are_lurqs() {
 }
 
 /// As the browser's own do.
-#[test]
-fn a_press_on_its_field_closes_what_is_open() {
+#[cfg_attr(windows, test)]
+pub fn a_press_on_its_field_closes_what_is_open() {
   let mut f = open("over-again", "en", PageOptions::default());
   // The arrow of the select; the little calendar, and what is written beside it; the color.
   for (at, shown) in [
@@ -290,8 +312,8 @@ fn a_press_on_its_field_closes_what_is_open() {
   f.shows("December 2026");
 }
 
-#[test]
-fn a_dialog_is_lurqs_and_in_the_apps_language() {
+#[cfg_attr(windows, test)]
+pub fn a_dialog_is_lurqs_and_in_the_apps_language() {
   let mut f = open("over-dialogs", "uk", PageOptions::default());
   let ask = |f: &Fixture, script: &str| {
     f.eval(&format!(
@@ -311,7 +333,10 @@ fn a_dialog_is_lurqs_and_in_the_apps_language() {
   ask(&f, "prompt('Як вас звати?', 'Іван')");
   f.shows("Як вас звати?");
   f.until("the field has the focus", |f| f.stage.tree.ime_allowed());
-  f.stage.tree.key_down("a".into(), "KeyA".into(), false, true, false);
+  let (ctrl, meta) = (cfg!(windows), cfg!(target_os = "macos"));
+  f.stage
+    .tree
+    .key_down_with_meta("a".into(), "KeyA".into(), false, ctrl, false, meta);
   f.writes("Марія");
   f.stage.key("Enter");
   f.until("it is answered", |f| f.is("got", "Марія"));
@@ -325,8 +350,8 @@ fn a_dialog_is_lurqs_and_in_the_apps_language() {
   f.until("no more are shown", |f| f.is("got", json!([null, false])));
 }
 
-#[test]
-fn a_page_that_waits_can_be_left() {
+#[cfg_attr(windows, test)]
+pub fn a_page_that_waits_can_be_left() {
   let mut f = open("over-leaves", "en", PageOptions::default());
   f.eval("setTimeout(() => alert('stay here'), 0)");
   f.shows("stay here");
@@ -347,8 +372,8 @@ fn a_page_that_waits_can_be_left() {
   assert_eq!(f.eval("alert('anyone?'); 2"), 2);
 }
 
-#[test]
-fn a_site_signs_a_person_in() {
+#[cfg_attr(windows, test)]
+pub fn a_site_signs_a_person_in() {
   let mut f = open("over-sign-in", "en", PageOptions::default());
   let secret = format!("{}secret", f.site);
   f.page.go(&secret);
@@ -364,8 +389,18 @@ fn a_site_signs_a_person_in() {
   f.is_gone("Sign in to 127.0.0.1");
 }
 
-#[test]
-fn a_right_is_asked_for_and_remembered() {
+/// What a page asks for, as a person is told of it and as the rules have it.
+#[cfg(windows)]
+const WANTS: (&str, &str) = ("Show notifications", "notifications");
+#[cfg(windows)]
+const ASKS: &str = "Notification.requestPermission()";
+#[cfg(target_os = "macos")]
+const WANTS: (&str, &str) = ("Use the camera", "camera");
+#[cfg(target_os = "macos")]
+const ASKS: &str = common::RIGHT.1;
+
+#[cfg_attr(windows, test)]
+pub fn a_right_is_asked_for_and_remembered() {
   let rules = Rules::default();
   let kept = Arc::new(Mutex::new(String::new()));
   let into = Arc::clone(&kept);
@@ -375,20 +410,18 @@ fn a_right_is_asked_for_and_remembered() {
     ..Default::default()
   };
   let mut f = open("over-rights", "en", options);
+  #[cfg(target_os = "macos")]
+  f.can_be_asked();
   let ask = |f: &Fixture| {
-    f.eval("window.got = 'nothing'; Notification.requestPermission().then(said => got = said); 0");
+    f.eval(&format!("window.got = 'nothing'; ({ASKS}).then(said => got = said); 0"));
   };
   ask(&f);
   f.shows("127.0.0.1 asks for permission");
-  f.shows("Show notifications");
+  f.shows(WANTS.0);
   f.stage.press_what_says("Remember my answer");
   f.stage.press_what_says("Block");
   f.until("it is refused", |f| f.is("got", "denied"));
-  assert!(
-    kept.lock().unwrap().contains("notifications"),
-    "{}",
-    kept.lock().unwrap()
-  );
+  assert!(kept.lock().unwrap().contains(WANTS.1), "{}", kept.lock().unwrap());
   ask(&f);
   f.until("it is not asked again", |f| f.is("got", "denied"));
   assert!(f.stage.says("Block").is_none());
@@ -404,8 +437,8 @@ fn a_right_is_asked_for_and_remembered() {
   f.is_gone("Allow");
 }
 
-#[test]
-fn a_page_that_crashed_says_so_and_is_loaded_again() {
+#[cfg_attr(windows, test)]
+pub fn a_page_that_crashed_says_so_and_is_loaded_again() {
   let options = PageOptions {
     revive: Revive::NEVER,
     ..Default::default()
@@ -413,7 +446,10 @@ fn a_page_that_crashed_says_so_and_is_loaded_again() {
   let mut f = open("over-crashed", "en", options);
   f.press(60.0, 35.0);
   f.shows("four");
+  #[cfg(windows)]
   let _ = f.page.cdp("Page.crash", json!({})).wait();
+  #[cfg(target_os = "macos")]
+  common::crash_at(&f.site);
   f.shows("This page crashed");
   assert!(f.stage.says("four").is_none(), "its list is still open");
   assert!(matches!(f.page.life().get_untracked(), Life::Crashed(_)));
