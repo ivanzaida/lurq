@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+Added:
+
+- **`on_mouse_down_passive`: a handler that hears a press and leaves it to what is around.** Since 0.89.0 a title bar lets go of each press that something in it hears, so a row there that only wanted to know of the press kept the window from being dragged (#501).
+
+Fixed:
+
+- **A menu or a popup that takes the focus takes it while a `HoverCard` is open on the same element**, and gives it back as it closes. With the keyboard the card is always open there, so the arrows did nothing in the menu (#498).
+- **Enter with Shift, Ctrl, Alt or Meta leaves the focus in a text field of one line.** Enter alone leaves the field as before (#499).
+- **A field whose tooltip or hover card is disabled as it gets the focus keeps the press that focused it**: the caret goes where the pointer is, and a drag selects (#500).
+- **A press of the right or the middle button focuses a text field**, and leaves its caret and its selection (#502).
+- **The description of `Ctx::window` is at `Ctx::window`** (#503).
+
 ## 0.89.0 — 2026-12-26
 
 Added:
