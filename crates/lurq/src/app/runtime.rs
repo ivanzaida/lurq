@@ -6545,6 +6545,21 @@ impl Tree {
       blur_on_press = !on_menu && !blocked && press_blurs_focus(&hits);
     }
 
+    // Another button focuses the text input it is pressed on too, and leaves its caret and selection: what is pasted
+    // from a menu goes into the field the menu was opened on.
+    if !evt.default_prevented()
+      && matches!(evt.kind, MouseEventKind::Down)
+      && !is_left_button
+      && !on_scrollbar
+      && !pressed_inside_input(&hits)
+      && let Some((node, _)) = hits.iter().find(|(node, _)| is_typed_input(node))
+    {
+      pending_focus = Some(FocusTarget {
+        input_id: node.node_id(),
+        event_id: node.node_id(),
+      });
+    }
+
     if !evt.default_prevented() && (is_left_click || is_left_down) && !on_scrollbar {
       // A press on what an input holds over its text (a link's node, the bar of a block of code) is that
       // thing's: the input does not take it for its caret, its selection or its focus.
@@ -6855,6 +6870,9 @@ impl Tree {
       && let Some(target) = autoscroll::autoscroll_target(&hits, self.autoscrolls_everywhere)
     {
       drop(hits);
+      if let Some(target) = pending_focus {
+        self.focus_node(target);
+      }
       self.begin_autoscroll(target, lx, ly);
       return;
     }
