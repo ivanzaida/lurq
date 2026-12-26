@@ -1128,6 +1128,11 @@ pub struct Tree {
   /// The anchors of the open overlays that take the focus, as the last layout had them: what tells an
   /// overlay that opens or closes from one that stays open.
   overlay_focus_movers: Vec<OwnedElementRef>,
+  /// Those of `overlay_focus_movers` that took the focus as they opened (`Overlay::takes_focus`): another on the same
+  /// anchor, a hover card, is none of them.
+  overlay_focus_takers: Vec<OwnedElementRef>,
+  /// Whether each layer of `overlay_layer_anchors` is an overlay that took the focus as it opened.
+  overlay_layer_takes: Vec<bool>,
   /// The anchors of the open overlays that hold Tab while the focus is in them (`Overlay::traps_tab`).
   overlay_tab_traps: Vec<OwnedElementRef>,
   /// The element the focus goes to in an overlay that takes it and has just opened, once the pass has put
@@ -1137,7 +1142,7 @@ pub struct Tree {
   overlay_focus_back: Option<FocusTarget>,
   /// What had the focus as each open overlay that takes it opened, by its anchor: where the focus goes back to
   /// as it closes.
-  overlay_focus_returns: Vec<(OwnedElementRef, Option<FocusTarget>)>,
+  overlay_focus_returns: Vec<overlay_layers::FocusReturn>,
   /// The node that declares each overlay host layer after the page, in host
   /// order, where it has an id: what tells a layer from another between
   /// passes. `None` for a layer that is leaving.
@@ -1651,6 +1656,8 @@ impl Tree {
       overlay_layer_anchors: Vec::new(),
       overlay_layer_parents: Vec::new(),
       overlay_focus_movers: Vec::new(),
+      overlay_focus_takers: Vec::new(),
+      overlay_layer_takes: Vec::new(),
       overlay_focus_entry: None,
       overlay_focus_back: None,
       overlay_focus_returns: Vec::new(),
@@ -9176,6 +9183,8 @@ impl Tree {
       self.overlay_layer_anchors.clear();
       self.overlay_layer_parents.clear();
       self.overlay_focus_movers.clear();
+      self.overlay_focus_takers.clear();
+      self.overlay_layer_takes.clear();
       self.overlay_focus_entry = None;
       self.overlay_layer_origins.clear();
       self.built_focus_modals.clear();
@@ -9348,6 +9357,8 @@ impl Tree {
         .or_else(|| self.focused_overlay_closed(had_host, &layers));
       self.note_focus_returns(&layers, focus_return.as_ref());
       self.overlay_focus_movers = layers.focus_movers;
+      self.overlay_focus_takers = layers.focus_takers;
+      self.overlay_layer_takes.clear();
       self.overlay_tab_traps = layers.tab_traps;
       self.overlay_focus_entry = None;
       #[cfg(feature = "canvas")]
@@ -9388,6 +9399,8 @@ impl Tree {
     self.overlay_focus_entry = self.opened_overlay_focus(&layers);
     self.note_focus_returns(&layers, focus_return.as_ref());
     self.overlay_focus_movers = std::mem::take(&mut layers.focus_movers);
+    self.overlay_focus_takers = std::mem::take(&mut layers.focus_takers);
+    self.overlay_layer_takes = std::mem::take(&mut layers.takes_focus);
     self.overlay_tab_traps = std::mem::take(&mut layers.tab_traps);
     self.overlay_dismiss_entries = layers.dismiss_entries;
     self.overlay_layer_anchors = layers.anchors;
