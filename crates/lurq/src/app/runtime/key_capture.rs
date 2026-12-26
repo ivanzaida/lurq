@@ -82,6 +82,7 @@ impl Tree {
     ctrl: bool,
     alt: bool,
     meta: bool,
+    repeat: bool,
     composing: bool,
   ) -> bool {
     let Some(path) = self.key_capture() else {
@@ -98,6 +99,7 @@ impl Tree {
       ctrl,
       alt,
       meta,
+      repeat,
       target_id: node.node_id(),
       text_input_focused: false,
       composing,

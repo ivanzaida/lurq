@@ -1,5 +1,6 @@
 mod app_lifetime;
 mod click;
+mod click_count;
 mod cursor;
 mod declared_component;
 mod double_click;
@@ -19,6 +20,7 @@ mod element_lookup {
 mod element_ref_interaction;
 #[cfg(feature = "form")]
 mod focus_reconciliation;
+mod focus_requests;
 mod futures {
   mod created_in_create;
   mod future_action_restarts_from_state_watch;
@@ -55,6 +57,7 @@ mod loop_wake {
   mod tokio_work_wakes_loop;
 }
 mod history_swipe;
+mod layer_order;
 mod middle_autoscroll;
 mod modal_kept;
 mod modal_resize;
@@ -68,6 +71,7 @@ mod overlay;
 mod pager;
 mod pass_report;
 mod perf_overlay;
+mod pressed_element_replaced;
 mod rect_observers;
 #[cfg(feature = "image")]
 mod render_order;

@@ -24,6 +24,24 @@ pub fn stop_tracking() -> Vec<TrackingEntry> {
   TRACKING.with(|t| t.borrow_mut().pop().unwrap_or_default())
 }
 
+/// Runs `run` with nothing tracking what it reads: what an observer reads is not read by the one whose write it
+/// hears of.
+pub(crate) fn untracked<R>(run: impl FnOnce() -> R) -> R {
+  /// Gives the readers around their tracking back, after a panic too.
+  struct Outer(Vec<Vec<TrackingEntry>>);
+  impl Drop for Outer {
+    fn drop(&mut self) {
+      let outer = std::mem::take(&mut self.0);
+      let _ = TRACKING.try_with(|tracking| tracking.replace(outer));
+    }
+  }
+  if !is_tracking() {
+    return run();
+  }
+  let _outer = Outer(TRACKING.with(RefCell::take));
+  run()
+}
+
 pub fn is_tracking() -> bool {
   TRACKING.with(|t| !t.borrow().is_empty())
 }

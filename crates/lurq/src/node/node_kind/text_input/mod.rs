@@ -480,6 +480,11 @@ impl TextInputState {
     self.inner.lock().select_on_focus = selects;
   }
 
+  /// Whether all its text is selected as the focus comes. A masked input's is not.
+  pub(crate) fn selects_on_focus(&self) -> bool {
+    self.inner.lock().selects_on_focus()
+  }
+
   pub(crate) fn set_kept_selection(&self, kept: Option<Option<crate::node::TextColor>>) {
     self.inner.lock().kept_selection = kept;
   }
@@ -564,25 +569,17 @@ impl TextInputState {
   }
 
   fn delete_selection_if_present(&self) -> Option<usize> {
-    let mut selected = None;
-    {
-      let value = self.value();
-      let inner = self.inner.lock();
-      if let Some(range) = selection_range_indices(&value, inner.selection_anchor, inner.caret) {
-        selected = Some(range);
-      }
+    if !self.has_selection() {
+      return None;
     }
-
-    let (start, end) = selected?;
     let styled = self.styled_before_edit();
-    self.value.update(|value| {
-      value.replace_range(start..end, "");
-    });
+    let (removed, _) = self.replace_selected("");
+    let start = removed.start;
     let mut inner = self.inner.lock();
     inner.caret = start;
     inner.selection_anchor = None;
     drop(inner);
-    self.styled_after_edit(styled, start..end, 0);
+    self.styled_after_edit(styled, removed, 0);
     self.mark_layout_dirty();
     Some(start)
   }
@@ -840,6 +837,10 @@ impl TextInputState {
 }
 
 impl TextInputInner {
+  fn selects_on_focus(&self) -> bool {
+    self.select_on_focus && self.mask.is_none()
+  }
+
   fn scroll_y(&self) -> f32 {
     self.scroll.scroll_y()
   }

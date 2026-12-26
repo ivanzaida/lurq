@@ -5,6 +5,7 @@
 //! made of, and highlights nothing but those glyphs.
 
 mod blocks;
+mod documents;
 mod extend;
 mod inline;
 mod list;

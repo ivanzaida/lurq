@@ -93,6 +93,11 @@ pub struct MouseEvent {
   /// What pressed: a mouse (or a key, or input synthesized as the mouse's), a finger, or a pen. One `on_click`
   /// serves them all; a handler that must tell them apart reads it.
   pub pointer_kind: PointerKind,
+  /// Which press of a run it is, as the DOM's `detail`: 2 for the second of a double click, 3 for the third. A press
+  /// goes on with the run where it is of the same button, near the one before it and within the time of a double
+  /// click; its release and its click have its number. So one `on_click` can tell a second click from a first with no
+  /// wait, which `on_dblclick` puts on every single one. 1 for a click a key or the app itself makes, 0 for a move.
+  pub click_count: u32,
   pub target_id: NodeId,
   /// When the window was given the event, on its clock for presses (`Tree::set_press_clock`, or the wall clock):
   /// what a component that tells a second press from a first measures by.

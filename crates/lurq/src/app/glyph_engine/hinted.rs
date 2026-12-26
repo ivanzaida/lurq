@@ -49,6 +49,12 @@ pub(super) struct HintedFonts {
   instances: HashMap<(fontdb::ID, u32), HintingInstance>,
 }
 
+/// The row of pixels a glyph stands on, its line's baseline at `line_y` and drawn at `scale`: the nearest one.
+/// cosmic-text takes the one above (`LayoutGlyph::physical`), a pixel too high at half of the sizes (#449).
+pub(super) fn baseline_row(glyph: &LayoutGlyph, line_y: f32, scale: f32) -> i32 {
+  ((line_y + glyph.y - glyph.font_size * glyph.y_offset) * scale).round() as i32
+}
+
 impl HintedFonts {
   pub(super) fn add(&mut self, faces: impl IntoIterator<Item = fontdb::ID>) {
     self.faces.extend(faces);
@@ -57,13 +63,13 @@ impl HintedFonts {
   /// Where a glyph of a pixel-snapped run goes, and the atlas entry that draws it.
   ///
   /// A glyph of a hinted face goes to the nearest whole pixel at the nearest whole
-  /// size, and its key says so. Any other glyph is placed as cosmic-text places it,
-  /// with the fraction of its position kept in the key.
+  /// size, and its key says so. Any other glyph keeps the fraction of its place along
+  /// the line in the key. Both stand on the row of pixels nearest to the baseline.
   pub(super) fn physical(&self, glyph: &LayoutGlyph, line_y: f32) -> PhysicalGlyph {
-    let mut physical = glyph.physical((0.0, line_y), 1.0);
+    let mut physical = glyph.physical((0.0, 0.0), 1.0);
+    physical.y = baseline_row(glyph, line_y, 1.0);
     if self.faces.contains(&glyph.font_id) {
       physical.x = (glyph.x + glyph.font_size * glyph.x_offset).round() as i32;
-      physical.y = (line_y + glyph.y - glyph.font_size * glyph.y_offset).round() as i32;
       let key = &mut physical.cache_key;
       key.font_size_bits = glyph.font_size.round().max(1.0).to_bits();
       key.x_bin = SubpixelBin::Zero;
@@ -252,6 +258,35 @@ mod tests {
       18.0,
       "17.5 px on from the first, at the nearest pixel"
     );
+  }
+
+  #[test]
+  fn a_letter_stands_on_the_row_nearest_to_its_baseline() {
+    for hinted in [false, true] {
+      let mut engine = engine(hinted);
+      for half_points in 20..=48 {
+        let mut style = style(half_points as f32 / 2.0);
+        for line_height in [1.0, 1.2, 1.25, 1.5] {
+          style.line_height = line_height;
+          for (text, family) in [("x", "sans-serif"), (SQUARE, "lurq icons")] {
+            style.font_family = family.into();
+            let mut buffer = engine.acquire_buffer(&style, f32::MAX, false);
+            let family = engine.resolve_family(&style);
+            let attrs = engine.style_attrs(&style, &family);
+            buffer.set_text(text, &attrs, cosmic_text::Shaping::Advanced, None);
+            buffer.shape_until_scroll(&mut engine.font_system, false);
+            let run = buffer.layout_runs().next().expect("a line");
+            let row = engine.hinted_fonts.physical(&run.glyphs[0], run.line_y).y as f32;
+            assert!(
+              (row - run.line_y).abs() <= 0.5,
+              "{text:?} at {} px, hinted {hinted}: on {row} for a baseline at {}",
+              style.font_size,
+              run.line_y
+            );
+          }
+        }
+      }
+    }
   }
 
   #[test]

@@ -70,7 +70,15 @@ impl WindowHandle {
     self.window.inner.write().unwrap().close_handler = None;
   }
 
-  /// Queue a vetoable request; unlike `close`, this invokes the handler.
+  /// The monitors of the desktop, for a place on them an app picks itself; empty before the window is shown, and where
+  /// there is no desktop. As they were when the window was made or last got the focus: no system tells a window that
+  /// one was plugged in. For a window that opens where it was the last time there is
+  /// `WinitWindow::with_remembered_position` and
+  /// [`WindowOptions::remembered_position`](crate::app::WindowOptions::remembered_position).
+  pub fn monitors(&self) -> Vec<crate::app::window::Monitor> {
+    self.window.inner.read().unwrap().monitors.clone()
+  }
+
   /// Plays a tap of the device's haptic engine, where there is one.
   pub fn haptic(&self, haptic: crate::app::window::Haptic) {
     self.window.push_command(WindowCommand::Haptic(haptic));
@@ -107,6 +115,7 @@ impl WindowHandle {
     Ok(())
   }
 
+  /// Queue a vetoable request; unlike `close`, this invokes the handler.
   pub fn request_close(&self) {
     self
       .window
@@ -339,6 +348,7 @@ impl WindowHandle {
   }
 
   pub fn set_corner_radius(&self, radius: WindowCornerRadius) {
+    self.window.set_corner_radius(radius);
     self.window.push_command(WindowCommand::SetCornerRadius(radius));
   }
 

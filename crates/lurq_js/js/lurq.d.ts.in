@@ -348,6 +348,8 @@
     meta: boolean
     fromKeyboard: boolean
     pointer: "mouse" | "touch" | "pen"
+    /** Which press of a run: 2 for the second of a double click. */
+    clickCount: number
     preventDefault(): void
     stopPropagation(): void
   }
@@ -359,6 +361,8 @@
     ctrl: boolean
     alt: boolean
     meta: boolean
+    /** The key is held and the system repeats it. */
+    repeat: boolean
     textInputFocused: boolean
     preventDefault(): void
     stopPropagation(): void

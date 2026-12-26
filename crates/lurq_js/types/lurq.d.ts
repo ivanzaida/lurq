@@ -350,6 +350,8 @@ declare module "lurq" {
     meta: boolean
     fromKeyboard: boolean
     pointer: "mouse" | "touch" | "pen"
+    /** Which press of a run: 2 for the second of a double click. */
+    clickCount: number
     preventDefault(): void
     stopPropagation(): void
   }
@@ -361,6 +363,8 @@ declare module "lurq" {
     ctrl: boolean
     alt: boolean
     meta: boolean
+    /** The key is held and the system repeats it. */
+    repeat: boolean
     textInputFocused: boolean
     preventDefault(): void
     stopPropagation(): void
@@ -7578,7 +7582,7 @@ declare module "lurq" {
   export const ScatterChart: (props: ScatterChartProps) => LurqElement
 
   /** lurq::ui's ScrollArea, built from its own setters. */
-  export interface ScrollAreaProps extends Omit<Modifiers, "width" | "height" | "maxHeight" | "id" | "focusable"> {
+  export interface ScrollAreaProps extends Omit<Modifiers, "middleButtonAutoscroll" | "width" | "height" | "maxHeight" | "id" | "focusable"> {
     /** What scrolls, after what the area has. */
     children?: Child | Child[]
     /** Which way it scrolls: down (the default), across, or `ScrollAreaOrientation::Both`. */
@@ -7591,6 +7595,8 @@ declare module "lurq" {
     fillWidth?: boolean
     /** The app's `ScrollState`: where the content is scrolled to, read and set by the app. */
     scrollState?: Native<"scroll state">
+    /** Whether it scrolls toward the pointer while the middle button is held over it, as a browser does: see the engine's `middle_button_autoscroll`. As the theme has it unless this says (`Theme::set_middle_button_autoscroll`). */
+    middleButtonAutoscroll?: boolean
     /** What the area is called to what reads the tree: it is a region of that name, and a stop of Tab whose keys scroll it. */
     label?: string
     /** How wide it is: a number, a share of what holds it, or what fills it. */
@@ -9370,7 +9376,7 @@ declare module "lurq" {
     variant?: string
     /** A `ButtonSize`, or a size the theme's recipe names. */
     size?: string
-    /** A second line under the label that says more of what the button does: "Schedule", and under it "Pick a date and time". The button is then as high as the two lines, with a larger icon beside them. */
+    /** A second line under the label that says more of what the button does: "Schedule", and under it "Pick a date and time". The button is then as high as the two lines, with a larger icon beside them. Tooling is told it as the button's description. */
     description?: string
     /** Whether the description goes on to the next lines in the room the button has, in place of one line cut with an ellipsis: an answer that says what a press of it leads to. The button is as high as its lines. */
     descriptionWraps?: boolean

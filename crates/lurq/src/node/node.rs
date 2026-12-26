@@ -1,6 +1,9 @@
-use std::sync::{
-  Arc,
-  atomic::{AtomicU64, Ordering},
+use std::{
+  num::NonZeroU64,
+  sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+  },
 };
 
 #[cfg(feature = "devtools")]
@@ -1149,6 +1152,9 @@ pub struct EventHandlers {
   pub press_repeats: bool,
   /// Tab passes the node by, though it takes the focus otherwise: see `tab_stop` of an element.
   pub(crate) skips_tab: bool,
+  /// How many of the handlers of `on_mouse_down` only watch the press, as a tooltip's that goes at it, and take it
+  /// from nothing around the node.
+  pub(crate) press_watchers: usize,
   /// A press of the node with the pointer leaves the focus where it was: see `focus_on_press` of an element.
   pub(crate) press_keeps_focus: bool,
   /// Run as a press that repeats is let go, wherever the pointer is, or taken by the OS: the end of the gesture.
@@ -1241,6 +1247,8 @@ pub(crate) struct RareNode {
   pub(crate) scrollbar_hovered_style: Option<ScrollbarStyleCallback>,
   /// What a drag that starts on the node carries to where it is dropped; see `Node::drag_payload`.
   pub(crate) drag_payload: Option<crate::app::events::DragPayload>,
+  /// The list whose rows the node's children are, where it builds only some of them.
+  pub(crate) selected_rows: Option<Arc<dyn crate::node::selected_rows::SelectedRows>>,
   /// The name the node's value has in a form.
   #[cfg(feature = "form")]
   pub(crate) form_name: Option<Arc<str>>,
@@ -1307,7 +1315,9 @@ empty_default!(NodeDebug);
 pub(crate) struct Node {
   pub(crate) node_id: NodeId,
   pub(crate) tag_name: Arc<str>,
-  pub(crate) component_slot_id: Option<u64>,
+  pub(crate) component_slot_id: Option<NonZeroU64>,
+  /// On a component's root: which of the component's renders it is of (`ChildSlot::rendered_at`).
+  pub(crate) component_rendered_at: u64,
   pub(crate) component_key: Option<Arc<str>>,
   /// Author-supplied HTML-like `id` attribute for lookup and retained identity.
   pub(crate) element_id: Option<Arc<str>>,
@@ -2692,7 +2702,7 @@ impl NodeUpdate for Node {
       ..
     } = &mut self.layout_kind
     {
-      *middle_button_autoscroll = enabled;
+      *middle_button_autoscroll = Some(enabled);
     }
   }
 
@@ -3068,8 +3078,8 @@ impl NodeUpdate for Node {
   }
 
   fn with_scroll_state(&mut self, existing: crate::layout::layout_kind::ScrollState) {
-    if let LayoutKind::ScrollModifier { state, .. } = &mut self.layout_kind {
-      *state = existing;
+    if let LayoutKind::ScrollModifier { state, given, .. } = &mut self.layout_kind {
+      (*state, *given) = (existing, Some(Arc::new(())));
     }
   }
 }
@@ -3095,6 +3105,7 @@ impl Node {
         TAG_NAME.get_or_init(|| Arc::from("Node")).clone()
       },
       component_slot_id: None,
+      component_rendered_at: 0,
       component_key: None,
       element_id: None,
       classes: Vec::new(),
@@ -4859,8 +4870,10 @@ impl Node {
     self
   }
 
-  /// Middle-button autoscroll for a scroll container, off by default: with it
-  /// on, pressing the middle button over the container and moving the pointer
+  /// Middle-button autoscroll for a scroll container, off unless the theme has
+  /// it on everywhere
+  /// ([`Theme::set_middle_button_autoscroll`](crate::app::theme::Theme::set_middle_button_autoscroll)):
+  /// with it on, pressing the middle button over the container and moving the pointer
   /// away from where it went down scrolls the content toward the pointer,
   /// faster the farther the pointer is (on the axes the container scrolls),
   /// until the button is released, Esc is pressed or the pointer leaves the
@@ -4876,15 +4889,16 @@ impl Node {
   }
 
   /// Whether a middle-button press may autoscroll this scroll container
-  /// ([`Self::middle_button_autoscroll`]).
-  pub(crate) fn has_middle_button_autoscroll(&self) -> bool {
-    matches!(
-      self.layout_kind,
+  /// ([`Self::middle_button_autoscroll`]), as `everywhere` says where it says
+  /// nothing itself.
+  pub(crate) fn has_middle_button_autoscroll(&self, everywhere: bool) -> bool {
+    match self.layout_kind {
       LayoutKind::ScrollModifier {
-        middle_button_autoscroll: true,
+        middle_button_autoscroll: Some(own),
         ..
-      }
-    )
+      } => own,
+      _ => everywhere,
+    }
   }
 
   pub fn hit_test(mut self, behavior: HitTestBehavior) -> Self {
@@ -5543,11 +5557,11 @@ impl Node {
   }
 
   pub(crate) fn component_slot_id(&self) -> Option<u64> {
-    self.component_slot_id
+    self.component_slot_id.map(NonZeroU64::get)
   }
 
   pub(crate) fn set_component_slot_id(&mut self, id: u64) {
-    self.component_slot_id = Some(id);
+    self.component_slot_id = NonZeroU64::new(id);
   }
 
   #[allow(dead_code)]
@@ -5827,9 +5841,7 @@ impl Node {
   }
 
   pub fn with_scroll_state(mut self, existing: crate::layout::layout_kind::ScrollState) -> Self {
-    if let LayoutKind::ScrollModifier { state, .. } = &mut self.layout_kind {
-      *state = existing;
-    }
+    NodeUpdate::with_scroll_state(&mut self, existing);
     self
   }
 
@@ -6796,17 +6808,25 @@ impl Node {
       _ => {}
     }
 
+    let brings_scroll_state = self.brings_scroll_state(old);
     if let (
-      LayoutKind::ScrollModifier { state, direction, .. },
+      LayoutKind::ScrollModifier {
+        state,
+        given,
+        direction,
+        ..
+      },
       LayoutKind::ScrollModifier {
         state: old_state,
+        given: old_given,
         direction: old_direction,
         ..
       },
     ) = (&mut self.layout_kind, &old.layout_kind)
       && direction == old_direction
+      && !brings_scroll_state
     {
-      *state = old_state.clone();
+      (*state, *given) = (old_state.clone(), old_given.clone());
     }
 
     // The children that are leaving `old` are continued by no child: the rest are matched as if they were
@@ -6859,6 +6879,23 @@ impl Node {
       }
     }
     own_layout_matches && child_layout_signatures_match
+  }
+
+  /// Whether this scroll container goes on with the state it was given and not with `old`'s. One that nothing else
+  /// holds was made for this build alone, as `with_scroll_state(ScrollState::new())` in a render makes it: no one
+  /// can tell it from `old`'s but by the place it would lose.
+  fn brings_scroll_state(&self, old: &Node) -> bool {
+    match (&self.layout_kind, &old.layout_kind) {
+      (
+        LayoutKind::ScrollModifier {
+          state,
+          given: Some(given),
+          ..
+        },
+        LayoutKind::ScrollModifier { state: old_state, .. },
+      ) => !state.ptr_eq(old_state) && state.is_held_beside(given),
+      _ => false,
+    }
   }
 
   fn can_preserve_runtime_state_from(&self, old: &Node) -> bool {
@@ -7008,7 +7045,7 @@ impl Node {
           direction: old_direction,
           ..
         },
-      ) => direction == old_direction,
+      ) => direction == old_direction && !self.brings_scroll_state(old),
       _ => false,
     }
   }
@@ -7283,6 +7320,7 @@ impl Node {
       node_id: NodeId::UNASSIGNED,
       tag_name: self.tag_name.clone(),
       component_slot_id: self.component_slot_id,
+      component_rendered_at: self.component_rendered_at,
       component_key: self.component_key.clone(),
       element_id: self.element_id.clone(),
       classes: self.classes.clone(),
