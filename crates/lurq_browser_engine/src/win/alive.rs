@@ -11,7 +11,10 @@ use webview2_com::{
   ContentLoadingEventHandler, GetProcessExtendedInfosCompletedHandler, Microsoft::Web::WebView2::Win32::*,
   NavigationCompletedEventHandler, NavigationStartingEventHandler, TrySuspendCompletedHandler,
 };
-use windows::core::{HSTRING, Interface, Result};
+use windows::{
+  Win32::UI::Input::KeyboardAndMouse::SetFocus,
+  core::{HSTRING, Interface, Result},
+};
 
 use super::{
   HOST, Host,
@@ -350,7 +353,18 @@ impl Hosted {
     }
     let _ = unsafe { self.controller.SetIsVisible(!hide) };
     // A page that has the focus draws on, hidden or not.
-    self.has_focus(!hide);
+    self.has_focus(!hide && self.plan.focused.get());
+  }
+
+  /// The view that shows it got the focus, or lost it.
+  pub(super) fn focuses(&self) {
+    let has = self.plan.focused.get();
+    self.has_focus(has && !self.alive.hidden.get());
+    if !has {
+      // A press in the page gives WebView2 the system's focus, whatever the page is told. Given to a window it would
+      // make that one active; to none, it is only taken away.
+      let _ = unsafe { SetFocus(None) };
+    }
   }
 
   pub(super) fn has_focus(&self, has: bool) {

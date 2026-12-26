@@ -139,7 +139,7 @@ impl Hosted {
   pub(super) fn lay(&self, (size, scale): Laid) -> (u32, u32) {
     let points = self.plan.stage().lay(size, scale);
     self.points.set(points);
-    self.scale.set(scale * self.plan.of.options.zoom);
+    self.scale.set(scale * self.plan.zoom.get());
     // SAFETY: a plain number.
     unsafe { self.view.setPageZoom(self.scale.get() / points) };
     let side = |side: u32| ((f64::from(side) / points).ceil() * points).round() as u32;
@@ -249,9 +249,12 @@ impl Hosted {
   pub(crate) fn dismiss(&self) {
     if self.plan.of.options.system_pickers {
       self.plan.stage().has_focus(false);
-      self.plan.stage().has_focus(true);
+      self.plan.stage().has_focus(self.plan.focused.get());
     }
   }
+
+  /// WebKit has no way for an app to say which end of the page the focus comes from.
+  pub(crate) fn enter(&self, _back: bool) {}
 
   pub(crate) fn input(self: &Rc<Self>, input: Input) {
     if let Some(input) = self.waits_for_keys(input) {

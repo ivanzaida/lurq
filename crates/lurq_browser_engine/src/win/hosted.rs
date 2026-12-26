@@ -9,8 +9,8 @@ use std::{
 use serde_json::{Value, json};
 use webview2_com::{
   ContainsFullScreenElementChangedEventHandler, CursorChangedEventHandler, DocumentTitleChangedEventHandler,
-  HistoryChangedEventHandler, Microsoft::Web::WebView2::Win32::*, SourceChangedEventHandler,
-  WindowCloseRequestedEventHandler,
+  HistoryChangedEventHandler, Microsoft::Web::WebView2::Win32::*, MoveFocusRequestedEventHandler,
+  SourceChangedEventHandler, WindowCloseRequestedEventHandler, ZoomFactorChangedEventHandler,
 };
 use windows::{
   Win32::{Foundation::RECT, System::Com::CoTaskMemFree},
@@ -275,6 +275,34 @@ impl Hosted {
         })),
         &mut token,
       )?;
+      let (say, plan) = (Arc::clone(on_event), Rc::clone(&self.plan));
+      self.controller.add_ZoomFactorChanged(
+        &ZoomFactorChangedEventHandler::create(Box::new(move |controller, _| {
+          let mut zoom = 1.0;
+          if let Some(controller) = controller {
+            controller.ZoomFactor(&mut zoom)?;
+            plan.zoom.set(zoom);
+            say(PageEvent::Zoom(zoom));
+          }
+          Ok(())
+        })),
+        &mut token,
+      )?;
+      let say = Arc::clone(on_event);
+      self.controller.add_MoveFocusRequested(
+        &MoveFocusRequestedEventHandler::create(Box::new(move |_, asked| {
+          if let Some(asked) = asked {
+            let mut why = Default::default();
+            asked.Reason(&mut why)?;
+            asked.SetHandled(true)?;
+            say(PageEvent::FocusLeaves {
+              back: why == COREWEBVIEW2_MOVE_FOCUS_REASON_PREVIOUS,
+            });
+          }
+          Ok(())
+        })),
+        &mut token,
+      )?;
       let say = Arc::clone(on_event);
       self.composition.add_CursorChanged(
         &CursorChangedEventHandler::create(Box::new(move |composition, _| {
@@ -308,6 +336,15 @@ impl Hosted {
   /// The browser does all in the order it is told.
   pub(crate) fn eval_after_input(&self, script: &str, answer: Promise<Value>) {
     evaluate(&self.view, script, false, move |said| answer.keep(said));
+  }
+
+  /// The focus goes into the page from one of its ends, as by Tab.
+  pub(crate) fn enter(&self, back: bool) {
+    let from = match back {
+      true => COREWEBVIEW2_MOVE_FOCUS_REASON_PREVIOUS,
+      false => COREWEBVIEW2_MOVE_FOCUS_REASON_NEXT,
+    };
+    let _ = unsafe { self.controller.MoveFocus(from) };
   }
 
   pub(crate) fn storage(&self, area: Area, answer: Promise<Items>) {
