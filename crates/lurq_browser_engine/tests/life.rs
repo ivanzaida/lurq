@@ -97,6 +97,23 @@ pub fn a_form_is_not_sent_again_by_a_crash() {
   assert_eq!(eval(&page, TEXT), "GET");
 }
 
+/// A place in the page is an entry of the history of its own, and has the form with it.
+#[cfg_attr(windows, test)]
+pub fn a_form_is_not_sent_again_from_a_place_in_the_page_it_led_to() {
+  static PAGES: [(&str, &str); 1] = [("/form", "<form method=post action=/method><button>send</button></form>")];
+  let folder = Folder::new("form-place");
+  let engine = start(&folder);
+  let (page, _heard) = open_with(&engine, &format!("{}form", site_with(&PAGES)), PageOptions::default());
+  eval(&page, "document.forms[0].submit()");
+  assert!(within(5000, || eval(&page, "document.body?.innerText ?? null") == "POST"));
+  for place in ["there", "further"] {
+    eval(&page, &format!("location.hash = '{place}'"));
+    crash(&page);
+    assert_eq!(eval(&page, TEXT), "GET", "{place}");
+    assert_eq!(eval(&page, "location.hash"), format!("#{place}"));
+  }
+}
+
 #[cfg_attr(windows, test)]
 pub fn a_page_that_crashes_too_often_waits_for_the_app() {
   let folder = Folder::new("often");
