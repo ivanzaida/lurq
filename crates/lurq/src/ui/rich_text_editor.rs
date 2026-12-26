@@ -2796,7 +2796,8 @@ impl RichTextEditorView {
     let recipe = match (offer.row_id(), offer.row_key()) {
       (None, Some(key)) => recipe.keyed_item(key, RichTextEditorPart::Offer),
       (id, _) => recipe.item(id, RichTextEditorPart::Offer),
-    };
+    }
+    .unlit(!active);
     let part = recipe
       .part(RichTextEditorPart::Offer)
       .forced(self.forced.filter(|_| active));
@@ -2857,7 +2858,8 @@ impl RichTextEditorView {
     }
     let kept = self.kept.clone();
     row
-      .on_mouse_enter(move || {
+      // Not `on_mouse_enter`, which an offer that comes to lie under a resting pointer hears too.
+      .on_mouse_move(move |_| {
         let mut held = kept.offers.lock();
         if held.active != index {
           held.active = index;

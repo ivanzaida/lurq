@@ -150,6 +150,8 @@ mod radio;
 mod rating;
 mod reopened_layers;
 #[cfg(feature = "markdown")]
+mod resting_pointer;
+#[cfg(feature = "markdown")]
 mod rich_text_editor;
 #[cfg(feature = "markdown")]
 mod rich_text_editor_links;

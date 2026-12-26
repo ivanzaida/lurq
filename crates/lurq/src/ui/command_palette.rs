@@ -920,8 +920,8 @@ impl CommandPaletteView {
   }
 
   /// The row of the command `row` among those shown: a menu item's parts, highlighted as a menu item is under the
-  /// keyboard while it is the highlighted one. It is an option of the list to what reads the tree. The pointer on it
-  /// highlights it, and a click runs it.
+  /// keyboard while it is the highlighted one. It is an option of the list to what reads the tree. The pointer that
+  /// moves on it highlights it, and a click runs it.
   pub fn row(&self, row: usize) -> Element {
     let command = self.command(row).clone();
     let case = Case {
@@ -964,7 +964,8 @@ impl CommandPaletteView {
       root = root.describe("a11y_disabled", "true");
     } else {
       let highlight = self.highlight.clone();
-      root = root.on_mouse_enter(move || {
+      // Not `on_mouse_enter`, which a row that comes to lie under a resting pointer hears too.
+      root = root.on_mouse_move(move |_| {
         if highlight.get_untracked() != row {
           highlight.set(row);
         }

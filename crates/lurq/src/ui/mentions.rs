@@ -833,6 +833,7 @@ impl MentionsView {
       (None, Some(key)) => recipe.keyed_item(key, MentionsPart::Item),
       (id, _) => recipe.item(id.as_ref(), MentionsPart::Item),
     };
+    let recipe = recipe.unlit(!active);
     let part = recipe.part(MentionsPart::Item).forced(self.forced.filter(|_| active));
     let mut row = Row::new()
       .align_items(Alignment::Center)
@@ -882,7 +883,8 @@ impl MentionsView {
     }
     let controller = self.controller.clone();
     row
-      .on_mouse_enter(move || {
+      // Not `on_mouse_enter`, which an offer that comes to lie under a resting pointer hears too.
+      .on_mouse_move(move |_| {
         let mut kept = controller.inner.lock();
         if kept.active != index {
           kept.active = index;
