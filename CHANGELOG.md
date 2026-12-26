@@ -4,6 +4,7 @@
 
 Added:
 
+- **`on_mouse_down_passive`: a handler that hears a press and leaves it to what is around.** Since 0.89.0 a title bar lets go of each press that something in it hears, so a row there that only wanted to know of the press kept the window from being dragged (#501).
 - **`WebPage::zoom` and `WebPage::set_zoom`**: how large an open page is shown can be read, as a signal, and changed (#506).
 - **Tab leaves a web page at its end, for what follows it in the window, and comes into it at its first stop**; Shift+Tab goes the other way. On Windows only (#507).
 - **`WebView::shows_stuck(false)`** leaves it to the app to say that a page does not answer (#504).
@@ -18,6 +19,11 @@ Changed:
 
 Fixed:
 
+- **A menu or a popup that takes the focus takes it while a `HoverCard` is open on the same element**, and gives it back as it closes. With the keyboard the card is always open there, so the arrows did nothing in the menu (#498).
+- **Enter with Shift, Ctrl, Alt or Meta leaves the focus in a text field of one line.** Enter alone leaves the field as before (#499).
+- **A field whose tooltip or hover card is disabled as it gets the focus keeps the press that focused it**: the caret goes where the pointer is, and a drag selects (#500).
+- **A press of the right or the middle button focuses a text field**, and leaves its caret and its selection (#502).
+- **The description of `Ctx::window` is at `Ctx::window`** (#503).
 - **A page that crashed no longer sends its form again** after a link to a place in it, `#there`, was followed (#497).
 - **Asking a page for its caret is no longer a person's press to it**: the page could open a window by itself. On macOS it still is, for WebKit has no other way (#508).
 
