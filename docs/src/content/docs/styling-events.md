@@ -620,6 +620,8 @@ ListItem::new("report.pdf").on_click(move |event: MouseEvent| {
 })
 ```
 
+A press belongs to the element that hears it: the title bar of a window does not drag the window by a press on an element with an `on_mouse_down`. `on_mouse_down_passive` hears the same press and leaves it to what is around the element. `off_mouse_down` removes either.
+
 Each `on_*` modifier appends a handler for that rendered node, so a node can have multiple handlers for the same event. Inline closures are render output: when the node is rendered again, the rendered handler list should replace the previous list.
 
 Use a stable `EventHandler` when you need to remove the exact handler later:
