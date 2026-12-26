@@ -184,11 +184,11 @@ The crates have lurq's version and go out with each release of lurq, after it (`
 The commit that raises the version raises it in both manifests, in what `lurq_browser` needs (`lurq`,
 `lurq_browser_engine`), in `docs/src/content/docs/browser.md` and in `crates/lurq_browser/README.md`.
 
-`lurq-browser.yml` runs with that pull request. Its job `pages` runs a real browser on a machine with no graphics card and
-does not fail the run; nor does the last step of the job `macos`: on that machine (macOS 26, a virtual one) 22 tests of 95
-failed on 2026-12-25, most of them for no frame came of the capture. `pages` passed whole for the first time on 2026-12-25,
-and what failed in it up to 0.88.0 is found and mended (the decision of that day on a page that comes back). When it has
-in a few runs more, take `continue-on-error` out.
+`lurq-browser.yml` runs with that pull request, and by hand on a branch. Its job `pages` runs a real browser on a machine
+with no graphics card and does not fail the run; nor does the last step of the job `macos` (macOS 26, a virtual machine):
+read their logs, for the mark is green whatever fails. `pages` passed whole for the first time on 2026-12-25, and what
+failed in it up to 0.88.0 is found and mended (the decision of that day on a page that comes back); `macos` did on
+2026-12-26. When both have in a few runs more, take `continue-on-error` out.
 
 ## Layout
 
