@@ -84,8 +84,6 @@ pub(crate) struct Plan {
   pub(super) watched: Cell<u64>,
   /// As it is now, for a view made anew.
   pub(super) zoom: Cell<f64>,
-  /// Whether what shows the page has the focus. A page that nothing shows is told that it has it.
-  pub(super) focused: Cell<bool>,
   /// Whether it opened another, or was opened by one, and the two know of each other.
   pub(super) is_related: Cell<bool>,
   /// When it was last to be looked at, and whether that goes on.
@@ -97,7 +95,6 @@ impl Plan {
   pub(super) fn new(of: Making, address: Option<String>) -> Rc<Self> {
     Rc::new(Self {
       zoom: Cell::new(of.options.zoom),
-      focused: Cell::new(true),
       stage: OnceCell::new(),
       capture: Capture::new(Arc::clone(&of.bell), Arc::clone(&of.sink), of.options.frame_rate),
       of,
@@ -132,13 +129,9 @@ impl Plan {
     self.say(PageEvent::Zoom(zoom));
   }
 
-  pub(crate) fn focuses(&self, has: bool) {
-    if self.focused.replace(has) != has
-      && let Some(page) = Host::page(self.of.id)
-    {
-      page.focuses();
-    }
-  }
+  /// WebKit has the focus of a page go by its window, and gives a window that is not the key one no move of the
+  /// pointer: such a page would not know what is under it.
+  pub(crate) fn focuses(&self, _has: bool) {}
 
   pub(super) fn is_held_awake(&self) -> bool {
     self.of.held.load(Ordering::Relaxed) > 0
@@ -216,7 +209,7 @@ impl Plan {
     self.of.spoken.joins(&hosted.view);
     hosted.lay(self.laid.get().unwrap_or(((1280, 720), 1.0)));
     self.stage().show(true);
-    self.stage().has_focus(self.focused.get());
+    self.stage().has_focus(true);
     HOSTS.with_borrow_mut(|all| all.pages.insert(self.of.id, Rc::clone(&hosted)));
     hosted
   }

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.90.0 — 2026-12-26
 
 Added:
 
@@ -14,7 +14,7 @@ Added:
 Changed:
 
 - **What a page asks is drawn over the page and not over the window, and takes the keyboard only from the page.** While a person writes in another field, a `prompt`, a sign-in, a list or a picker waits for a press or for Tab; what was typed went to the site. The first press beside a list or a picker reaches what it is on (#504).
-- **A page is told when its view loses the focus**: `document.hasFocus()` is false and its caret stops. A page that no view shows, and one an agent works in, has it as before (#505).
+- **A page is told when its view loses the focus**: `document.hasFocus()` is false and its caret stops. A page that no view shows, and one an agent works in, has it as before. On Windows only (#505).
 - **`Ctx::focus` of an element that holds one marked `autofocus` focuses that one**, not the first in it, unless the element takes the focus itself.
 
 Fixed:

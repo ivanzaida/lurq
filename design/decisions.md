@@ -20,8 +20,8 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   does not react can be left to the app.
 - **How.** The dialog is drawn in place over the page (`lurq_browser/src/over/asks.rs`), and is no modal of the window:
   Tab and the pointer go on beside it. `WebView::shows_stuck(false)` leaves the hanging page to the app.
-- **State.** Built on `fix/browser-issues-497-508`, each part held by a test over a real page on Windows. On macOS it
-  compiles and was not run.
+- **State.** Built, and released with 0.90.0, each part held by a test over a real page on Windows. On macOS a
+  page is not told that it lost the focus.
 
 ### A handler may watch a press and not take it
 
@@ -30,7 +30,7 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 - **Decision (Ivan, 2026-12-26).** With a handler of its own, `on_mouse_down_passive`, as lurq's tooltips watched a
   press already. `EventControl::press_taken` and `Ctx::window_following` stay lurq's own.
 - **Why.** An `on_mouse_down` is most often a control's, and a control dragged as the window would be the worse fault.
-- **State.** Built on `fix/issues-498-503`.
+- **State.** Built, and released with 0.90.0.
 
 ## 2026-12-25
 

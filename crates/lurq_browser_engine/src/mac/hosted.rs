@@ -249,7 +249,7 @@ impl Hosted {
   pub(crate) fn dismiss(&self) {
     if self.plan.of.options.system_pickers {
       self.plan.stage().has_focus(false);
-      self.plan.stage().has_focus(self.plan.focused.get());
+      self.plan.stage().has_focus(true);
     }
   }
 
