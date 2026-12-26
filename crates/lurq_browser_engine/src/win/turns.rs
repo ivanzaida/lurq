@@ -4,7 +4,7 @@ use std::{
   cell::{Cell, RefCell},
   collections::HashMap,
   pin::Pin,
-  sync::Arc,
+  sync::{Arc, Mutex},
   task::{Context, Wake, Waker},
   time::Duration,
 };
@@ -16,6 +16,31 @@ use windows::{
 };
 
 use crate::{Pending, pending::pending};
+
+/// The browser's thread, for work from any other.
+#[derive(Clone)]
+pub(crate) struct Queue(DispatcherQueue);
+
+impl Queue {
+  pub(crate) fn here() -> Result<Self> {
+    DispatcherQueue::GetForCurrentThread().map(Self)
+  }
+
+  /// False where the thread takes no more.
+  pub(crate) fn run(&self, work: impl FnOnce() + Send + 'static) -> bool {
+    let work = Mutex::new(Some(work));
+    self
+      .0
+      .TryEnqueue(&DispatcherQueueHandler::new(move || {
+        let work = work.lock().unwrap().take();
+        if let Some(work) = work {
+          work();
+        }
+        Ok(())
+      }))
+      .unwrap_or(false)
+  }
+}
 
 type Work = (Option<DispatcherQueueTimer>, Box<dyn FnOnce()>);
 
@@ -43,16 +68,12 @@ thread_local! {
   static TASKS: RefCell<HashMap<u64, Task>> = RefCell::default();
 }
 
-struct Woken(u64, DispatcherQueue);
+struct Woken(u64, Queue);
 
 impl Wake for Woken {
   fn wake(self: Arc<Self>) {
     let again = Arc::clone(&self);
-    let go_on = DispatcherQueueHandler::new(move || {
-      go_on(&again);
-      Ok(())
-    });
-    let _ = self.1.TryEnqueue(&go_on);
+    self.1.run(move || go_on(&again));
   }
 }
 
@@ -67,8 +88,8 @@ fn go_on(task: &Arc<Woken>) {
 }
 
 /// Work that waits for the browser's answers, on this thread.
-pub(super) fn spawn(work: impl Future<Output = ()> + 'static) {
-  if let Ok(queue) = DispatcherQueue::GetForCurrentThread() {
+pub(crate) fn spawn(work: impl Future<Output = ()> + 'static) {
+  if let Ok(queue) = Queue::here() {
     let number = NEXT.replace(NEXT.get() + 1);
     TASKS.with_borrow_mut(|tasks| tasks.insert(number, Box::pin(work)));
     go_on(&Arc::new(Woken(number, queue)));
@@ -76,17 +97,12 @@ pub(super) fn spawn(work: impl Future<Output = ()> + 'static) {
 }
 
 /// What must not be done within a handler of WebView2's.
-pub(super) fn next(work: impl FnOnce() + 'static) {
+pub(crate) fn next(work: impl FnOnce() + 'static) {
   let number = keep(None, work);
-  let _ = DispatcherQueue::GetForCurrentThread().and_then(|queue| {
-    queue.TryEnqueue(&DispatcherQueueHandler::new(move || {
-      run(number);
-      Ok(())
-    }))
-  });
+  let _ = Queue::here().map(|queue| queue.run(move || run(number)));
 }
 
-pub(super) fn after(delay: Duration, work: impl FnOnce() + 'static) {
+pub(crate) fn after(delay: Duration, work: impl FnOnce() + 'static) {
   let begin = || -> Result<()> {
     let timer = DispatcherQueue::GetForCurrentThread()?.CreateTimer()?;
     timer.SetInterval(TimeSpan {
@@ -104,7 +120,7 @@ pub(super) fn after(delay: Duration, work: impl FnOnce() + 'static) {
 }
 
 /// A while, for work that waits.
-pub(super) fn pause(delay: Duration) -> Pending<()> {
+pub(crate) fn pause(delay: Duration) -> Pending<()> {
   let (promise, over) = pending();
   after(delay, move || promise.keep(Ok(())));
   over
@@ -112,7 +128,7 @@ pub(super) fn pause(delay: Duration) -> Pending<()> {
 
 /// Lets go of all that waits, and of what it holds of WebView2's: let go of as the thread ends, a page ends the whole
 /// process.
-pub(super) fn end() {
+pub(crate) fn end() {
   drop(TASKS.take());
   drop(LATER.take());
 }

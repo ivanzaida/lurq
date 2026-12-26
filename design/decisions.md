@@ -9,6 +9,77 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-25
+
+### On macOS the pages are drawn by the system's WebKit
+
+- **Question.** `lurq_browser` is to work on macOS in full (Ivan, 2026-12-25: "треба повну підтримку на маку браузера").
+  macOS has no WebView2. Whose engine draws the pages there, and how does its picture come to lurq with no copy?
+- **Measured first (macOS 27.2, Apple silicon; a page of 1280 by 720 at twice the scale that draws 60 frames a second).**
+  - **WebKit** in a window of the app's own, captured by ScreenCaptureKit: 60 frames a second, each an `IOSurface`, a
+    change seen in 18 ms (median). `SCShareableContent.currentProcess` needs no permission to record the screen: it was
+    tried from an app that has none.
+  - WebKit pauses a page whose window is covered or past the screens. A window with one point on the screen, over all
+    else, that takes no press counts as seen, by public means alone.
+  - Trusted presses and keys with the cursor and the focus left alone, composed text, scripts in a world of their own,
+    windows, `alert`, a file chooser, a private profile, a cookie hidden from scripts, and the end of a page's process
+    were each tried in a prototype.
+  - **An installed Chrome** by the DevTools screencast: 45 frames a second as JPEG of 0.8 MB, 5 as PNG, each to be
+    decoded. It has the whole DevTools protocol, and is not on every Mac.
+- **Decision (Ivan, 2026-12-25: "Системний WebKit").** WebKit, captured by ScreenCaptureKit. It takes the place of "a
+  Chromium the machine has" (2026-12-23) on macOS; on Windows that stands.
+- **What it costs.** WebKit gives an app no DevTools protocol: `Page::cdp` and `on_cdp` are refused there, and what is
+  built on the protocol on Windows (the agent's tools, the journal, storage, input) is made anew by WebKit's own means.
+  What cannot be had is told so, and is under the known gaps of [browser.md](browser.md).
+- **State.** Built, by public API alone, and its tests over real pages pass on a Mac (macOS 27.2, Apple silicon). Not
+  released. Whether private API of WebKit is to be had by a feature that is off by default is not decided: it would give
+  what is under the known gaps, and no app with it goes to the App Store.
+
+### A page that comes back is waited for only so long, and is tried again in a new view
+
+- **Question.** `a_page_outlives_the_process_that_draws_it` failed in 6 of 8 runs on GitHub's machine: every process of
+  the browser but its own was ended, the page's reload began (`Loading(true)`), and then nothing came: no document, no
+  end, no failure. Nothing bounded that wait. What was asked of the page waited with it, and so did `reload`, `go` and
+  `stop`, so that a person had no way out either. How long is such a page waited for, and what is done then?
+- **Measured first (Chrome 157 on a Mac, by the DevTools protocol; the same Chromium code begins and ends a load, but it
+  is not WebView2).**
+  - That the load is lost with another process was only a guess, and is not borne out: with the network's process, the
+    card's or a spare one ended 0 to 30 ms after the reload began, the page came in each of 16 runs.
+  - Where the process a page is to be shown in stands still, the load looks as it did on GitHub: it begins, its document
+    is asked for and given, and nothing more is told. A second `Reload` ends the same, after a `Stop` too: the view goes
+    on with that process. The same address in a new view came at once.
+  - `Network.requestWillBeSent` with no `Network.responseReceived` after it says that a server was asked and has not
+    answered. An address of data is answered in the same moment. It is told where `Network.enable` came after the crash.
+  - What stood still on GitHub's machine, and why, is not known: its log says only what the page told.
+- **Decision (Claude, 2026-12-25; Ivan asked for the fix).**
+  - While a page comes back it is looked at each second (`src/patience.rs`, `win/coming.rs`). Ten seconds in which it
+    waits for the browser alone, and the load is lost. The looks are counted, not the time, so a machine that slept does
+    not count as waiting.
+  - A lost load is tried again in a new view, as often as `Revive::times` says, and then the page says `Life::Crashed`.
+    The view's history is lost, as where the browser fell.
+  - A server that was asked has five minutes, as in Firefox, and is not asked twice. After them the page says
+    `Life::Crashed`, but the load goes on: an answer that comes yet is shown. A person who signs in has all the time.
+  - `go`, `reload`, `back`, `forward` and `stop` reach a page that comes back at once. What was asked of it before is
+    answered by the document that comes.
+  - A page made anew after its browser fell is there with its document, as one that came back in its own view is. Before,
+    it answered at once, of an empty document.
+- **Not taken.** `Reload` once more in the same view, for what is measured above; a limit on the whole load, which would
+  cut a slow server short; the limits as options, until an app wants other ones.
+- **Measured on Windows afterwards (WebView2, the tests held to one core of the machine).** What GitHub's machine showed
+  is another matter: the load did end with another process, the network's.
+  - It ended between the load's `NavigationStarting` and its document: 7 pages of 8 loaded for ever. With the card's
+    process (0 of 15) or the storage's (0 of 14) each page came. `a_page_outlives_the_process_that_draws_it` of 0.88.0
+    failed in 4 runs of 4 on one core, with the very words of GitHub's log.
+  - It is WebView2's way with an address of data: a healthy page that goes to one hangs as well (6 of 6). Of a site's
+    page it says at once that the load was aborted, and lurq gave such a page up as crashed (6 of 7).
+  - `ProcessFailed` tells of it, always before the load's own end (17 of 17). A `Reload` in the same view is enough.
+- **Decided for that (Claude, 2026-12-25).** What was under way as the network's process ended is stopped. A page that was
+  coming back is loaded again at once in its own view, as often as `Revive` says; any other stays where it was, as with
+  a load that failed, for a form would be sent twice. The ten seconds stay for a process that stands still.
+- **State.** Built. The tests over pages pass on Windows 11, `tests/lost.rs` among them, and the one that failed on
+  GitHub's machine passed in every run on one core. With the ten seconds alone all of them passed on GitHub's Windows on
+  2026-12-25.
+
 ## 2026-12-24
 
 ### `lurq_browser` is released with the next lurq, and a merge alone publishes nothing

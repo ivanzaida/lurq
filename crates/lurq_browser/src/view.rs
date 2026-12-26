@@ -16,13 +16,12 @@ use lurq::{
   components::{self, Row, Stack},
   core::{ElementRect, ElementRef, VisibilityObserver, VisibilityOptions},
   node::{CursorIcon, Element, dimension::Dimension},
-  raw_window_handle::RawWindowHandle,
 };
 use lurq_browser_engine::{Button, Dragged, Finger, FrameSink, InWindow, Input, Key, Modifiers, Mouse};
 
 use crate::{
   WebPage, over,
-  sink::{Picture, ShownIn, ViewId},
+  sink::{Picture, ShownIn, ViewId, Watched, Window},
 };
 
 const DOUBLE: (Duration, i32) = (Duration::from_millis(500), 4);
@@ -84,8 +83,9 @@ pub struct WebViewHost {
 /// Where the page is found by what reads the screen: in the window of the view that shows it.
 pub(crate) struct Stands {
   by: ViewId,
-  window: isize,
+  window: Window,
   _in: InWindow,
+  _watched: Watched,
 }
 
 /// The page is no longer in this view, and may be in another already.
@@ -105,14 +105,19 @@ impl Drop for WebViewHost {
   }
 }
 
-fn stand(page: &WebPage, by: ViewId, window: isize) {
+fn stand(page: &WebPage, by: ViewId, window: Window) {
   let mut stands = page.0.stands.lock().unwrap();
   if stands
     .as_ref()
-    .is_none_or(|stands| (stands.by, stands.window) != (by, window))
+    .is_none_or(|stands| stands.by != by || stands.window != window)
   {
-    let place = InWindow::new(&page.0.page, window);
-    *stands = place.map(|place| Stands { by, window, _in: place });
+    let place = InWindow::new(&page.0.page, window.number());
+    *stands = place.map(|place| Stands {
+      by,
+      _in: place,
+      _watched: window.watch(&page.0.page),
+      window,
+    });
   }
 }
 
@@ -176,19 +181,19 @@ impl Component for WebViewHost {
     };
     let (watched, window, view) = (page.clone(), ctx.window(), self.view);
     let show = move |rect: ElementRect| {
-      if let Some(RawWindowHandle::Win32(handle)) = window.raw_window_handle() {
+      if let Some(window) = window.raw_window_handle().and_then(Window::of) {
         let mut shown = watched.0.sink.shown_in.lock().unwrap();
         *shown = Some(ShownIn {
           by: view,
-          window: handle.hwnd.get(),
+          window: window.clone(),
           x: rect.x,
           y: rect.y,
           width: rect.width,
           height: rect.height,
-          in_view: shown.is_none_or(|shown| shown.by != view || shown.in_view),
+          in_view: shown.as_ref().is_none_or(|shown| shown.by != view || shown.in_view),
         });
         drop(shown);
-        stand(&watched, view, handle.hwnd.get());
+        stand(&watched, view, window);
         watched.0.page.look();
       }
     };
@@ -233,7 +238,10 @@ impl Component for WebViewHost {
       .on_touch_end(move |event: TouchEvent| lifted.touch(&event, Finger::Up))
       .on_touch_cancel(move |event: TouchEvent| taken.touch(&event, Finger::Cancel))
       .on_file_drag_enter(move |event: FileDragEvent| {
-        entered.drag((event.x, event.y), Dragged::Enter(event.paths.paths().map(PathBuf::from).collect()));
+        entered.drag(
+          (event.x, event.y),
+          Dragged::Enter(event.paths.paths().map(PathBuf::from).collect()),
+        );
       })
       .on_file_drag_over(move |event: FileDragEvent| {
         over.drag((event.x, event.y), Dragged::Over);
@@ -267,7 +275,17 @@ impl Component for Pixels {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let full = Dimension::Pct(100.0);
     match ctx.props::<WebView>().page.0.sink.picture.get() {
-      Some(Picture(picture)) => Element::from(components::Image::new(picture).width(full).height(full)),
+      Some(Picture { data, sides }) => {
+        let picture = components::Image::new(data).width(full).height(full);
+        match sides {
+          None => Element::from(picture),
+          Some((width, height)) => {
+            let as_large = Row::new().absolute(0.0, 0.0, Dimension::Px(width), Dimension::Px(height));
+            let all = Row::new().width(full).height(full).clip();
+            all.child(as_large.child(picture)).into()
+          }
+        }
+      }
       None => Row::new().width(full).height(full).into(),
     }
   }

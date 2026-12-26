@@ -8,12 +8,20 @@ mod mcp;
 mod outline;
 mod reads;
 mod signs;
+#[cfg(target_os = "macos")]
+#[path = "mac.rs"]
+mod sys;
+#[cfg(windows)]
+#[path = "win.rs"]
+mod sys;
 mod tools;
 
 use std::{sync::Arc, time::Duration};
 
 pub use desk::Desk;
 use serde_json::Value;
+#[cfg(target_os = "macos")]
+pub(crate) use sys::Known;
 pub use tools::{Tool, ToolSpec};
 
 use crate::{Question, Reply, Right, Rules, Settle, WebPage};

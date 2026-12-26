@@ -1,14 +1,17 @@
 #![allow(dead_code)]
 
+#[cfg(target_os = "macos")]
+#[path = "mac.rs"]
+mod sys;
+#[cfg(windows)]
+#[path = "win.rs"]
+mod sys;
+
 use std::{
   io::{Read, Write},
   net::TcpListener,
   path::PathBuf,
-  sync::{
-    Arc, Mutex,
-    atomic::{AtomicU32, Ordering},
-    mpsc,
-  },
+  sync::{Arc, Mutex, mpsc},
   time::{Duration, Instant},
 };
 
@@ -17,25 +20,8 @@ use lurq_browser_engine::{
   Request,
 };
 use serde_json::Value;
-use windows::{
-  Win32::{
-    Foundation::{CloseHandle, HMODULE, HWND, LPARAM, RECT},
-    System::{
-      Diagnostics::{
-        Debug::{AddVectoredExceptionHandler, EXCEPTION_POINTERS},
-        ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
-      },
-      LibraryLoader::{
-        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW,
-        GetModuleHandleExW,
-      },
-    },
-    UI::WindowsAndMessaging::{
-      EnumWindows, GetClassNameW, GetLayeredWindowAttributes, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible,
-    },
-  },
-  core::{BOOL, PCWSTR},
-};
+#[allow(unused_imports, reason = "each test program has its own needs")]
+pub use sys::*;
 
 pub struct Nowhere;
 
@@ -48,6 +34,7 @@ impl FrameSink for Nowhere {
     1.0
   }
 
+  #[cfg(windows)]
   fn adapter(&self) -> Option<(u32, i32)> {
     None
   }
@@ -172,9 +159,12 @@ pub fn press_until<T>(page: &Page, (x, y): (i32, i32), came: impl Fn() -> Option
   pressed.take(20).flatten().next().expect("nothing came of a press")
 }
 
+/// How long a browser may take to start: GitHub's machine has needed 14 seconds.
+pub const STARTS: Duration = Duration::from_secs(60);
+
 pub fn loaded(heard: &mpsc::Receiver<PageEvent>) {
   loop {
-    match heard.recv_timeout(Duration::from_secs(15)).unwrap() {
+    match heard.recv_timeout(STARTS).unwrap() {
       PageEvent::Loading(false) => return,
       PageEvent::Life(Life::Failed(why)) => panic!("{why}"),
       _ => {}
@@ -182,6 +172,11 @@ pub fn loaded(heard: &mpsc::Receiver<PageEvent>) {
   }
 }
 
+/// What the page says, once its document is read: one that has only begun has no body.
+pub const TEXT: &str = "new Promise(is => document.readyState === 'loading'
+  ? addEventListener('DOMContentLoaded', is) : is()).then(() => document.body.innerText)";
+
+#[track_caller]
 pub fn eval(page: &Page, script: &str) -> Value {
   page.eval(script).wait().unwrap()
 }
@@ -190,41 +185,9 @@ pub struct Folder(pub PathBuf);
 
 impl Folder {
   pub fn new(name: &str) -> Self {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-      unsafe { AddVectoredExceptionHandler(0, Some(died)) };
-    });
+    sys::ready();
     Self(std::env::temp_dir().join(format!("lurq-browser-test-{name}-{}", std::process::id())))
   }
-}
-
-/// A test program that dies says nothing of where, and there are machines nobody can look at.
-unsafe extern "system" fn died(told: *mut EXCEPTION_POINTERS) -> i32 {
-  static TOLD: AtomicU32 = AtomicU32::new(0);
-  let record = unsafe { &*(*told).ExceptionRecord };
-  // An access violation, and one that crossed a callback of the system's.
-  if [0xc000_0005_u32, 0xc000_041d].contains(&(record.ExceptionCode.0 as u32))
-    && TOLD.fetch_add(1, Ordering::Relaxed) < 3
-  {
-    let (at, mut module, mut name) = (record.ExceptionAddress as usize, HMODULE::default(), [0; 260]);
-    let from = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
-    let length = unsafe {
-      let _ = GetModuleHandleExW(from, PCWSTR(at as _), &mut module);
-      GetModuleFileNameW(Some(module), &mut name)
-    } as usize;
-    let said = format!(
-      "{:x} at {}+{:x}, of {:x?}, on the thread {:?}\n{}\n",
-      record.ExceptionCode.0,
-      String::from_utf16_lossy(&name[..length]),
-      at.wrapping_sub(module.0 as usize),
-      &record.ExceptionInformation[..2],
-      std::thread::current().name(),
-      std::backtrace::Backtrace::force_capture(),
-    );
-    // Not by `eprintln`, which a test keeps to itself until it is over.
-    let _ = std::io::stderr().write_all(said.as_bytes());
-  }
-  0
 }
 
 impl Drop for Folder {
@@ -263,98 +226,14 @@ pub fn within(limit: u64, what: impl Fn() -> bool) -> bool {
   false
 }
 
-/// Ends the browser that has the folder, as a crash of it would.
-pub fn kill_browser(folder: &Folder) {
-  kill(folder, &format!("$_.ParentProcessId -eq {}", std::process::id()));
-}
-
-/// The one that draws for all its pages.
-pub fn kill_gpu_process(folder: &Folder) {
-  kill(folder, "$_.CommandLine -like '*--type=gpu-process*'");
-}
-
-/// All it has but itself: the pages', and what draws and loads for them.
-pub fn kill_its_children(folder: &Folder) {
-  kill(
-    folder,
-    "$_.CommandLine -like '*--type=*' -and $_.CommandLine -notlike '*crashpad*'",
-  );
-}
-
-fn kill(folder: &Folder, which: &str) {
-  let name = folder.0.file_name().unwrap().to_str().unwrap();
-  let kill = format!(
-    "$all = Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\"; \
-     $all | Where-Object {{ $_.CommandLine -like '*{name}*' -and {which} }} | \
-     ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force; 'ended' }}"
-  );
-  let said = std::process::Command::new("powershell")
-    .args(["-NoProfile", "-Command", &kill])
-    .output()
-    .unwrap();
-  let said = String::from_utf8_lossy(&said.stdout).into_owned();
-  assert!(
-    said.lines().count() > 0 && said.lines().all(|line| line.trim() == "ended"),
-    "{said}"
-  );
-}
-
-/// Whether a browser this program started has the window.
-fn is_ours(window: HWND) -> bool {
-  let mut process = 0;
-  unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
-  let mut is = false;
-  unsafe {
-    let all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).unwrap();
-    let mut one = PROCESSENTRY32W {
-      dwSize: size_of::<PROCESSENTRY32W>() as u32,
-      ..Default::default()
-    };
-    let mut more = Process32FirstW(all, &mut one);
-    while more.is_ok() {
-      is |= one.th32ProcessID == process && one.th32ParentProcessID == std::process::id();
-      more = Process32NextW(all, &mut one);
-    }
-    let _ = CloseHandle(all);
-  }
-  is
-}
-
-/// The windows this program's browsers have on the screen, by where each is. Every page has one besides that is wholly
-/// transparent.
-pub fn drawn_by_the_system() -> Vec<(isize, RECT)> {
-  unsafe extern "system" fn each(window: HWND, found: LPARAM) -> BOOL {
-    unsafe {
-      let mut class = [0; 64];
-      let length = GetClassNameW(window, &mut class) as usize;
-      let (mut at, mut alpha) = (RECT::default(), 255);
-      let of = String::from_utf16_lossy(&class[..length]);
-      if of.starts_with("Chrome_WidgetWin")
-        && IsWindowVisible(window).as_bool()
-        && !(GetLayeredWindowAttributes(window, None, Some(&mut alpha), None).is_ok() && alpha == 0)
-        && GetWindowRect(window, &mut at).is_ok()
-        && is_ours(window)
-      {
-        (*(found.0 as *mut Vec<(isize, RECT)>)).push((window.0 as isize, at));
-      }
-    }
-    true.into()
-  }
-  let mut found = Vec::new();
-  let _ = unsafe { EnumWindows(Some(each), LPARAM(&raw mut found as isize)) };
-  found
-}
-
-pub fn key(page: &Page, key: &str, code: &str, ctrl: bool) {
+/// `command` is Ctrl, and Cmd on macOS.
+pub fn key(page: &Page, key: &str, code: &str, command: bool) {
   for down in [true, false] {
     page.input(Input::Key(Key {
       key: key.into(),
       code: code.into(),
       down,
-      modifiers: Modifiers {
-        ctrl,
-        ..Default::default()
-      },
+      modifiers: if command { COMMAND } else { Modifiers::default() },
     }));
   }
 }
@@ -371,6 +250,7 @@ impl FrameSink for Placed {
     self.1
   }
 
+  #[cfg(windows)]
   fn adapter(&self) -> Option<(u32, i32)> {
     None
   }

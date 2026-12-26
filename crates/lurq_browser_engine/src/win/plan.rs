@@ -26,7 +26,6 @@ use super::{
   fields,
   hosted::{Hosted, OnEvent, close},
   journal,
-  page::State,
   profile::{close_later, controller},
   requests,
   seat::Seat,
@@ -34,7 +33,7 @@ use super::{
   spoken::Spoken,
   wants,
 };
-use crate::{Crash, Error, FrameSink, Journal, Life, PageEvent, PageOptions, Unseen};
+use crate::{Crash, Error, FrameSink, Journal, Life, PageEvent, PageOptions, Unseen, page::State};
 
 /// As it comes from the thread that opened the page.
 pub(super) struct Making {
@@ -55,7 +54,7 @@ pub(super) struct Stage {
   pub(super) seat: Seat,
 }
 
-pub(super) enum Way {
+pub(crate) enum Way {
   To(String),
   Back,
   Forward,
@@ -64,7 +63,7 @@ pub(super) enum Way {
 
 type Heard = (String, Rc<dyn Fn(Value)>);
 
-pub(super) struct Plan {
+pub(crate) struct Plan {
   pub(super) of: Making,
   stage: OnceCell<Stage>,
   /// Where the page is; and where it goes, until it is there. `None` for one another page is to be let go in.
@@ -74,6 +73,12 @@ pub(super) struct Plan {
   pub(super) laid: Cell<Option<Laid>>,
   pub(super) seen: Cell<Option<bool>>,
   falls: RefCell<Vec<Instant>>,
+  /// The last fall, for the page to say so where it does not come back.
+  pub(super) fell: Cell<Option<Crash>>,
+  /// A view for it is on its way.
+  pub(super) is_on_its_way: Cell<bool>,
+  /// By its number, who looks after the page as it comes back: the one before ends.
+  pub(super) watched: Cell<u64>,
   heard: RefCell<Vec<Heard>>,
 }
 
@@ -87,6 +92,9 @@ impl Plan {
       laid: Cell::new(None),
       seen: Cell::new(None),
       falls: RefCell::default(),
+      fell: Cell::default(),
+      is_on_its_way: Cell::default(),
+      watched: Cell::default(),
       heard: RefCell::default(),
     })
   }
@@ -103,7 +111,7 @@ impl Plan {
     self.seen.get() == Some(false) && self.of.options.unseen != Unseen::Awake && !self.is_held_awake()
   }
 
-  pub(super) fn hears(&self, event: String, told: impl Fn(Value) + 'static) {
+  pub(crate) fn hears(&self, event: String, told: impl Fn(Value) + 'static) {
     let heard: Heard = (event, Rc::new(told));
     if let Some(page) = Host::page(self.of.id) {
       hear(&page.view, &heard);
@@ -113,7 +121,9 @@ impl Plan {
 
   pub(super) fn make(self: Rc<Self>) {
     let profile = self.of.options.profile.clone();
+    self.is_on_its_way.set(true);
     controller(&profile, move |made| {
+      self.is_on_its_way.set(false);
       let hosted = made.and_then(|composition| self.host(composition).map_err(|error| error.message()));
       if let Err(why) = hosted {
         let half = HOST.with_borrow_mut(|host| host.as_mut()?.pages.remove(&self.of.id));
@@ -240,6 +250,9 @@ impl Plan {
       true => Vec::new(),
       false => fields::hand_over(id, view, &options.on_request)?,
     };
+    if self.comes_back() {
+      hosted.coming.hear(view, self.of.journal.options().network);
+    }
     let calls = journal::keep(view, &self.of.journal)?
       .into_iter()
       .chain(wants)
@@ -250,10 +263,16 @@ impl Plan {
 
   fn open(&self, hosted: &Rc<Hosted>) {
     let address = self.at.borrow().clone();
+    // One that comes back is there with its document, and not before.
+    let comes = self.fell.get().filter(|_| address.is_some() && self.comes_back());
+    if let Some(crash) = comes {
+      hosted.alive.fallen.set(Some(crash));
+      hosted.coming.told.set(1);
+    }
     if let Some(address) = address {
       hosted.go(&address);
     }
-    if self.is_open(hosted) {
+    if comes.is_some() || self.is_open(hosted) {
       self.say(PageEvent::Ready);
       hosted.look();
     }
@@ -273,7 +292,7 @@ impl Plan {
         close(self.of.id);
         return false;
       }
-      State::Opening(asked) => asked.into_iter().for_each(|work| work(Ok(hosted))),
+      State::Opening(asked) | State::Coming(asked) => asked.into_iter().for_each(|work| work(Ok(hosted))),
       _ => {}
     }
     self.say(PageEvent::Life(Life::Awake));
@@ -295,9 +314,11 @@ impl Plan {
   /// What is asked of the page waits until it is there again.
   pub(super) fn wait(&self) {
     let mut state = self.of.state.lock().unwrap();
-    if matches!(*state, State::Open | State::Down(_)) {
-      *state = State::Opening(Vec::new());
-    }
+    *state = match std::mem::replace(&mut *state, State::Gone) {
+      State::Gone => State::Gone,
+      State::Opening(asked) | State::Coming(asked) => State::Coming(asked),
+      State::Open | State::Down(_) => State::Coming(Vec::new()),
+    };
   }
 
   /// The page is not there until the app has it loaded again.
@@ -313,26 +334,11 @@ impl Plan {
         now => std::mem::replace(now, State::Down(why.clone())),
       }
     };
-    if let State::Opening(asked) = waited {
+    if let State::Opening(asked) | State::Coming(asked) = waited {
       asked.into_iter().for_each(|work| work(Err(why.clone())));
     }
     self.say(PageEvent::Loading(false));
     self.say(PageEvent::Life(life));
-  }
-
-  /// Brings the page back: in its own view, where that lives, and else in a new one.
-  pub(super) fn revive(self: Rc<Self>, way: Way) {
-    self.wait();
-    match Host::page(self.of.id) {
-      Some(page) => page.come(way),
-      None => {
-        if let Way::To(address) = way {
-          *self.at.borrow_mut() = Some(address);
-        }
-        Host::begin_again();
-        super::when_started(Box::new(move || self.make()));
-      }
-    }
   }
 
   pub(super) fn crashed(&self, crash: Crash) {

@@ -1,5 +1,5 @@
-//! A page of the installed Chromium as a lurq component.
-#![cfg(windows)]
+//! A page of the browser the system has as a lurq component: WebView2 on Windows, WebKit on macOS.
+#![cfg(any(windows, target_os = "macos"))]
 
 pub mod agent;
 #[cfg(doctest)]
@@ -90,6 +90,8 @@ impl Browser {
       data,
       over,
       hands: Hands::new(),
+      #[cfg(target_os = "macos")]
+      known: agent::Known::default(),
       stands: Mutex::default(),
     }))
   }
@@ -114,6 +116,8 @@ struct Opened {
   data: ProfileData,
   over: Over,
   hands: Hands,
+  #[cfg(target_os = "macos")]
+  known: agent::Known,
   stands: Mutex<Option<view::Stands>>,
 }
 
@@ -188,7 +192,7 @@ impl WebPage {
   }
 
   /// What the processes that show the page take, in bytes. Pages of one site may be in one process, which is then of
-  /// each.
+  /// each. Refused on macOS, which does not tell it.
   pub fn memory(&self) -> Pending<u64> {
     self.0.page.memory()
   }
@@ -198,7 +202,7 @@ impl WebPage {
     self.0.page.eval(script)
   }
 
-  /// Any method of the DevTools protocol.
+  /// Any method of the DevTools protocol. WebKit has none: it is refused on macOS.
   pub fn cdp(&self, method: &str, params: serde_json::Value) -> Pending<serde_json::Value> {
     self.0.page.cdp(method, params)
   }
@@ -229,7 +233,7 @@ impl WebPage {
 
   /// `Card` where lurq draws from the very textures the page was captured in.
   pub fn frames_way(&self) -> Option<CardFramesWay> {
-    self.0.sink.frames.lock().unwrap().as_ref()?.way()
+    self.0.sink.frames_way()
   }
 
   /// Has the person decide, over the page: what `AgentOptions::by` asks, for one. Where no view shows it, it is
@@ -248,7 +252,7 @@ impl WebPage {
   /// menu of its own.
   pub fn in_window(&self, (x, y): (i32, i32)) -> (f32, f32) {
     let scale = self.0.sink.scale() as f32;
-    let shown = *self.0.sink.shown_in.lock().unwrap();
+    let shown = self.0.sink.shown_in.lock().unwrap().clone();
     let (left, top) = shown.map_or((0.0, 0.0), |shown| (shown.x, shown.y));
     (left + x as f32 / scale, top + y as f32 / scale)
   }

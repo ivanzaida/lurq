@@ -1,21 +1,27 @@
-//! Needs the machine's WebView2. No window is opened.
-#![cfg(windows)]
+//! Needs the machine's WebView2 or WebKit. No window is seen.
+#![cfg(any(windows, target_os = "macos"))]
+#![cfg_attr(target_os = "macos", allow(dead_code, reason = "run by `mac/main.rs`"))]
 
 mod common;
 
 use std::{
-  sync::{Arc, Mutex, mpsc},
+  sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+    mpsc,
+  },
   time::Duration,
 };
 
 use common::{
-  Folder, Nowhere, answering, eval, kill_browser, loaded, open_with, press_with, site, site_with, start, within,
+  Folder, Nowhere, RIGHT, answering, eval, kill_browser, loaded, may_be_asked, open_with, press_with, site, site_with,
+  start, within,
 };
-use lurq_browser_engine::{Button, Opens, Page, PageOptions, Permission, Request};
+use lurq_browser_engine::{Button, Opens, Page, PageOptions, Request};
 use serde_json::json;
 
-#[test]
-fn a_navigation_is_refused_at_once_or_allowed_later() {
+#[cfg_attr(windows, test)]
+pub fn a_navigation_is_refused_at_once_or_allowed_later() {
   let (folder, site) = (Folder::new("navigate"), site());
   let engine = start(&folder);
   let (asked, heard) = mpsc::channel();
@@ -40,8 +46,8 @@ fn a_navigation_is_refused_at_once_or_allowed_later() {
   assert!(heard.try_recv().is_err(), "asked again for what was allowed");
 }
 
-#[test]
-fn a_permission_is_the_apps_each_time() {
+#[cfg_attr(windows, test)]
+pub fn a_permission_is_the_apps_each_time() {
   let (folder, site) = (Folder::new("permission"), site());
   let engine = start(&folder);
   let asked = Arc::new(Mutex::new(Vec::new()));
@@ -60,21 +66,26 @@ fn a_permission_is_the_apps_each_time() {
     }
     other => other.by_default(),
   });
-  let (page, _events) = open_with(&engine, &site, options);
-  let ask = || {
-    let params = json!({ "expression": "Notification.requestPermission()", "awaitPromise": true, "returnByValue": true, "userGesture": true });
-    page.cdp("Runtime.evaluate", params).wait().unwrap()["result"]["value"].clone()
-  };
+  let (page, events) = open_with(&engine, &site, options);
+  may_be_asked(&page);
+  let ask = || eval(&page, RIGHT.1);
   assert_eq!(ask(), "granted");
+  if cfg!(target_os = "macos") {
+    // WebKit asks once a document.
+    events.try_iter().for_each(drop);
+    page.reload();
+    loaded(&events);
+  }
   assert_eq!(ask(), "denied");
   let asked = asked.lock().unwrap();
-  assert_eq!(*asked, vec![(site.clone(), Permission::Notifications); 2]);
+  assert_eq!(*asked, vec![(site.clone(), RIGHT.0); 2]);
 }
 
-#[test]
-fn a_download_goes_where_the_app_says_or_nowhere() {
+#[cfg_attr(windows, test)]
+pub fn a_download_goes_where_the_app_says_or_nowhere() {
   let (folder, site) = (Folder::new("download"), site());
   let engine = start(&folder);
+  std::fs::create_dir_all(&folder.0).unwrap();
   let file = folder.0.join("chosen.bin");
   let (asked, heard) = mpsc::channel();
   let chosen = file.clone();
@@ -103,8 +114,8 @@ fn a_download_goes_where_the_app_says_or_nowhere() {
   assert!(!suggested.exists(), "downloaded with no leave to {suggested:?}");
 }
 
-#[test]
-fn a_window_a_page_asks_for_is_the_apps_to_open() {
+#[cfg_attr(windows, test)]
+pub fn a_window_a_page_asks_for_is_the_apps_to_open() {
   let (folder, site) = (Folder::new("window"), site());
   let engine = start(&folder);
   let (asked, heard) = mpsc::channel();
@@ -121,8 +132,7 @@ fn a_window_a_page_asks_for_is_the_apps_to_open() {
   });
   let (page, _events) = open_with(&engine, &site, options);
   let open = |to: &str| {
-    let params = json!({ "expression": format!("void open('{site}{to}')"), "userGesture": true });
-    page.cdp("Runtime.evaluate", params).wait().unwrap();
+    eval(&page, &format!("void open('{site}{to}')"));
     heard.recv_timeout(Duration::from_secs(15)).unwrap()
   };
   assert_eq!(open("refused"), format!("{site}refused"));
@@ -132,8 +142,8 @@ fn a_window_a_page_asks_for_is_the_apps_to_open() {
   assert!(within(15000, || eval(&page, "location.href") == format!("{site}here")));
 }
 
-#[test]
-fn a_page_is_as_its_options_say() {
+#[cfg_attr(windows, test)]
+pub fn a_page_is_as_its_options_say() {
   let (folder, site) = (Folder::new("options"), site());
   let engine = start(&folder);
   let options = PageOptions {
@@ -161,22 +171,25 @@ fn a_page_is_as_its_options_say() {
     "data:text/html,<title>before</title><script>document.title='after'</script>",
     still,
   );
-  let title = page
-    .cdp("DOM.getDocument", json!({ "depth": -1 }))
-    .wait()
-    .unwrap()
-    .to_string();
-  assert!(
-    title.contains("before") && !title.contains("nodeValue\":\"after\""),
-    "{title}"
-  );
+  #[cfg(windows)]
+  {
+    let title = page.cdp("DOM.getDocument", json!({ "depth": -1 })).wait();
+    let title = title.unwrap().to_string();
+    assert!(
+      title.contains("before") && !title.contains("nodeValue\":\"after\""),
+      "{title}"
+    );
+  }
+  #[cfg(target_os = "macos")]
+  assert_eq!(eval(&page, "document.title"), "before");
 }
 
 /// Each held by the app as its page, and then the browser, is closed.
-#[test]
-fn a_page_closes_with_what_it_asked_unanswered() {
+#[cfg_attr(windows, test)]
+pub fn a_page_closes_with_what_it_asked_unanswered() {
   const PAGES: &[(&str, &str)] = &[
     ("/dialog", "<script>setTimeout(() => alert('?'), 50)</script>"),
+    #[cfg(windows)]
     (
       "/place",
       "<script>navigator.geolocation.getCurrentPosition(() => {})</script>",
@@ -194,7 +207,7 @@ fn a_page_closes_with_what_it_asked_unanswered() {
       other => drop(asked.send(other)),
     });
     let page = engine.open(&format!("{address}{path}"), options, Arc::new(Nowhere), |_| {});
-    let request = heard.recv_timeout(Duration::from_secs(10));
+    let request = heard.recv_timeout(common::STARTS);
     (page, request.unwrap_or_else(|_| panic!("{path} asked nothing")))
   };
   let paths = PAGES.iter().map(|(path, _)| &path[1..]);
@@ -218,8 +231,11 @@ fn falls_with(name: &str, body: &'static str, asks: impl Fn(&Page, &str)) {
   let engine = start(&folder);
   let site = site_with(Box::leak(Box::new([("/", body)])));
   let (told, heard) = mpsc::channel();
+  // As the page comes back it may ask once more, and is not there until it is answered.
+  let is_asked = AtomicBool::new(false);
   let options = answering(move |request| match request {
     Request::Navigate { reply, .. } => reply.allow(),
+    other if is_asked.swap(true, Ordering::Relaxed) => other.by_default(),
     other => drop(told.send(other)),
   });
   let (page, _events) = open_with(&engine, &site, options);
@@ -235,30 +251,31 @@ fn falls_with(name: &str, body: &'static str, asks: impl Fn(&Page, &str)) {
   drop(asked);
 }
 
-#[test]
-fn a_browser_falls_with_a_menu_open() {
+#[cfg_attr(windows, test)]
+pub fn a_browser_falls_with_a_menu_open() {
   falls_with("fell-menu", "<body>text", |page, _| {
     press_with(page, (20, 10), Button::Right)
   });
 }
 
-#[test]
-fn a_browser_falls_with_a_dialog_open() {
+#[cfg_attr(windows, test)]
+pub fn a_browser_falls_with_a_dialog_open() {
   let ask = "setTimeout(() => alert('one'), 0)";
   falls_with("fell-dialog", "text", |page, _| {
     drop(page.eval(ask).wait_for(Duration::from_millis(300)))
   });
 }
 
-#[test]
-fn a_browser_falls_as_a_site_asks_to_sign_in() {
+#[cfg_attr(windows, test)]
+pub fn a_browser_falls_as_a_site_asks_to_sign_in() {
   falls_with("fell-sign-in", "text", |page, site| page.go(&format!("{site}secret")));
 }
 
-#[test]
-fn a_browser_falls_with_a_right_a_window_and_a_file_wanted() {
+#[cfg_attr(windows, test)]
+pub fn a_browser_falls_with_a_right_a_window_and_a_file_wanted() {
   let ask =
     |script: &'static str| move |page: &Page, _: &str| drop(page.eval(script).wait_for(Duration::from_millis(300)));
+  #[cfg(windows)]
   falls_with("fell-right", "text", ask("Notification.requestPermission(); 1"));
   falls_with("fell-window", "text", ask("open('/two'); 1"));
   falls_with(
@@ -269,8 +286,8 @@ fn a_browser_falls_with_a_right_a_window_and_a_file_wanted() {
 }
 
 /// Saved it would be among the person's own downloads.
-#[test]
-fn a_file_no_one_answered_for_is_not_saved() {
+#[cfg_attr(windows, test)]
+pub fn a_file_no_one_answered_for_is_not_saved() {
   let folder = Folder::new("unsaved");
   let engine = start(&folder);
   let site = site();

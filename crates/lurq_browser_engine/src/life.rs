@@ -7,7 +7,8 @@ pub enum Life {
   Awake,
   /// Its scripts stand still until it is seen or asked something: `Unseen::Asleep`.
   Asleep,
-  /// It does not answer what a person does in it: most often a script that never ends. `stop` ends that script.
+  /// It does not answer what a person does in it: most often a script that never ends. `stop` ends that script; on
+  /// macOS the page is made anew for it.
   Stuck,
   /// It is not brought back by itself any more. `reload` does it, or `go`.
   Crashed(Crash),
@@ -44,7 +45,8 @@ pub enum Cause {
   Unknown,
 }
 
-/// How often a page that crashed is loaded again by itself.
+/// How often a page that crashed is loaded again by itself. A load in which the browser does nothing for ten seconds is
+/// lost, and is tried again as often, in a new view: without the page's history. A server has five minutes to answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Revive {
   pub times: usize,

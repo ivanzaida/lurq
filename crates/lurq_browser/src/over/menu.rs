@@ -4,7 +4,7 @@ use lurq::{
   app::{component::Component, ctx::Ctx},
   core::{ElementRef, Signal},
   node::Element,
-  ui,
+  ui::{self, current_locale},
 };
 use lurq_browser_engine::{MenuItem, MenuKind};
 
@@ -14,6 +14,32 @@ pub(super) struct OpenMenu {
   open: Signal<bool>,
   /// Of each submenu, in the order they are met in.
   within: Vec<(Signal<bool>, ElementRef)>,
+}
+
+/// WebKit has no words for its commands, and WebView2 says its own.
+fn words_of(item: &MenuItem) -> Arc<str> {
+  let locale = current_locale();
+  let (web, editing) = (&locale.web, &locale.editing);
+  let word = match item.name.as_str() {
+    _ if !item.label.is_empty() => return item.label.as_str().into(),
+    "openLinkInNewWindow" => &web.open_link,
+    "saveLinkAs" => &web.save_link,
+    "copyLinkLocation" => &web.copy_link,
+    "saveImageAs" => &web.save_image,
+    "copyImageLocation" => &web.copy_image_link,
+    "undo" => &editing.undo,
+    "redo" => &editing.redo,
+    "cut" => &editing.cut,
+    "copy" => &editing.copy,
+    "paste" => &editing.paste,
+    "pasteAndMatchStyle" => &web.paste_plain,
+    "selectAll" => &locale.common.select_all,
+    "back" => &web.back,
+    "forward" => &web.forward,
+    "reload" => &web.reload,
+    name => return name.into(),
+  };
+  word.clone()
 }
 
 fn submenus(items: &[MenuItem]) -> usize {
@@ -63,7 +89,7 @@ fn filled<'a>(
   within: &mut impl Iterator<Item = &'a (Signal<bool>, ElementRef)>,
 ) -> ui::Menu {
   for item in items {
-    let mut row = ui::MenuItem::new(&item.label).disabled(!item.enabled);
+    let mut row = ui::MenuItem::new(&words_of(item)).disabled(!item.enabled);
     if !item.shortcut.is_empty() {
       row = row.shortcut(&item.shortcut);
     }

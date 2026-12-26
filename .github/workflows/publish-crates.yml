@@ -48,7 +48,7 @@ jobs:
           cargo test -p lurq_js_macros
           cargo test -p lurq_js --features fetch,tokio,svg,markdown,storage --lib
           cargo check -p lurq_js --no-default-features
-          # For Windows alone: here they are empty, and publishing would check nothing of them.
+          # For Windows and macOS alone: here they are empty, and publishing would check nothing of them.
           cargo check -p lurq_browser_engine --target x86_64-pc-windows-msvc
           cargo check -p lurq_browser --features mcp --target x86_64-pc-windows-msvc
 

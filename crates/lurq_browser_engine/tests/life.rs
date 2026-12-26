@@ -1,5 +1,6 @@
-//! Needs the machine's WebView2. No window is opened.
-#![cfg(windows)]
+//! Needs the machine's WebView2 or WebKit. No window is seen.
+#![cfg(any(windows, target_os = "macos"))]
+#![cfg_attr(target_os = "macos", allow(dead_code, reason = "run by `mac/main.rs`"))]
 
 mod common;
 
@@ -9,13 +10,16 @@ use std::{
 };
 
 use common::{
-  Folder, Nowhere, eval, kill_browser, loaded, open_on, open_with, press_with, site, site_with, start, within,
+  FALLS, Folder, Nowhere, TEXT, crash, eval, kill_browser, loaded, open_on, open_with, press_with, site, site_with,
+  start, within,
 };
 use lurq_browser_engine::{
-  Button, Cause, Cookie, Crash, Engine, EngineOptions, Error, Frame, FrameSink, JournalOptions, Life, Page, PageEvent,
+  Button, Cookie, Crash, Engine, EngineOptions, Error, Frame, FrameSink, JournalOptions, Life, Page, PageEvent,
   PageOptions, Part, Profile, Revive, Unseen, What,
 };
-use serde_json::{Value, json};
+#[cfg(windows)]
+use serde_json::Value;
+use serde_json::json;
 
 type Heard = mpsc::Receiver<PageEvent>;
 
@@ -39,10 +43,6 @@ fn until(heard: &Heard, limit: u64, is: impl Fn(&Life) -> bool) -> Life {
   }
 }
 
-fn crash(page: &Page) {
-  assert_eq!(page.cdp("Page.crash", json!({})).wait(), Err(Error::Crashed));
-}
-
 fn never() -> PageOptions {
   PageOptions {
     revive: Revive::NEVER,
@@ -50,8 +50,8 @@ fn never() -> PageOptions {
   }
 }
 
-#[test]
-fn a_page_that_crashed_is_loaded_again_and_answers_what_it_owed() {
+#[cfg_attr(windows, test)]
+pub fn a_page_that_crashed_is_loaded_again_and_answers_what_it_owed() {
   let folder = Folder::new("crash");
   let engine = start(&folder);
   let options = PageOptions {
@@ -79,27 +79,26 @@ fn a_page_that_crashed_is_loaded_again_and_answers_what_it_owed() {
     _ => None,
   });
   let crashed = crashed.unwrap();
-  assert_eq!((crashed.of, crashed.why), (Part::Page, Cause::Crashed));
+  assert_eq!((crashed.of, crashed.why), (Part::Page, FALLS.1));
   let heard_after =
     |entry: &&lurq_browser_engine::Entry| matches!(&entry.what, What::Console { text, .. } if text == "after");
   assert_eq!(entries.iter().filter(heard_after).count(), 1);
 }
 
-#[test]
-fn a_form_is_not_sent_again_by_a_crash() {
+#[cfg_attr(windows, test)]
+pub fn a_form_is_not_sent_again_by_a_crash() {
   static PAGES: [(&str, &str); 1] = [("/form", "<form method=post action=/method><button>send</button></form>")];
   let folder = Folder::new("form");
   let engine = start(&folder);
   let (page, _heard) = open_with(&engine, &format!("{}form", site_with(&PAGES)), PageOptions::default());
-  let shown = || eval(&page, "document.body.innerText");
   eval(&page, "document.forms[0].submit()");
-  assert!(within(5000, || shown() == "POST"));
+  assert!(within(5000, || eval(&page, "document.body?.innerText ?? null") == "POST"));
   crash(&page);
-  assert_eq!(shown(), "GET");
+  assert_eq!(eval(&page, TEXT), "GET");
 }
 
-#[test]
-fn a_page_that_crashes_too_often_waits_for_the_app() {
+#[cfg_attr(windows, test)]
+pub fn a_page_that_crashes_too_often_waits_for_the_app() {
   let folder = Folder::new("often");
   let engine = start(&folder);
   let options = PageOptions {
@@ -135,8 +134,8 @@ fn a_page_that_crashes_too_often_waits_for_the_app() {
   assert_eq!(place(&page), "/three");
 }
 
-#[test]
-fn what_a_crashed_page_may_not_load_leaves_it_so() {
+#[cfg_attr(windows, test)]
+pub fn what_a_crashed_page_may_not_load_leaves_it_so() {
   let folder = Folder::new("nowhere");
   let engine = start(&folder);
   let site = site();
@@ -151,8 +150,8 @@ fn what_a_crashed_page_may_not_load_leaves_it_so() {
   assert_eq!(eval(&page, "1"), 1);
 }
 
-#[test]
-fn pages_outlive_the_browser() {
+#[cfg_attr(windows, test)]
+pub fn pages_outlive_the_browser() {
   let folder = Folder::new("killed");
   let engine = start(&folder);
   let site = site();
@@ -162,7 +161,9 @@ fn pages_outlive_the_browser() {
     ..Default::default()
   };
   let (first, heard) = open_with(&engine, &format!("{site}in"), work);
+  #[cfg(windows)]
   let (told, events) = mpsc::channel();
+  #[cfg(windows)]
   first.on_cdp("Network.responseReceived", move |event| {
     if event["type"] == "Document" {
       drop(told.send(event["response"]["url"].clone()));
@@ -187,14 +188,17 @@ fn pages_outlive_the_browser() {
   }
   assert_eq!(eval(&first, "[location.pathname, window.began]"), json!(["/in", true]));
   assert_eq!(lives(&heard), [Life::Awake]);
-  first.cdp("Network.enable", json!({})).wait().unwrap();
-  first.reload();
-  let address = events.recv_timeout(Duration::from_secs(10)).unwrap();
-  assert_eq!(address, format!("{site}in"));
+  #[cfg(windows)]
+  {
+    first.cdp("Network.enable", json!({})).wait().unwrap();
+    first.reload();
+    let address = events.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(address, format!("{site}in"));
+  }
 
   let life = until(&other, 5000, |life| *life != Life::Awake);
   assert!(
-    matches!(life, Life::Crashed(Crash { of: Part::Browser, .. })),
+    matches!(life, Life::Crashed(Crash { of, .. }) if of == FALLS.0),
     "{life:?}"
   );
   assert_eq!(second.eval("1").wait(), Err(Error::Crashed));
@@ -203,8 +207,8 @@ fn pages_outlive_the_browser() {
   assert_eq!(apart.cookies(None).wait().map(|_| ()), Ok(()));
 }
 
-#[test]
-fn a_browser_killed_as_pages_are_made_ends_with_them_made() {
+#[cfg_attr(windows, test)]
+pub fn a_browser_killed_as_pages_are_made_ends_with_them_made() {
   let folder = Folder::new("making");
   let engine = start(&folder);
   let site = site();
@@ -226,8 +230,8 @@ fn a_browser_killed_as_pages_are_made_ends_with_them_made() {
   }
 }
 
-#[test]
-fn a_script_that_never_ends_holds_no_page() {
+#[cfg_attr(windows, test)]
+pub fn a_script_that_never_ends_holds_no_page() {
   const FOREVER: &str = "setTimeout(() => { while (true) {} }, 0)";
   let folder = Folder::new("stuck");
   let engine = start(&folder);
@@ -255,8 +259,8 @@ fn a_script_that_never_ends_holds_no_page() {
   assert_eq!(eval(&page, "done"), 1);
 }
 
-#[test]
-fn a_page_that_hangs_says_so() {
+#[cfg_attr(windows, test)]
+pub fn a_page_that_hangs_says_so() {
   let folder = Folder::new("hangs");
   let engine = start(&folder);
   let (page, heard) = open_with(&engine, &site(), PageOptions::default());
@@ -281,6 +285,7 @@ impl FrameSink for Shown {
     1.0
   }
 
+  #[cfg(windows)]
   fn adapter(&self) -> Option<(u32, i32)> {
     None
   }
@@ -304,8 +309,8 @@ fn draws(page: &Page) -> bool {
   eval(page, "frames_").as_u64().unwrap() > before
 }
 
-#[test]
-fn a_page_nobody_sees_any_more_is_hidden() {
+#[cfg_attr(windows, test)]
+pub fn a_page_nobody_sees_any_more_is_hidden() {
   let folder = Folder::new("hidden");
   let engine = start(&folder);
   let open = |unseen| {
@@ -360,8 +365,8 @@ fn sleepy(after: u64) -> PageOptions {
   }
 }
 
-#[test]
-fn a_page_sleeps_until_it_is_asked_or_seen() {
+#[cfg_attr(windows, test)]
+pub fn a_page_sleeps_until_it_is_asked_or_seen() {
   let folder = Folder::new("asleep");
   let engine = start(&folder);
   let shown = Arc::new(Shown::default());
@@ -377,7 +382,8 @@ fn a_page_sleeps_until_it_is_asked_or_seen() {
   // Read of the page as it wakes: a tick or two at most came since.
   let slept = eval(&page, "[froze, ticks, performance.now()]");
   until(&heard, 1000, |life| *life == Life::Awake);
-  assert_eq!(slept[0], 1);
+  // WebKit has no such event.
+  assert_eq!(slept[0], i32::from(cfg!(windows)));
   let from = ticks(&page);
   assert!(from < 60, "it ticked on: {from}");
   assert!(within(3000, || ticks(&page) > from + 5));
@@ -401,8 +407,8 @@ fn a_page_sleeps_until_it_is_asked_or_seen() {
   assert!(within(5000, || eval(&page, "location.pathname") == "/second"));
 }
 
-#[test]
-fn a_page_that_plays_does_not_sleep() {
+#[cfg_attr(windows, test)]
+pub fn a_page_that_plays_does_not_sleep() {
   let folder = Folder::new("plays");
   let engine = Engine::start(EngineOptions {
     folder: folder.0.clone(),
@@ -422,8 +428,8 @@ fn a_page_that_plays_does_not_sleep() {
   until(&heard, 15000, |life| *life == Life::Asleep);
 }
 
-#[test]
-fn no_more_pages_are_awake_unseen_than_may_be() {
+#[cfg_attr(windows, test)]
+pub fn no_more_pages_are_awake_unseen_than_may_be() {
   let folder = Folder::new("limit");
   let engine = Engine::start(EngineOptions {
     folder: folder.0.clone(),
@@ -446,6 +452,7 @@ fn no_more_pages_are_awake_unseen_than_may_be() {
   until(&pages[1].1, 5000, |life| *life == Life::Asleep);
 }
 
+#[cfg(windows)]
 #[test]
 fn a_page_tells_what_it_takes_of_the_memory() {
   static PAGES: [(&str, &str); 1] = [("/frame", "<iframe src='https://other.invalid/'></iframe>")];
@@ -463,6 +470,7 @@ fn a_page_tells_what_it_takes_of_the_memory() {
   assert!(after - before > 60 << 20, "{before} {after}");
 }
 
+#[cfg(windows)]
 #[test]
 fn a_browser_that_does_not_start_is_tried_again() {
   let folder = Folder::new("unstarted");

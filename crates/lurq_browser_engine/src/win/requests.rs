@@ -13,9 +13,12 @@ use windows::core::{HSTRING, Interface, Result};
 
 use super::{
   hosted::{OnEvent, text},
-  kept::{Kept, Later, asker, awaited, reply},
+  later::Later,
 };
-use crate::{OnRequest, Opens, PageEvent, Permission, Profile, Reply, Request};
+use crate::{
+  OnRequest, Opens, PageEvent, Permission, Profile, Reply, Request,
+  kept::{Kept, asker, awaited, reply},
+};
 
 fn permission(kind: COREWEBVIEW2_PERMISSION_KIND) -> Permission {
   match kind {

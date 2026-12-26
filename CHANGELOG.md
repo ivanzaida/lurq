@@ -4,6 +4,9 @@
 
 Added:
 
+- **Web pages in an app on macOS: `lurq_browser` and `lurq_browser_engine` work there as on Windows** (decided 2026-12-25). A page is drawn by the WebKit the Mac has, and lurq draws it from where the system captured it, with no copy: in its layout, in several windows, or with none. What it opens is lurq's (menus, lists, pickers, dialogs, sign-ins, permissions), and profiles, cookies and storage, the page's log, rules, a page's life, input methods, screen readers and an agent's tools are there by the same calls, so an app's code does not change. It needs macOS 14.4. WebKit gives an app no DevTools protocol, so `WebPage::cdp` and `on_cdp` are Windows' alone; what else differs is listed in the guide: [Web pages](https://ivanzaida.github.io/lurq/browser/#on-macos).
+- **The locale has the words of the commands in a web page's menu** (`WebWords`: `open_link`, `save_link`, `copy_link`, `save_image`, `copy_image_link`, `paste_plain`, `back`, `forward`, `reload`), in the eight languages lurq knows. WebKit gives none, and `lurq_browser` writes them on macOS.
+- **`images::CardFramesWay` is there on macOS too**, for who shows frames of the system's.
 - **`KeyboardEvent::repeat`: a key that is held and that the system repeats is told apart from its press.** A shortcut that should run once ran again and again while it was held. A shell that drives a `Tree` itself tells a repeat with `Tree::key_repeat`. `lurq_js` has it as `repeat` (#451).
 - **`MouseEvent::click_count`: which press of a run a press, its release and its click are**, as the DOM's `detail`: 2 for the second of a double click. One `on_click` can do a first thing at once and another on the second click, where `on_dblclick` holds back every single click. `lurq_js` has it as `clickCount` (#454).
 - **`WinitWindow::with_remembered_position` and `WindowOptions::remembered_position`: a window opens where it was the last time, unless no monitor would show it there**; then it opens whole on the nearest one. `WindowHandle::monitors()` lists the monitors with their places, sizes and scales (#455).
@@ -59,6 +62,8 @@ Fixed:
 - **`border_inside` is drawn over the element's `background_image`** (#488).
 - **A `ui::Button`'s description is told to tooling as its description** (#492).
 - The descriptions of `WinitWindow::with_start_without_focus` and `WindowHandle::request_close` stand at them, and not at `with_orientations` and `haptic` (#456).
+- **A page of `lurq_browser` that crashed does not load for ever.** Where the process it was to come back in did not answer either, the page stayed as it was, and `reload`, `go` and `stop` waited with all else that was asked of it. A load in which the browser does nothing for ten seconds is lost now: it is tried again in a new view, as often as `PageOptions::revive` says, and then the page says `Life::Crashed`. A slow server is waited for, for five minutes, and is not asked twice. `reload`, `go`, `back`, `forward` and `stop` reach a page that comes back at once.
+- **A page of `lurq_browser` whose load ended with the browser's network process does not hang, and is not given up.** On Windows that process may end by itself, and the browser begins another. A page that was coming back after a crash was left as crashed, and one of a `data:` address loaded for ever. It is loaded again at once now, as often as `PageOptions::revive` says; a page that had not crashed stays where it was, and says that nothing loads.
 
 ## 0.88.0 — 2026-12-25
 

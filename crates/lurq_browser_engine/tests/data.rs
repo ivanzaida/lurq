@@ -1,5 +1,6 @@
-//! Needs the machine's WebView2. No window is opened.
-#![cfg(windows)]
+//! Needs the machine's WebView2 or WebKit. No window is seen.
+#![cfg(any(windows, target_os = "macos"))]
+#![cfg_attr(target_os = "macos", allow(dead_code, reason = "run by `mac/main.rs`"))]
 
 mod common;
 
@@ -36,8 +37,8 @@ fn items(of: &[(&str, &str)]) -> Items {
     .collect()
 }
 
-#[test]
-fn cookies_are_read_set_and_removed_with_no_page_open() {
+#[cfg_attr(windows, test)]
+pub fn cookies_are_read_set_and_removed_with_no_page_open() {
   let (folder, address) = (Folder::new("cookies"), site());
   let engine = start(&folder);
   for profile in [Profile::kept("one"), Profile::temporary("two")] {
@@ -81,8 +82,8 @@ fn cookies_are_read_set_and_removed_with_no_page_open() {
   }
 }
 
-#[test]
-fn a_sites_storage_is_read_with_none_of_its_scripts() {
+#[cfg_attr(windows, test)]
+pub fn a_sites_storage_is_read_with_none_of_its_scripts() {
   // The page lies to whoever asks it.
   const LIES: &str = "<script>localStorage.setItem('real', '1'); Storage.prototype.getItem = () => 'a lie'; \
                       Object.entries = () => [['a', 'lie']]; sessionStorage.setItem('own', '2')</script>";
@@ -114,8 +115,8 @@ fn a_sites_storage_is_read_with_none_of_its_scripts() {
   assert!(matches!(blank.storage(Area::Local).wait(), Err(Error::Wrong(_))));
 }
 
-#[test]
-fn a_site_that_is_not_there_has_its_storage_and_is_not_asked() {
+#[cfg_attr(windows, test)]
+pub fn a_site_that_is_not_there_has_its_storage_and_is_not_asked() {
   let folder = Folder::new("nowhere");
   let engine = start(&folder);
   let data = engine.data(&Profile::kept("one"));
@@ -127,8 +128,8 @@ fn a_site_that_is_not_there_has_its_storage_and_is_not_asked() {
   assert_eq!(data.storage(&of).wait().unwrap(), items(&[("k", "v")]));
 }
 
-#[test]
-fn a_sign_in_is_taken_to_another_profile_and_browser() {
+#[cfg_attr(windows, test)]
+pub fn a_sign_in_is_taken_to_another_profile_and_browser() {
   let (first, second, address) = (Folder::new("from"), Folder::new("to"), site());
   let of = Site::of(&address).unwrap();
   let engine = start(&first);
@@ -159,8 +160,8 @@ fn a_sign_in_is_taken_to_another_profile_and_browser() {
   assert_eq!(names(&engine.data(&work), Some(&address)), ["lasts", "session"]);
 }
 
-#[test]
-fn what_is_cleared_is_what_was_named() {
+#[cfg_attr(windows, test)]
+pub fn what_is_cleared_is_what_was_named() {
   let (folder, address) = (Folder::new("clear"), site());
   let engine = start(&folder);
   let (profile, of) = (Profile::kept("one"), Site::of(&address).unwrap());
@@ -179,8 +180,8 @@ fn what_is_cleared_is_what_was_named() {
   assert_eq!(data.storage(&of).wait().unwrap(), Items::new());
 }
 
-#[test]
-fn a_temporary_profile_lasts_as_long_as_the_browser() {
+#[cfg_attr(windows, test)]
+pub fn a_temporary_profile_lasts_as_long_as_the_browser() {
   let (folder, address) = (Folder::new("lasting"), site());
   let engine = start(&folder);
   let data = engine.data(&Profile::default());

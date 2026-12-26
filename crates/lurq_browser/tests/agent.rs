@@ -1,5 +1,6 @@
-//! An agent at its desk. Needs the machine's WebView2. A window, where there is one, is past every monitor.
-#![cfg(windows)]
+//! An agent at its desk. A window, where there is one, is past every monitor.
+#![cfg(any(windows, target_os = "macos"))]
+#![cfg_attr(target_os = "macos", allow(dead_code, reason = "run by `mac/main.rs`"))]
 
 #[path = "../../lurq_browser_engine/tests/common/mod.rs"]
 mod common;
@@ -40,7 +41,8 @@ static PAGES: [(&str, &str); 5] = [
     <button onclick=\"for (;;) {}\">Hang</button><button onclick=\"for (;;) alert('again')\">Nag</button>
     <form action=/found><input name=q aria-label=Search value=old></form>
     <input type=date aria-label=Day onchange=\"said.textContent = this.value\">
-    <select aria-label=Size onchange=\"said.textContent = this.value\"><option value=s>Small<option value=l>Large</select>
+    <label>Size <select onchange=\"said.textContent = this.value\"><option value=s>Small<option value=l>Large
+    </select></label>
     <a href=/other target=_blank>Elsewhere</a>
     <iframe srcdoc='<button onclick=\"parent.said.textContent = 1 + 1\">Within</button>'></iframe>
     <p id=said>nothing</p><div style=height:4000px></div><button onclick=\"said.textContent = 'far'\">Far</button>
@@ -53,7 +55,10 @@ static PAGES: [(&str, &str); 5] = [
   ),
   ("/found", "<title>Found</title><p>found"),
   ("/other", "<title>Other</title><p>elsewhere"),
-  ("/long", "<script>for (let n = 0; n < 900; n++) document.write(`<p>line ${n}`)</script>"),
+  (
+    "/long",
+    "<script>for (let n = 0; n < 900; n++) document.write(`<p>line ${n}`)</script>",
+  ),
 ];
 
 struct Unparks(Thread);
@@ -104,7 +109,7 @@ fn node(desk: &Desk, page: u64, name: &str) -> Value {
   let text = said["text"].as_str().unwrap();
   let line = text
     .lines()
-    .find(|line| line.contains(&format!("\"{name}\"")))
+    .find(|line| line.trim_start().starts_with('[') && line.contains(&format!("\"{name}\"")))
     .unwrap_or_else(|| panic!("{name}: {text}"));
   let number = line.split_once('[').unwrap().1.split_once(']').unwrap().0;
   json!(number.parse::<u64>().unwrap())
@@ -134,8 +139,8 @@ fn at_desk(browser: &Browser, address: &str, options: AgentOptions) -> (Desk, We
   (desk, page)
 }
 
-#[test]
-fn an_act_is_answered_once_what_it_began_is_over() {
+#[cfg_attr(windows, test)]
+pub fn an_act_is_answered_once_what_it_began_is_over() {
   let (_folder, browser) = browser("agent-acts");
   let (desk, page) = at_desk(&browser, &site_with(&PAGES), options());
   let act = |tool: &str, name: &str, with: Value| {
@@ -186,11 +191,16 @@ fn an_act_is_answered_once_what_it_began_is_over() {
   let back = call(&desk, "go", json!({ "address": "back" })).unwrap();
   assert_eq!(back["title"], "Shop");
   let wrong = call(&desk, "go", json!({ "address": "http://127.0.0.1:1/" })).unwrap_err();
-  assert!(wrong.contains("ERR_"), "{wrong}");
+  let why = if cfg!(windows) {
+    "did not load: net::ERR_"
+  } else {
+    "did not load: "
+  };
+  assert!(wrong.contains(why), "{wrong}");
 }
 
-#[test]
-fn a_frame_of_another_site_is_reached_by_what_is_seen() {
+#[cfg_attr(windows, test)]
+pub fn a_frame_of_another_site_is_reached_by_what_is_seen() {
   let (_folder, browser) = browser("agent-frame");
   let site = site_with(&PAGES);
   let (desk, page) = at_desk(&browser, &site, options());
@@ -210,8 +220,8 @@ fn a_frame_of_another_site_is_reached_by_what_is_seen() {
   assert!(within(15_000, written), "{}", call(&desk, "log", json!({})).unwrap());
 }
 
-#[test]
-fn a_page_is_read_by_its_parts_and_looked_at() {
+#[cfg_attr(windows, test)]
+pub fn a_page_is_read_by_its_parts_and_looked_at() {
   let (_folder, browser) = browser("agent-reads");
   let site = site_with(&PAGES);
   let few = AgentOptions {
@@ -245,8 +255,8 @@ fn a_page_is_read_by_its_parts_and_looked_at() {
   assert_eq!(waited(json!({ "gone": "line 899", "seconds": 1 })), false);
 }
 
-#[test]
-fn a_desk_has_many_pages() {
+#[cfg_attr(windows, test)]
+pub fn a_desk_has_many_pages() {
   let (_folder, browser) = browser("agent-desk");
   let site = site_with(&PAGES);
   let (made, makes) = mpsc::channel();
@@ -275,9 +285,10 @@ fn a_desk_has_many_pages() {
           let page = opens.blank(PageOptions::default());
           puts.put(&page);
           let (keep, page) = (keep.clone(), page);
-          // As slow as an app that makes a window for it.
+          // As slow as an app that makes a window for it. GitHub's Mac is as slow by itself.
+          let is_slow = cfg!(target_os = "macos") && std::env::var_os("CI").is_some();
           std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(150));
+            std::thread::sleep(Duration::from_millis(if is_slow { 0 } else { 150 }));
             reply.give(Opens::from(&page));
             keep.send(page).unwrap();
           });
@@ -327,8 +338,8 @@ fn a_desk_has_many_pages() {
   assert_eq!(call(&desk, "list", json!({})).unwrap(), json!({ "pages": [] }));
 }
 
-#[test]
-fn a_dialog_is_told_of_and_answered() {
+#[cfg_attr(windows, test)]
+pub fn a_dialog_is_told_of_and_answered() {
   let (_folder, browser) = browser("agent-dialog");
   let (desk, page) = at_desk(&browser, &site_with(&PAGES), options());
   let none = call(&desk, "answer", json!({ "accept": true })).unwrap_err();
@@ -350,8 +361,8 @@ fn a_dialog_is_told_of_and_answered() {
   assert_eq!(said(&page), "yes");
 }
 
-#[test]
-fn a_page_that_hangs_can_be_left() {
+#[cfg_attr(windows, test)]
+pub fn a_page_that_hangs_can_be_left() {
   let (_folder, browser) = browser("agent-hangs");
   let mut quick = options();
   quick.settle.limit = Duration::from_secs(1);
@@ -379,8 +390,8 @@ fn a_page_that_hangs_can_be_left() {
   assert!(within(30_000, left));
 }
 
-#[test]
-fn the_app_says_what_an_agent_may() {
+#[cfg_attr(windows, test)]
+pub fn the_app_says_what_an_agent_may() {
   let (_folder, browser) = browser("agent-rights");
   let site = site_with(&PAGES);
   let (known, _page) = desk_with(&browser, &site, AgentOptions::default());
@@ -467,7 +478,7 @@ fn stage_of(page: &WebPage) -> (Stage, Signal<Option<WebPage>>) {
   tree.mount_root::<Root>(&mut app, Shown(shown.clone()));
   let mut stage = Stage::new(app, tree);
   stage.until("the page is seen", |_| {
-    (page.eval("innerWidth").wait() == Ok(json!(1280))).then_some(())
+    (page.eval("[innerWidth, innerHeight]").wait() == Ok(json!([1280, 760]))).then_some(())
   });
   (stage, shown)
 }
@@ -490,8 +501,8 @@ fn came(
   stage.until("the tool answers", |_| says.try_recv().ok())
 }
 
-#[test]
-fn a_person_comes_first() {
+#[cfg_attr(windows, test)]
+pub fn a_person_comes_first() {
   let (_folder, browser) = browser("agent-person");
   let mut patient = options();
   patient.rest = Duration::from_millis(1200);
@@ -542,8 +553,8 @@ fn a_person_comes_first() {
   assert_eq!(came(&mut stage, &asked).0.unwrap()["done"], true);
 }
 
-#[test]
-fn an_agent_works_in_a_page_nobody_sees() {
+#[cfg_attr(windows, test)]
+pub fn an_agent_works_in_a_page_nobody_sees() {
   let (_folder, browser) = browser("agent-unseen");
   let (desk, page) = at_desk(&browser, &site_with(&PAGES), options());
   let (mut stage, shown) = stage_of(&page);
