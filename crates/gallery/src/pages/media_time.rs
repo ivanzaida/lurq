@@ -197,7 +197,7 @@ impl MediaTimePage {
             "MediaTimeSize",
             self.playground.select(1, &SIZES, &size, move |next| set_size.set(next)),
           ),
-          prop("label", "&str", field(&self.label)),
+          prop("label", "&str", field("label", &self.label)),
           divider(),
           flag("remaining", &self.remaining),
           flag("on_click (turns remaining)", &self.pressable),

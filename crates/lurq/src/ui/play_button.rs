@@ -9,6 +9,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{OpacityLevel, PaletteColor, RadiusSize, Theme},
   components,
   node::{CursorIcon, Element, Outline, color::Color},
@@ -361,8 +362,7 @@ impl PlayButtonView {
   /// tells every handler what it is to be, unless it is loading or disabled.
   pub fn root(&self) -> components::Button {
     let mut root = pressable(&self.part(PlayButtonPart::Root), self.disabled)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", self.label.clone());
+      .semantics(Semantics::new(Role::Button).name(self.label.clone()));
     if !self.loading && !self.disabled && !self.on_change.is_empty() {
       let (handlers, next) = (self.on_change.clone(), self.replay || !self.playing);
       root = root.on_click(move |_| {
@@ -372,7 +372,7 @@ impl PlayButtonView {
       });
     }
     if self.loading {
-      root = root.describe("a11y_busy", "true");
+      root = root.semantics(Semantics::none().busy(true));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());

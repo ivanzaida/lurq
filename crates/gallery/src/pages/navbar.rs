@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use lurq::{
+  a11y::{HasPopup, Semantics},
   app::{component::Component, ctx::Ctx, theme::PaletteColor},
   components::{self, Column, Row, ScrollVertical},
   core::{ElementRef, Signal},
@@ -87,8 +88,7 @@ fn account(props: &Props, record: impl Fn(String) + Clone + Send + Sync + 'stati
         .rounded(999.0)
         .focus_visible(|style| style.outline(ring))
         .ref_element(anchor)
-        .describe("a11y_name", "Account")
-        .describe("a11y_haspopup", "menu")
+        .semantics(Semantics::none().name("Account").has_popup(HasPopup::Menu))
         .on_click(move |_| toggle.update(|open| *open = !*open))
         .child(Avatar::new("Ivan Zaida")),
     )

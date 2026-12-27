@@ -685,9 +685,8 @@ impl ElementRef {
     self.inner.read().unwrap().inert
   }
 
-  /// What [`ElementRefMut::describe`] said of the element. Read only by
-  /// tooling.
-  #[cfg(any(feature = "devtools", feature = "mcp"))]
+  /// What [`ElementRefMut::describe`] said of the element: read by tooling, and, for its semantics, by assistive
+  /// tools.
   pub(crate) fn descriptions(&self) -> Vec<(Arc<str>, Arc<str>)> {
     self.inner.read().unwrap().descriptions.clone()
   }
@@ -872,10 +871,21 @@ impl ElementRefMut {
   /// again: a splitter tells where its divider is after a drag so.
   pub fn describe(&self, name: impl Into<Arc<str>>, value: impl Into<Arc<str>>) {
     let (name, value) = (name.into(), value.into());
+    if crate::a11y::words::is_semantic(&name) {
+      crate::a11y::said_again();
+    }
     let mut inner = self.inner.write().unwrap();
     match inner.descriptions.iter_mut().find(|(said, _)| *said == name) {
       Some((_, held)) => *held = value,
       None => inner.descriptions.push((name, value)),
+    }
+  }
+
+  /// What the element is to assistive tools, over what it was built with (`.semantics(..)`) where this says it,
+  /// until it is said again. Nothing is rendered again: a splitter tells where its divider is after a drag so.
+  pub fn semantics(&self, semantics: crate::a11y::Semantics) {
+    for (name, value) in crate::a11y::words::said(&semantics) {
+      self.describe(name, value);
     }
   }
 

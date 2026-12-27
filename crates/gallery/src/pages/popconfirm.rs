@@ -152,10 +152,10 @@ impl PopconfirmPage {
         code,
         tree,
         controls: vec![
-          prop("title", "&str", field(&self.title)),
-          prop("description", "&str", field(&self.description)),
-          prop("confirm", "&str", field(&self.confirm)),
-          prop("cancel", "&str", field(&self.cancel)),
+          prop("title", "&str", field("title", &self.title)),
+          prop("description", "&str", field("description", &self.description)),
+          prop("confirm", "&str", field("confirm", &self.confirm)),
+          prop("cancel", "&str", field("cancel", &self.cancel)),
           prop(
             "icon",
             "impl Into<IconChoice>",

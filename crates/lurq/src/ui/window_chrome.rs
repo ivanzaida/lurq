@@ -14,6 +14,7 @@ use super::{
 /// (`.window_control(..)`) for the system to know it.
 pub use crate::node::WindowControl;
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -809,9 +810,9 @@ impl WindowChromeView {
         Alignment::Center
       })
       .part(&part)
-      .describe("a11y_role", "group");
+      .semantics(Semantics::new(Role::Group));
     if let Some(name) = self.label.as_ref().or(self.title.as_ref()) {
-      bar = bar.describe("a11y_name", name.clone());
+      bar = bar.semantics(Semantics::none().name(name.clone()));
     }
     if let Some(id) = &self.id {
       bar = bar.id(id.clone());
@@ -1012,8 +1013,7 @@ impl WindowChromeView {
       .part(&self.part(part).forced(forced))
       // On macOS the lights are one group: the pointer on any of them shows the three glyphs.
       .interaction_group(self.platform != WindowPlatform::Macos)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", label)
+      .semantics(Semantics::new(Role::Button).name(label))
       // A press of a control is the control's: it does not drag the window.
       .on_mouse_down(|event: MouseEvent| event.stop_propagation())
       .child(glyph(&self.part(glyph_part).forced(forced), Name::new(name), false));

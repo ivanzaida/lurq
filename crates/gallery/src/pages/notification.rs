@@ -230,9 +230,9 @@ impl NotificationPage {
         code,
         tree,
         controls: vec![
-          prop("title", "&str", field(&self.title)),
-          prop("description", "&str", field(&self.description)),
-          prop("time", "&str", field(&self.time)),
+          prop("title", "&str", field("title", &self.title)),
+          prop("description", "&str", field("description", &self.description)),
+          prop("time", "&str", field("time", &self.time)),
           prop(
             "variant",
             "NotificationVariant",

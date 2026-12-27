@@ -160,8 +160,8 @@ impl PersonaPage {
     let props = self.props();
     let (presence, size) = (self.presence.clone(), self.size.clone());
     let controls = vec![
-      prop("name", "&str", field(&self.name)),
-      prop("description", "&str", field(&self.description)),
+      prop("name", "&str", field("name", &self.name)),
+      prop("description", "&str", field("description", &self.description)),
       prop(
         "presence",
         "Option<AvatarPresence>",

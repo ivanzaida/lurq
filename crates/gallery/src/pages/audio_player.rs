@@ -730,8 +730,8 @@ impl AudioPlayerPage {
       ));
     }
     if texts {
-      controls.push(prop("title", "&str", field(&self.title)));
-      controls.push(prop("description", "&str", field(&self.description)));
+      controls.push(prop("title", "&str", field("title", &self.title)));
+      controls.push(prop("description", "&str", field("description", &self.description)));
     }
     {
       let (to_source, stop, rewind) = (self.source.clone(), self.playing.clone(), self.position.clone());
@@ -750,14 +750,14 @@ impl AudioPlayerPage {
         controls.push(prop(
           "path",
           "impl Into<PathBuf>",
-          crate::playground::field_telling(&self.path, stops(&self.playing)),
+          crate::playground::field_telling("path", &self.path, stops(&self.playing)),
         ));
       }
       if chosen == ADDRESSED {
         controls.push(prop(
           "address",
           "&str",
-          crate::playground::field_telling(&self.address, stops(&self.playing)),
+          crate::playground::field_telling("address", &self.address, stops(&self.playing)),
         ));
         controls.push(kept_line(source.as_ref(), self.kept.get()));
       }

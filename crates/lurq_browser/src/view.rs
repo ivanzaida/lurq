@@ -5,6 +5,7 @@ use std::{
 };
 
 use lurq::{
+  a11y::{Role, Semantics},
   app::{
     component::{Component, DevtoolsInspectable, IntoComponent},
     ctx::{Ctx, FocusHandle},
@@ -274,8 +275,7 @@ impl Component for WebViewHost {
       .width(Dimension::Pct(100.0))
       .height(Dimension::Pct(100.0))
       .cursor(cursor(page.0.said.cursor.get()))
-      .describe("a11y_role", "document")
-      .describe("a11y_name", page.title().get())
+      .semantics(Semantics::new(Role::Document).name(page.title().get()))
       .focusable(true)
       // Of WebKit Tab would not come out again.
       .tab_index(if cfg!(windows) { 0 } else { -1 })

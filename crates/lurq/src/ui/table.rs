@@ -61,6 +61,7 @@ pub use summary::{SummaryKind, SummaryLabels, TableSummary};
 pub use text::TableTextError;
 
 use crate::{
+  a11y::{HasPopup, Orientation, Role, Semantics, Sort},
   app::{
     component::Component,
     ctx::{Ctx, Placement},
@@ -3762,17 +3763,23 @@ impl TableView {
     let mut root = Column::new()
       .align_items(Alignment::Stretch)
       .part(&self.part(TablePart::Root))
-      .describe("a11y_role", if self.selectable || self.grid { "grid" } else { "table" })
-      .describe("a11y_rowcount", (self.total + 1).to_string())
-      .describe("a11y_colcount", columns.to_string());
+      .semantics(
+        Semantics::new(if self.selectable || self.grid {
+          Role::Grid
+        } else {
+          Role::Table
+        })
+        .row_count((self.total + 1) as i32)
+        .column_count(columns as i32),
+      );
     if let Some(label) = &self.label {
-      root = root.describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::none().name(label.clone()));
     }
     if self.selectable {
-      root = root.describe("a11y_multiselectable", "true");
+      root = root.semantics(Semantics::none().multiselectable(true));
     }
     if self.loading {
-      root = root.describe("a11y_busy", "true");
+      root = root.semantics(Semantics::none().busy(true));
     }
     if let Some(height) = self.height.and_then(|height| height.resolve(self.theme())) {
       root = root.height(height);
@@ -3802,8 +3809,7 @@ impl TableView {
       .column_tracks(&self.tracks)
       .sticky(Sticky::top(0.0))
       .focus_group(FocusGroup::horizontal().one_stop(true).wrap(false))
-      .describe("a11y_role", "row")
-      .describe("a11y_rowindex", "1");
+      .semantics(Semantics::new(Role::Row).row_index(1));
     if self.pinned_start {
       header = header.padding_start(0.0);
     }
@@ -3861,8 +3867,7 @@ impl TableView {
       .padding_start(self.geometry.padding_start)
       .padding_end(self.geometry.gap)
       .sticky(sticky_start(0.0))
-      .describe("a11y_role", "columnheader")
-      .describe("a11y_name", self.select_all_label.clone())
+      .semantics(Semantics::new(Role::ColumnHeader).name(self.select_all_label.clone()))
       .child(part.text(&self.numbers_label).nowrap());
     if let Some(fill) = self.part(TablePart::Header).rest().background {
       cell = cell.background(fill);
@@ -3902,7 +3907,7 @@ impl TableView {
     let group = FocusGroup::vertical().one_stop(true).wrap(false).nested(self.grouped);
     let mut body = Column::new()
       .align_items(Alignment::Stretch)
-      .describe("a11y_role", "rowgroup");
+      .semantics(Semantics::new(Role::RowGroup));
     let (Some(window), Some(focus_rows)) = (self.window.clone(), self.focus_rows.clone()) else {
       // Every row is built: the group steps over the rows themselves, PageUp and PageDown by what the table's
       // scroll shows.
@@ -3953,7 +3958,7 @@ impl TableView {
           .spacing(0.0)
           .align_items(Alignment::Stretch)
           .column_tracks(&self.tracks)
-          .describe("a11y_hidden", "true");
+          .semantics(Semantics::none().hidden(true));
         if self.numbered {
           row = row.child(Row::new());
         }
@@ -4157,18 +4162,18 @@ impl TableHeader {
       .part(&self.part(TablePart::DropLine))
       .align_items(Alignment::Center)
       .justify(justify(self.align))
-      .describe("a11y_role", "columnheader")
-      .describe("a11y_name", self.title.clone())
+      .semantics(Semantics::new(Role::ColumnHeader).name(self.title.clone()))
       // A header is the same element wherever the columns built around it start, and wherever its column is
       // moved to.
       .key(format!("header-{}", self.key));
     if self.sortable || self.sorted.is_some() {
+      // Where it sorts and is not sorted, nothing is said: ARIA's `none`.
       let sort = match self.sorted {
-        Some(SortDirection::Ascending) => "ascending",
-        Some(SortDirection::Descending) => "descending",
-        None => "none",
+        Some(SortDirection::Ascending) => Semantics::none().sort(Sort::Ascending),
+        Some(SortDirection::Descending) => Semantics::none().sort(Sort::Descending),
+        None => Semantics::none(),
       };
-      cell = cell.describe("a11y_sort", sort);
+      cell = cell.semantics(sort);
     }
     if !self.last {
       cell = cell.padding_end(self.gap);
@@ -4204,9 +4209,12 @@ impl TableHeader {
     let mut trigger = pressable(&part, false)
       .focusable(false)
       .align_items(Alignment::Center)
-      .describe("a11y_name", link.trigger_label.clone())
-      .describe("a11y_haspopup", "menu")
-      .describe("a11y_expanded", if link.open { "true" } else { "false" })
+      .semantics(
+        Semantics::none()
+          .name(link.trigger_label.clone())
+          .has_popup(HasPopup::Menu)
+          .expanded(link.open),
+      )
       .on_click(move |event: MouseEvent| {
         // A press of it is its own: it does not sort the rows.
         event.stop_propagation();
@@ -4399,10 +4407,12 @@ impl TableHeader {
         .align_items(Alignment::Stretch)
         .height(Dimension::Pct(100.0))
         .interaction_group(true)
-        .describe("a11y_role", "separator")
-        .describe("a11y_orientation", "vertical")
-        .describe("a11y_name", link.label.clone())
-        .describe("a11y_valuenow", format!("{}", width.round()))
+        .semantics(
+          Semantics::new(Role::Separator)
+            .orientation(Orientation::Vertical)
+            .name(link.label.clone())
+            .value_now(f64::from(width.round())),
+        )
         .start_drag_buttons(MouseButtonMask::LEFT)
         .on_drag_start(move |_: DragEvent| start.begin())
         .on_drag_move({
@@ -4461,7 +4471,7 @@ impl TableHeader {
         }
         // It has the header's id and is called by its title whether it is a stop or not, and whether its title
         // is drawn or hidden: what reads the tree finds a header that only shows a column as it finds one pressed.
-        label = label.describe("a11y_name", self.title.clone());
+        label = label.semantics(Semantics::none().name(self.title.clone()));
         if let Some(id) = &self.id {
           label = label.id(id.clone());
         }
@@ -4472,10 +4482,10 @@ impl TableHeader {
           .align_items(Alignment::Center)
           .flex_full(0.0, 1.0, None)
           .min_width(Dimension::Px(0.0))
-          .describe(
-            "a11y_name",
-            crate::core::fill(&crate::ui::current_locale().data.sort_by, &[("column", &self.title)]),
-          )
+          .semantics(Semantics::none().name(crate::core::fill(
+            &crate::ui::current_locale().data.sort_by,
+            &[("column", &self.title)],
+          )))
           .on_click(move |event: MouseEvent| press(event.shift));
         if let Some(title) = title {
           button = button.child(title);
@@ -4743,7 +4753,7 @@ impl TableCell {
       }
       None => {
         cell = cell
-          .describe("a11y_role", "cell")
+          .semantics(Semantics::new(Role::Cell))
           .focus_group(FocusGroup::none())
           .child(self.content)
       }
@@ -4885,14 +4895,13 @@ impl TableRow {
       .interaction_group(true)
       .stops_inside(true)
       .ref_element(self.element.clone())
-      .describe("a11y_role", "row")
-      .describe("a11y_rowindex", (self.position + 2).to_string())
+      .semantics(Semantics::new(Role::Row).row_index((self.position + 2) as i32))
       // A row is the same element wherever the rows built around it start.
       .key(format!("row-{}", self.index));
     if let Some((level, open)) = self.tree {
-      row = row.describe("a11y_level", level.to_string());
+      row = row.semantics(Semantics::none().level(level as i32));
       if let Some(open) = open {
-        row = row.describe("a11y_expanded", if open { "true" } else { "false" });
+        row = row.semantics(Semantics::none().expanded(open));
       }
     }
     if self.grows {
@@ -4915,12 +4924,14 @@ impl TableRow {
       row = row.padding_end(0.0);
     }
     if let Some(name) = &self.name {
-      row = row.describe("a11y_name", name.clone()).focus_label(name.clone());
+      row = row
+        .semantics(Semantics::none().name(name.clone()))
+        .focus_label(name.clone());
     }
     if let Some(actions) = &self.actions
       && actions.selectable
     {
-      row = row.describe("a11y_selected", if self.selected { "true" } else { "false" });
+      row = row.semantics(Semantics::none().selected(self.selected));
     }
     if let Some(actions) = self.actions.clone() {
       // A press selects at once, and a second press of the row soon after at the same place activates it. The
@@ -5033,8 +5044,7 @@ impl TableRow {
       .padding_start(self.geometry.padding_start)
       .padding_end(self.geometry.gap)
       .sticky(sticky_start(0.0))
-      .describe("a11y_role", "rowheader")
-      .describe("a11y_name", number.to_string())
+      .semantics(Semantics::new(Role::RowHeader).name(number.to_string()))
       .child(part.text(&number.to_string()).nowrap());
     if let Some(fill) = self.lead_fill.clone() {
       cell = cell.background(fill);
@@ -5653,10 +5663,12 @@ impl GridCell {
       .focus_column(column)
       .focus_entry(self.entry)
       .ref_element(self.element.clone())
-      .describe("a11y_role", "gridcell")
-      .describe("a11y_colindex", self.column_index.to_string())
-      .describe("a11y_readonly", if editable { "false" } else { "true" })
-      .describe("a11y_rowindex", (self.position + 2).to_string())
+      .semantics(
+        Semantics::new(Role::GridCell)
+          .column_index(self.column_index as i32)
+          .read_only(!editable)
+          .row_index((self.position + 2) as i32),
+      )
       .on_focus({
         let grid = grid.clone();
         move || grid.focused(row, column)
@@ -5694,7 +5706,7 @@ impl GridCell {
         }
       });
     if self.selected {
-      cell = cell.describe("a11y_selected", "true");
+      cell = cell.semantics(Semantics::none().selected(true));
     }
     if let Some(id) = &self.id {
       cell = cell.id(id.clone());

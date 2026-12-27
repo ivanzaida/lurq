@@ -158,9 +158,9 @@ impl EditablePage {
         code,
         tree,
         controls: vec![
-          prop("value", "Signal<String>", field(&self.value)),
-          prop("placeholder", "&str", field(&self.placeholder)),
-          prop("label", "&str", field(&self.label)),
+          prop("value", "Signal<String>", field("value", &self.value)),
+          prop("placeholder", "&str", field("placeholder", &self.placeholder)),
+          prop("label", "&str", field("label", &self.label)),
           divider(),
           flag("actions", &self.actions),
           flag("submit_on_blur", &self.submit_on_blur),

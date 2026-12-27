@@ -795,3 +795,37 @@ fn a_toaster_keeps_no_ref_once_its_window_is_gone_with_toasts_showing() {
   drop(stage);
   assert_eq!(alive(), before);
 }
+
+/// A screen reader says all that is in a live region: the words of a toast are in it, its controls are not.
+#[test]
+fn what_is_said_as_a_toast_comes_is_its_text_and_not_its_controls() {
+  use lurq::a11y::{Live, Role};
+  for (variant, role, live) in [
+    (ToastVariant::Success, Role::Status, Live::Polite),
+    (ToastVariant::Destructive, Role::Alert, Live::Assertive),
+  ] {
+    let stage = Stage::new(move |_| {
+      Toast::new("Settings saved")
+        .description("They apply at once")
+        .variant(variant)
+        .into()
+    });
+    let tree = stage.tree.accessibility_tree();
+    let nodes = tree.walk();
+    let region = nodes
+      .iter()
+      .find(|node| node.semantics.get_live() == Some(live))
+      .unwrap_or_else(|| panic!("no live region in\n{}", tree.outline()));
+    assert_eq!(
+      (region.role(), region.name.as_deref()),
+      (Some(role), Some("Settings saved"))
+    );
+    let held: Vec<_> = region.children.iter().map(|id| tree.get(*id).unwrap().role()).collect();
+    assert_eq!(held, [Some(Role::Text); 2], "\n{}", tree.outline());
+    let close = nodes
+      .iter()
+      .find(|node| node.role() == Some(Role::Button))
+      .expect("its close control");
+    assert!(!region.children.contains(&close.id));
+  }
+}

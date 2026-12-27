@@ -347,9 +347,13 @@ impl CodeBlockPage {
         tree,
         controls: vec![
           prop("new", "&str", self.playground.select(0, &names, &sample, set_sample)),
-          prop("language", "&str", field(&self.language)),
-          prop("title", "&str", field(&self.title)),
-          prop("highlight_lines", "lines: 2, 4-5", field(&self.highlighted)),
+          prop("language", "&str", field("language", &self.language)),
+          prop("title", "&str", field("title", &self.title)),
+          prop(
+            "highlight_lines",
+            "lines: 2, 4-5",
+            field("highlight_lines", &self.highlighted),
+          ),
           prop(
             "max_height",
             "impl Into<Length>",

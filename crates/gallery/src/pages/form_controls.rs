@@ -433,9 +433,9 @@ impl FormControlsPage {
         code,
         tree,
         controls: vec![
-          prop("label", "&str", field(&self.label)),
-          prop("hint", "&str", field(&self.hint)),
-          prop("placeholder", "&str", field(&self.placeholder)),
+          prop("label", "&str", field("label", &self.label)),
+          prop("hint", "&str", field("hint", &self.hint)),
+          prop("placeholder", "&str", field("placeholder", &self.placeholder)),
           divider(),
           flag("required", &self.required),
           flag("disabled", &self.disabled),

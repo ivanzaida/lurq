@@ -155,7 +155,7 @@ impl KbdPage {
         code,
         tree,
         controls: vec![
-          prop("keys", "&str", field(&self.keys)),
+          prop("keys", "&str", field("keys", &self.keys)),
           prop(
             "form",
             "new / shortcut / sequence",

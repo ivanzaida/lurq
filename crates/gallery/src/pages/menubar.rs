@@ -176,7 +176,7 @@ impl MenubarPage {
         code,
         tree,
         controls: vec![
-          prop("menu", "&str", field(&self.title)),
+          prop("menu", "&str", field("menu", &self.title)),
           divider(),
           flag("disabled", &self.disabled),
           flag("Help disabled", &self.help_disabled),

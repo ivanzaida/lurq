@@ -14,6 +14,7 @@ use super::{
   theme::{Themed, current_breakpoint, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     events::MouseEvent,
     theme::{BorderSize, IconSize, PaletteColor, RadiusSize, ShadowStyle, Theme, TypographyStyle},
@@ -467,9 +468,7 @@ impl NotificationView {
     let part = self.part(NotificationPart::Unread);
     let mut dot = Row::new().flex_shrink(0.0).part(&part);
     if self.unread {
-      dot = dot
-        .describe("a11y_role", "status")
-        .describe("a11y_name", self.unread_label.clone());
+      dot = dot.semantics(Semantics::new(Role::Status).name(self.unread_label.clone()));
     }
     Some(dot.into())
   }
@@ -594,8 +593,7 @@ impl NotificationView {
     let close = self.closer();
     let mut control = pressable(&part, false)
       .flex_shrink(0.0)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", self.close_label.clone())
+      .semantics(Semantics::new(Role::Button).name(self.close_label.clone()))
       .child(Icon::new(icons::CLOSE).size(side).build(part.theme()))
       .on_click(move |event: MouseEvent| {
         event.stop_propagation();
@@ -655,10 +653,9 @@ impl NotificationView {
         // Its buttons and what dismisses it are stops of Tab of their own, after it.
         .stops_inside(true)
         .focus_label(name.clone())
-        .describe("a11y_role", "button")
-        .describe("a11y_name", name);
+        .semantics(Semantics::new(Role::Button).name(name));
       if let Some(description) = description {
-        root = root.describe("a11y_description", description);
+        root = root.semantics(Semantics::none().description(description));
       }
       for handler in &self.on_click {
         root = root.on_click(handler.clone());
@@ -668,10 +665,9 @@ impl NotificationView {
       let mut root = Row::new()
         .align_items(align)
         .part(&self.part(NotificationPart::Root))
-        .describe("a11y_role", "article")
-        .describe("a11y_name", name);
+        .semantics(Semantics::new(Role::Article).name(name));
       if let Some(description) = description {
-        root = root.describe("a11y_description", description);
+        root = root.semantics(Semantics::none().description(description));
       }
       root.with_children(children).into()
     };

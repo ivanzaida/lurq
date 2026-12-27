@@ -16,6 +16,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::Semantics,
   app::{
     component::Component,
     ctx::Ctx,
@@ -668,7 +669,7 @@ impl EditableView {
       let mut row = Row::new()
         .part(&root)
         .align_items(Alignment::Center)
-        .describe("a11y_name", name)
+        .semantics(Semantics::none().name(name))
         .child(one_line(&label, &shown));
       if let Some(id) = &self.id {
         row = row.id(id.clone());
@@ -683,8 +684,7 @@ impl EditableView {
       .justify(crate::layout::layout_kind::Justify::Start)
       .align_items(Alignment::Center)
       .ref_element(self.kept.reading.clone())
-      .describe("a11y_name", name)
-      .describe("a11y_description", self.text.clone())
+      .semantics(Semantics::none().name(name).description(self.text.clone()))
       .on_click(move |_| start())
       .on_key_down(move |event: KeyboardEvent| {
         if event.focus_within && event.key == "F2" && !(event.ctrl || event.alt || event.meta || event.shift) {

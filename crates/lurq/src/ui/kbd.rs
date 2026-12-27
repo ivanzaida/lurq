@@ -11,6 +11,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     Accelerator,
     theme::{BorderSize, PaletteColor, RadiusSize, Theme, TypographyStyle},
@@ -516,8 +517,7 @@ impl KbdView {
     let mut root = Row::new()
       .align_items(Alignment::Center)
       .part(&self.part(KbdPart::Root))
-      .describe("a11y_role", "text")
-      .describe("a11y_name", self.name());
+      .semantics(Semantics::new(Role::Text).name(self.name()));
     if let Some(id) = &self.id {
       root = root.id(id.clone());
     }
@@ -803,8 +803,7 @@ impl InlineCodeView {
     let mut root = Row::new()
       .align_items(Alignment::Center)
       .part(&self.part(InlineCodePart::Root))
-      .describe("a11y_role", "code")
-      .describe("a11y_name", self.text.clone());
+      .semantics(Semantics::new(Role::Code).name(self.text.clone()));
     if let Some(id) = &self.id {
       root = root.id(id.clone());
     }

@@ -14,6 +14,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{HasPopup, Orientation, Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -417,15 +418,14 @@ impl Property<f64> {
             .height(side / 2.0)
             .focusable(false)
             .disabled(!able)
-            .describe("a11y_role", "button")
-            .describe("a11y_name", {
+            .semantics(Semantics::new(Role::Button).name({
               let locale = super::current_locale();
               if up {
                 locale.fields.increase.clone()
               } else {
                 locale.fields.decrease.clone()
               }
-            });
+            }));
           if able {
             half = half.on_click(move |_| {
               value.update(|number| *number += if up { 1.0 } else { -1.0 });
@@ -605,11 +605,14 @@ fn color_row(cx: &EditorContext, value: &Signal<Color>) -> Element {
     .focusable(false)
     .disabled(!able)
     .ref_element(anchor.clone())
-    .describe(
-      "a11y_name",
-      crate::core::fill(&super::current_locale().fields.picker, &[("name", &cx.label)]),
+    .semantics(
+      Semantics::none()
+        .name(crate::core::fill(
+          &super::current_locale().fields.picker,
+          &[("name", &cx.label)],
+        ))
+        .has_popup(HasPopup::Dialog),
     )
-    .describe("a11y_haspopup", "dialog")
     .child(
       ColorSwatch::new(color)
         .size(ColorSwatchSize::Md)
@@ -625,10 +628,10 @@ fn color_row(cx: &EditorContext, value: &Signal<Color>) -> Element {
     let mut dropper = components::Button::empty()
       .focusable(false)
       .disabled(!able)
-      .describe(
-        "a11y_name",
-        crate::core::fill(&super::current_locale().fields.picker, &[("name", &cx.label)]),
-      )
+      .semantics(Semantics::none().name(crate::core::fill(
+        &super::current_locale().fields.picker,
+        &[("name", &cx.label)],
+      )))
       .child(glyph(&cx.stepper_part, Name::from(icons::EYEDROPPER), false));
     if able && cx.color.is_some() {
       dropper = dropper.on_click(toggle(&keep.open));
@@ -1428,10 +1431,12 @@ impl PropertyGridView {
     let mut row = pressable(&part(PropertyGridPart::Category), unavailable)
       .justify(Justify::Start)
       .align_items(Alignment::Center)
-      .describe("a11y_role", "row")
-      .describe("a11y_name", view.category.title.clone())
-      .describe("a11y_level", "1")
-      .describe("a11y_expanded", if view.open { "true" } else { "false" })
+      .semantics(
+        Semantics::new(Role::Row)
+          .name(view.category.title.clone())
+          .level(1)
+          .expanded(view.open),
+      )
       .focus_level(1)
       .focus_entry(entry)
       .focus_label(view.category.title.clone())
@@ -1562,9 +1567,7 @@ impl PropertyGridView {
       // Tab goes from the row into its editor; a press of the name, or Enter, gives the editor the focus.
       .stops_inside(true)
       .focuses(&editor_ref)
-      .describe("a11y_role", "row")
-      .describe("a11y_name", property.name.clone())
-      .describe("a11y_level", "2")
+      .semantics(Semantics::new(Role::Row).name(property.name.clone()).level(2))
       .focus_level(2)
       .focus_entry(entry)
       .focus_label(property.name.clone())
@@ -1580,24 +1583,23 @@ impl PropertyGridView {
           .child(editor),
       );
     if let Some(value) = property.value_text() {
-      row_button = row_button.describe("a11y_value", value);
+      row_button = row_button.semantics(Semantics::none().value(value));
     }
     if let Some(description) = &property.description {
-      row_button = row_button.describe("a11y_description", description.clone());
+      row_button = row_button.semantics(Semantics::none().description(description.clone()));
     }
     if read_only {
-      row_button = row_button.describe("a11y_readonly", "true");
+      row_button = row_button.semantics(Semantics::none().read_only(true));
     }
     if let (true, Some(reset)) = (view.modified, &property.reset) {
       let reset_part = part(PropertyGridPart::Reset);
       let (reset, tell, id) = (reset.clone(), tell.clone(), id.clone());
       let able = !read_only && !disabled;
       let mut control = pressable(&reset_part, !able)
-        .describe("a11y_role", "button")
-        .describe(
-          "a11y_name",
-          crate::core::fill(&super::current_locale().fields.reset, &[("name", &property.name)]),
-        )
+        .semantics(Semantics::new(Role::Button).name(crate::core::fill(
+          &super::current_locale().fields.reset,
+          &[("name", &property.name)],
+        )))
         // The control has the part's id, not its glyph.
         .child(glyph(&reset_part.clone().unnamed(), Name::from(icons::ROTATE_LEFT), false));
       if able {
@@ -1658,10 +1660,12 @@ impl PropertyGridView {
       .part(&part)
       .width(side)
       .flex_shrink(0.0)
-      .describe("a11y_role", "separator")
-      .describe("a11y_name", super::current_locale().fields.names_width.clone())
-      .describe("a11y_orientation", "vertical")
-      .describe("a11y_valuenow", format!("{}", width.round()))
+      .semantics(
+        Semantics::new(Role::Separator)
+          .name(super::current_locale().fields.names_width.clone())
+          .orientation(Orientation::Vertical)
+          .value_now(f64::from(width.round())),
+      )
       .start_drag_buttons(MouseButtonMask::LEFT)
       .on_drag_start(move |_: DragEvent| *from.lock().unwrap() = width)
       .on_drag_move({
@@ -1726,8 +1730,7 @@ impl PropertyGridView {
     let mut root = Column::new()
       .align_items(Alignment::Stretch)
       .part(&self.part(PropertyGridPart::Root))
-      .describe("a11y_role", "treegrid")
-      .describe("a11y_name", self.label.clone());
+      .semantics(Semantics::new(Role::TreeGrid).name(self.label.clone()));
     if let Some(header) = self.header() {
       root = root.child(header);
     }

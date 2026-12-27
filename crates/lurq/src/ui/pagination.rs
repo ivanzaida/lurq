@@ -14,6 +14,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Current, Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -797,10 +798,11 @@ impl PaginationView {
       .item(button, &format!("page-{page}"), to, current)
       .build(self.theme())
       .map_node(move |mut node| {
-        node.describe(Arc::from("a11y_name"), name);
+        let mut said = Semantics::none().name(name);
         if current {
-          node.describe(Arc::from("a11y_current"), Arc::from("page"));
+          said = said.current(Current::Page);
         }
+        node.semantics(said);
         node
       })
   }
@@ -917,8 +919,7 @@ impl PaginationView {
       .max_width(Dimension::Pct(100.0))
       .align_items(Alignment::Center)
       .overflow_visible()
-      .describe("a11y_role", "navigation")
-      .describe("a11y_name", self.label.clone());
+      .semantics(Semantics::new(Role::Navigation).name(self.label.clone()));
     if let Some([label, select]) = self.page_size() {
       // What is left of the width is between the select and the rest.
       let gap = self

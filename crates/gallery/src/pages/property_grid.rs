@@ -252,7 +252,7 @@ impl PropertyGridPage {
         code,
         tree,
         controls: vec![
-          prop("title", "&str", field(&self.title)),
+          prop("title", "&str", field("title", &self.title)),
           prop(
             "name_width",
             "f32",

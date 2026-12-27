@@ -10,6 +10,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics, Toggled},
   app::theme::{BorderSize, IconSize, OpacityLevel, PaletteColor, RadiusSize, Theme, TypographyStyle},
   components::{self, Column, Row},
   core::{ElementRef, Signal, SignalValue},
@@ -422,15 +423,13 @@ impl CheckboxView {
 
   /// The checkbox's behavior with the style of `part`. A press of it is its own: it does not reach what is around it.
   fn pressed(&self, part: CheckboxPart) -> components::Button {
-    let checked = match (self.indeterminate, self.checked) {
-      (true, _) => "mixed",
-      (false, true) => "true",
-      (false, false) => "false",
+    let checked = if self.indeterminate {
+      Toggled::Mixed
+    } else {
+      Toggled::from(self.checked)
     };
     let mut control = pressable(&self.part(part), self.disabled)
-      .describe("a11y_role", "checkbox")
-      .describe("a11y_name", self.label.clone())
-      .describe("a11y_checked", checked)
+      .semantics(Semantics::new(Role::CheckBox).name(self.label.clone()).checked(checked))
       .on_click(own_press(self.press()));
     // The box is no checkbox of the engine's: it says itself what it gives the form.
     #[cfg(feature = "form")]
@@ -469,7 +468,7 @@ impl CheckboxView {
       .justify(Justify::Center)
       .flex_shrink(0.0)
       .part(&self.part(CheckboxPart::Box))
-      .describe("a11y_hidden", "true")
+      .semantics(Semantics::none().hidden(true))
       .with_children(self.indicator());
     if let Some(id) = &self.id {
       square = square.id(id.clone());
@@ -995,9 +994,9 @@ impl CheckboxGroupView {
     let (id, key, label, checkboxes) = (self.id, self.key, self.label, self.checkboxes);
     macro_rules! group {
       ($holder:expr) => {{
-        let mut holder = $holder.part(&root).describe("a11y_role", "group");
+        let mut holder = $holder.part(&root).semantics(Semantics::new(Role::Group));
         if let Some(label) = label {
-          holder = holder.describe("a11y_name", label);
+          holder = holder.semantics(Semantics::none().name(label));
         }
         for checkbox in checkboxes {
           holder = holder.child(checkbox);

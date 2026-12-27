@@ -15,6 +15,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   animation::Transition,
   app::{
     component::Component,
@@ -770,18 +771,18 @@ impl SortableListView {
           .shift_extends(self.selects),
       )
       .ref_element(self.kept.list.clone())
-      .describe("a11y_role", if self.selects { "listbox" } else { "list" })
+      .semantics(Semantics::new(if self.selects { Role::ListBox } else { Role::List }))
       .part(&self.part(SortableListPart::Root))
       // The room between two rows is their slot's, which opens round the line: not a gap of the column.
       .spacing(0.0);
     if self.selects {
-      list = list.describe("a11y_multiselectable", "true");
+      list = list.semantics(Semantics::none().multiselectable(true));
     }
     if let Some(label) = &self.label {
-      list = list.describe("a11y_name", label.clone());
+      list = list.semantics(Semantics::none().name(label.clone()));
     }
     if self.disabled {
-      list = list.describe("a11y_disabled", "true");
+      list = list.semantics(Semantics::none().disabled(true));
     }
     if let Some(id) = &self.id {
       list = list.id(id.clone());
@@ -1128,7 +1129,6 @@ impl SortableRow {
       }
       return ghost.into();
     }
-    let flag = |on: bool| if on { "true" } else { "false" };
     let pick = self.pick.clone();
     let mut row = self
       .item(&self.recipe, self.handle())
@@ -1143,22 +1143,14 @@ impl SortableRow {
     let node = &mut *row.node;
     NodeUpdate::ref_element(node, at);
     NodeUpdate::focus_entry(node, self.entry);
-    // The list item said it is a button, being pressed: it is a row of this list.
-    NodeUpdate::undescribe(node, "a11y_role");
-    NodeUpdate::describe(
-      node,
-      Arc::from("a11y_role"),
-      Arc::from(if self.selects { "option" } else { "listitem" }),
-    );
-    NodeUpdate::describe(
-      node,
-      Arc::from("a11y_posinset"),
-      Arc::from((self.index + 1).to_string()),
-    );
-    NodeUpdate::describe(node, Arc::from("a11y_setsize"), Arc::from(self.count.to_string()));
+    // The list item said it is a button, being pressed: it is a row of this list, over what the item said.
+    let mut said = Semantics::new(if self.selects { Role::Option } else { Role::ListItem })
+      .position_in_set((self.index + 1) as i32)
+      .set_size(self.count as i32);
     if self.selects {
-      NodeUpdate::describe(node, Arc::from("a11y_selected"), Arc::from(flag(self.selected)));
+      said = said.selected(self.selected);
     }
+    NodeUpdate::semantics_over(node, said);
     if !self.disabled {
       if !self.handle_only {
         self.draggable(node);
@@ -1173,6 +1165,12 @@ impl SortableRow {
       if let Some(select_all) = self.select_all.clone() {
         NodeUpdate::on_select_all(node, select_all_handler(select_all));
       }
+      // Where a row the keyboard moved now stands, for a screen reader's user: the focus stays on it, and says
+      // nothing new.
+      let (told, place_of) = (
+        super::theme::current_window(),
+        super::current_locale().common.place_of.clone(),
+      );
       NodeUpdate::on_key_down(node, move |event: KeyboardEvent| {
         // Escape puts dragged rows back where they were: the release tells nothing.
         if event.key == "Escape" {
@@ -1208,6 +1206,11 @@ impl SortableRow {
         tell(&rows, to);
         // Where the focused row stands once the app has moved them: by its own key, or by its place.
         let place = to + rows.iter().position(|row| *row == index).unwrap_or(0);
+        if let Some(window) = &told {
+          let (at, total) = ((place + 1).to_string(), count.to_string());
+          let said = crate::core::fill(&place_of, &[("at", &at), ("total", &total)]);
+          window.announce(said, crate::a11y::Live::Polite);
+        }
         let key = if keys[index].starts_with("row-") {
           Arc::from(format!("row-{place}"))
         } else {

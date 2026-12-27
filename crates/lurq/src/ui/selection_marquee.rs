@@ -11,6 +11,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::Semantics,
   app::{
     component::Component,
     ctx::Ctx,
@@ -631,7 +632,7 @@ impl SelectionMarqueeView {
         });
     }
     if let Some(label) = &self.label {
-      root = root.describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::none().name(label.clone()));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());

@@ -114,8 +114,8 @@ impl CalloutPage {
         code,
         tree,
         controls: vec![
-          prop("new", "&str", field(&self.text)),
-          prop("title", "&str", field(&self.title)),
+          prop("new", "&str", field("new", &self.text)),
+          prop("title", "&str", field("title", &self.title)),
           prop(
             "variant",
             "AlertVariant",

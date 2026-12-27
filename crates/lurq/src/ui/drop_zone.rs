@@ -9,6 +9,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::{Ctx, FutureAction},
@@ -584,8 +585,7 @@ impl DropZoneView {
     let mut zone = pressable(&self.part(DropZonePart::Root), self.disabled)
       .justify(Justify::Center)
       .align_items(Alignment::Center)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", self.label.clone());
+      .semantics(Semantics::new(Role::Button).name(self.label.clone()));
     if !self.disabled {
       zone = self.hear_files(zone);
     }

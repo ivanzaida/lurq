@@ -139,8 +139,8 @@ impl InfoLabelPage {
       .map(|(index, (name, _))| (*name, index))
       .collect();
     let controls = vec![
-      prop("label", "&str", field(&self.label)),
-      prop("info", "&str", field(&self.info)),
+      prop("label", "&str", field("label", &self.label)),
+      prop("info", "&str", field("info", &self.info)),
       prop(
         "placement",
         "Placement",

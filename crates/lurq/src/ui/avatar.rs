@@ -11,6 +11,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{PaletteColor, RadiusSize, Theme, TypographyStyle},
   components::{Row, Stack},
   layout::{Alignment, layout_kind::Justify, stack_alignment::StackAlignment, text_style::FontWeight},
@@ -450,8 +451,7 @@ impl AvatarView {
       .stack_align(StackAlignment::BottomEnd)
       .part(&this.part(AvatarPart::Root))
       .overflow_visible()
-      .describe("a11y_role", "img")
-      .describe("a11y_name", this.label())
+      .semantics(Semantics::new(Role::Image).name(this.label()))
       .child(face);
     if let Some(dot) = this.presence_dot() {
       root = root.child(dot);
@@ -656,8 +656,7 @@ impl Presence {
     let mut dot = Row::new()
       .part(&part)
       .flex_shrink(0.0)
-      .describe("a11y_role", "img")
-      .describe("a11y_name", label);
+      .semantics(Semantics::new(Role::Image).name(label));
     if let Some(id) = self.id {
       dot = dot.id(id);
     }
@@ -898,8 +897,7 @@ impl AvatarGroupView {
       .align_items(Alignment::Center)
       .part(&self.part(AvatarGroupPart::Root))
       .overflow_visible()
-      .describe("a11y_role", "group")
-      .describe("a11y_name", self.label);
+      .semantics(Semantics::new(Role::Group).name(self.label));
     for avatar in self.avatars.into_iter().chain(more) {
       root = root.child(avatar.build(&theme));
     }

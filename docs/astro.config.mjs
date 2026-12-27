@@ -24,6 +24,7 @@ export default defineConfig({
                         'blur',
                         'glass',
                         'focus-navigation',
+                        'accessibility',
                         'forms',
                         'routing',
                         'futures-timers',

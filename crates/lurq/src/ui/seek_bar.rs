@@ -14,6 +14,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::{CollisionStrategy, Ctx, Overlay, Placement},
@@ -158,6 +159,10 @@ pub struct SeekBar {
   live: bool,
   size: Name,
   label: Arc<str>,
+  /// What its value is said as where it follows what is live, and where it is among the whole: the locale's
+  /// words when it was built.
+  live_word: Arc<str>,
+  place_of: Arc<str>,
   disabled: bool,
   on_change: Vec<SeekHandler>,
   on_change_end: Vec<SeekHandler>,
@@ -192,6 +197,8 @@ impl SeekBar {
       live: false,
       size: SeekBarSize::default().into(),
       label: super::current_locale().media.seek.clone(),
+      live_word: super::current_locale().media.live.clone(),
+      place_of: super::current_locale().common.place_of.clone(),
       disabled: false,
       on_change: Vec::new(),
       on_change_end: Vec::new(),
@@ -444,6 +451,8 @@ impl SeekBar {
       chapters,
       step: self.step,
       label: self.label,
+      live_word: self.live_word,
+      place_of: self.place_of,
       disabled: self.disabled,
       on_media: self.on_media,
       empty: self.empty,
@@ -682,6 +691,10 @@ pub struct SeekBarView {
   /// How many seconds an arrow key moves it.
   pub step: f64,
   pub label: Arc<str>,
+  /// What its value is said as to what reads the tree where it follows what is live, and where it is among the
+  /// whole (`{at}` of `{total}`): the locale's words.
+  pub live_word: Arc<str>,
+  pub place_of: Arc<str>,
   pub disabled: bool,
   pub on_media: bool,
   /// Nothing is loaded: no thumb, nothing played, no input.
@@ -819,7 +832,7 @@ impl SeekBarView {
       .part(&self.part(SeekBarPart::Track))
       .width(Dimension::Pct(100.0))
       .align_items(Alignment::Stretch)
-      .describe("a11y_hidden", "true")
+      .semantics(Semantics::none().hidden(true))
       .child(piece(SeekBarPart::Played).width(half))
       .child(middle)
       .child(piece(tail).width(half))
@@ -885,15 +898,20 @@ impl SeekBarView {
     .part(&self.part(SeekBarPart::Control))
     .width(Dimension::Pct(100.0))
     .height(Dimension::Pct(100.0))
-    .describe("a11y_role", "slider")
-    .describe("a11y_name", self.label.clone())
-    .describe(
-      "a11y_value",
-      if self.live {
-        "live".to_owned()
-      } else {
-        format!("{} of {}", self.time_text(self.position), self.time_text(self.duration))
-      },
+    .semantics(
+      Semantics::new(Role::Slider)
+        .name(self.label.clone())
+        .value(if self.live {
+          self.live_word.to_string()
+        } else {
+          crate::core::fill(
+            &self.place_of,
+            &[
+              ("at", &self.time_text(self.position)),
+              ("total", &self.time_text(self.duration)),
+            ],
+          )
+        }),
     );
     if let (Some(tell), Some(anchor)) = (tell, &self.anchor) {
       let (anchor, duration, half) = (anchor.clone(), self.duration, self.thumb_width() / 2.0);
@@ -951,7 +969,7 @@ impl SeekBarView {
     let mut column = Column::new()
       .part(&self.part(SeekBarPart::Hover))
       .align_items(Alignment::Center)
-      .describe("a11y_hidden", "true");
+      .semantics(Semantics::none().hidden(true));
     if let Some(preview) = &self.preview {
       column = column.child(
         Stack::new().part(&self.part(SeekBarPart::Preview)).child(

@@ -4006,8 +4006,8 @@ declare module "lurq" {
     children?: Child | Child[]
     /** What it is called to tooling that reads the tree, in place of its title. */
     label?: string
-    /** What it is to tooling that reads the tree, in place of its variant's: `"status"` for a warning that is no news, `"alert"` for an informative one that is urgent. */
-    role?: string
+    /** What it is to tooling that reads the tree, in place of its variant's: `Role::Status` for a warning that is no news, `Role::Alert` for an informative one that is urgent. */
+    role?: "alert" | "alertdialog" | "application" | "article" | "banner" | "blockquote" | "button" | "canvas" | "caption" | "cell" | "checkbox" | "code" | "columnheader" | "combobox" | "complementary" | "contentinfo" | "definition" | "deletion" | "dialog" | "document" | "emphasis" | "feed" | "figure" | "form" | "generic" | "grid" | "gridcell" | "group" | "heading" | "img" | "insertion" | "link" | "list" | "listbox" | "listitem" | "log" | "main" | "marquee" | "math" | "menu" | "menubar" | "menuitem" | "menuitemcheckbox" | "menuitemradio" | "meter" | "navigation" | "none" | "note" | "option" | "paragraph" | "progressbar" | "radio" | "radiogroup" | "region" | "row" | "rowgroup" | "rowheader" | "scrollbar" | "search" | "searchbox" | "separator" | "slider" | "spinbutton" | "status" | "strong" | "subscript" | "superscript" | "switch" | "tab" | "table" | "tablist" | "tabpanel" | "term" | "text" | "textbox" | "time" | "timer" | "toolbar" | "tooltip" | "tree" | "treegrid" | "treeitem"
     /** Puts the alert in a state the theme's recipe names, or takes it out. */
     state?: [string, boolean]
     /** Called on a press of its close control, which it has once it is given one: an alert with no `on_close` has no close control. The app takes the alert away. A second handler is called after the first. */
@@ -4234,7 +4234,7 @@ declare module "lurq" {
     /** What it is called to tooling that reads the tree, in place of its text. */
     label?: string
     /** What it is to tooling that reads the tree, in place of its variant's. */
-    role?: string
+    role?: "alert" | "alertdialog" | "application" | "article" | "banner" | "blockquote" | "button" | "canvas" | "caption" | "cell" | "checkbox" | "code" | "columnheader" | "combobox" | "complementary" | "contentinfo" | "definition" | "deletion" | "dialog" | "document" | "emphasis" | "feed" | "figure" | "form" | "generic" | "grid" | "gridcell" | "group" | "heading" | "img" | "insertion" | "link" | "list" | "listbox" | "listitem" | "log" | "main" | "marquee" | "math" | "menu" | "menubar" | "menuitem" | "menuitemcheckbox" | "menuitemradio" | "meter" | "navigation" | "none" | "note" | "option" | "paragraph" | "progressbar" | "radio" | "radiogroup" | "region" | "row" | "rowgroup" | "rowheader" | "scrollbar" | "search" | "searchbox" | "separator" | "slider" | "spinbutton" | "status" | "strong" | "subscript" | "superscript" | "switch" | "tab" | "table" | "tablist" | "tabpanel" | "term" | "text" | "textbox" | "time" | "timer" | "toolbar" | "tooltip" | "tree" | "treegrid" | "treeitem"
     /** Puts the banner in a state the theme's recipe names, or takes it out. */
     state?: [string, boolean]
     /** Called on a press of its close control, which it has once it is given one: a banner with no `on_close` has no close control. The app takes the banner away: `open(false)`. A second handler is called after the first. */
@@ -4421,8 +4421,8 @@ declare module "lurq" {
     bar?: boolean
     /** What it is called to tooling that reads the tree, in place of its title. */
     label?: string
-    /** What it is to tooling that reads the tree, in place of a `note`. */
-    role?: string
+    /** What it is to tooling that reads the tree, in place of a `Role::Note`. */
+    role?: "alert" | "alertdialog" | "application" | "article" | "banner" | "blockquote" | "button" | "canvas" | "caption" | "cell" | "checkbox" | "code" | "columnheader" | "combobox" | "complementary" | "contentinfo" | "definition" | "deletion" | "dialog" | "document" | "emphasis" | "feed" | "figure" | "form" | "generic" | "grid" | "gridcell" | "group" | "heading" | "img" | "insertion" | "link" | "list" | "listbox" | "listitem" | "log" | "main" | "marquee" | "math" | "menu" | "menubar" | "menuitem" | "menuitemcheckbox" | "menuitemradio" | "meter" | "navigation" | "none" | "note" | "option" | "paragraph" | "progressbar" | "radio" | "radiogroup" | "region" | "row" | "rowgroup" | "rowheader" | "scrollbar" | "search" | "searchbox" | "separator" | "slider" | "spinbutton" | "status" | "strong" | "subscript" | "superscript" | "switch" | "tab" | "table" | "tablist" | "tabpanel" | "term" | "text" | "textbox" | "time" | "timer" | "toolbar" | "tooltip" | "tree" | "treegrid" | "treeitem"
     /** Puts the callout in a state the theme's recipe names, or takes it out. */
     state?: [string, boolean]
     /** Styles one part of this callout over what the theme gives it. */

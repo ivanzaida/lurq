@@ -158,11 +158,11 @@ impl SharePage {
     let plain = move || -> Element { Element::component::<ShareButton>(button(false)) };
 
     let controls = vec![
-      prop("Share::url", "impl Into<String>", field(&self.url)),
+      prop("Share::url", "impl Into<String>", field("Share::url", &self.url)),
       divider(),
-      prop("title", "impl Into<String>", field(&self.title)),
+      prop("title", "impl Into<String>", field("title", &self.title)),
       divider(),
-      prop("text", "impl Into<String>", field(&self.text)),
+      prop("text", "impl Into<String>", field("text", &self.text)),
       divider(),
       flag("at(&button)", &self.at),
     ];

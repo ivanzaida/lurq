@@ -33,6 +33,8 @@ mod shell;
 mod slow_host;
 #[cfg(test)]
 mod speed;
+#[cfg(test)]
+mod spoken;
 mod styling;
 mod syntect_code;
 mod tabs;

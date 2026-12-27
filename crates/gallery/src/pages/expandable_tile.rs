@@ -177,9 +177,9 @@ impl ExpandableTilePage {
         plus.set(false);
       })
     };
-    let mut controls = vec![prop("new / text", "&str", field(&self.title))];
+    let mut controls = vec![prop("new / text", "&str", field("new / text", &self.title))];
     if !element {
-      controls.push(prop("text", "&str", field(&self.detail)));
+      controls.push(prop("text", "&str", field("text", &self.detail)));
     }
     controls.extend([
       flag("new(.., element)", &self.element),

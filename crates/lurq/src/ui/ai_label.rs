@@ -10,6 +10,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{BorderSize, PaletteColor, RadiusSize, Theme, TypographyStyle},
   components::Row,
   layout::{Alignment, layout_kind::Justify, text_style::FontWeight},
@@ -249,8 +250,7 @@ impl AiLabelView {
       .align_items(Alignment::Center)
       .justify(Justify::Center)
       .part(&self.part(AiLabelPart::Root))
-      .describe("a11y_role", "note")
-      .describe("a11y_name", self.name());
+      .semantics(Semantics::new(Role::Note).name(self.name()));
     if let Some(id) = &self.id {
       root = root.id(id.clone());
     }

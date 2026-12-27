@@ -9,6 +9,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{BorderSize, PaletteColor, Theme, TypographyStyle},
   components::{Column, Grid, Row},
   layout::{Alignment, grid::GridTrack},
@@ -304,7 +305,7 @@ impl DataListView {
     let part = self.of(lined).part(DataListPart::Term);
     Row::new()
       .align_items(self.align)
-      .describe("a11y_role", "term")
+      .semantics(Semantics::new(Role::Term))
       .part(&part)
       .child(part.text(&item.term))
   }
@@ -317,7 +318,7 @@ impl DataListView {
     let mut value = Row::new()
       .align_items(self.align)
       .min_width(Dimension::Px(0.0))
-      .describe("a11y_role", "definition")
+      .semantics(Semantics::new(Role::Definition))
       .part(&part);
     if let Some(text) = &item.value {
       value = value.child(
@@ -358,7 +359,7 @@ impl DataListView {
         );
       }
       if let Some(label) = &self.label {
-        root = root.describe("a11y_name", label.clone());
+        root = root.semantics(Semantics::none().name(label.clone()));
       }
       if let Some(id) = &self.id {
         root = root.id(id.clone());
@@ -379,7 +380,7 @@ impl DataListView {
       grid = grid.child(self.term(&item, lined)).child(self.value(&mut item, lined));
     }
     if let Some(label) = &self.label {
-      grid = grid.describe("a11y_name", label.clone());
+      grid = grid.semantics(Semantics::none().name(label.clone()));
     }
     if let Some(id) = &self.id {
       grid = grid.id(id.clone());

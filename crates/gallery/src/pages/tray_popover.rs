@@ -221,8 +221,8 @@ impl TrayPopoverPage {
         code,
         tree,
         controls: vec![
-          prop("title", "&str", field(&self.title)),
-          prop("status", "&str", field(&self.status)),
+          prop("title", "&str", field("title", &self.title)),
+          prop("status", "&str", field("status", &self.status)),
           prop(
             "status_variant",
             "TrayStatusVariant",

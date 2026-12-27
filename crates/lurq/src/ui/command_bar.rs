@@ -16,6 +16,7 @@ use super::{
   toolbar::{Toolbar, ToolbarCommand, ToolbarItem, ToolbarPart, ToolbarSize, ToolbarVariant},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     ctx::Ctx,
     theme::{BorderSize, IconSize, OpacityLevel, PaletteColor, RadiusSize, Theme, TypographyStyle},
@@ -496,8 +497,7 @@ impl CommandBarView {
   pub fn render(self) -> Element {
     let mut root = Column::new()
       .part(&self.part(CommandBarPart::Root))
-      .describe("a11y_role", "group")
-      .describe("a11y_name", self.label.clone())
+      .semantics(Semantics::new(Role::Group).name(self.label.clone()))
       .child(self.tabs)
       .child(self.bar);
     if let Some(id) = &self.id {
@@ -859,10 +859,10 @@ impl CommandBarCommandView {
   pub fn root(&self) -> crate::components::Button {
     let run = self.run.clone();
     let mut root = pressable(&self.part(CommandBarCommandPart::Root), self.disabled)
-      .describe("a11y_name", self.label.clone())
+      .semantics(Semantics::none().name(self.label.clone()))
       .on_click(move |_| run());
     if let Some(on) = self.on {
-      root = root.describe("a11y_pressed", if on { "true" } else { "false" });
+      root = root.semantics(Semantics::none().pressed(on));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());

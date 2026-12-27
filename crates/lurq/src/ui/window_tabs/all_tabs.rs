@@ -10,6 +10,7 @@ use std::sync::{
 
 use super::{LIST_INSET, MenuFocus, WindowTabEntry, WindowTabsPart, WindowTabsView};
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     ctx::Placement,
     events::{KeyboardEvent, MouseButton, MouseEvent},
@@ -128,8 +129,7 @@ impl WindowTabsView {
     let mut panel = Column::new()
       .align_items(Alignment::Stretch)
       .part(&self.part(WindowTabsPart::Panel))
-      .describe("a11y_role", "dialog")
-      .describe("a11y_name", crate::ui::current_locale().navigation.open_tabs.clone());
+      .semantics(Semantics::new(Role::Dialog).name(crate::ui::current_locale().navigation.open_tabs.clone()));
     if let Some(id) = &self.id {
       panel = panel.id(format!("{id}-panel"));
     }
@@ -266,8 +266,7 @@ impl WindowTabsView {
       .align_items(Alignment::Stretch)
       .part(&self.part(WindowTabsPart::Items))
       .focus_group(FocusGroup::vertical().one_stop(true))
-      .describe("a11y_role", "listbox")
-      .describe("a11y_name", crate::ui::current_locale().navigation.open_tabs.clone());
+      .semantics(Semantics::new(Role::ListBox).name(crate::ui::current_locale().navigation.open_tabs.clone()));
     for (at, index) in listed.iter().enumerate() {
       rows = rows.child(self.item(*index, at, listed));
     }
@@ -305,15 +304,14 @@ impl WindowTabsView {
       .interaction_group(true)
       .focus_entry(entry.selected)
       .ref_element(self.kept.item_ref(index))
-      .describe("a11y_role", "option")
-      .describe("a11y_name", label.clone())
-      .describe("a11y_selected", if entry.selected { "true" } else { "false" })
+      .semantics(
+        Semantics::new(Role::Option)
+          .name(label.clone())
+          .selected(entry.selected),
+      )
       .on_click(move |_| choose());
     if self.hidden[index] {
-      row = row.describe(
-        "a11y_description",
-        crate::ui::current_locale().navigation.not_in_strip.clone(),
-      );
+      row = row.semantics(Semantics::none().description(crate::ui::current_locale().navigation.not_in_strip.clone()));
     }
     if !disabled {
       row = row.on_key_down(self.item_keys(index, at, listed));
@@ -397,7 +395,7 @@ impl WindowTabsView {
       .part(&part)
       .justify(Justify::Center)
       .align_items(Alignment::Center)
-      .describe("a11y_name", format!("{} {}", self.words.close, entry.label))
+      .semantics(Semantics::none().name(format!("{} {}", self.words.close, entry.label)))
       // A press of it is its own: it does not choose the row.
       .on_mouse_down(|event: MouseEvent| event.stop_propagation())
       .on_click(move |event: MouseEvent| {

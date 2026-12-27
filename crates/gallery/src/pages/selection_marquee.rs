@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use lurq::{
+  a11y::Semantics,
   app::{
     component::Component,
     ctx::Ctx,
@@ -102,8 +103,7 @@ impl Tiles {
             Border::inside(BorderSize::Sm, PaletteColor::Border)
           })
           .tab_index(0)
-          .describe("a11y_name", format!("Tile {}", index + 1))
-          .describe("a11y_selected", if on { "true" } else { "false" })
+          .semantics(Semantics::none().name(format!("Tile {}", index + 1)).selected(on))
           .on_click(move |event: MouseEvent| {
             // The press is the tile's: the surface under it does not clear the selection.
             event.stop_propagation();

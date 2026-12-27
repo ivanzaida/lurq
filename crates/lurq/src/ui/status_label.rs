@@ -10,6 +10,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{IconSize, PaletteColor, Theme, TypographyStyle},
   components::{Row, TextOverflow},
   core::ElementRef,
@@ -297,8 +298,7 @@ impl StatusLabelView {
       .align_items(Alignment::Center)
       .min_width(0.0)
       .part(&self.part(StatusLabelPart::Root))
-      .describe("a11y_role", "status")
-      .describe("a11y_name", self.label.clone());
+      .semantics(Semantics::new(Role::Status).name(self.label.clone()));
     if let Some(id) = &self.id {
       root = root.id(id.clone());
     }

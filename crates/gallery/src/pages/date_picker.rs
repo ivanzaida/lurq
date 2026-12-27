@@ -253,7 +253,7 @@ impl DatePickerPage {
         code,
         tree,
         controls: vec![
-          prop("placeholder", "&str", field(&self.placeholder)),
+          prop("placeholder", "&str", field("placeholder", &self.placeholder)),
           prop(
             "size",
             "DatePickerSize",

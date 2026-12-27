@@ -10,6 +10,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     events::MouseEvent,
     theme::{PaletteColor, RadiusSize, Theme, TypographyStyle},
@@ -464,7 +465,7 @@ impl MediaTimeView {
         .flex_shrink(0.0)
         .part(&root)
         .with_children(self.content())
-        .describe("a11y_name", name);
+        .semantics(Semantics::none().name(name));
       if let Some(id) = &self.id {
         row = row.id(id.clone());
       }
@@ -477,8 +478,7 @@ impl MediaTimeView {
       .align_items(Alignment::Center)
       .flex_shrink(0.0)
       .with_children(self.content())
-      .describe("a11y_role", "button")
-      .describe("a11y_name", name);
+      .semantics(Semantics::new(Role::Button).name(name));
     for handler in self.on_click.iter().cloned() {
       button = button.on_click(handler);
     }

@@ -13,6 +13,7 @@ use super::{
   token_list::{self, DraftHandler, ListHandler, Rules},
 };
 use crate::{
+  a11y::Semantics,
   app::{
     events::{KeyboardEvent, TextInputEvent},
     theme::{ControlSize, IconSize, PaletteColor, RadiusSize, Theme, TypographyStyle},
@@ -899,7 +900,7 @@ impl TokenInputView {
       Some((min_rows, max_rows)) => control
         .multiline()
         .rows(min_rows, max_rows)
-        .describe("a11y_multiline", "true"),
+        .semantics(Semantics::none().multiline(true)),
       None => control.single_line(),
     };
     let control = control.part(&self.part(TokenInputPart::Control));

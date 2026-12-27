@@ -11,6 +11,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{PaletteColor, Theme},
   canvas::{CanvasItem, LineCap, LineJoin},
   components::Canvas,
@@ -338,8 +339,7 @@ impl SparklineView {
     });
     let mut canvas = Canvas::new()
       .part(&self.part(SparklinePart::Root))
-      .describe("a11y_role", "img")
-      .describe("a11y_description", self.summary.clone())
+      .semantics(Semantics::new(Role::Image).description(self.summary.clone()))
       .paint(key, move |canvas| {
         let (draw, metrics) = (canvas.context_2d(), canvas.metrics());
         draw.reset();
@@ -402,7 +402,7 @@ impl SparklineView {
         draw.canvas().set_items(items);
       });
     if let Some(label) = &self.label {
-      canvas = canvas.describe("a11y_name", label.clone());
+      canvas = canvas.semantics(Semantics::none().name(label.clone()));
     }
     if let Some(id) = &self.id {
       canvas = canvas.id(id.clone());

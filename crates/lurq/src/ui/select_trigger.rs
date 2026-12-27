@@ -11,6 +11,7 @@ use super::{
   tree_select::TreeSelectPart,
 };
 use crate::{
+  a11y::{HasPopup, Role, Semantics},
   app::{
     events::{KeyboardEvent, MouseEvent},
     theme::Theme,
@@ -66,8 +67,8 @@ pub(crate) struct SelectTrigger<'a> {
   pub read_only: bool,
   pub disabled: bool,
   pub multiple: bool,
-  /// What the panel is to what reads the tree: `tree`, `listbox`.
-  pub popup: &'static str,
+  /// What the panel is to what reads the tree: a tree, a list box.
+  pub popup: HasPopup,
   pub model: &'a Arc<OpenModel>,
   pub anchor: &'a ElementRef,
   // Read only where the engine has forms.
@@ -114,8 +115,7 @@ impl SelectTrigger<'_> {
     let clear = clear?;
     let icon = self.part(TreeSelectPart::ClearIcon);
     let mut control = pressable(&self.part(TreeSelectPart::Clear), false)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", label.clone())
+      .semantics(Semantics::new(Role::Button).name(label.clone()))
       .flex_shrink(0.0)
       .child(glyph(&icon, Name::new(icons::CLOSE), false))
       .on_click(move |event: MouseEvent| {
@@ -146,16 +146,19 @@ impl SelectTrigger<'_> {
   /// hangs from. A press, Enter and Space open and close the panel, and Down and Up open it. It is a combobox that
   /// opens its `popup` to what reads the tree, and says whether it is open.
   pub fn trigger(&self) -> components::Button {
-    let flag = |on: bool| if on { "true" } else { "false" };
+    // The panel's kind, as its owner names it: a tree select's is a tree, a cascader's a list box.
+    let popup = self.popup;
     let (press, keys) = (self.model.clone(), self.model.clone());
     let mut trigger = pressable(&self.part(TreeSelectPart::Trigger), self.disabled)
       .justify(Justify::Start)
       .align_items(Alignment::Center)
       .ref_element(self.anchor.clone())
-      .describe("a11y_role", "combobox")
-      .describe("a11y_haspopup", self.popup)
-      .describe("a11y_expanded", flag(self.open))
-      .describe("a11y_invalid", flag(self.invalid))
+      .semantics(
+        Semantics::new(Role::ComboBox)
+          .has_popup(popup)
+          .expanded(self.open)
+          .invalid(self.invalid),
+      )
       .on_click(move |_: MouseEvent| press.set_open(!press.open.get_untracked()))
       .on_key_down(move |event: KeyboardEvent| {
         let plain = !(event.ctrl || event.alt || event.meta || event.shift || event.composing);
@@ -165,16 +168,16 @@ impl SelectTrigger<'_> {
         }
       });
     if let Some(label) = self.label {
-      trigger = trigger.describe("a11y_name", label.clone());
+      trigger = trigger.semantics(Semantics::none().name(label.clone()));
     }
     if let Some(text) = self.text {
-      trigger = trigger.describe("a11y_value", text.clone());
+      trigger = trigger.semantics(Semantics::none().value(text.clone()));
     }
     if self.read_only {
-      trigger = trigger.describe("a11y_readonly", "true");
+      trigger = trigger.semantics(Semantics::none().read_only(true));
     }
     if self.multiple {
-      trigger = trigger.describe("a11y_multiselectable", "true");
+      trigger = trigger.semantics(Semantics::none().multiselectable(true));
     }
     #[cfg(feature = "form")]
     if let Some(name) = self.name {

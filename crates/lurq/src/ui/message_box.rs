@@ -14,6 +14,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     events::KeyboardEvent,
     theme::{PaletteColor, RadiusSize, Theme, TypographyStyle},
@@ -865,9 +866,7 @@ pub(crate) fn disclosure(
   let trigger = pressable(&recipe.part(parts.trigger), false)
     .justify(Justify::Start)
     .align_items(Alignment::Center)
-    .describe("a11y_role", "button")
-    .describe("a11y_name", label)
-    .describe("a11y_expanded", if is_open { "true" } else { "false" })
+    .semantics(Semantics::new(Role::Button).name(label).expanded(is_open))
     .on_click(move |_| turn.update(|open| *open = !*open))
     .child(glyph(
       &recipe.part(parts.icon),

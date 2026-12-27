@@ -24,102 +24,32 @@ pub(super) fn is_interactive(node: &Node) -> bool {
     || matches!(node.layout_kind(), LayoutKind::ScrollModifier { .. })
 }
 
+/// What the node is, in ARIA's words: its role, or the name of its tag where it is nothing of itself (`row`).
 pub(super) fn semantic_role(node: &Node) -> String {
-  if let Some((_, role)) = node.debug_attrs().iter().find(|(key, _)| key.as_ref() == "a11y_role") {
-    return role.to_string();
-  }
-  if node.button_kind_value().is_some() {
-    return "button".into();
-  }
-  match node.node_kind() {
-    NodeKind::TextInput { .. } => "textbox".into(),
-    NodeKind::Checkbox { .. } => "checkbox".into(),
-    NodeKind::Slider { .. } => "slider".into(),
-    NodeKind::Select { .. } => "combobox".into(),
-    NodeKind::Text { .. } => "text".into(),
-    NodeKind::RichText { .. } => "text".into(),
-    #[cfg(feature = "markdown")]
-    NodeKind::InlineLink { .. } => "link".into(),
-    // A clickable canvas is a drawing surface, not a button; its items carry the semantics.
-    #[cfg(feature = "canvas")]
-    NodeKind::Canvas { .. } => "canvas".into(),
-    _ if !node.events.on_click.is_empty() || !node.events.on_mouse_click.is_empty() => "button".into(),
-    _ => node.tag_name().to_ascii_lowercase(),
+  match crate::a11y::resolve::role(node) {
+    Some(role) => role.as_str().to_owned(),
+    None => node.tag_name().to_ascii_lowercase(),
   }
 }
 
-pub(super) fn is_text_node(node: &Node) -> bool {
-  match node.node_kind() {
-    NodeKind::Text { .. } => true,
-    NodeKind::RichText { .. } => true,
-    _ => false,
-  }
-}
-
-/// Whether the node and all it holds are nothing to tooling: `a11y_hidden` is `true` (a watermark's marks, a
-/// chart's axis drawn beside what it says).
+/// Whether the node and all it holds are nothing to tooling: it says it is hidden (a watermark's marks, a chart's
+/// axis drawn beside what it says).
 pub(super) fn hidden_from_tooling(node: &Node) -> bool {
-  node
-    .debug_attrs()
-    .iter()
-    .any(|(key, value)| key.as_ref() == "a11y_hidden" && value.as_ref() == "true")
-}
-
-pub(super) fn descendant_label(node: &Node, parts: &mut Vec<String>) {
-  if hidden_from_tooling(node) {
-    return;
-  }
-  if is_text_node(node)
-    && let Some(text) = node.inspection_text().filter(|text| !text.trim().is_empty())
-  {
-    parts.push(text);
-  }
-  for child in node.children() {
-    descendant_label(child, parts);
-  }
+  crate::a11y::resolve::is_hidden(node)
 }
 
 pub(super) fn semantic_name(node: &Node) -> Option<String> {
-  if let Some((_, name)) = node
-    .debug_attrs()
-    .iter()
-    .find(|(key, _)| matches!(key.as_ref(), "a11y_name" | "aria-label"))
-  {
-    return Some(name.to_string());
-  }
-  if let NodeKind::TextInput { state, .. } = node.node_kind() {
-    return state.placeholder().map(|placeholder| placeholder.to_string());
-  }
-  if is_text_node(node) {
-    return node.inspection_text().filter(|text| !text.trim().is_empty());
-  }
-  #[cfg(feature = "markdown")]
-  if let NodeKind::InlineLink { .. } = node.node_kind() {
-    return node.inspection_text().filter(|text| !text.trim().is_empty());
-  }
-  if semantic_role(node) == "button" {
-    let mut parts = Vec::new();
-    descendant_label(node, &mut parts);
-    let joined = parts.join(" ");
-    if !joined.is_empty() {
-      return Some(joined);
-    }
-  }
-  None
+  crate::a11y::resolve::name(node)
 }
 
 /// What the app says the node is for, besides its name: a field's description or error, a tooltip's text.
 pub(super) fn semantic_description(node: &Node) -> Option<String> {
-  node
-    .debug_attrs()
-    .iter()
-    .find(|(key, _)| matches!(key.as_ref(), "a11y_description" | "aria-description"))
-    .map(|(_, description)| description.to_string())
+  crate::a11y::resolve::description(node)
 }
 
 /// Pointer-move consumers: hovering opens their tooltips or highlights.
 pub(super) fn can_hover(node: &Node) -> bool {
-  !node.events.on_mouse_move.is_empty() || !node.events.on_mouse_enter.is_empty()
+  crate::a11y::resolve::can_hover(node)
 }
 
 /// Semantic actions `lurq_act` accepts for an element with these capabilities.
@@ -131,13 +61,7 @@ pub(super) fn semantic_actions(invoke: bool, hover: bool) -> Vec<&'static str> {
 }
 
 pub(super) fn can_invoke(node: &Node) -> bool {
-  node.button_kind_value().is_some()
-    || !node.events.on_click.is_empty()
-    || !node.events.on_mouse_click.is_empty()
-    || matches!(
-      node.node_kind(),
-      NodeKind::TextInput { .. } | NodeKind::Checkbox { .. } | NodeKind::Slider { .. } | NodeKind::Select { .. }
-    )
+  crate::a11y::resolve::can_invoke(node)
 }
 
 pub(super) fn node_value_summary(node: &Node) -> Option<String> {

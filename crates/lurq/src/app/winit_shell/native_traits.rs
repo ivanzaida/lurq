@@ -25,13 +25,8 @@ pub(super) fn with_traits(attrs: WindowAttributes, traits: &WindowTraits) -> Win
   attrs
 }
 
-/// Whether the window is made hidden and shown once [`made`] has set what winit does not make it with: a style
-/// set on a window already seen leaves its button on the taskbar.
-pub(super) fn shown_once_made(traits: &WindowTraits) -> bool {
-  cfg!(windows) && (traits.skip_taskbar || traits.no_activate)
-}
-
-/// Sets on the window winit made what of `traits` winit does not make it with.
+/// Sets on the window winit made what of `traits` winit does not make it with, before it is shown: a style set on a
+/// window already seen leaves its button on the taskbar.
 pub(super) fn made(window: &Window, traits: &WindowTraits) {
   if traits.click_through {
     set_click_through(window, true);
@@ -92,7 +87,6 @@ mod tests {
     let attrs = with_traits(WindowAttributes::default(), &WindowTraits::default());
     assert!(attrs.visible && attrs.active && !attrs.transparent);
     assert_eq!(attrs.window_level, WindowLevel::Normal);
-    assert!(!shown_once_made(&WindowTraits::default()));
   }
 
   #[test]
@@ -107,6 +101,5 @@ mod tests {
     let attrs = with_traits(WindowAttributes::default(), &traits);
     assert!(!attrs.visible && !attrs.active && attrs.transparent);
     assert_eq!(attrs.window_level, WindowLevel::AlwaysOnTop);
-    assert_eq!(shown_once_made(&traits), cfg!(windows));
   }
 }

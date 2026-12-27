@@ -213,9 +213,9 @@ impl PathFieldPage {
         code,
         tree,
         controls: vec![
-          prop("value", "Signal<String>", field(&self.value)),
-          prop("placeholder", "&str", field(&self.placeholder)),
-          prop("browse_label", "&str", field(&self.browse_label)),
+          prop("value", "Signal<String>", field("value", &self.value)),
+          prop("placeholder", "&str", field("placeholder", &self.placeholder)),
+          prop("browse_label", "&str", field("browse_label", &self.browse_label)),
           prop(
             "picks",
             "PathKind",

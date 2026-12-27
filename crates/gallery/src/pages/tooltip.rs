@@ -174,8 +174,8 @@ impl TooltipPage {
         code,
         tree,
         controls: vec![
-          prop("text", "&str", field(&self.text)),
-          prop("shortcut", "&str", field(&self.shortcut)),
+          prop("text", "&str", field("text", &self.text)),
+          prop("shortcut", "&str", field("shortcut", &self.shortcut)),
           prop(
             "placement",
             "Placement",

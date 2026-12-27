@@ -151,7 +151,7 @@ impl TogglePlay {
         code,
         tree,
         controls: vec![
-          prop("label", "&str", field(&self.label)),
+          prop("label", "&str", field("label", &self.label)),
           prop(
             "icon",
             "impl Into<Name>",
@@ -265,7 +265,7 @@ impl LinkPlay {
         code,
         tree,
         controls: vec![
-          prop("label", "&str", field(&self.label)),
+          prop("label", "&str", field("label", &self.label)),
           prop(
             "trailing_icon",
             "impl Into<Name>",

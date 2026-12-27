@@ -14,6 +14,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     ctx::Ctx,
     theme::{PaletteColor, Theme},
@@ -256,14 +257,10 @@ impl Heatmap {
       .justify(Justify::End)
       .align_items(Alignment::Center)
       .part(&part)
-      .describe("a11y_role", "img")
-      .describe(
-        "a11y_name",
-        crate::core::fill(
-          &super::current_locale().data.scale,
-          &[("less", &self.less_text), ("more", &self.more_text)],
-        ),
-      )
+      .semantics(Semantics::new(Role::Image).name(crate::core::fill(
+        &super::current_locale().data.scale,
+        &[("less", &self.less_text), ("more", &self.more_text)],
+      )))
       .child({
         let label = label.clone().keyed("less");
         label.text(&self.less_text).part(&label).nowrap()

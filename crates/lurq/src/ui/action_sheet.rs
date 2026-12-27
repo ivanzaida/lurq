@@ -11,6 +11,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     events::MouseEvent,
     theme::{BorderSize, MotionDuration, MotionEasing, PaletteColor, RadiusSize, Theme, TypographyStyle},
@@ -343,8 +344,7 @@ impl ActionSheetView {
       let mut option = pressable(&part, item.is_disabled())
         .width(full)
         .align_items(Alignment::Center)
-        .describe("a11y_role", "button")
-        .describe("a11y_name", item.label_of().clone())
+        .semantics(Semantics::new(Role::Button).name(item.label_of().clone()))
         .child(label.text(item.label_of()).part(&label))
         .on_click(move |event: MouseEvent| {
           event.stop_propagation();
@@ -369,8 +369,7 @@ impl ActionSheetView {
     let mut cancel = pressable(&part, false)
       .width(Dimension::Pct(100.0))
       .align_items(Alignment::Center)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", self.sheet.cancel_label.clone())
+      .semantics(Semantics::new(Role::Button).name(self.sheet.cancel_label.clone()))
       .child(label.text(&self.sheet.cancel_label).part(&label))
       .on_click(move |event: MouseEvent| {
         event.stop_propagation();
@@ -389,7 +388,7 @@ impl ActionSheetView {
     let mut sheet = Column::new()
       .part(&self.part(ActionSheetPart::Root))
       .width(full)
-      .describe("a11y_role", "dialog")
+      .semantics(Semantics::new(Role::Dialog))
       // A press in the sheet is not one on the scrim.
       .on_click(|event: MouseEvent| event.stop_propagation())
       .child(self.options())
@@ -398,7 +397,7 @@ impl ActionSheetView {
       sheet = sheet.id(id.clone());
     }
     if let Some(title) = &self.sheet.title {
-      sheet = sheet.describe("a11y_name", title.clone());
+      sheet = sheet.semantics(Semantics::none().name(title.clone()));
     }
     if self.sheet.inline {
       return sheet.into();

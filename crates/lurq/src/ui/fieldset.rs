@@ -11,6 +11,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{BorderSize, IconSize, OpacityLevel, PaletteColor, RadiusSize, Theme, TypographyStyle},
   components::{Column, Row},
   core::ElementRef,
@@ -284,10 +285,9 @@ impl FieldsetView {
     let mut root = Column::new()
       .align_items(Alignment::Stretch)
       .part(&self.part(FieldsetPart::Root))
-      .describe("a11y_role", "group")
-      .describe("a11y_name", self.legend.clone());
+      .semantics(Semantics::new(Role::Group).name(self.legend.clone()));
     if let Some(description) = &self.description {
-      root = root.describe("a11y_description", description.clone());
+      root = root.semantics(Semantics::none().description(description.clone()));
     }
     if self.disabled {
       root = root.disabled(true);
@@ -751,8 +751,7 @@ impl ErrorSummaryView {
       Some(field) => pressable(&part, false)
         .justify(Justify::Start)
         .align_items(Alignment::Center)
-        .describe("a11y_role", "link")
-        .describe("a11y_name", format!("{}: {}", error.label, error.error))
+        .semantics(Semantics::new(Role::Link).name(format!("{}: {}", error.label, error.error)))
         .focuses(field)
         .child(bullet)
         .child(wrapping(&message, &error.error).flex(1.0))
@@ -804,8 +803,7 @@ impl ErrorSummaryView {
       .align_items(Alignment::Start)
       .overflow_visible()
       .part(&self.part(ErrorSummaryPart::Root))
-      .describe("a11y_role", "alert")
-      .describe("a11y_name", self.title.clone())
+      .semantics(Semantics::new(Role::Alert).name(self.title.clone()))
       .child(self.icon())
       .child(self.text());
     if let Some(id) = &self.id {

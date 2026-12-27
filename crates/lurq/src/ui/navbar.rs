@@ -18,6 +18,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -234,8 +235,7 @@ impl NavbarBrand {
     let handlers = self.on_select;
     let mut brand = pressable(&part(NavbarPart::Brand), false)
       .align_items(Alignment::Center)
-      .describe("a11y_role", "link")
-      .describe("a11y_name", self.name.clone())
+      .semantics(Semantics::new(Role::Link).name(self.name.clone()))
       .on_click(move |_| {
         for handler in &handlers {
           handler();
@@ -572,14 +572,11 @@ impl Navbar {
     }
     let controls = self.id.as_ref().map(|id| Arc::<str>::from(format!("{id}-drawer")));
     button.build(theme).map_node(move |mut node| {
-      NodeUpdate::describe(
-        &mut node,
-        Arc::from("a11y_expanded"),
-        Arc::from(if shown { "true" } else { "false" }),
-      );
+      let mut said = Semantics::none().expanded(shown);
       if let Some(controls) = controls {
-        NodeUpdate::describe(&mut node, Arc::from("a11y_controls"), controls);
+        said = said.controls(controls);
       }
+      NodeUpdate::semantics(&mut node, said);
       node
     })
   }
@@ -769,8 +766,7 @@ impl NavbarView {
       .align_items(Alignment::Center)
       .overflow_visible()
       .part(&self.part(NavbarPart::Root))
-      .describe("a11y_role", "navigation")
-      .describe("a11y_name", self.label.clone());
+      .semantics(Semantics::new(Role::Navigation).name(self.label.clone()));
     if self.sticky {
       root = root.sticky(Sticky::top(0.0));
     }

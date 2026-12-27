@@ -154,7 +154,7 @@ impl BackToTopPage {
       .map(|(index, (name, _))| (*name, index))
       .collect();
     let controls = vec![
-      prop("label", "&str", field(&self.label)),
+      prop("label", "&str", field("label", &self.label)),
       prop(
         "threshold",
         "impl Into<f32>",

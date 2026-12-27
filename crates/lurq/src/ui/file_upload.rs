@@ -11,6 +11,7 @@ use super::{
   theme::{Themed, current_theme, touch_form},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     ctx::Ctx,
     events::{FileDragEvent, FileDropEvent},
@@ -1037,13 +1038,12 @@ impl FileUploadView {
     if !able {
       return Row::new()
         .part(&style)
-        .describe("a11y_name", name)
+        .semantics(Semantics::none().name(name))
         .child(glyph(&style.clone().unnamed(), Name::from(icon), false))
         .into();
     }
     let mut control = pressable(&style, false)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", name)
+      .semantics(Semantics::new(Role::Button).name(name))
       .on_click(move |_| action())
       .child(glyph(&style.clone().unnamed(), Name::from(icon), false));
     // A failed file's first control is its retry: the focus that comes to the file comes there.
@@ -1065,7 +1065,7 @@ impl FileUploadView {
     let mut list = Column::new()
       .width(Dimension::Pct(100.0))
       .part(&self.part(FileUploadPart::List))
-      .describe("a11y_role", "list");
+      .semantics(Semantics::new(Role::List));
     for index in 0..self.files.len() {
       if let Some(item) = self.item(index) {
         list = list.child(item);
@@ -1080,7 +1080,7 @@ impl FileUploadView {
     let mut root = Column::new()
       .align_items(Alignment::Start)
       .part(&self.part(FileUploadPart::Root))
-      .describe("a11y_name", self.label.clone())
+      .semantics(Semantics::none().name(self.label.clone()))
       .child(self.trigger());
     if let Some(list) = self.list() {
       root = root.child(list);

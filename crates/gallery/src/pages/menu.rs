@@ -321,8 +321,8 @@ impl MenuPage {
         code,
         tree,
         controls: vec![
-          prop("label", "&str", field(&self.label)),
-          prop("shortcut", "&str", field(&self.shortcut)),
+          prop("label", "&str", field("label", &self.label)),
+          prop("shortcut", "&str", field("shortcut", &self.shortcut)),
           prop(
             "placement",
             "Placement",

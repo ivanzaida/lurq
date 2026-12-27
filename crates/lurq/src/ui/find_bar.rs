@@ -20,6 +20,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{HasPopup, Live, Role, Semantics},
   animation::KeyframesId,
   app::{
     component::Component,
@@ -921,8 +922,7 @@ impl FindBarView {
     let part = self.part(part).forced(self.forced);
     let press = flag.press();
     let mut root = pressable(&part, self.disabled)
-      .describe("a11y_name", Arc::<str>::from(label))
-      .describe("a11y_pressed", if flag.on { "true" } else { "false" })
+      .semantics(Semantics::none().name(label).pressed(flag.on))
       .on_click(move |_| press())
       .align_items(Alignment::Center)
       // The glyph takes the type of the option, and its color from it: the box is the option's alone.
@@ -952,9 +952,12 @@ impl FindBarView {
       .forced(self.forced);
     let open = room.menu.clone();
     let mut button = pressable(&part, self.disabled)
-      .describe("a11y_name", self.words.options.clone())
-      .describe("a11y_haspopup", "menu")
-      .describe("a11y_expanded", if room.menu.get() { "true" } else { "false" })
+      .semantics(
+        Semantics::none()
+          .name(self.words.options.clone())
+          .has_popup(HasPopup::Menu)
+          .expanded(room.menu.get()),
+      )
       .on_click(move |_| open.update(|open| *open = !*open))
       .align_items(Alignment::Center)
       .justify(Justify::Center)
@@ -1143,7 +1146,7 @@ impl FindBarView {
       Row::new()
         .part(&part)
         .align_items(Alignment::Center)
-        .describe("a11y_live", "polite")
+        .semantics(Semantics::none().live(Live::Polite))
         .child(part.text(text).nowrap().part(&part))
         .into(),
     )
@@ -1164,8 +1167,7 @@ impl FindBarView {
       "toggle-replace",
       Arc::new(move || open.update(|open| *open = !*open)),
     );
-    let expanded = if self.replacing { "true" } else { "false" };
-    NodeUpdate::describe(&mut *element.node, Arc::from("a11y_expanded"), Arc::from(expanded));
+    NodeUpdate::semantics(&mut *element.node, Semantics::none().expanded(self.replacing));
     Some(element)
   }
 
@@ -1261,8 +1263,7 @@ impl FindBarView {
     let mut bar = Column::new()
       .part(&self.part(FindBarPart::Bar))
       .key("find-bar")
-      .describe("a11y_role", "search")
-      .describe("a11y_name", self.words.label.clone())
+      .semantics(Semantics::new(Role::Search).name(self.words.label.clone()))
       .on_key_down(move |event: KeyboardEvent| {
         // Only where the focus is in the bar: the app binds what the keys do elsewhere.
         if !event.focus_within || event.default_prevented() || event.composing || event.ctrl || event.alt || event.meta

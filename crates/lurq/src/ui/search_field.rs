@@ -15,6 +15,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     events::{KeyboardEvent, TextInputEvent},
     theme::{BorderSize, IconSize, PaletteColor, RadiusSize, Theme},
@@ -120,7 +121,7 @@ impl SearchField {
   /// A search field bound to `value`: it shows what the signal holds, and what is typed is set on it.
   pub fn new(value: Signal<String>) -> Self {
     let mut input = Input::new(value.clone()).icon(icons::SEARCH);
-    input.boxed.role = Some("searchbox");
+    input.boxed.role = Some(crate::a11y::Role::SearchBox);
     Self {
       focusable: true,
       input,
@@ -459,8 +460,7 @@ impl SearchFieldView {
     Some(
       Row::new()
         .part(&part)
-        .describe("a11y_role", "button")
-        .describe("a11y_name", self.clear_label.clone())
+        .semantics(Semantics::new(Role::Button).name(self.clear_label.clone()))
         // A press of it takes no focus and leaves it where it is: in the field, where the text was typed.
         .focusable(false)
         .on_click(move |_| value.set(String::new()))

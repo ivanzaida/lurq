@@ -16,6 +16,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Current, HasPopup, Role, Semantics},
   app::{
     component::Component,
     ctx::{Ctx, Placement},
@@ -1024,8 +1025,7 @@ impl BreadcrumbView {
       .overflow_visible()
       .min_width(0.0)
       .part(&self.part(BreadcrumbPart::Root))
-      .describe("a11y_role", "navigation")
-      .describe("a11y_name", self.label.clone());
+      .semantics(Semantics::new(Role::Navigation).name(self.label.clone()));
     if let Some(id) = &self.id {
       root = root.id(id.clone());
     }
@@ -1055,8 +1055,7 @@ impl BreadcrumbView {
       let mut page = Row::new()
         .align_items(Alignment::Center)
         .part(&part)
-        .describe("a11y_name", step.label.clone())
-        .describe("a11y_current", "page");
+        .semantics(Semantics::none().name(step.label.clone()).current(Current::Page));
       if let Some(icon) = self.icon(index) {
         page = page.child(icon);
       }
@@ -1092,8 +1091,7 @@ impl BreadcrumbView {
     };
     let mut link = opens_aside(pressed, aside)
       .align_items(Alignment::Center)
-      .describe("a11y_role", "link")
-      .describe("a11y_name", step.label.clone());
+      .semantics(Semantics::new(Role::Link).name(step.label.clone()));
     if let Some(follow) = self.follow(index) {
       link = link.on_click(move |_| follow());
     }
@@ -1142,7 +1140,7 @@ impl BreadcrumbView {
     let mut plain = Row::new()
       .align_items(Alignment::Center)
       .part(&part)
-      .describe("a11y_name", step.label.clone());
+      .semantics(Semantics::none().name(step.label.clone()));
     if let Some(icon) = self.icon(index) {
       plain = plain.child(icon);
     }
@@ -1215,9 +1213,12 @@ impl BreadcrumbView {
       .justify(Justify::Center)
       .align_items(Alignment::Center)
       .ref_element(anchor.clone())
-      .describe("a11y_name", self.more_label.clone())
-      .describe("a11y_haspopup", "menu")
-      .describe("a11y_expanded", if expanded { "true" } else { "false" })
+      .semantics(
+        Semantics::none()
+          .name(self.more_label.clone())
+          .has_popup(HasPopup::Menu)
+          .expanded(expanded),
+      )
       .child(glyph(
         &self.part(BreadcrumbPart::EllipsisIcon),
         Name::new(icons::MORE_HORIZONTAL),

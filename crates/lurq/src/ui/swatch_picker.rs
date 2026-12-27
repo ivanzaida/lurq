@@ -11,6 +11,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     events::KeyboardEvent,
     theme::{BorderSize, PaletteColor, RadiusSize, ShadowStyle, Theme},
@@ -545,11 +546,13 @@ impl SwatchPickerView {
         &part(ColorSwatchPart::Checker),
         &part(ColorSwatchPart::CheckerCell),
       ))
-      .describe("a11y_role", "option")
-      .describe("a11y_name", item.label.clone())
-      .describe("a11y_selected", if item.selected { "true" } else { "false" });
+      .semantics(
+        Semantics::new(Role::Option)
+          .name(item.label.clone())
+          .selected(item.selected),
+      );
     if item.disabled {
-      swatch = swatch.describe("a11y_disabled", "true");
+      swatch = swatch.semantics(Semantics::none().disabled(true));
     } else {
       let choose = item.choose.clone();
       swatch = swatch.on_click(move |_| choose());
@@ -587,15 +590,15 @@ impl SwatchPickerView {
     let mut root = Column::new()
       .part(&self.part(SwatchPickerPart::Root))
       .focus_group(FocusGroup::horizontal().one_stop(true).wrap(false))
-      .describe("a11y_role", "listbox");
+      .semantics(Semantics::new(Role::ListBox));
     if let Some(label) = &self.label {
-      root = root.describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::none().name(label.clone()));
     }
     if self.invalid {
-      root = root.describe("a11y_invalid", "true");
+      root = root.semantics(Semantics::none().invalid(true));
     }
     if self.disabled {
-      root = root.describe("a11y_disabled", "true");
+      root = root.semantics(Semantics::none().disabled(true));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());

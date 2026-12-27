@@ -555,7 +555,7 @@ impl PicturePage {
               .playground
               .select(0, &SOURCES, &source, move |which| pick_source.set(which)),
           ),
-          prop("label", "&str", field(&self.label)),
+          prop("label", "&str", field("label", &self.label)),
           divider(),
           prop(
             "size_px",
@@ -592,8 +592,8 @@ impl PicturePage {
           ),
           flag("bare", &self.bare),
           divider(),
-          prop("title", "&str", field(&self.title)),
-          prop("description", "&str", field(&self.description)),
+          prop("title", "&str", field("title", &self.title)),
+          prop("description", "&str", field("description", &self.description)),
           flag("badge", &self.badge),
           flag("on_download, menu_items", &self.actions),
           flag("force_bar_shown", &self.shown),
@@ -602,7 +602,7 @@ impl PicturePage {
           flag("selected", &self.selected),
           flag("disabled", &self.disabled),
           divider(),
-          prop("caption", "&str", field(&self.caption)),
+          prop("caption", "&str", field("caption", &self.caption)),
         ],
         changed: [
           source != Source::Lake,

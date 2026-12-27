@@ -321,6 +321,29 @@ fn a_listbox_of_thousands_in_a_mounted_field_builds_the_options_in_view() {
   assert_eq!(focused(&stage).as_deref(), Some("big-4999"));
 }
 
+#[test]
+fn a_fields_error_is_a_live_region_and_its_description_is_not() {
+  let live_of = |stage: &Stage, words: &str| {
+    let semantic = stage.tree.accessibility_tree();
+    let text = semantic
+      .walk()
+      .into_iter()
+      .find(|node| node.name.as_deref() == Some(words))
+      .map(|node| node.id)
+      .unwrap_or_else(|| panic!("{words:?} in\n{}", semantic.outline()));
+    // The text is in the live region: the element that holds it says it is live.
+    semantic
+      .walk()
+      .into_iter()
+      .find(|node| node.children.contains(&text))
+      .and_then(|region| region.semantics.get_live())
+  };
+  let error = mounted(|| Field::new("Email", Rating::new(Signal::new(0.0))).error("Enter an email"));
+  assert_eq!(live_of(&error, "Enter an email"), Some(lurq::a11y::Live::Polite));
+  let described = mounted(|| Field::new("Email", Rating::new(Signal::new(0.0))).description("Used to sign in"));
+  assert_eq!(live_of(&described, "Used to sign in"), None);
+}
+
 /// A field with its label beside a switch, rendered again and again, keeps none of the refs of its renders once its
 /// window is gone: the label's own observer read the label through the ref it observed, which kept them both.
 #[cfg(debug_assertions)]

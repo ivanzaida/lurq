@@ -268,7 +268,7 @@ impl CommandBarPage {
               .playground
               .select(0, &widths, &self.width.get(), move |index| set_width.set(index)),
           ),
-          prop("label", "&str", field(&self.label)),
+          prop("label", "&str", field("label", &self.label)),
           divider(),
           flag("disabled", &self.disabled),
           flag("secondary_command", &self.secondary),

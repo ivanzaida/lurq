@@ -1197,14 +1197,14 @@ pub fn flag(label: &str, value: &Signal<bool>) -> Element {
     .into()
 }
 
-/// A prop that is text: a field bound to it.
-pub fn field(value: &Signal<String>) -> Element {
-  field_telling(value, || {})
+/// A prop that is text: a field bound to it, called `label` to a screen reader as the prop is over it.
+pub fn field(label: &str, value: &Signal<String>) -> Element {
+  field_telling(label, value, || {})
 }
 
 /// A [`field`] that tells `typed` at each key: for a prop whose half-typed value is not to be used, a path or
 /// an address, which stops what it drives until it is whole.
-pub fn field_telling(value: &Signal<String>, typed: impl Fn() + Send + Sync + 'static) -> Element {
+pub fn field_telling(label: &str, value: &Signal<String>, typed: impl Fn() + Send + Sync + 'static) -> Element {
   let body = lurq::ui::current_theme().typography_style(TypographyStyle::Body);
   Row::new()
     .width(FILL)
@@ -1219,6 +1219,7 @@ pub fn field_telling(value: &Signal<String>, typed: impl Fn() + Send + Sync + 's
         .flex(1.0)
         .height(FILL)
         .tab_index(0)
+        .semantics(lurq::a11y::Semantics::none().name(label))
         .on_input(move |_| typed()),
     )
     .into()

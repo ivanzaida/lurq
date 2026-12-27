@@ -14,6 +14,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Current, Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -947,12 +948,15 @@ impl TimelineView {
     .typeahead(true);
     macro_rules! dress {
       ($list:expr) => {{
-        let mut list = $list.overflow_visible().part(&part).describe("a11y_role", "list");
+        let mut list = $list
+          .overflow_visible()
+          .part(&part)
+          .semantics(Semantics::new(Role::List));
         if self.grouped {
           list = list.focus_group(group);
         }
         if let Some(label) = &self.label {
-          list = list.describe("a11y_name", label.clone());
+          list = list.semantics(Semantics::none().name(label.clone()));
         }
         if let Some(id) = &self.id {
           list = list.id(id.clone());
@@ -1208,8 +1212,7 @@ impl TimelineItemView {
         .min_width(Dimension::Px(0.0))
         .justify(Justify::Start)
         .align_items(Alignment::Stretch)
-        .describe("a11y_role", "button")
-        .describe("a11y_name", self.title.clone())
+        .semantics(Semantics::new(Role::Button).name(self.title.clone()))
         .focus_label(self.title.clone())
         .on_click(move |_| {
           for handler in &handlers {
@@ -1217,7 +1220,7 @@ impl TimelineItemView {
           }
         });
       if self.disabled {
-        button = button.describe("a11y_disabled", "true");
+        button = button.semantics(Semantics::none().disabled(true));
       }
       if let Some(id) = &self.id {
         button = button.id(id.clone());
@@ -1233,19 +1236,17 @@ impl TimelineItemView {
     // What the item says to tooling, on the list item around what is pressed and the action.
     macro_rules! said {
       ($outer:expr) => {{
-        let mut outer = $outer
-          .overflow_visible()
-          .describe("a11y_role", "listitem")
-          .describe("a11y_name", self.title.clone());
+        let mut said = Semantics::new(Role::ListItem).name(self.title.clone());
         if let Some(description) = &self.description {
-          outer = outer.describe("a11y_description", description.clone());
+          said = said.description(description.clone());
         }
         if self.current {
-          outer = outer.describe("a11y_current", "true");
+          said = said.current(Current::Item);
         }
         if self.pending {
-          outer = outer.describe("a11y_busy", "true");
+          said = said.busy(true);
         }
+        let mut outer = $outer.overflow_visible().semantics(said);
         if !self.pressable()
           && let Some(id) = &self.id
         {
@@ -1432,19 +1433,15 @@ impl TimelineMore {
       row.child(rail).child(more).into()
     };
     if self.loading {
-      item = Column::new().describe("a11y_busy", "true").child(item).into();
+      item = Column::new().semantics(Semantics::none().busy(true)).child(item).into();
     }
     Column::new()
       .align_items(Alignment::Stretch)
-      .describe("a11y_role", "listitem")
-      .describe(
-        "a11y_name",
-        if self.loading {
-          self.loading_text.clone()
-        } else {
-          self.label.clone()
-        },
-      )
+      .semantics(Semantics::new(Role::ListItem).name(if self.loading {
+        self.loading_text.clone()
+      } else {
+        self.label.clone()
+      }))
       .child(item)
       .into()
   }

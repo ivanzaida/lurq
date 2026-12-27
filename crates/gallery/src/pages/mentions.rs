@@ -223,8 +223,8 @@ impl MentionsPage {
         code,
         tree,
         controls: vec![
-          prop("placeholder", "&str", field(&self.placeholder)),
-          prop("label", "&str", field(&self.label)),
+          prop("placeholder", "&str", field("placeholder", &self.placeholder)),
+          prop("label", "&str", field("label", &self.label)),
           prop(
             "size",
             "MentionsSize",

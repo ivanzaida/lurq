@@ -11,6 +11,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{BorderSize, OpacityLevel, PaletteColor, RadiusSize, ShadowStyle, Theme, TypographyStyle},
   components::{Column, Row},
   layout::{Alignment, layout_kind::Justify, text_style::FontWeight},
@@ -548,7 +549,7 @@ impl BarListView {
       .align_items(Alignment::Stretch)
       .overflow_visible()
       .part(&self.part(BarListPart::Rows))
-      .describe("a11y_role", "list");
+      .semantics(Semantics::new(Role::List));
     if self.grouped {
       column = column.focus_group(FocusGroup::vertical().one_stop(true).wrap(false).typeahead(true));
     }
@@ -560,12 +561,12 @@ impl BarListView {
     let mut root = Column::new()
       .align_items(Alignment::Stretch)
       .part(&self.part(BarListPart::Root))
-      .describe("a11y_role", "figure");
+      .semantics(Semantics::new(Role::Figure));
     if let Some(name) = self.label.as_ref().or(self.title.as_ref()) {
-      root = root.describe("a11y_name", name.clone());
+      root = root.semantics(Semantics::none().name(name.clone()));
     }
     if let Some(description) = &self.description {
-      root = root.describe("a11y_description", description.clone());
+      root = root.semantics(Semantics::none().description(description.clone()));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());
@@ -669,9 +670,11 @@ impl BarListRow {
     let mut row = Column::new()
       .align_items(Alignment::Stretch)
       .overflow_visible()
-      .describe("a11y_role", "listitem")
-      .describe("a11y_name", self.name.clone())
-      .describe("a11y_valuetext", self.value_text.clone());
+      .semantics(
+        Semantics::new(Role::ListItem)
+          .name(self.name.clone())
+          .value_text(self.value_text.clone()),
+      );
     if let Some(key) = &self.key {
       row = row.key(key.clone());
     }
@@ -687,8 +690,7 @@ impl BarListRow {
       .width(Dimension::Pct(100.0))
       .justify(Justify::Start)
       .align_items(Alignment::Stretch)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", format!("{}: {}", self.name, self.value_text))
+      .semantics(Semantics::new(Role::Button).name(format!("{}: {}", self.name, self.value_text)))
       .focus_label(self.name.clone())
       .on_click(move |_| {
         for handler in &handlers {
@@ -696,7 +698,7 @@ impl BarListRow {
         }
       });
     if self.disabled {
-      button = button.describe("a11y_disabled", "true");
+      button = button.semantics(Semantics::none().disabled(true));
     }
     if let Some(id) = &self.id {
       button = button.id(id.clone());

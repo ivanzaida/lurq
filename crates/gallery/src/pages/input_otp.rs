@@ -227,7 +227,7 @@ impl InputOtpPage {
       + usize::from(!self.value.get().is_empty());
 
     let mut controls = vec![
-      prop("value", "Signal<String>", field(&self.value)),
+      prop("value", "Signal<String>", field("value", &self.value)),
       prop(
         "length",
         "usize",

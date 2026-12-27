@@ -228,7 +228,7 @@ impl SpinnerPage {
           variant.set(chosen)
         }),
       ),
-      prop("label", "&str", field(&self.label)),
+      prop("label", "&str", field("label", &self.label)),
       divider(),
       flag("label shown", &self.label_shown),
       flag("in a LoadingOverlay", &self.overlay),

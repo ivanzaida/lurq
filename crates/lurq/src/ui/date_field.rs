@@ -15,6 +15,7 @@ use super::{
   theme::{Themed, current_date_locale, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::{Component, DevtoolsInspectable},
     ctx::Ctx,
@@ -756,10 +757,12 @@ impl SegmentFieldView {
       .tab_index(if self.disabled { -1 } else { 0 })
       .disabled(self.disabled)
       .focus_label(shown.label.clone())
-      .describe("a11y_role", "spinbutton")
-      .describe("a11y_name", shown.label.clone())
-      .describe("a11y_valuemin", shown.min.to_string())
-      .describe("a11y_valuemax", shown.max.to_string())
+      .semantics(
+        Semantics::new(Role::SpinButton)
+          .name(shown.label.clone())
+          .value_min(f64::from(shown.min))
+          .value_max(f64::from(shown.max)),
+      )
       .on_key_down(move |event: KeyboardEvent| {
         if event.focus_within {
           keys.key(index, &event);
@@ -770,16 +773,14 @@ impl SegmentFieldView {
       .child(part.text(&shown.text).nowrap());
     match (shown.value, &shown.value_text) {
       (Some(value), Some(text)) => {
-        segment = segment
-          .describe("a11y_valuenow", value.to_string())
-          .describe("a11y_valuetext", text.clone());
+        segment = segment.semantics(Semantics::none().value_now(f64::from(value)).value_text(text.clone()));
       }
       _ => {
-        segment = segment.describe("a11y_valuetext", super::current_locale().fields.empty.clone());
+        segment = segment.semantics(Semantics::none().value_text(super::current_locale().fields.empty.clone()));
       }
     }
     if self.read_only {
-      segment = segment.describe("a11y_readonly", "true");
+      segment = segment.semantics(Semantics::none().read_only(true));
     }
     if let Some(id) = &self.id {
       segment = segment.id(format!("{id}-{}", segment_name(shown.segment)));
@@ -794,7 +795,7 @@ impl SegmentFieldView {
     Some(
       Row::new()
         .part(&part)
-        .describe("a11y_hidden", "true")
+        .semantics(Semantics::none().hidden(true))
         .child(part.text(&separator.to_string()).nowrap())
         .into(),
     )
@@ -822,7 +823,7 @@ impl SegmentFieldView {
     let side = part.rest().width.unwrap_or(Length::Icon(IconSize::Md));
     let mut icon = Row::new()
       .part(&part)
-      .describe("a11y_hidden", "true")
+      .semantics(Semantics::none().hidden(true))
       .child(Icon::new(name).size(side).build(self.theme()));
     if let Some(id) = &self.id {
       icon = icon.id(format!("{id}-icon"));
@@ -837,16 +838,16 @@ impl SegmentFieldView {
       .align_items(Alignment::Center)
       .part(&self.part(DateFieldPart::Root))
       .justify(Justify::SpaceBetween)
-      .describe("a11y_role", "group")
+      .semantics(Semantics::new(Role::Group))
       .child(self.segments_row());
     if let Some(icon) = self.icon() {
       root = root.child(icon);
     }
     if let Some(label) = &self.label {
-      root = root.describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::none().name(label.clone()));
     }
     if self.invalid {
-      root = root.describe("a11y_invalid", "true");
+      root = root.semantics(Semantics::none().invalid(true));
     }
     #[cfg(feature = "form")]
     if let Some((name, value)) = &self.name {

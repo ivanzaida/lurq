@@ -118,8 +118,8 @@ impl AiLabelPage {
       .map(|(index, (name, _))| (*name, index))
       .collect();
     let controls = vec![
-      prop("text", "&str", field(&self.text)),
-      prop("label", "&str", field(&self.label)),
+      prop("text", "&str", field("text", &self.text)),
+      prop("label", "&str", field("label", &self.label)),
       prop(
         "size",
         "AiLabelSize",

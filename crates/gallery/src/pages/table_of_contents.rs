@@ -243,8 +243,8 @@ impl TableOfContentsPage {
         code,
         tree,
         controls: vec![
-          prop("title", "&str", field(&self.title)),
-          prop("reading_line", "f32", field(&self.reading_line)),
+          prop("title", "&str", field("title", &self.title)),
+          prop("reading_line", "f32", field("reading_line", &self.reading_line)),
           flag("entry · level(2)", &self.levels),
           flag("entry · disabled", &self.disabled),
         ],

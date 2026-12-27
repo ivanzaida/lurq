@@ -214,8 +214,8 @@ impl CommandPalettePage {
         code,
         tree,
         controls: vec![
-          prop("placeholder", "&str", field(&self.placeholder)),
-          prop("empty_text", "&str", field(&self.empty)),
+          prop("placeholder", "&str", field("placeholder", &self.placeholder)),
+          prop("empty_text", "&str", field("empty_text", &self.empty)),
           divider(),
           flag("key_hints", &self.footer),
           flag("loading", &self.loading),

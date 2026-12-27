@@ -14,6 +14,7 @@ use super::{
   ChartSize,
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{OpacityLevel, PaletteColor, RadiusSize, Theme, TypographyStyle},
   components::{Column, Row},
   core::{Signal, SignalValue},
@@ -371,9 +372,7 @@ impl ChartLegendView {
           self.hidden.iter().cloned().chain([item.name.to_string()]).collect()
         };
         pressable(&part(ChartLegendPart::Item), false)
-          .describe("a11y_role", "checkbox")
-          .describe("a11y_checked", if hidden { "false" } else { "true" })
-          .describe("a11y_name", name.clone())
+          .semantics(Semantics::new(Role::CheckBox).checked(!hidden).name(name.clone()))
           .on_click(move |_| {
             write(&next);
             for handler in &heard {
@@ -381,9 +380,7 @@ impl ChartLegendView {
             }
           })
       }
-      None => components_row(&part(ChartLegendPart::Item))
-        .describe("a11y_role", "listitem")
-        .describe("a11y_name", name),
+      None => components_row(&part(ChartLegendPart::Item)).semantics(Semantics::new(Role::ListItem).name(name)),
     };
     row = row.align_items(Alignment::Center).child(key).child(label);
     if let Some(value) = value {
@@ -412,8 +409,7 @@ impl ChartLegendView {
       let mut root = Column::new()
         .align_items(Alignment::Stretch)
         .part(&part)
-        .describe("a11y_role", "list")
-        .describe("a11y_name", self.label.clone());
+        .semantics(Semantics::new(Role::List).name(self.label.clone()));
       if self.write.is_some() {
         root = root.focus_group(FocusGroup::vertical().one_stop(true));
       }
@@ -429,8 +425,7 @@ impl ChartLegendView {
       .wrap()
       .align_items(Alignment::Center)
       .part(&part)
-      .describe("a11y_role", "list")
-      .describe("a11y_name", self.label.clone());
+      .semantics(Semantics::new(Role::List).name(self.label.clone()));
     if self.write.is_some() {
       root = root.focus_group(FocusGroup::horizontal().one_stop(true));
     }

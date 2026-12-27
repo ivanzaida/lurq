@@ -255,7 +255,7 @@ impl WindowChromePage {
               .playground
               .select(0, &PLATFORMS, &platform, move |platform| set_platform.set(platform)),
           ),
-          prop("title", "&str", field(&self.title)),
+          prop("title", "&str", field("title", &self.title)),
           prop(
             "icon",
             "WindowChromeIcon",

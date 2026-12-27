@@ -267,7 +267,7 @@ impl SettingsCardPage {
     .filter(|changed| *changed)
     .count();
     let mut controls = vec![
-      prop("title", "&str", field(&self.title)),
+      prop("title", "&str", field("title", &self.title)),
       prop(
         "density",
         "Density",

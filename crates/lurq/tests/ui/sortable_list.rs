@@ -387,6 +387,24 @@ fn alt_with_a_key_moves_the_focused_row_and_the_focus_goes_with_it() {
 }
 
 #[test]
+fn a_row_the_keyboard_moves_is_said_where_it_now_stands() {
+  let (mut stage, _held) = staged(true, false);
+  stage.key("Tab");
+  stage.key("ArrowDown");
+  key_with(&mut stage, "ArrowDown", false, false, true);
+  stage.pass();
+  // The focus stays on the row and says nothing new: the window says where it is, of how many.
+  let semantic = stage.tree.accessibility_tree();
+  let statuses: Vec<_> = semantic
+    .walk()
+    .into_iter()
+    .filter(|node| node.role() == Some(lurq::a11y::Role::Status))
+    .filter_map(|node| node.name.clone())
+    .collect();
+  assert!(statuses.contains(&"3 of 4".to_owned()), "{statuses:?}");
+}
+
+#[test]
 fn a_selection_is_pressed_as_a_list_of_files_and_dragged_together() {
   let (mut stage, held) = staged(true, true);
   stage.click("Buttons");

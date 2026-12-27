@@ -209,7 +209,7 @@ impl FloatingPanelPage {
 
     let to_title = self.title.clone();
     let controls = vec![
-      prop("title", "&str", field(&self.title)),
+      prop("title", "&str", field("title", &self.title)),
       divider(),
       flag("media", &self.media),
       flag("collapsible", &self.collapsible),

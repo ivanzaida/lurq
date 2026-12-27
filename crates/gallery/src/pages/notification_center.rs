@@ -222,7 +222,7 @@ impl NotificationCenterPage {
         code,
         tree,
         controls: vec![
-          prop("title", "&str", field(&self.title)),
+          prop("title", "&str", field("title", &self.title)),
           prop(
             "items",
             "Notification",

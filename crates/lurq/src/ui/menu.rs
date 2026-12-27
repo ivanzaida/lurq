@@ -17,6 +17,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{HasPopup, Role, Semantics},
   app::{
     ctx::{CollisionStrategy, OpenState, OutsidePress, Placement},
     events::{KeyboardEvent, MouseEvent},
@@ -749,7 +750,7 @@ impl MenuView {
     let mut panel = Column::new()
       .align_items(Alignment::Stretch)
       .part(&self.part(MenuPart::Panel))
-      .describe("a11y_role", "menu");
+      .semantics(Semantics::new(Role::Menu));
     panel = match &self.keys {
       Some(keys) => {
         let keys = keys.clone();
@@ -767,7 +768,7 @@ impl MenuView {
       ),
     };
     if let Some(label) = &self.label {
-      panel = panel.describe("a11y_name", label.clone());
+      panel = panel.semantics(Semantics::none().name(label.clone()));
     }
     if let Some(id) = &self.id {
       panel = panel.id(id.clone());
@@ -821,7 +822,7 @@ impl MenuView {
     Column::new()
       .align_items(Alignment::Stretch)
       .part(&self.part(MenuPart::Separator))
-      .describe("a11y_role", "separator")
+      .semantics(Semantics::new(Role::Separator))
       .child(Row::new().part(&self.part(MenuPart::SeparatorLine)))
       .into()
   }
@@ -1897,27 +1898,25 @@ impl MenuItemView {
   /// the submenu's anchor.
   pub fn root(&self) -> components::Button {
     let role = match self.checked {
-      Some(_) if self.radio => "menuitemradio",
-      Some(_) => "menuitemcheckbox",
-      None => "menuitem",
+      Some(_) if self.radio => Role::MenuItemRadio,
+      Some(_) => Role::MenuItemCheckBox,
+      None => Role::MenuItem,
     };
     let mut root = pressable(&self.part(MenuItemPart::Root), self.disabled)
       .justify(Justify::Start)
-      .describe("a11y_role", role)
-      .describe("a11y_name", self.name.clone().unwrap_or_else(|| self.label.clone()))
+      .semantics(Semantics::new(role).name(self.name.clone().unwrap_or_else(|| self.label.clone())))
       // Typing in the menu matches the label: an item's text is its shortcut too.
       .focus_label(self.label.clone());
     if let Some(checked) = self.checked {
-      root = root.describe("a11y_checked", if checked { "true" } else { "false" });
+      root = root.semantics(Semantics::none().checked(checked));
     }
     if let Some(reason) = &self.reason {
-      root = root.describe("a11y_description", reason.clone());
+      root = root.semantics(Semantics::none().description(reason.clone()));
     }
     if let Some(submenu) = &self.submenu {
       root = root
         .ref_element(submenu.anchor.clone())
-        .describe("a11y_haspopup", "menu")
-        .describe("a11y_expanded", if self.open { "true" } else { "false" });
+        .semantics(Semantics::none().has_popup(HasPopup::Menu).expanded(self.open));
     }
     // Ahead of the choice, which a press that asks for the item aside does not reach.
     let aside = self.aside();
@@ -1941,7 +1940,7 @@ impl MenuItemView {
       let (pointed, left, index) = (keys.keys.clone(), keys.keys.clone(), keys.index);
       root = root
         .focusable(false)
-        .describe("a11y_selected", if keys.active { "true" } else { "false" })
+        .semantics(Semantics::none().selected(keys.active))
         .on_mouse_move(move |_| {
           if pointed.point(index)
             && let Some(reach) = &reach
@@ -1959,7 +1958,7 @@ impl MenuItemView {
       && let Some(stays) = self.stays.clone()
     {
       root = root
-        .describe("a11y_haspopup", "menu")
+        .semantics(Semantics::none().has_popup(HasPopup::Menu))
         .on_key_down(move |event: KeyboardEvent| {
           if event.focus_within && plain(&event) && event.line_key() == "ArrowRight" {
             event.prevent_default();

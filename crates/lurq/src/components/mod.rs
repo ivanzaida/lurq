@@ -198,10 +198,22 @@ macro_rules! impl_into_node {
         self
       }
 
+      /// What the element is to assistive tools: its role, name, state and value
+      /// (`Semantics::new(Role::Button).name("Save").expanded(open)`). What an earlier
+      /// call said stands, and this one adds what was not said: what an app says of a
+      /// component stands over what the component says of itself. Kept in every build; the DevTools
+      /// and the MCP server show it in ARIA's words (`a11y_role=button`).
+      pub fn semantics(mut self, semantics: $crate::a11y::Semantics) -> Self {
+        self.update_node(|node| $crate::node::NodeUpdate::semantics(node, semantics));
+        self
+      }
+
       /// Attach a semantic annotation surfaced to tooling — the devtools
       /// tree and the MCP `lurq_read_tree` — so agents can find and target
       /// this element, e.g. `.describe("role", "save-button")`. A no-op
-      /// unless a tooling feature (`devtools`/`mcp`) is enabled.
+      /// unless a tooling feature (`devtools`/`mcp`) is enabled; what ARIA's
+      /// words say (`a11y_role`, `a11y_expanded`, ...) is read into the
+      /// element's [`semantics`](Self::semantics), kept in every build.
       pub fn describe(mut self, name: impl Into<std::sync::Arc<str>>, value: impl Into<std::sync::Arc<str>>) -> Self {
         let name = name.into();
         let value = value.into();

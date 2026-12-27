@@ -14,6 +14,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -599,9 +600,11 @@ impl PasswordInputView {
     let part = self.part(PasswordInputPart::Toggle);
     let side = part.rest().width.unwrap_or(Length::Icon(IconSize::Md));
     let mut toggle = pressable(&part, self.disabled)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", self.toggle_label.clone())
-      .describe("a11y_pressed", if self.revealed { "true" } else { "false" })
+      .semantics(
+        Semantics::new(Role::Button)
+          .name(self.toggle_label.clone())
+          .pressed(self.revealed),
+      )
       .child(
         Icon::new(if self.revealed { icons::EYE_OFF } else { icons::EYE })
           .size(side)

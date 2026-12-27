@@ -66,6 +66,7 @@ pub use lurq_macros::PersistentValue;
 #[cfg(feature = "query")]
 pub use lurq_macros::{mutation, query};
 
+pub mod a11y;
 pub mod animation;
 pub mod app;
 #[cfg(feature = "canvas")]

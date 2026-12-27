@@ -13,6 +13,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   animation::Transition,
   app::theme::{BorderSize, IconSize, MotionDuration, OpacityLevel, PaletteColor, RadiusSize, Theme, TypographyStyle},
   components::{self, Column, Row},
@@ -567,26 +568,25 @@ impl ChoiceCardView {
   /// description, and says whether it is checked.
   pub fn root(&self) -> components::Button {
     let role = match self.kind {
-      ChoiceCardKind::Checkbox => "checkbox",
-      ChoiceCardKind::Radio => "radio",
+      ChoiceCardKind::Checkbox => Role::CheckBox,
+      ChoiceCardKind::Radio => Role::Radio,
     };
     let mut root = pressable(&self.part(ChoiceCardPart::Root), self.disabled || self.loading)
       .justify(Justify::Start)
       .align_items(Alignment::Start)
-      .describe("a11y_role", role)
-      .describe("a11y_name", self.title.clone())
-      .describe(
-        "a11y_checked",
-        if self.checked || self.selected { "true" } else { "false" },
+      .semantics(
+        Semantics::new(role)
+          .name(self.title.clone())
+          .checked(self.checked || self.selected),
       );
     if let Some(description) = &self.description {
-      root = root.describe("a11y_description", description.clone());
+      root = root.semantics(Semantics::none().description(description.clone()));
     }
     if let Some(reason) = &self.reason {
-      root = root.describe("a11y_disabled_reason", reason.clone());
+      root = root.semantics(Semantics::none().disabled_reason(reason.clone()));
     }
     if self.loading {
-      root = root.describe("a11y_busy", "true");
+      root = root.semantics(Semantics::none().busy(true));
     }
     if self.kind == ChoiceCardKind::Radio {
       // In a group, which Tab stops at once, the selected card is where Tab enters.
@@ -1368,19 +1368,19 @@ impl ChoiceCardGroupView {
   pub fn render(self) -> Element {
     let (role, keys) = match self.kind {
       // One choice, as a group of radios is: Tab stops in it once, and an arrow key moves the focus and the choice.
-      ChoiceCardKind::Radio => ("radiogroup", Some(FocusGroup::both().activate(true).one_stop(true))),
-      ChoiceCardKind::Checkbox => ("group", None),
+      ChoiceCardKind::Radio => (Role::RadioGroup, Some(FocusGroup::both().activate(true).one_stop(true))),
+      ChoiceCardKind::Checkbox => (Role::Group, None),
     };
     let root = self.part(ChoiceCardGroupPart::Root);
     let (id, key, label, cards) = (self.id, self.key, self.label, self.cards);
     macro_rules! group {
       ($holder:expr) => {{
-        let mut holder = $holder.part(&root).describe("a11y_role", role);
+        let mut holder = $holder.part(&root).semantics(Semantics::new(role));
         if let Some(keys) = keys {
           holder = holder.focus_group(keys);
         }
         if let Some(label) = label {
-          holder = holder.describe("a11y_name", label);
+          holder = holder.semantics(Semantics::none().name(label));
         }
         for card in cards {
           holder = holder.child(card);

@@ -26,7 +26,7 @@ const TOLERANCE: f32 = 1.5;
 const HEIGHT: u32 = 844;
 /// A desktop's width. What reaches past its box there does so on purpose, at every width: a badge on a corner,
 /// a thumb at the end of its track, a ring.
-const WIDE: u32 = 1440;
+pub(crate) const WIDE: u32 = 1440;
 
 /// An element as it was laid out: what it is, what it says, and its box in the window.
 struct Laid {
@@ -81,8 +81,9 @@ fn gallery(route: &str, width: u32) -> [Laid; 2] {
   gallery_in(route, width, Direction::Ltr)
 }
 
-/// [`gallery`] in an app that runs in `direction`.
-fn gallery_in(route: &str, width: u32, direction: Direction) -> [Laid; 2] {
+/// The gallery on `route` in a window `width` wide of an app that runs in `direction`, laid out until it is settled,
+/// and the moment it is at.
+pub(crate) fn settled(route: &str, width: u32, direction: Direction) -> (Tree, App, Instant) {
   let mut app = App::new();
   app.set_direction(direction);
   let mut tree = Tree::new();
@@ -107,6 +108,12 @@ fn gallery_in(route: &str, width: u32, direction: Direction) -> [Laid; 2] {
       "a link fetcher did not answer"
     );
   }
+  (tree, app, now)
+}
+
+/// [`gallery`] in an app that runs in `direction`.
+fn gallery_in(route: &str, width: u32, direction: Direction) -> [Laid; 2] {
+  let (mut tree, mut app, now) = settled(route, width, direction);
   let mut once = |tree: &mut Tree, now: Instant| {
     tree.set_animation_clock(Some(now));
     tree.pass_headless(&mut app);
@@ -324,7 +331,7 @@ fn past(route: &str, width: u32) -> Vec<Found> {
 }
 
 /// The pages `NARROW_PAGES` names, or all of them.
-fn only() -> Option<Vec<String>> {
+pub(crate) fn only() -> Option<Vec<String>> {
   std::env::var("NARROW_PAGES")
     .ok()
     .map(|pages| pages.split(',').map(str::to_owned).collect())

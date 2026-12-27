@@ -20,6 +20,7 @@ use super::{
   tooltip::Tooltip,
 };
 use crate::{
+  a11y::{Orientation, Role, Semantics},
   app::{
     component::Component,
     ctx::{Ctx, Placement},
@@ -1784,7 +1785,7 @@ impl WindowTabsView {
       .part(&slot_part)
       .justify(Justify::Center)
       .align_items(Alignment::Center)
-      .describe("a11y_name", format!("{} {}", self.words.close, entry.label))
+      .semantics(Semantics::none().name(format!("{} {}", self.words.close, entry.label)))
       // A press of it is its own: it neither selects the tab nor drags the window.
       .on_mouse_down(|event: MouseEvent| event.stop_propagation())
       .on_click(move |event: MouseEvent| {
@@ -1929,9 +1930,7 @@ impl WindowTabsView {
       .interaction_group(true)
       .focus_entry(entry.selected)
       .ref_element(self.kept.tab_ref(index))
-      .describe("a11y_role", "tab")
-      .describe("a11y_name", entry.label.clone())
-      .describe("a11y_selected", if entry.selected { "true" } else { "false" })
+      .semantics(Semantics::new(Role::Tab).name(entry.label.clone()).selected(entry.selected))
       // The title bar around the strip drags the window from a press: not from a press on a tab.
       .on_mouse_down(|event: MouseEvent| event.stop_propagation())
       .on_click(move |_| {
@@ -1941,9 +1940,11 @@ impl WindowTabsView {
       });
     if self.overflow.lists() {
       // Some of the tabs may be in the More button's menu: each says where it is among them all.
-      tab = tab
-        .describe("a11y_posinset", (index + 1).to_string())
-        .describe("a11y_setsize", self.tabs.len().to_string());
+      tab = tab.semantics(
+        Semantics::none()
+          .position_in_set((index + 1) as i32)
+          .set_size(self.tabs.len() as i32),
+      );
     }
     if !disabled {
       tab = self.draggable(index, tab).on_key_down(self.keys(index));
@@ -2174,12 +2175,12 @@ impl WindowTabsView {
       false => self.part(part),
     };
     let mut button = tab_stop(pressable(&part(WindowTabsPart::Add), disabled), self.tab_stop)
-      .describe("a11y_name", self.words.add.clone())
+      .semantics(Semantics::none().name(self.words.add.clone()))
       .align_items(Alignment::Center)
       .on_mouse_down(|event: MouseEvent| event.stop_propagation())
       .child(glyph(&part(WindowTabsPart::AddIcon), Name::new(icons::PLUS), false));
     if let Some(reason) = &self.add_reason {
-      button = button.describe("a11y_description", reason.clone());
+      button = button.semantics(Semantics::none().description(reason.clone()));
     } else if let Some(add) = self.add.clone() {
       button = button.on_click(move |_| add());
     }
@@ -2266,9 +2267,11 @@ impl WindowTabsView {
       .align_items(Alignment::Center)
       .focus_group(FocusGroup::horizontal().activate(true).one_stop(true))
       .ref_element(self.kept.list.clone())
-      .describe("a11y_role", "tablist")
-      .describe("a11y_name", self.label.clone().unwrap_or_default())
-      .describe("a11y_orientation", "horizontal");
+      .semantics(
+        Semantics::new(Role::TabList)
+          .name(self.label.clone().unwrap_or_default())
+          .orientation(Orientation::Horizontal),
+      );
     if let Some(id) = &self.id {
       row = row.id(format!("{id}-list"));
     }

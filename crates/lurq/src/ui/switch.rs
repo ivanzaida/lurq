@@ -10,6 +10,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   animation::Transition,
   app::{
     events::MouseEvent,
@@ -349,9 +350,7 @@ impl SwitchView {
   fn control(&self, part: SwitchPart) -> components::Button {
     let mut control = pressable(&self.part(part), self.disabled)
       .justify(Justify::Start)
-      .describe("a11y_role", "switch")
-      .describe("a11y_name", self.label.clone())
-      .describe("a11y_checked", if self.on { "true" } else { "false" })
+      .semantics(Semantics::new(Role::Switch).name(self.label.clone()).checked(self.on))
       .on_click(own_press(self.press()));
     if let Some(id) = &self.id {
       control = control.id(id.clone());

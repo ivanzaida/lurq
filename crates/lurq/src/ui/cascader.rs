@@ -983,7 +983,7 @@ impl CascaderView {
       read_only: self.read_only,
       disabled: self.disabled,
       multiple: false,
-      popup: "listbox",
+      popup: crate::a11y::HasPopup::ListBox,
       model: &self.model,
       anchor: &self.anchor,
       name: self.name.as_ref(),

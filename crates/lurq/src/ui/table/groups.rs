@@ -5,6 +5,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use super::{TablePart, glyph, icons, pressable};
 use crate::{
+  a11y::{Role, Semantics},
   app::events::{KeyboardEvent, MouseEvent},
   components::Row,
   core::ElementRef,
@@ -382,11 +383,13 @@ impl TableGroup {
       })
       .focus_entry(self.entry)
       .focus_label(self.value().to_owned())
-      .describe("a11y_role", "row")
-      .describe("a11y_rowindex", (self.position + 2).to_string())
-      .describe("a11y_level", self.key.level().to_string())
-      .describe("a11y_expanded", if open { "true" } else { "false" })
-      .describe("a11y_name", name)
+      .semantics(
+        Semantics::new(Role::Row)
+          .row_index((self.position + 2) as i32)
+          .level(self.key.level() as i32)
+          .expanded(open)
+          .name(name),
+      )
       .key(format!("group-{}", self.key.values.join("\u{1f}")))
       .on_click(move |event: MouseEvent| {
         event.stop_propagation();

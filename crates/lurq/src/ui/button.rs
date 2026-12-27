@@ -11,6 +11,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::Semantics,
   animation::Transition,
   app::theme::{
     BorderSize, ControlSize, Density, IconSize, MotionDuration, OpacityLevel, PaletteColor, RadiusSize, Theme,
@@ -738,10 +739,10 @@ impl ButtonView {
     }
     // A button that is an icon alone draws no label, and is still called by it.
     if self.icon_only && !self.label.is_empty() {
-      root = root.describe("a11y_name", self.label.clone());
+      root = root.semantics(Semantics::none().name(self.label.clone()));
     }
     if let Some(description) = &self.description {
-      root = root.describe("a11y_description", description.clone());
+      root = root.semantics(Semantics::none().description(description.clone()));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());

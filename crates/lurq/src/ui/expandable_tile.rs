@@ -12,6 +12,7 @@ use super::{
   theme::{Themed, current_breakpoint, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     events::MouseEvent,
     theme::{BorderSize, IconSize, OpacityLevel, PaletteColor, RadiusSize, Theme, TypographyStyle},
@@ -380,9 +381,11 @@ impl ExpandableTileView {
       .justify(Justify::Start)
       .align_items(Alignment::Stretch)
       .stops_inside(true)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", self.label.clone().unwrap_or_else(|| self.title.clone()))
-      .describe("a11y_expanded", if self.open { "true" } else { "false" });
+      .semantics(
+        Semantics::new(Role::Button)
+          .name(self.label.clone().unwrap_or_else(|| self.title.clone()))
+          .expanded(self.open),
+      );
     if let Some(press) = self.press() {
       root = root.on_click(move |_| press());
     }

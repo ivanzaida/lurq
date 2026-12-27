@@ -418,7 +418,11 @@ fn a_warning_and_what_went_wrong_are_alerts_to_tooling_and_the_rest_a_status() {
       column = column.child(Alert::new(variant.as_str()).variant(*variant));
     }
     column
-      .child(Alert::new("urgent news").variant(AlertVariant::Info).role("alert"))
+      .child(
+        Alert::new("urgent news")
+          .variant(AlertVariant::Info)
+          .role(lurq::a11y::Role::Alert),
+      )
       .into()
   });
   let roles = roles.lock().unwrap();

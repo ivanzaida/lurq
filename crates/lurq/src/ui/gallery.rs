@@ -11,6 +11,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -698,12 +699,12 @@ impl GalleryView {
       // One stop of Tab, and the arrows move among the pictures.
       .focus_group(FocusGroup::both().one_stop(true))
       .ref_element(self.root.clone())
-      .describe("a11y_role", if self.selectable { "listbox" } else { "list" });
+      .semantics(Semantics::new(if self.selectable { Role::ListBox } else { Role::List }));
     if let Some(label) = &self.label {
-      root = root.describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::none().name(label.clone()));
     }
     if self.selectable {
-      root = root.describe("a11y_multiselectable", "true");
+      root = root.semantics(Semantics::none().multiselectable(true));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());

@@ -284,7 +284,7 @@ mod desktop {
                 .playground
                 .select(1, &TYPES, &kind, move |value| set_kind.set(value)),
             ),
-            prop("value", "T", field(&self.value)),
+            prop("value", "T", field("value", &self.value)),
             divider(),
           ],
           changed: [key_at != 0, kind != 0, value != "Hello"]

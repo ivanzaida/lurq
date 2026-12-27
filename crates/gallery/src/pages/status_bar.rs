@@ -200,8 +200,8 @@ impl StatusBarPage {
               .playground
               .select(0, &variants, &self.variant.get(), move |index| set_variant.set(index)),
           ),
-          prop("label", "&str", field(&self.label)),
-          prop("errors", "the item's text", field(&self.errors)),
+          prop("label", "&str", field("label", &self.label)),
+          prop("errors", "the item's text", field("errors", &self.errors)),
           flag("progress", &self.progress),
           divider(),
           prop(

@@ -13,6 +13,11 @@ impl NodeId {
     self.0
   }
 
+  /// The id whose [`value`](Self::value) is `value`: what a tool outside the process names a node by.
+  pub(crate) fn from_value(value: u64) -> Self {
+    Self(value)
+  }
+
   pub fn is_assigned(self) -> bool {
     self.0 != 0
   }

@@ -1029,7 +1029,7 @@ impl TreeSelectView {
       read_only: self.read_only,
       disabled: self.disabled,
       multiple: self.multiple,
-      popup: "tree",
+      popup: crate::a11y::HasPopup::Tree,
       model: &self.model,
       anchor: &self.anchor,
       name: self.name.as_ref(),

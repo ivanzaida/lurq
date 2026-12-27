@@ -15,6 +15,7 @@ use super::{
   theme::{Themed, current_date_locale, current_theme},
 };
 use crate::{
+  a11y::{Current, Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -556,16 +557,18 @@ impl PeriodsView {
       .align_items(Alignment::Center)
       .key(cell_key(&shown.tag))
       .focus_entry(shown.entry)
-      .describe("a11y_role", "gridcell")
-      .describe("a11y_name", shown.name.clone())
-      .describe("a11y_selected", if shown.selected { "true" } else { "false" })
+      .semantics(
+        Semantics::new(Role::GridCell)
+          .name(shown.name.clone())
+          .selected(shown.selected),
+      )
       .on_key_down(move |event: KeyboardEvent| keys.key(index, &event))
       .child(part.text(&shown.label).nowrap());
     if shown.current {
-      cell = cell.describe("a11y_current", "date");
+      cell = cell.semantics(Semantics::none().current(Current::Date));
     }
     if shown.unavailable {
-      cell = cell.describe("a11y_disabled", "true");
+      cell = cell.semantics(Semantics::none().disabled(true));
     } else if !self.disabled {
       cell = cell.on_click(move |_: MouseEvent| press.choose(index));
     }
@@ -577,13 +580,12 @@ impl PeriodsView {
     let mut grid = Column::new()
       .align_items(Alignment::Stretch)
       .part(&self.part(MonthPickerPart::Grid))
-      .describe("a11y_role", "grid")
-      .describe("a11y_name", self.title.clone())
+      .semantics(Semantics::new(Role::Grid).name(self.title.clone()))
       .focus_group(FocusGroup::both().one_stop(true).wrap(false));
     for start in (0..self.cells.len()).step_by(4) {
       let mut row = Row::new()
         .part(&self.part(MonthPickerPart::Row))
-        .describe("a11y_role", "row");
+        .semantics(Semantics::new(Role::Row));
       for index in start..(start + 4).min(self.cells.len()) {
         row = row.child(self.cell(index));
       }
@@ -600,12 +602,10 @@ impl PeriodsView {
       .child(self.header())
       .child(self.grid());
     if let Some(label) = &self.label {
-      panel = panel
-        .describe("a11y_role", "group")
-        .describe("a11y_name", label.clone());
+      panel = panel.semantics(Semantics::new(Role::Group).name(label.clone()));
     }
     if self.invalid {
-      panel = panel.describe("a11y_invalid", "true");
+      panel = panel.semantics(Semantics::none().invalid(true));
     }
     if let Some(id) = &self.id {
       panel = panel.id(id.clone());

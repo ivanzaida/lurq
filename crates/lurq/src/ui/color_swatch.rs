@@ -10,6 +10,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{OpacityLevel, PaletteColor, RadiusSize, Theme},
   components::{Column, Row, Stack},
   layout::layout_kind::Justify,
@@ -320,8 +321,7 @@ impl ColorSwatchView {
       let mut root = Row::new()
         .part(&part)
         .child(fill)
-        .describe("a11y_role", "img")
-        .describe("a11y_name", self.label.clone());
+        .semantics(Semantics::new(Role::Image).name(self.label.clone()));
       if let Some(id) = &self.id {
         root = root.id(id.clone());
       }
@@ -333,10 +333,9 @@ impl ColorSwatchView {
     let mut root = pressable(&part, self.disabled)
       .justify(Justify::Start)
       .child(fill)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", self.label.clone());
+      .semantics(Semantics::new(Role::Button).name(self.label.clone()));
     if self.selected {
-      root = root.describe("a11y_pressed", "true");
+      root = root.semantics(Semantics::none().pressed(true));
     }
     if !self.disabled {
       for handler in &self.on_click {

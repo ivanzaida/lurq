@@ -10,6 +10,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{self, Role, Semantics},
   app::theme::{PaletteColor, Theme, TypographyStyle},
   components::{Column, Row},
   layout::Alignment,
@@ -295,11 +296,15 @@ impl SeparatorView {
       ($root:expr) => {{
         let mut root = $root.align_items(Alignment::Center).part(&part).with_children(children);
         if !self.decorative {
-          root = root
-            .describe("a11y_role", "separator")
-            .describe("a11y_orientation", self.orientation.as_str());
+          root = root.semantics(
+            Semantics::new(Role::Separator).orientation(if self.orientation.is_vertical() {
+              a11y::Orientation::Vertical
+            } else {
+              a11y::Orientation::Horizontal
+            }),
+          );
           if let Some(label) = &self.label {
-            root = root.describe("a11y_name", label.clone());
+            root = root.semantics(Semantics::none().name(label.clone()));
           }
         }
         if let Some(id) = self.id.clone() {

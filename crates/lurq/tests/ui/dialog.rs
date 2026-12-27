@@ -637,3 +637,37 @@ fn escape_with_the_focus_outside_the_dialog_runs_on_dismiss_and_the_app_closing_
   stage.pass();
   assert_eq!(heard.lock().unwrap().len(), 1);
 }
+
+#[test]
+fn an_open_dialog_is_all_assistive_tools_reach_of_the_window() {
+  let open = Signal::new(false);
+  let held = open.clone();
+  let mut stage = stage(move |_| {
+    Column::new()
+      .child(Button::new("Behind").id("behind"))
+      .child(window(delete_workspace(held.clone())))
+      .into()
+  });
+  let names = |stage: &Stage| {
+    stage
+      .tree
+      .accessibility_tree()
+      .walk()
+      .into_iter()
+      .filter_map(|node| node.name.clone())
+      .collect::<Vec<_>>()
+  };
+  assert!(
+    names(&stage).contains(&"Behind".to_owned()),
+    "{}",
+    stage.tree.accessibility_tree().outline()
+  );
+  open.set(true);
+  stage.pass();
+  let reached = names(&stage);
+  assert!(reached.contains(&"Delete".to_owned()), "{reached:?}");
+  assert!(
+    !reached.contains(&"Behind".to_owned()),
+    "what is under the dialog: {reached:?}"
+  );
+}

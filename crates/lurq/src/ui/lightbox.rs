@@ -10,6 +10,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Current, Role, Semantics},
   animation::Transition,
   app::{
     component::Component,
@@ -1010,8 +1011,7 @@ impl LightboxView {
   /// A button of the top row: its glyph and its name.
   fn control(&self, icon: &'static str, label: &Arc<str>, id: &str, press: Action) -> Element {
     let mut button = pressable(&self.part(LightboxPart::Control), false)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", label.clone())
+      .semantics(Semantics::new(Role::Button).name(label.clone()))
       .child(glyph(&self.part(LightboxPart::ControlIcon), Name::new(icon), false))
       .on_click(move |event: MouseEvent| {
         event.stop_propagation();
@@ -1086,8 +1086,7 @@ impl LightboxView {
     let room = self.stage.width();
     let level = self.part(LightboxPart::Level);
     let mut fitter = pressable(&level, false)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", lightbox.words.fit.clone())
+      .semantics(Semantics::new(Role::Button).name(lightbox.words.fit.clone()))
       .child(level.text(&format!("{}%", (self.zoom * 100.0).round())).nowrap())
       .on_click(move |event: MouseEvent| {
         event.stop_propagation();
@@ -1118,8 +1117,7 @@ impl LightboxView {
   fn step(&self, icon: &'static str, label: &Arc<str>, id: &str, to: usize) -> Element {
     let turn = self.turn.clone();
     let mut button = pressable(&self.part(LightboxPart::Step), false)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", label.clone())
+      .semantics(Semantics::new(Role::Button).name(label.clone()))
       .child(glyph(&self.part(LightboxPart::StepIcon), Name::new(icon), false))
       .on_click(move |event: MouseEvent| {
         event.stop_propagation();
@@ -1188,8 +1186,7 @@ impl LightboxView {
       .flex(1.0)
       .clip()
       .tab_index(0)
-      .describe("a11y_role", "group")
-      .describe("a11y_name", name)
+      .semantics(Semantics::new(Role::Group).name(name))
       .ref_element(self.stage.clone());
     if let Some(shown) = self.shown.take() {
       room = room.child(shown);
@@ -1264,9 +1261,11 @@ impl LightboxView {
         .label_of()
         .unwrap_or_else(|| Arc::from(format!("{} / {count}", at + 1)));
       let mut thumb = pressable(&part, false)
-        .describe("a11y_role", "button")
-        .describe("a11y_name", name)
-        .describe("a11y_current", if at == self.index { "true" } else { "false" })
+        .semantics(if at == self.index {
+          Semantics::new(Role::Button).name(name).current(Current::Item)
+        } else {
+          Semantics::new(Role::Button).name(name)
+        })
         .clip()
         .child(picture.clone().as_thumb(width, height).key(format!("thumb-{at}")))
         .on_click(move |event: MouseEvent| {
@@ -1393,8 +1392,7 @@ impl LightboxView {
       .flex(1.0)
       .clip()
       .tab_index(0)
-      .describe("a11y_role", "group")
-      .describe("a11y_name", name)
+      .semantics(Semantics::new(Role::Group).name(name))
       .ref_element(self.stage.clone())
       .on_pan(move |event: PanEvent| {
         use std::sync::atomic::Ordering;
@@ -1504,8 +1502,7 @@ impl LightboxView {
     let mut panel = Column::new()
       .part(&self.part(LightboxPart::Root))
       .clip()
-      .describe("a11y_role", "dialog")
-      .describe("a11y_name", lightbox.words.label.clone())
+      .semantics(Semantics::new(Role::Dialog).name(lightbox.words.label.clone()))
       // A press in the lightbox is not one on what is around it.
       .on_click(|event: MouseEvent| event.stop_propagation())
       .on_key_down(move |event: KeyboardEvent| {

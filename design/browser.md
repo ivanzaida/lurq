@@ -322,8 +322,8 @@ bundle's identifier, as tests are, one from another no better than it must (see 
 - `showOpenFilePicker`, `print()` and a client's certificate still open windows of the system's: WebView2 and the DevTools
   protocol have no way to take them, or none is used yet.
 - That an address of another app is opened once allowed (`ShellExecuteW`) is held by no test, for it would open one.
-- lurq's own accessibility is not merged (`feat/accessibility`), so what lurq draws over a page, an `alert` among it, is
-  not told yet. Neither is that the focus came to a page from the app's own controls, until it moves in the page.
+- What lurq draws over a page, an `alert` among it, is told by lurq's own accessibility (`lurq::a11y`), and was not heard
+  yet. That the focus came to a page from the app's own controls is not told until it moves in the page.
 - What is under the pointer or a finger is lurq's window for what reads the screen, not the page's element there
   (`ElementFromPoint`).
 - A page was read by a client of UI Automation, and not yet heard with Narrator or NVDA. The browser's window is of
@@ -372,5 +372,7 @@ bundle's identifier, as tests are, one from another no better than it must (see 
   (`-sectcreate __TEXT __info_plist`).
 - A page in a window that is wholly covered is one nobody sees, and its last picture stays meanwhile.
 - A page was found by AppKit's own accessibility, and not yet heard with VoiceOver, nor read by a tool of another program.
+- With lurq's own accessibility a page is not found in the app's window on macOS. AccessKit answers for the children of
+  the window's view and does not ask the view for those it was given, which is where `mac/spoken.rs` puts the page.
 - An input method was tried through lurq's own events, and not with one of the system's by hand.
 - The system's own lists and pickers (`PageOptions::system_pickers`) were not looked at.

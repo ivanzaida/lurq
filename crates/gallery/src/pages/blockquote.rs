@@ -108,8 +108,8 @@ impl BlockquotePage {
         code,
         tree,
         controls: vec![
-          prop("new", "&str", field(&self.text)),
-          prop("label", "&str", field(&self.label)),
+          prop("new", "&str", field("new", &self.text)),
+          prop("label", "&str", field("label", &self.label)),
           flag("child", &self.paragraphs),
         ],
         changed: [text != SAID, !label.is_empty(), paragraphs]

@@ -10,6 +10,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{BorderSize, IconSize, OpacityLevel, PaletteColor, RadiusSize, Theme, TypographyStyle},
   components::{self, Row},
   core::{Signal, SignalValue},
@@ -258,10 +259,11 @@ impl ChipView {
   /// pressed, focused and disabled, with nothing in it yet. It is a button to
   /// what reads the tree, called by its text, that says whether it is pressed.
   pub fn root(&self) -> components::Button {
-    let mut root = pressable(&self.part(ChipPart::Root), self.disabled)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", self.label.clone())
-      .describe("a11y_pressed", if self.selected { "true" } else { "false" });
+    let mut root = pressable(&self.part(ChipPart::Root), self.disabled).semantics(
+      Semantics::new(Role::Button)
+        .name(self.label.clone())
+        .pressed(self.selected),
+    );
     let (handlers, next) = (self.on_change.clone(), !self.selected);
     if !handlers.is_empty() && !self.disabled {
       root = root.on_click(move |_| {
@@ -620,12 +622,12 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> ChipGrou
       .overflow_visible()
       .part(&recipe.part(ChipGroupPart::Root))
       .focus_group(FocusGroup::horizontal().one_stop(true))
-      .describe("a11y_role", "group");
+      .semantics(Semantics::new(Role::Group));
     if let Some(label) = &self.label {
-      root = root.describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::none().name(label.clone()));
     }
     if self.invalid {
-      root = root.describe("a11y_invalid", "true");
+      root = root.semantics(Semantics::none().invalid(true));
     }
     // Each chip with what a press of it does, of no type of the app's.
     let handlers: Arc<[ChangeHandler<V>]> = self.on_change.into();

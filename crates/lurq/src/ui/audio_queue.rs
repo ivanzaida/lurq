@@ -11,6 +11,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     ctx::Ctx,
     events::MouseEvent,
@@ -606,7 +607,7 @@ impl AudioQueueView {
       .justify(Justify::Center);
     if row.playing {
       let mut icon = glyph(&row.part(AudioQueuePart::LeadIcon), Name::from(icons::EQUALIZER), false);
-      crate::node::NodeUpdate::describe(&mut *icon.node, Arc::from("a11y_name"), self.playing_label.clone());
+      crate::node::NodeUpdate::semantics(&mut *icon.node, Semantics::none().name(self.playing_label.clone()));
       return lead.child(icon);
     }
     let number = row.part(AudioQueuePart::Number);
@@ -685,9 +686,7 @@ impl AudioQueueView {
       // The "more" button is a stop of Tab of its own, after its row.
       .stops_inside(true)
       .focus_entry(row.entry)
-      .describe("a11y_role", "option")
-      .describe("a11y_name", name)
-      .describe("a11y_selected", if row.current { "true" } else { "false" })
+      .semantics(Semantics::new(Role::Option).name(name).selected(row.current))
       .child(self.lead(&row));
     root = root.child(self.media(&mut row)).child(self.text(&row));
     if let Some(seconds) = row.item.duration {
@@ -730,8 +729,7 @@ impl AudioQueueView {
     let mut root = Column::new()
       .part(&self.part(AudioQueuePart::Root))
       .focus_group(FocusGroup::vertical().wrap(false).one_stop(true))
-      .describe("a11y_role", "listbox")
-      .describe("a11y_name", self.label.clone());
+      .semantics(Semantics::new(Role::ListBox).name(self.label.clone()));
     for row in rows {
       root = root.child(self.row(row));
     }

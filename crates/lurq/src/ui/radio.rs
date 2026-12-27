@@ -10,6 +10,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   animation::Transition,
   app::{
     events::MouseEvent,
@@ -379,9 +380,7 @@ impl RadioView {
   fn control(&self, part: RadioPart) -> components::Button {
     let mut control = pressable(&self.part(part), self.disabled)
       .align_items(Alignment::Center)
-      .describe("a11y_role", "radio")
-      .describe("a11y_name", self.label.clone())
-      .describe("a11y_checked", if self.selected { "true" } else { "false" })
+      .semantics(Semantics::new(Role::Radio).name(self.label.clone()).checked(self.selected))
       // In a group, which Tab stops at once, the selected radio is where Tab enters.
       .focus_entry(self.selected)
       .on_click(own_press(self.press()));
@@ -443,7 +442,7 @@ impl RadioView {
       .justify(Justify::Center)
       .flex_shrink(0.0)
       .part(&self.part(RadioPart::Mark))
-      .describe("a11y_hidden", "true")
+      .semantics(Semantics::none().hidden(true))
       .with_children(self.selected.then(|| self.dot()));
     if let Some(id) = &self.id {
       mark = mark.id(id.clone());
@@ -968,9 +967,9 @@ impl RadioGroupView {
         let mut holder = $holder
           .part(&root)
           .focus_group(keys)
-          .describe("a11y_role", "radiogroup");
+          .semantics(Semantics::new(Role::RadioGroup));
         if let Some(label) = label {
-          holder = holder.describe("a11y_name", label);
+          holder = holder.semantics(Semantics::none().name(label));
         }
         for radio in radios {
           holder = holder.child(radio);

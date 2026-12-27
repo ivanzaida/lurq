@@ -13,6 +13,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::Ctx,
@@ -442,9 +443,9 @@ impl SettingsCardView {
     let mut root = Column::new()
       .align_items(Alignment::Stretch)
       .part(&self.part(SettingsCardPart::Root))
-      .describe("a11y_role", "group");
+      .semantics(Semantics::new(Role::Group));
     if let Some(label) = &self.label {
-      root = root.describe("a11y_name", label.clone());
+      root = root.semantics(Semantics::none().name(label.clone()));
     }
     if self.disabled {
       root = root.disabled(true);

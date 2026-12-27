@@ -12,6 +12,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::{
     component::Component,
     ctx::{Ctx, FocusHandle},
@@ -1372,8 +1373,7 @@ impl LinkPreviewView {
     let (focus, return_focus) = (self.focus.clone(), self.return_focus.clone());
     let mut close = pressable(&part, self.disabled)
       .align_items(Alignment::Center)
-      .describe("a11y_role", "button")
-      .describe("a11y_name", self.remove_label.clone())
+      .semantics(Semantics::new(Role::Button).name(self.remove_label.clone()))
       .child(Row::new().part(&icon).child(Icon::new(icons::CLOSE).size(side).build(self.theme())))
       // A press of the close button is not a press of the link around it.
       .on_click(move |event: MouseEvent| {
@@ -1402,9 +1402,11 @@ impl LinkPreviewView {
       .justify(Justify::Start)
       // The close button is a stop of Tab of its own, after the link.
       .stops_inside(true)
-      .describe("a11y_role", "link")
-      .describe("a11y_name", self.name())
-      .describe("a11y_description", self.tooling_description())
+      .semantics(
+        Semantics::new(Role::Link)
+          .name(self.name())
+          .description(self.tooling_description()),
+      )
       // What a selection over it copies, in a sentence: a Markdown link, which lurq's own inputs paste as one.
       .copy_text(&self.copy_text());
     if !self.disabled {

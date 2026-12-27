@@ -255,9 +255,9 @@ impl TokenInputPage {
         code,
         tree,
         controls: vec![
-          prop("placeholder", "&str", field(&self.placeholder)),
+          prop("placeholder", "&str", field("placeholder", &self.placeholder)),
           flag("placeholder_after_tokens", &self.placeholder_after_tokens),
-          prop("label", "&str", field(&self.label)),
+          prop("label", "&str", field("label", &self.label)),
           prop(
             "size",
             "TokenInputSize",

@@ -11,6 +11,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::{Role, Semantics},
   app::theme::{PaletteColor, Theme, TypographyStyle},
   components::{Column, Row},
   layout::{Alignment, text_style::FontWeight},
@@ -258,10 +259,9 @@ impl PersonaView {
       .align_items(Alignment::Center)
       .part(&self.part(PersonaPart::Root))
       .overflow_visible()
-      .describe("a11y_role", "group")
-      .describe("a11y_name", self.name.clone());
+      .semantics(Semantics::new(Role::Group).name(self.name.clone()));
     if let Some(description) = &self.description {
-      root = root.describe("a11y_description", description.clone());
+      root = root.semantics(Semantics::none().description(description.clone()));
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());

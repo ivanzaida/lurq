@@ -269,7 +269,7 @@ impl AvatarPage {
         code,
         tree,
         controls: vec![
-          prop("name", "&str", field(&self.name)),
+          prop("name", "&str", field("name", &self.name)),
           prop(
             "picture",
             "Picture",

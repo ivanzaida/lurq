@@ -11,6 +11,7 @@ use super::{
   theme::{Themed, current_theme},
 };
 use crate::{
+  a11y::Semantics,
   app::theme::{ControlSize, Density, IconSize, OpacityLevel, PaletteColor, RadiusSize, Theme, TypographyStyle},
   core::Signal,
   node::Element,
@@ -339,7 +340,7 @@ impl ToggleView {
       });
     }
     if self.icon_only && !self.label.is_empty() {
-      root = root.describe("a11y_name", self.label.clone());
+      root = root.semantics(Semantics::none().name(self.label.clone()));
     }
     if let Some(target) = &self.focuses {
       root = root.focuses(target);

@@ -132,7 +132,7 @@ impl SwitchPage {
         code,
         tree,
         controls: vec![
-          prop("label", "&str", field(&self.label)),
+          prop("label", "&str", field("label", &self.label)),
           divider(),
           flag("on", &self.on),
           flag("label_hidden", &self.label_hidden),

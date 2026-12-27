@@ -119,14 +119,17 @@ macro_rules! as_they_are {
 as_they_are!(Button, ButtonGroup, Fab, Link, Toggle, Row, Column, Stack);
 
 /// `control` with `description` as its description to what reads the tree: on each outermost node in it that says
-/// what it is (`a11y_role`) or takes the focus, so that a group is described and not each radio in it; on the root
-/// where there is none. Kept only where there is tooling to tell, as every `a11y_` attribute is.
+/// what it is (its role) or takes the focus, so that a group is described and not each radio in it; on the root
+/// where there is none.
 fn described(control: Element, description: Arc<str>) -> Element {
-  use crate::node::{NodeUpdate, TOOLING, node::Node};
+  use crate::{
+    a11y::Semantics,
+    node::{NodeUpdate, node::Node},
+  };
   fn walk(node: &mut Node, description: &Arc<str>) -> bool {
-    let says = node.debug_attrs().iter().any(|(name, _)| &**name == "a11y_role");
+    let says = node.said_semantics().get_role().is_some();
     if says || node.is_focusable() {
-      NodeUpdate::describe(node, Arc::from("a11y_description"), description.clone());
+      NodeUpdate::semantics(node, Semantics::none().description(description.clone()));
       return true;
     }
     let mut any = false;
@@ -135,12 +138,9 @@ fn described(control: Element, description: Arc<str>) -> Element {
     }
     any
   }
-  if !TOOLING {
-    return control;
-  }
   control.decorate_root(move |mut node| {
     if !walk(&mut node, &description) {
-      NodeUpdate::describe(&mut node, Arc::from("a11y_description"), description.clone());
+      NodeUpdate::semantics(&mut node, Semantics::none().description(description.clone()));
     }
     node
   })
@@ -596,6 +596,7 @@ impl Field {
     .state(FieldState::Fluid, fluid)
     .state(FieldState::ControlEnd, self.control_end && !fluid);
     let judgment = Judgment::of(invalid, warning, valid);
+    let error = self.error.is_some();
     let description = self.error.or(self.description);
     let control = (self.control)(
       &InField {
@@ -621,6 +622,7 @@ impl Field {
       focus: ElementRef::new(),
       disabled: self.disabled,
       description,
+      error,
       required: self.required,
       optional: self.optional.filter(|_| !self.required),
       info,
@@ -664,6 +666,8 @@ pub struct FieldView {
   pub disabled: bool,
   /// What is under the control: the error where there is one, else the description.
   pub description: Option<Arc<str>>,
+  /// Whether what is under the control is the field's error: assistive tools say it as soon as it appears.
+  pub error: bool,
   pub required: bool,
   /// The words of the mark of a field that may be left empty, where it has the mark.
   pub optional: Option<Arc<str>>,
@@ -740,6 +744,15 @@ impl FieldView {
   /// What is under the control, where there is something: as wide as the
   /// field, a longer one going on to the next line.
   pub fn description(&self) -> Option<Row> {
+    let row = self.description_row()?;
+    // An error is said as it comes, and again as it changes; a description is read with the control.
+    Some(match self.error {
+      true => row.semantics(crate::a11y::Semantics::none().live(crate::a11y::Live::Polite)),
+      false => row,
+    })
+  }
+
+  fn description_row(&self) -> Option<Row> {
     let description = self.description.as_ref()?;
     let part = self.part(FieldPart::Description);
     if !self.description_actions.is_empty() {

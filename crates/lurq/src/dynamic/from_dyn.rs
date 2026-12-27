@@ -361,6 +361,18 @@ mod enums {
   }
 }
 
+impl FromDyn for crate::a11y::Role {
+  const TY: DynType = DynType::Enum(&super::names(
+    crate::a11y::Role::WORDS
+      .first_chunk::<{ crate::a11y::Role::WORDS.len() }>()
+      .unwrap(),
+  ));
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    arg.one_of(crate::a11y::Role::WORDS)
+  }
+}
+
 impl FromDyn for crate::node::ButtonKind {
   const TY: DynType = DynType::Enum(&["button", "submit"]);
 
