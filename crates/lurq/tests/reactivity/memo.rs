@@ -1,4 +1,10 @@
-use lurq::core::{Memo, Signal};
+use std::{
+  sync::{Arc, Mutex, mpsc},
+  thread,
+  time::Duration,
+};
+
+use lurq::core::{Effect, Memo, Signal};
 
 #[test]
 fn memo_computes_initial_value() {
@@ -89,4 +95,58 @@ fn memo_chains() {
   s.set(5);
   assert_eq!(m1.get(), 10);
   assert_eq!(m2.get(), 20);
+}
+
+#[test]
+fn memo_ends_with_the_newest_values_of_two_threads() {
+  const LONG: Duration = Duration::from_secs(20);
+  let (one, two) = (Signal::new(0), Signal::new(0));
+  let (has_read, read) = mpsc::channel();
+  let (go_on, may_go_on) = mpsc::channel::<()>();
+  // The first computation that finds this waits, with what it has read, until the test lets it go on.
+  let slow = Arc::new(Mutex::new(None));
+  let sum = Memo::new({
+    let (one, two, slow) = (one.clone(), two.clone(), slow.clone());
+    move || {
+      let sum = one.get() + two.get();
+      let waits: Option<mpsc::Receiver<()>> = slow.lock().unwrap().take();
+      if let Some(waits) = waits {
+        has_read.send(()).unwrap();
+        waits.recv_timeout(LONG).unwrap();
+      }
+      sum
+    }
+  });
+  *slow.lock().unwrap() = Some(may_go_on);
+
+  let other = thread::spawn(move || one.set(1));
+  read.recv_timeout(LONG).unwrap();
+  two.set(10);
+  go_on.send(()).unwrap();
+  other.join().unwrap();
+
+  assert_eq!(sum.get(), 11);
+}
+
+#[test]
+fn memo_is_new_at_once_for_an_observer_that_writes_another_of_its_sources() {
+  let (one, two) = (Signal::new(0), Signal::new(0));
+  let sum = Memo::new({
+    let (one, two) = (one.clone(), two.clone());
+    move || one.get() + two.get()
+  });
+  let seen = Arc::new(Mutex::new(Vec::new()));
+  let _effect = Effect::new({
+    let seen = seen.clone();
+    move || {
+      if sum.get() == 1 {
+        two.set(10);
+        seen.lock().unwrap().push(sum.get());
+      }
+    }
+  });
+
+  one.set(1);
+
+  assert_eq!(*seen.lock().unwrap(), [11]);
 }

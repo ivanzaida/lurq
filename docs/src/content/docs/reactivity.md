@@ -28,6 +28,8 @@ let name = signal.with(|value| value.name.clone());
 let current = signal.get_untracked();
 ```
 
+`with()` lends the value and keeps it locked while its closure runs, so the closure must not write the same signal, nor call what does: that write would wait for itself forever. A build with debug assertions panics there and says so. Write after `with()` returns, or read the value with `get()`.
+
 When a signal created with `ctx.signal(...)` changes, the owning component context is marked dirty. The next pass rerenders that component subtree.
 
 Signal ownership is component-scoped. If one component owns `a: Signal<T>` and `b: Signal<U>` and reads `a` during `render`, changing `a` rerenders that component. Plain elements created in that render, including elements bound to `b`, are rebuilt as new `Node` descriptions and then reconciled against the previous retained tree.

@@ -43,6 +43,8 @@ struct Held {
   /// The item the keys are on, among the menu's items.
   active: Option<usize>,
   rows: Vec<Row>,
+  /// The item the pointer moved onto and has not left.
+  pointed: Option<usize>,
   /// Closes the menu as a person dismissing it does.
   dismiss: Option<Action>,
   /// The section that scrolls each item is in, by its place among the items, as the menu was last built.
@@ -211,15 +213,24 @@ impl MenuKeys {
     self.tick.update(|tick| *tick = tick.wrapping_add(1));
   }
 
-  /// Makes the item at `index` the active one, where it can be chosen: the pointer came onto it.
-  pub(crate) fn point(&self, index: usize) {
+  /// Makes the item at `index` the active one, where it can be chosen: the pointer moved on it. Says whether the
+  /// pointer has just come onto it.
+  pub(crate) fn point(&self, index: usize) -> bool {
     let mut held = self.held.lock();
+    let came = held.pointed.replace(index) != Some(index);
     if held.active == Some(index) || !held.choosable.get(index).copied().unwrap_or(false) {
-      return;
+      return came;
     }
     held.active = Some(index);
     drop(held);
     self.redraw();
+    came
+  }
+
+  /// The pointer left the item at `index`.
+  pub(crate) fn leave(&self, index: usize) {
+    let mut held = self.held.lock();
+    held.pointed = held.pointed.filter(|pointed| *pointed != index);
   }
 
   /// Starts a build of the menu, `open` or not, whose items are `items` (each one's label, whether it can be chosen,
@@ -234,7 +245,7 @@ impl MenuKeys {
     held.in_section = vec![None; items.len()];
     held.dismiss = Some(dismiss);
     if !open {
-      (held.open, held.seen, held.active) = (false, None, None);
+      (held.open, held.seen, held.active, held.pointed) = (false, None, None, None);
       held.choosable.clear();
       held.names.clear();
       return None;
@@ -252,6 +263,10 @@ impl MenuKeys {
     held.choosable = items.iter().map(|(_, choosable, _)| *choosable).collect();
     held.names = items.iter().map(|(_, _, name)| name.map(Arc::from)).collect();
     let first = held.choosable.iter().position(|choosable| *choosable);
+    // Another item may be under the pointer now.
+    if held.seen != Some(seen) {
+      held.pointed = None;
+    }
     let choosable = |at: &usize| held.choosable.get(*at).copied().unwrap_or(false);
     let kept = if held.open && held.seen == Some(seen) {
       held.active.filter(choosable)

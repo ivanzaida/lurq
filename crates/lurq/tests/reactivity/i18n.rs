@@ -4,13 +4,14 @@ use std::sync::{
 };
 
 use lurq::{
-  app::{App, Tree, component::Component, ctx::Ctx},
+  app::{App, Tree, component::Component, ctx::Ctx, i18n::I18n},
   components::{Column, Text},
+  core::Memo,
   layout::{Constraints, Size, quad::QuadContent},
   node::Element,
 };
 
-use crate::support::{TestSurface, run_pass};
+use crate::support::{TestSurface, run_pass, window::within};
 
 struct Shared<T>(Arc<T>);
 
@@ -165,5 +166,44 @@ fn ctx_t_args_interpolates_values() {
     tree
       .find_element(|element| element.text_content() == Some("Hello, Ada"))
       .is_some()
+  );
+}
+
+/// What a memo that reads the text "hello" in German holds after `write`, which would hang with the texts' lock held.
+fn hello_after(write: impl FnOnce(&I18n) + Send + 'static) -> Arc<str> {
+  within(20, move || {
+    let i18n = I18n::new();
+    let read = i18n.clone();
+    let hello = Memo::new(move || read.t("hello"));
+    write(&i18n);
+    hello.get()
+  })
+}
+
+#[test]
+fn a_memo_that_reads_a_text_follows_every_write_of_the_texts() {
+  let german = |i18n: &I18n| i18n.add_resources("de", "translation", [("hello", "Hallo")]);
+
+  assert_eq!(
+    &*hello_after(|i18n| i18n.add_resource("en", "translation", "hello", "Hello")),
+    "Hello"
+  );
+  assert_eq!(
+    &*hello_after(|i18n| i18n.add_resources("en", "translation", [("hello", "Hello")])),
+    "Hello"
+  );
+  assert_eq!(
+    &*hello_after(move |i18n| {
+      german(i18n);
+      i18n.set_locale("de");
+    }),
+    "Hallo"
+  );
+  assert_eq!(
+    &*hello_after(move |i18n| {
+      german(i18n);
+      i18n.set_fallback_locale("de");
+    }),
+    "Hallo"
   );
 }

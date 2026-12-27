@@ -24,6 +24,9 @@
 //! that goes on under it is taken to end at its top, so that an input at the bottom of a page that does not pad
 //! itself by the safe area rises over the keyboard all the same, as a field of UIKit's does.
 //!
+//! Several asked for in one frame are carried out in turn against one layout: what a container has scrolled since it
+//! is taken off the place of what is in it, so each is sought where the one before left it.
+//!
 //! `Ctx::scroll_into_view_start` brings the element's top to the top of each viewport that scrolls down, as the web's
 //! `block: "start"` does, and is else resolved the same way.
 
@@ -31,8 +34,10 @@ use super::Tree;
 use crate::{
   core::{ElementRef as OwnedElementRef, NodeId},
   layout::{
+    layout_engine::LayoutEngine,
     layout_kind::{LayoutKind, ScrollDirection, ScrollState},
     layout_result::LayoutResult,
+    offset::Offset,
     sticky_reach::{StickyReach, sticky_reach},
   },
   node::{Node, node_kind::RevealOnFocus},
@@ -80,24 +85,32 @@ impl Tree {
     targets.extend(requested.iter().filter_map(|element| node_with_ref(root, element)));
     let window = self.window().info();
     let shown_above = (window.safe_area.keyboard > 0.0).then(|| window.logical_size().height - window.safe_area.bottom);
+    let engine = &self.layout_engine;
     let mut scrolled = false;
     for node_id in targets {
-      scrolled |= scroll_part_into_view(root, layout, node_id, Block::Nearest, shown_above, |_, _| None);
+      scrolled |= scroll_part_into_view(engine, root, layout, node_id, Block::Nearest, shown_above, |_, _| None);
     }
     // To the start of what scrolls it: after the nearest requests, so that it has the last word on its container.
     if let Some(node_id) = to_start.and_then(|element| node_with_ref(root, &element)) {
-      scrolled |= scroll_part_into_view(root, layout, node_id, Block::Start, shown_above, |_, _| None);
+      scrolled |= scroll_part_into_view(engine, root, layout, node_id, Block::Start, shown_above, |_, _| None);
     }
     // A range of a text: the lines it covers, where the text is laid out now.
     if let Some((element, range)) = range
       && let Some(node_id) = node_with_ref(root, &element)
     {
-      let engine = &self.layout_engine;
-      scrolled |= scroll_part_into_view(root, layout, node_id, Block::Nearest, shown_above, |node, result| {
-        engine
-          .text_range_rect(node, result, range.clone())
-          .map(|(x, y, width, height)| Rect { x, y, width, height })
-      });
+      scrolled |= scroll_part_into_view(
+        engine,
+        root,
+        layout,
+        node_id,
+        Block::Nearest,
+        shown_above,
+        |node, result| {
+          engine
+            .text_range_rect(node, result, range.clone())
+            .map(|(x, y, width, height)| Rect { x, y, width, height })
+        },
+      );
     }
     scrolled
   }
@@ -117,8 +130,8 @@ fn node_with_ref(node: &Node, element: &OwnedElementRef) -> Option<NodeId> {
 
 /// Scrolls every scroll container around `node_id` just enough to show the
 /// node, innermost first. Returns whether any container moved.
-pub(super) fn scroll_into_view(root: &Node, layout: &LayoutResult, node_id: NodeId) -> bool {
-  scroll_part_into_view(root, layout, node_id, Block::Nearest, None, |_, _| None)
+pub(super) fn scroll_into_view(engine: &LayoutEngine, root: &Node, layout: &LayoutResult, node_id: NodeId) -> bool {
+  scroll_part_into_view(engine, root, layout, node_id, Block::Nearest, None, |_, _| None)
 }
 
 /// Where a container that scrolls down brings what is scrolled into view.
@@ -137,6 +150,7 @@ enum Block {
 /// container moved; nothing moves where `part` finds nothing in a node that
 /// has it.
 fn scroll_part_into_view(
+  engine: &LayoutEngine,
   root: &Node,
   layout: &LayoutResult,
   node_id: NodeId,
@@ -146,7 +160,7 @@ fn scroll_part_into_view(
 ) -> bool {
   let mut containers = Vec::new();
   let mut found = None;
-  let Some(whole) = find_rect(root, layout, (0.0, 0.0), node_id, &mut containers, &mut found) else {
+  let Some(whole) = find_rect(engine, root, layout, (0.0, 0.0), node_id, &mut containers, &mut found) else {
     return false;
   };
   let mut target = match found.and_then(|(node, result)| part(node, result)) {
@@ -210,6 +224,8 @@ struct ScrollContainer<'n> {
   state: &'n ScrollState,
   direction: ScrollDirection,
   viewport: Rect,
+  /// Where its content lies in the viewport now, which the layout may be behind of.
+  content: Offset,
   node: &'n Node,
   layout: &'n LayoutResult,
 }
@@ -226,8 +242,8 @@ fn clear_of_sticky(container: &ScrollContainer<'_>, target: NodeId, shown: Rect)
   {
     let over = crate::layout::sticky_reach::Over {
       origin: (
-        container.viewport.x + content_layout.offset.x,
-        container.viewport.y + content_layout.offset.y,
+        container.viewport.x + container.content.x,
+        container.viewport.y + container.content.y,
       ),
       target: (shown.x, shown.y, shown.width, shown.height),
     };
@@ -248,6 +264,7 @@ fn clear_of_sticky(container: &ScrollContainer<'_>, target: NodeId, shown: Rect)
 }
 
 fn find_rect<'n>(
+  engine: &LayoutEngine,
   node: &'n Node,
   layout: &'n LayoutResult,
   origin: (f32, f32),
@@ -271,24 +288,35 @@ fn find_rect<'n>(
   }
   let scroll = match node.layout_kind() {
     LayoutKind::ScrollModifier { state, direction, .. } => {
+      let content = engine.content_offset(state);
       containers.push(ScrollContainer {
         state,
         direction: *direction,
         viewport: rect,
+        content,
         node,
         layout,
       });
-      true
+      Some(content)
     }
-    _ => false,
+    _ => None,
   };
   for (child, child_layout) in node.children().iter().zip(&layout.children) {
-    let child_origin = (origin.0 + child_layout.offset.x, origin.1 + child_layout.offset.y);
-    if let Some(rect) = find_rect(child, &child_layout.result, child_origin, node_id, containers, found) {
+    let offset = scroll.unwrap_or(child_layout.offset);
+    let child_origin = (origin.0 + offset.x, origin.1 + offset.y);
+    if let Some(rect) = find_rect(
+      engine,
+      child,
+      &child_layout.result,
+      child_origin,
+      node_id,
+      containers,
+      found,
+    ) {
       return Some(rect);
     }
   }
-  if scroll {
+  if scroll.is_some() {
     containers.pop();
   }
   None

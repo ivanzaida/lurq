@@ -640,17 +640,20 @@ pub(crate) fn current_render() -> u64 {
 }
 
 /// The theme of what is being built: that of the component being rendered,
-/// or of the scope around it ([`Ctx::with_theme`](crate::app::ctx::Ctx::with_theme)).
+/// or of the scope around it ([`Ctx::in_theme`](crate::app::ctx::Ctx::in_theme)).
+/// What takes it in its render is rendered again when anything of the theme
+/// changes, as with [`Ctx::theme`](crate::app::ctx::Ctx::theme).
 ///
 /// Outside a render there is no such theme, and this is a neutral one of its
 /// own that follows nothing: build components where they are rendered.
 pub fn current_theme() -> Theme {
-  RENDERING_IN
-    .with(|rendering| rendering.borrow().last().map(|surroundings| surroundings.theme.clone()))
-    .unwrap_or_else(|| {
-      static NEUTRAL: OnceLock<Theme> = OnceLock::new();
-      NEUTRAL.get_or_init(Theme::new).clone()
-    })
+  let theme = RENDERING_IN.with(|rendering| rendering.borrow().last().map(|surroundings| surroundings.theme.clone()));
+  if let Some(theme) = theme {
+    theme.track_access();
+    return theme;
+  }
+  static NEUTRAL: OnceLock<Theme> = OnceLock::new();
+  NEUTRAL.get_or_init(Theme::new).clone()
 }
 
 /// The breakpoint of the window what is being built is in: `None` below the

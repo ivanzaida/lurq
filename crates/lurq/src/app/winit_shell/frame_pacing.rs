@@ -44,6 +44,16 @@ impl FramePacing {
     }
   }
 
+  /// Says whether the window can be seen where no event does. A hidden one asks for no frame from this moment on;
+  /// a shown one does again from the next request.
+  #[cfg(any(target_os = "android", test))]
+  pub(super) fn set_occluded(&mut self, occluded: bool, tree: &mut Tree) {
+    self.occluded = occluded;
+    if occluded {
+      self.see_window(tree);
+    }
+  }
+
   pub(super) fn presented(&mut self, frame: PresentedFrame) {
     self.last_frame = Some(frame);
   }
@@ -67,16 +77,7 @@ impl FramePacing {
       return;
     }
     tree.tick_perf_overlay();
-    let changes_at = if tree.perf_overlay_enabled()
-      || tree.has_continuous_redraw_still()
-      || tree.autoscroll_moving()
-      || tree.has_moving_canvas()
-    {
-      Some(now)
-    } else {
-      tree.next_timeline_change()
-    };
-    let Some(changes_at) = changes_at else {
+    let Some(changes_at) = next_change(tree, now) else {
       return;
     };
     let refresh = self.refresh_interval(refresh, now);
@@ -115,6 +116,19 @@ impl FramePacing {
         interval
       }
     }
+  }
+}
+
+/// When what runs in the tree next draws something else, `None` when nothing runs.
+pub(super) fn next_change(tree: &Tree, now: Instant) -> Option<Instant> {
+  if tree.perf_overlay_enabled()
+    || tree.has_continuous_redraw_still()
+    || tree.autoscroll_moving()
+    || tree.has_moving_canvas()
+  {
+    Some(now)
+  } else {
+    tree.next_timeline_change()
   }
 }
 

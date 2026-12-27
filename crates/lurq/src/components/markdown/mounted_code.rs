@@ -10,7 +10,7 @@ use std::sync::Arc;
 use crate::{
   app::{component::Component, ctx::Ctx},
   node::{Element, text_highlight::TextHighlight},
-  ui::CodeBlock,
+  ui::{CodeBlock, CodeCopied},
 };
 
 #[derive(Clone)]
@@ -50,16 +50,20 @@ impl MountCode for std::cell::RefCell<&mut Ctx> {
 }
 
 /// A mounted code block, which keeps what was tokenized of its lines: a block streamed in is re-tokenized from its
-/// first changed line.
+/// first changed line. It keeps that it was copied too, for its button to show.
 pub(super) struct MountedCode {
   lines: Arc<std::sync::Mutex<crate::code::LineCache>>,
+  copied: CodeCopied,
 }
 
 impl Component for MountedCode {
   type Props = MountedCodeProps;
 
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self { lines: Arc::default() }
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      lines: Arc::default(),
+      copied: CodeCopied::new(ctx),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -86,7 +90,7 @@ impl Component for MountedCode {
     {
       return block.selectable(props.selectable).mount(ctx);
     }
-    let mut element = block.build(ctx.theme());
+    let mut element = block.shows_copied(&self.copied).build(ctx.theme());
     if !props.highlights.is_empty()
       && let Some(node) = super::code_text(&mut element.node, &props.code)
     {

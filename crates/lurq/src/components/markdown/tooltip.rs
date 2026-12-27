@@ -151,6 +151,7 @@ pub(crate) struct LinkTooltipsProps {
   pub(crate) style: TextStyle,
   pub(crate) text: MarkdownInlineStyle,
   pub(crate) panel: MarkdownBlockStyle,
+  pub(crate) max_width: Option<f32>,
 }
 
 /// Every render of the document makes a new list, so props compare equal
@@ -161,6 +162,7 @@ impl PartialEq for LinkTooltipsProps {
       && self.style == other.style
       && self.text == other.text
       && self.panel == other.panel
+      && self.max_width == other.max_width
   }
 }
 
@@ -190,11 +192,11 @@ impl Component for LinkTooltips {
     };
     // The words are the box's content, not the box: see `apply_column_box`.
     let words = Text::styled(&tooltip.text, props.text.apply(&props.style));
-    let panel = apply_column_box(
-      Column::new().align_items(Alignment::Center).child(words),
-      &props.panel,
-      true,
-    );
+    let mut panel = Column::new().align_items(Alignment::Center).child(words);
+    if let Some(most) = props.max_width {
+      panel = panel.max_width(most);
+    }
+    let panel = apply_column_box(panel, &props.panel, true);
     Element::from(
       Overlay::new(panel)
         .anchor(tooltip.anchor.clone())

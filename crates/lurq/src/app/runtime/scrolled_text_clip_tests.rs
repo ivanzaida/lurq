@@ -21,6 +21,7 @@ use crate::{
   layout::{
     quad::ClipRect,
     render_list::{GlyphCmd, RenderList},
+    text_style::TextStyle,
   },
   node::{border::Border, padding::Padding},
 };
@@ -255,4 +256,54 @@ fn text_scrolled_under_an_edge_is_cut_at_it_as_the_page_scrolls() {
   );
   assert!(right > 0, "the single-line input's text is cut at its right");
   assert!(below > 0, "the clipped text is cut at its parent's bottom");
+}
+
+/// A label in a box that clips, which fits in it, keeps every pixel of its letters wherever it begins (#448).
+#[test]
+fn a_text_that_fits_loses_no_pixel_to_the_box_that_clips_it() {
+  let inset = crate::app::glyph_engine::GLYPH_ATLAS_PADDING as f32;
+  let glyphs = Arc::new(Mutex::new(Vec::new()));
+  let recorded = glyphs.clone();
+  let (mut tree, mut app) = (Tree::new(), App::new());
+  tree.set_render_engine_factory(move || {
+    Box::new(GlyphRecorder {
+      glyphs: recorded.clone(),
+    }) as Box<dyn RenderEngine>
+  });
+  tree.resize(600, 200);
+  for font_family in ["sans-serif", "Arial"] {
+    for font_size in [12.0, 13.0, 14.0, 15.0, 16.0] {
+      for fraction in [0.0, 0.25, 0.5, 0.75] {
+        let style = TextStyle {
+          font_family: font_family.into(),
+          font_size,
+          ..TextStyle::default()
+        };
+        let label = Text::styled("Waiting for your browser", style).nowrap();
+        tree.set_root(
+          Column::new()
+            .padding_left(20.0 + fraction)
+            .padding_top(20.0 + fraction)
+            .child(Row::new().child(Row::new().clip().child(label))),
+        );
+        assert!(tree.pass(&mut app, &TestSurface).rendered, "the pass draws");
+        let glyphs = glyphs.lock().unwrap();
+        assert!(!glyphs.is_empty());
+        for glyph in glyphs.iter() {
+          let [left, top, right, bottom] = clip_edges(glyph.clip);
+          let ink = [
+            glyph.x + inset,
+            glyph.y + inset,
+            glyph.x + glyph.width - inset,
+            glyph.y + glyph.height - inset,
+          ];
+          assert!(
+            ink[0] >= left.floor() && ink[1] >= top.floor() && ink[2] <= right.ceil() && ink[3] <= bottom.ceil(),
+            "{font_family} at {font_size} px from {fraction}: {ink:?} under {:?}",
+            clip_edges(glyph.clip)
+          );
+        }
+      }
+    }
+  }
 }

@@ -678,7 +678,7 @@ impl LayoutEngine {
   /// A text is painted on whole device pixels and a box where it is, so at a scale that is no whole number
   /// (150%) an offset of half a device pixel moved every label a pixel against its box, and back at the next
   /// step of the wheel. The scroll keeps the offset it was given: only where its content is drawn is rounded.
-  fn content_offset(&self, state: &ScrollState) -> Offset {
+  pub(crate) fn content_offset(&self, state: &ScrollState) -> Offset {
     let offset = state.content_offset();
     let scale = self.paint_scale.get();
     if !(scale.is_finite() && scale > 0.0) {
@@ -845,6 +845,12 @@ impl LayoutEngine {
       relative_y: abs_y - parent_y,
       width: layout.size.width,
       height: layout.size.height,
+    };
+    // A layer beside a link that breaks is beside all of its rows, where its node is only the first of them.
+    #[cfg(feature = "markdown")]
+    let rect = match layout.text_layout.as_deref() {
+      Some(TextLayoutOutput::InlineLink(link)) => link.around_rows(rect).unwrap_or(rect),
+      _ => rect,
     };
     let visible = !clip.active || rect_intersects_clip(rect.x, rect.y, rect.width, rect.height, clip);
     // A layer is drawn over the tree, outside the element it is declared
@@ -1586,8 +1592,13 @@ impl LayoutEngine {
     // Inset shadows paint between the background and the border, so a border
     // that would share the background's quad moves after them.
     let has_inset_shadow = self.has_inset_box_shadow(node);
-    let defer_border_to_overlay =
-      resolved_border.is_some() && has_visual && (!node.children().is_empty() || canvas_content || has_inset_shadow);
+    #[cfg(feature = "raster")]
+    let has_background_image = node.background_image.is_some();
+    #[cfg(not(feature = "raster"))]
+    let has_background_image = false;
+    let defer_border_to_overlay = resolved_border.is_some()
+      && has_visual
+      && (!node.children().is_empty() || canvas_content || has_inset_shadow || has_background_image);
     let content = match node.node_kind() {
       NodeKind::Text {
         state,

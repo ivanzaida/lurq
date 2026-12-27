@@ -287,6 +287,8 @@ pub use choice_card::{
   ChoiceCardGroupView, ChoiceCardKind, ChoiceCardPart, ChoiceCardRenderer, ChoiceCardState, ChoiceCardView, RadioCard,
   RadioCardGroup,
 };
+#[cfg(feature = "markdown")]
+pub(crate) use code_block::Copied as CodeCopied;
 pub use code_block::{
   CODE_BLOCK_COPIED_FOR, CODE_BLOCK_ROW_HEIGHT, CODE_BLOCK_WINDOWED_LINES, CodeBlock, CodeBlockFoldIcon, CodeBlockMeta,
   CodeBlockPart, CodeBlockRenderer, CodeBlockState, CodeBlockView,

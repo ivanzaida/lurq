@@ -6,9 +6,10 @@ use std::sync::Arc;
 use lurq::{
   app::{
     App,
+    events::MouseButton,
     theme::{PaletteColor, ThemePalette},
   },
-  components::{Column, Text},
+  components::{Column, ScrollVertical, Text},
   layout::{layout_kind::ScrollState, quad::QuadContent},
   node::{color::Color, dimension::Dimension},
   ui::{ScrollArea, ScrollAreaOrientation, ScrollAreaPart, ScrollAreaRenderer, ScrollAreaScrollbars, ScrollAreaView},
@@ -297,4 +298,56 @@ fn a_thumb_of_a_palettes_role_is_that_role_in_each_appearance() {
     ThemePalette::dark().get(PaletteColor::Ring),
     "the theme's Ring unless told"
   );
+}
+
+/// Whether a middle press on an area of 200 by 100 starts to scroll it, in `app`.
+fn autoscrolls(app: App, area: impl Fn() -> ScrollArea + Send + Sync + 'static) -> bool {
+  let mut stage = Stage::in_app(app, move |_| {
+    Column::new()
+      .size(400.0, 300.0)
+      .child(area().size_for_test().child(content(150.0, 400.0)))
+      .into()
+  });
+  stage.tree.mouse_down(80.0, 50.0, MouseButton::Middle);
+  stage.tree.is_autoscrolling()
+}
+
+#[test]
+fn it_scrolls_with_the_middle_button_held_where_it_or_the_theme_says() {
+  let in_theme = || {
+    let app = App::new();
+    app.theme().set_middle_button_autoscroll(true);
+    app
+  };
+  assert!(!autoscrolls(App::new(), ScrollArea::new));
+  assert!(autoscrolls(App::new(), || {
+    ScrollArea::new().middle_button_autoscroll(true)
+  }));
+  assert!(autoscrolls(in_theme(), ScrollArea::new));
+  assert!(!autoscrolls(in_theme(), || {
+    ScrollArea::new().middle_button_autoscroll(false)
+  }));
+}
+
+#[test]
+fn a_renderer_is_given_the_apps_scroll_state_and_what_the_area_says_of_the_middle_button() {
+  let app = App::new();
+  let renderer: ScrollAreaRenderer = Arc::new(|mut view: ScrollAreaView| {
+    let state = view.scroll_state().expect("the app gave one").clone();
+    let autoscroll = view.middle_button_autoscroll.unwrap_or_default();
+    ScrollVertical::new(view.content())
+      .with_scroll_state(state)
+      .middle_button_autoscroll(autoscroll)
+      .size(200.0, 100.0)
+      .into()
+  });
+  app.theme().set_renderer::<ScrollArea>(renderer);
+  let state = ScrollState::new();
+  let given = state.clone();
+  assert!(autoscrolls(app, move || {
+    ScrollArea::new()
+      .scroll_state(given.clone())
+      .middle_button_autoscroll(true)
+  }));
+  assert_eq!(state.content_height(), 400.0);
 }

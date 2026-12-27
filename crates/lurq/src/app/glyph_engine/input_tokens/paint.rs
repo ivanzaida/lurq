@@ -44,9 +44,10 @@ impl GlyphEngine {
     scale: f32,
     out: &mut Vec<GlyphCmd>,
   ) {
-    let physical = input
-      .glyph
-      .physical((origin.0 * scale, (origin.1 + input.baseline) * scale), scale);
+    let mut physical = input.glyph.physical((origin.0 * scale, 0.0), scale);
+    // As the lines of a text are placed: the origin on a whole pixel, and the baseline from there on one.
+    physical.y = (origin.1 * scale).round() as i32
+      + crate::app::glyph_engine::hinted::baseline_row(&input.glyph, input.baseline, scale);
     let Some(packed) = self.get_or_pack_glyph(physical.cache_key) else {
       return;
     };

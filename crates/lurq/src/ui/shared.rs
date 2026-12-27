@@ -49,6 +49,21 @@ impl Orientation {
   }
 }
 
+/// `row` around `element`, giving way in what holds it as the element would by itself: with its flex factors, its least
+/// width and its give-way order and limit, over what the row says of these.
+pub(crate) fn gives_way_as_what_it_holds(mut row: Row, element: Element) -> Element {
+  if let Some(flex) = element.node.state_flex() {
+    row = row.flex_full(flex.grow, flex.shrink, flex.basis);
+  }
+  if let Some(min_width) = element.node.state_frame().and_then(|frame| frame.min_width) {
+    row = row.min_width(min_width);
+  }
+  let rule = element.node.shrink_rule();
+  let mut row: Element = row.child(element).into();
+  row.node.shrink_rule = rule;
+  row
+}
+
 /// The icon a component with an icon of its own is given: one of the theme's set by its name, or none (`None`),
 /// in place of the one it would show. What `icon(..)` of an alert, a banner, a toast or a message box takes.
 ///

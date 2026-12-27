@@ -108,6 +108,8 @@ pub(crate) mod key_capture;
 mod key_scroll;
 mod keyed_focus;
 mod keys_first;
+mod layer_focus;
+mod layer_order;
 mod leaving_layers;
 #[cfg(feature = "image")]
 mod loading_images;
@@ -123,6 +125,7 @@ mod overlay_layers;
 mod page_focus;
 mod paste;
 mod press_repeat;
+mod press_run;
 #[cfg(all(test, feature = "screenshot", feature = "perf_profile"))]
 mod profiler_screenshot_tests;
 #[cfg(all(target_arch = "wasm32", feature = "clipboard"))]
@@ -144,10 +147,13 @@ mod scroll_rest;
 #[cfg(all(test, feature = "screenshot"))]
 mod scrolled_text_clip_tests;
 mod select_menu;
+mod select_on_focus;
+mod selected_range;
 mod selected_text_lines;
 mod tab_navigation;
 #[cfg(all(test, feature = "markdown"))]
 mod table_copy_tests;
+mod taken_press;
 mod touch;
 mod touch_pointer;
 #[cfg(test)]
@@ -920,6 +926,8 @@ pub struct Tree {
   hover_path: Vec<NodeId>,
   /// The row a group of rows stepped to that its list had not built: focused once it is (`nested_focus`).
   pending_row_focus: Option<nested_focus::PendingRowFocus>,
+  /// The focus the app asked for goes into an open layer that is to be built again first: see `layer_focus`.
+  focus_waits_for_layers: bool,
   /// The states of the nodes an interaction group around them lights: see `interaction_groups`.
   within_states: Vec<crate::node::interaction_state::InteractionState>,
   /// The disabled element the pointer is on: not hovered, but it heard the pointer come (`hover::enter_disabled`).
@@ -930,6 +938,8 @@ pub struct Tree {
   stale_layout_said: bool,
   /// The middle-button autoscroll under way (`middle_button_autoscroll`).
   autoscroll: Option<autoscroll::Autoscroll>,
+  /// Whether a container that says nothing of it autoscrolls, as the theme said at the last pass.
+  autoscrolls_everywhere: bool,
   /// The scroll containers a mouse's wheel left on their way ([`Tree::wheel`]).
   wheel_scrolls: Vec<wheel_scroll::WheelScroll>,
   /// Whether a notch of the wheel is animated, as the theme said at the last pass: it is not with motion
@@ -940,6 +950,8 @@ pub struct Tree {
   /// Where the selection in the selectable texts started, which a Shift
   /// press extends from.
   selectable_text_anchor: Option<SelectableTextAnchor>,
+  /// The two texts the selection runs between: see [`selected_range`].
+  selected_texts: Option<selected_range::SelectedTexts>,
   /// The text input whose tokens the pointer was last over, which is told when it leaves.
   token_hover: Option<TextInputState>,
   active_drag: Option<ActiveDrag>,
@@ -983,6 +995,7 @@ pub struct Tree {
   text_input_caret_visible: bool,
   cursor: CursorIcon,
   click_tracker: ClickTracker,
+  press_run: press_run::PressRun,
   text_click_tracker: TextClickTracker,
   /// How far apart, in physical pixels, two presses may land and still be one double click, when a shell set
   /// it; see `set_double_click_distance`.
@@ -995,6 +1008,8 @@ pub struct Tree {
   /// A left press that only closed popups (`OutsidePress::Consume`); its
   /// release is swallowed too.
   swallowed_press: Option<MouseButton>,
+  /// The Esc that ended an autoscroll is still held: see `autoscroll::autoscroll_takes_key_down`.
+  escape_swallowed: bool,
   /// What a press's handler asked the focus to go to ([`MouseEvent::focus_key`]): the focus group around the focus
   /// as it was pressed, and the key. Carried out once the render the press causes is done.
   pressed_focus_key: Option<(NodeId, Arc<str>)>,
@@ -1113,6 +1128,11 @@ pub struct Tree {
   /// The anchors of the open overlays that take the focus, as the last layout had them: what tells an
   /// overlay that opens or closes from one that stays open.
   overlay_focus_movers: Vec<OwnedElementRef>,
+  /// Those of `overlay_focus_movers` that took the focus as they opened (`Overlay::takes_focus`): another on the same
+  /// anchor, a hover card, is none of them.
+  overlay_focus_takers: Vec<OwnedElementRef>,
+  /// Whether each layer of `overlay_layer_anchors` is an overlay that took the focus as it opened.
+  overlay_layer_takes: Vec<bool>,
   /// The anchors of the open overlays that hold Tab while the focus is in them (`Overlay::traps_tab`).
   overlay_tab_traps: Vec<OwnedElementRef>,
   /// The element the focus goes to in an overlay that takes it and has just opened, once the pass has put
@@ -1122,7 +1142,7 @@ pub struct Tree {
   overlay_focus_back: Option<FocusTarget>,
   /// What had the focus as each open overlay that takes it opened, by its anchor: where the focus goes back to
   /// as it closes.
-  overlay_focus_returns: Vec<(OwnedElementRef, Option<FocusTarget>)>,
+  overlay_focus_returns: Vec<overlay_layers::FocusReturn>,
   /// The node that declares each overlay host layer after the page, in host
   /// order, where it has an id: what tells a layer from another between
   /// passes. `None` for a layer that is leaving.
@@ -1136,11 +1156,10 @@ pub struct Tree {
   focus_start: Option<tab_navigation::FocusStart>,
   /// The modals that take the focus among the layers the last pass built.
   built_focus_modals: Vec<NodeId>,
-  /// The open modals (dialogs, not the window's chrome), by the node that declares each, in the order they opened:
-  /// the one opened last is stacked over the others whatever their order in the tree. See [`modal_focus`].
-  modal_open_order: Vec<NodeId>,
-  /// The open modals met by the pass being built, to forget those that closed.
-  modals_met: Vec<NodeId>,
+  /// The open layers, by the node that declares each, in the order they opened: see [`layer_order`].
+  layer_open_order: Vec<NodeId>,
+  /// The open layers met by the pass being built, to forget those that closed.
+  layers_met: Vec<NodeId>,
   /// The modals the last pass built, each with the declaration it was built from and where: the next pass keeps
   /// the layer of one whose declaration and place did not change (issue #386).
   modals_built: Vec<(Arc<crate::app::ctx::ModalSpec>, crate::core::element_ref::ElementRect)>,
@@ -1229,6 +1248,8 @@ pub(crate) struct SecondaryWindow {
   position: Option<(i32, i32)>,
   tree: Tree,
   open: bool,
+  /// Whether it was closed and what it showed was let go of: its tree is an empty one.
+  let_go: bool,
   metadata: SecondaryWindowMetadata,
 }
 
@@ -1264,6 +1285,7 @@ impl SecondaryWindow {
       position: None,
       tree,
       open: true,
+      let_go: false,
       metadata: SecondaryWindowMetadata::default(),
     }
   }
@@ -1459,7 +1481,7 @@ fn devtools_save_node_screenshot_callback(
 }
 
 /// Asks where to save a node screenshot. `None` when the dialog is cancelled.
-#[cfg(all(feature = "devtools", not(target_os = "ios")))]
+#[cfg(all(feature = "devtools", not(any(target_os = "ios", target_os = "android"))))]
 fn devtools_pick_screenshot_path() -> Option<std::path::PathBuf> {
   rfd::FileDialog::new()
     .add_filter("PNG image", &["png"])
@@ -1467,8 +1489,8 @@ fn devtools_pick_screenshot_path() -> Option<std::path::PathBuf> {
     .save_file()
 }
 
-/// iOS has no save dialog (`rfd` has no backend for it), so a node screenshot is not saved there.
-#[cfg(all(feature = "devtools", target_os = "ios"))]
+/// iOS and Android have no save dialog (`rfd` has no backend for them), so a node screenshot is not saved there.
+#[cfg(all(feature = "devtools", any(target_os = "ios", target_os = "android")))]
 fn devtools_pick_screenshot_path() -> Option<std::path::PathBuf> {
   None
 }
@@ -1504,17 +1526,20 @@ impl Tree {
       publishes_window_controls: false,
       hover_path: Vec::new(),
       pending_row_focus: None,
+      focus_waits_for_layers: false,
       within_states: Vec::new(),
       disabled_hover: None,
       active_path: Vec::new(),
       dragging_scroll: None,
       stale_layout_said: false,
       autoscroll: None,
+      autoscrolls_everywhere: false,
       wheel_scrolls: Vec::new(),
       wheel_motion: true,
       dragging_slider: None,
       dragging_text_selection: None,
       selectable_text_anchor: None,
+      selected_texts: None,
       token_hover: None,
       active_drag: None,
       file_drag: None,
@@ -1543,12 +1568,14 @@ impl Tree {
       text_input_caret_visible: true,
       cursor: CursorIcon::Default,
       click_tracker: ClickTracker::default(),
+      press_run: press_run::PressRun::default(),
       text_click_tracker: TextClickTracker::default(),
       double_click_distance: None,
       double_click_interval: None,
       click_press: None,
       press_repeat: None,
       swallowed_press: None,
+      escape_swallowed: false,
       pressed_focus_key: None,
       suppressed_click: None,
       needs_redraw: true,
@@ -1629,6 +1656,8 @@ impl Tree {
       overlay_layer_anchors: Vec::new(),
       overlay_layer_parents: Vec::new(),
       overlay_focus_movers: Vec::new(),
+      overlay_focus_takers: Vec::new(),
+      overlay_layer_takes: Vec::new(),
       overlay_focus_entry: None,
       overlay_focus_back: None,
       overlay_focus_returns: Vec::new(),
@@ -1637,8 +1666,8 @@ impl Tree {
       modal_focus: Vec::new(),
       focus_start: None,
       built_focus_modals: Vec::new(),
-      modal_open_order: Vec::new(),
-      modals_met: Vec::new(),
+      layer_open_order: Vec::new(),
+      layers_met: Vec::new(),
       modals_built: Vec::new(),
       hover_held_by_keys: false,
       typeahead: None,
@@ -2489,8 +2518,8 @@ impl Tree {
   /// input. The engines of every window are on one render thread, where they share their device. An engine that
   /// cannot be moved there ([`RenderEngine::take_send`]) draws on this thread as before.
   ///
-  /// Off for a tree; the winit shell turns it on for its windows on Windows (`LURQ_RENDER_THREAD=0` keeps them on
-  /// the UI thread). Told before the tree's engine is made, or the engine made with the tree's factory is made
+  /// Off for a tree; the winit shell turns it on for its windows on Windows and macOS (`LURQ_RENDER_THREAD=0` keeps
+  /// them on the UI thread). Told before the tree's engine is made, or the engine made with the tree's factory is made
   /// again for it.
   pub fn set_render_thread(&mut self, on: bool) {
     if self.render_thread == on {
@@ -2516,7 +2545,8 @@ impl Tree {
 
   #[cfg_attr(not(feature = "devtools"), allow(dead_code))]
   fn apply_render_engine_factory_to_secondary(&self, window: &mut SecondaryWindow) {
-    window.tree.render_thread = self.render_thread;
+    // An engine the window's `build` gave it was made before the window heard where it draws: it is made again there.
+    window.tree.set_render_thread(self.render_thread);
     if window.open
       && window.tree.render_engine.is_none()
       && let Some(factory) = &self.render_engine_factory
@@ -2548,7 +2578,11 @@ impl Tree {
       return;
     };
     if window.open && window.tree.render_engine.is_none() {
-      window.tree.render_engine = Some(window.tree.engine_of(&factory));
+      let mut engine = window.tree.engine_of(&factory);
+      // A window opened again is as large as it was, and its tree tells the engine of a change alone.
+      let size = window.tree.viewport_physical;
+      engine.resize(size.width as u32, size.height as u32);
+      window.tree.render_engine = Some(engine);
       window.tree.render_engine_factory = Some(factory.clone());
     }
   }
@@ -2577,7 +2611,11 @@ impl Tree {
       return false;
     }
     window.tree.profiling.set_open(false);
-    window.tree.release_window_surface();
+    // The engine goes with its window, while the window is still there: it holds its surface, and the extensions
+    // of the app's are told of it (`WgpuFrameExtension::shutdown`). DevTools opened again is given another.
+    window.tree.render_engine = None;
+    // What else the window had goes at the loop's next turn (`let_go_of_closed_windows`).
+    self.window.wake();
     // The window's handles name nothing once it is closed (`WindowHandle::raw_window_handle`).
     window.tree.window().set_parent(None);
 
@@ -2598,6 +2636,30 @@ impl Tree {
     false
   }
 
+  /// Lets go of what the closed windows showed: their components are unmounted, and what they keep goes with them.
+  /// None of them is opened again but DevTools, which keeps its tree. Not done as a window closes: the turn after
+  /// gives its tree the release of what an MCP session held in it.
+  ///
+  /// A window's place in the list stays, with an empty tree in it: the shell and DevTools know a window by its index.
+  #[cfg_attr(not(feature = "winit"), allow(dead_code))]
+  pub(crate) fn let_go_of_closed_windows(&mut self) {
+    for index in 0..self.secondary_windows.len() {
+      #[cfg(feature = "devtools")]
+      if self
+        .devtools
+        .as_ref()
+        .is_some_and(|devtools| devtools.secondary_index == index)
+      {
+        continue;
+      }
+      let window = &mut self.secondary_windows[index];
+      if !window.open && !window.let_go {
+        window.let_go = true;
+        window.tree = Tree::new();
+      }
+    }
+  }
+
   #[cfg_attr(not(feature = "winit"), allow(dead_code))]
   pub(crate) fn apply_secondary_window_requests(&mut self, app: &mut App) -> bool {
     #[allow(unused_mut)]
@@ -2610,6 +2672,7 @@ impl Tree {
     // User-requested windows (see `WindowOpener`): build each tree with the
     // caller's mount closure and register it open — the shell creates the OS
     // window on the next sync.
+    app.shared.window_opener.opened_by(self.window());
     for request in app.shared.window_opener.take() {
       let mut tree = Tree::new();
       (request.build)(app, &mut tree);
@@ -3310,6 +3373,11 @@ impl Tree {
 
   pub fn pass(&mut self, app: &mut App, surface: &(impl HasWindowHandle + HasDisplayHandle)) -> PassReport {
     self.replace_lost_render_engine();
+    // A window no shell of lurq's made is known by what the app draws into.
+    let window = crate::app::window::parent::ParentWindow::of(surface);
+    if window.is_some() && window != self.window.parent() {
+      self.window.set_parent(window);
+    }
     if let Some(engine) = &mut self.render_engine {
       // A frame the render thread could not draw, or after which its engine wants the next, is drawn again.
       if engine.redraw_pending() {
@@ -3611,30 +3679,18 @@ impl Tree {
     self.animation_engine.begin_pass();
     let mut layout_updated = {
       crate::app::profile_support::frame_section!("update_layout");
-      self.update_layout(app)
+      self.update_layout_before_paint(app)
     };
-    // An element's size changed what a component that watches it before paint renders (a timeline that folds its
-    // sides to one in a narrow room), or the sizes it gives its parts through their refs (a splitter that keeps a
-    // pane at its least size): render and lay out again, so this frame already shows the form that fits. What is
-    // laid out again may be measured anew (a splitter in a pane that changed), so this goes on until nothing it
-    // watches changes, a few times at most.
-    for _ in 0..BEFORE_PAINT_PASSES {
-      if !(crate::core::element_ref::take_observed_before_paint() && self.changed_before_paint()) {
-        break;
-      }
-      layout_updated |= self.update_layout(app);
-    }
-    crate::core::element_ref::take_observed_before_paint();
     // A scroll-into-view request moved a container: lay out again so this
     // frame already shows the element where it was revealed.
     if self.resolve_pending_scroll_into_view() {
-      layout_updated |= self.update_layout(app);
+      layout_updated |= self.update_layout_before_paint(app);
     }
     // The layout may have moved content under a pointer that held still: the
     // hover follows, and what its handlers change (a tooltip that goes) is
     // laid out again so this frame already shows it.
     if layout_updated && self.refresh_hover_at_pointer() {
-      self.update_layout(app);
+      self.update_layout_before_paint(app);
     }
     // The tree may have been built again, and the pointer may be on something else now.
     {
@@ -4043,7 +4099,12 @@ impl Tree {
               }
             }
           }
-          settle_text_glyph_clip(scaled_clip, text_box, &mut glyphs[glyph_start..]);
+          settle_text_glyph_clip(
+            scaled_clip,
+            text_box,
+            Some(scaled_x.round() - scaled_x),
+            &mut glyphs[glyph_start..],
+          );
           if let Some(marker) = glyph_debug_marker
             .as_ref()
             .filter(|marker| text.contains(marker.as_str()))
@@ -4105,7 +4166,7 @@ impl Tree {
             expand_text_clip_for_rasterization(scaled_clip),
             &mut glyphs,
           );
-          settle_text_glyph_clip(scaled_clip, text_box, &mut glyphs[range.start..range.end]);
+          settle_text_glyph_clip(scaled_clip, text_box, None, &mut glyphs[range.start..range.end]);
           #[cfg(feature = "screenshot")]
           if sensitive_quads.binary_search(&order).is_ok() {
             capture_redactions.extend(crate::app::capture_redaction::RedactedArea::of_glyph_run(
@@ -4203,7 +4264,12 @@ impl Tree {
               g.transform_origin = [glyph_origin[0] - g.x, glyph_origin[1] - g.y];
             }
           }
-          settle_text_glyph_clip(scaled_clip, text_box, &mut glyphs[glyph_start..]);
+          settle_text_glyph_clip(
+            scaled_clip,
+            text_box,
+            Some(scaled_x.round() - scaled_x),
+            &mut glyphs[glyph_start..],
+          );
           if let Some(shadow) = scaled_spans.first().and_then(|span| span.style.shadow) {
             append_text_shadow_glyphs(&mut glyphs, glyph_start, &shadow, scale);
           }
@@ -4508,7 +4574,7 @@ impl Tree {
     let perf_overlay = self.perf_overlay_enabled.then_some(self.perf_overlay_stats);
     self.push_touch_text_marks(&mut rects, &mut glyphs, quad_count + 21_000, scale);
     self.push_touch_marks(&mut rects, quad_count * 2 + 30_000, scale);
-    self.push_autoscroll_mark(&mut rects, quad_count + 19_000, scale);
+    self.push_autoscroll_mark(&app.theme().autoscroll_mark(), &mut rects, quad_count + 19_000, scale);
     push_perf_meter(
       &mut rects,
       &mut glyphs,
@@ -4870,6 +4936,13 @@ impl Tree {
       return;
     }
     let position = (x, y);
+    self.press_run.press(
+      self.press_now(),
+      position,
+      button,
+      self.double_click_distance.unwrap_or(DOUBLE_CLICK_DISTANCE),
+      self.double_click_interval.unwrap_or(DOUBLE_CLICK_INTERVAL),
+    );
     let target_ids = self.hit_target_ids_at(x, y);
     let transient_root = self.root.as_ref().and_then(|root| {
       target_ids.iter().copied().find(|target_id| {
@@ -5118,6 +5191,7 @@ impl Tree {
           modifiers,
           click_target_id,
           self.pointer_kind_now(),
+          self.press_run.count(button),
         );
         self.needs_redraw = true;
       }
@@ -5194,24 +5268,42 @@ impl Tree {
   pub fn key_down_with_meta(&mut self, key: String, code: String, shift: bool, ctrl: bool, alt: bool, meta: bool) {
     #[cfg(feature = "perf_profile")]
     let input = self.profiling.input(crate::app::profiler::InputKind::Keyboard);
-    self.dispatch_key_down(key, code, shift, ctrl, alt, meta);
+    self.dispatch_key_down(key, code, shift, ctrl, alt, meta, false);
     #[cfg(feature = "perf_profile")]
     self.end_profiled_input(input);
   }
 
-  fn dispatch_key_down(&mut self, key: String, code: String, shift: bool, ctrl: bool, alt: bool, meta: bool) {
+  /// [`key_down_with_meta`](Self::key_down_with_meta) for a key that is down already and that the system repeats:
+  /// all of it happens again, and the handlers read [`KeyboardEvent::repeat`].
+  pub fn key_repeat(&mut self, key: String, code: String, shift: bool, ctrl: bool, alt: bool, meta: bool) {
+    #[cfg(feature = "perf_profile")]
+    let input = self.profiling.input(crate::app::profiler::InputKind::Keyboard);
+    self.dispatch_key_down(key, code, shift, ctrl, alt, meta, true);
+    #[cfg(feature = "perf_profile")]
+    self.end_profiled_input(input);
+  }
+
+  #[allow(clippy::too_many_arguments)]
+  fn dispatch_key_down(
+    &mut self,
+    key: String,
+    code: String,
+    shift: bool,
+    ctrl: bool,
+    alt: bool,
+    meta: bool,
+    repeat: bool,
+  ) {
     {
       crate::app::profile_support::frame_section!("ul:rebuild");
       self.rebuild_if_dirty();
     }
-    if self.dispatch_captured_key(true, &key, &code, shift, ctrl, alt, meta) {
+    if !ime::is_input_methods(&key)
+      && self.dispatch_captured_key(true, &key, &code, shift, ctrl, alt, meta, repeat, self.is_composing())
+    {
       return;
     }
-    if (key == "Escape" || code == "Escape") && self.end_autoscroll() {
-      // Esc ends the autoscroll and does nothing else; the release that
-      // follows clicks nothing.
-      self.swallowed_press = Some(MouseButton::Middle);
-      self.apply_reactive_updates_after_event();
+    if self.autoscroll_takes_key_down(&key, &code) {
       return;
     }
     self.note_key_press_modality(&key, ctrl, alt, meta);
@@ -5236,6 +5328,7 @@ impl Tree {
       ctrl,
       alt,
       meta,
+      repeat,
       target_id: NodeId::UNASSIGNED,
       text_input_focused: self.text_input_focused(),
       composing: self.is_composing(),
@@ -5319,7 +5412,7 @@ impl Tree {
       if handled || self.dismiss_top_overlay_on_escape(&key, &code) {
         self.needs_redraw = true;
       } else if edit.is_none() && navigation.is_none() {
-        let blurred_text_input = self.blur_focused_text_input_on_key(&key, &code);
+        let blurred_text_input = self.blur_focused_text_input_on_key(&key, &code, click_modifiers);
         let cleared_text_selection = self.clear_selectable_text_selection_on_key(&key, &code);
         if blurred_text_input || cleared_text_selection || self.dispatch_text_input(&evt) {
           self.needs_redraw = true;
@@ -5349,10 +5442,12 @@ impl Tree {
       crate::app::profile_support::frame_section!("ul:rebuild");
       self.rebuild_if_dirty();
     }
-    if self.dispatch_captured_key(false, &key, &code, shift, ctrl, alt, meta) {
+    let composing = self.is_composition_key_up(&key, &code);
+    if self.autoscroll_takes_key_up(&key, &code)
+      || self.dispatch_captured_key(false, &key, &code, shift, ctrl, alt, meta, false, composing)
+    {
       return;
     }
-    let composing = self.is_composition_key_up(&key, &code);
     let mut evt = KeyboardEvent {
       key,
       code,
@@ -5360,6 +5455,7 @@ impl Tree {
       ctrl,
       alt,
       meta,
+      repeat: false,
       target_id: NodeId::UNASSIGNED,
       text_input_focused: self.text_input_focused(),
       composing,
@@ -5681,7 +5777,7 @@ impl Tree {
     let (Some(root), Some(layout), Some(focused)) = (&self.root, &self.last_layout, self.focused_node) else {
       return;
     };
-    if scroll_into_view::scroll_into_view(root, layout, focused) {
+    if scroll_into_view::scroll_into_view(&self.layout_engine, root, layout, focused) {
       self.needs_redraw = true;
     }
   }
@@ -5872,6 +5968,7 @@ impl Tree {
     // its handlers see the source of that input, so an MCP click stays
     // synthetic input.
     self.touch_pointer.replaying = Some(click.kind);
+    self.press_run.replaying = Some(click.count);
     with_input_source(click.source, || {
       self.dispatch_mouse_with_click_target(
         click.position.0,
@@ -5891,6 +5988,7 @@ impl Tree {
       self.apply_reactive_updates_after_event();
     });
     self.touch_pointer.replaying = None;
+    self.press_run.replaying = None;
   }
 
   /// Whether the element a finger clicks, or one it is in, listens for a double tap: its click waits for one.
@@ -5938,22 +6036,11 @@ impl Tree {
     {
       return None;
     }
-    for (press_index, target_id) in press.target_ids.iter().copied().enumerate() {
-      let Some(release_index) = release_target_ids
-        .iter()
-        .position(|release_id| *release_id == target_id)
-      else {
-        continue;
-      };
-
-      if press_index > 0
-        && release_index > 0
-        && distance_squared(press.position, position) <= DOUBLE_CLICK_DISTANCE * DOUBLE_CLICK_DISTANCE
-      {
-        return Some(ClickDispatchTarget::CurrentHit);
-      }
-
-      return Some(ClickDispatchTarget::Node(target_id));
+    // The innermost element that was under both, as a browser has it. What a render put under the pointer since the
+    // press was not pressed: a "Stop" that turned into "Send" does not send.
+    let pressed = press.target_ids.iter().find(|id| release_target_ids.contains(id));
+    if let Some(target_id) = pressed {
+      return Some(ClickDispatchTarget::Node(*target_id));
     }
 
     if press.target_ids.is_empty()
@@ -6060,6 +6147,10 @@ impl Tree {
       meta: modifiers.meta,
       from_keyboard: false,
       pointer_kind: self.pointer_kind_now(),
+      click_count: match kind {
+        MouseEventKind::Move => 0,
+        _ => self.press_run.count(button),
+      },
       target_id: NodeId::UNASSIGNED,
       time: self.press_now(),
       control,
@@ -6161,19 +6252,16 @@ impl Tree {
     if let Some(drag) = self.dragging_text_selection.clone() {
       match evt.kind {
         MouseEventKind::Move => {
-          if let (Some(root), Some(result)) = (&self.root, &self.last_layout) {
-            drag.update_with_tree(root, result, lx, ly, &self.layout_engine.radii());
-          } else {
-            drag.update(lx, ly);
-          }
+          let Some(drag) = self.begun_selection_drag(drag, lx, ly) else {
+            return;
+          };
+          self.drag_selection_to(&drag, lx, ly);
           self.needs_redraw = true;
           return;
         }
         MouseEventKind::Up => {
-          if let (Some(root), Some(result)) = (&self.root, &self.last_layout) {
-            drag.update_with_tree(root, result, lx, ly, &self.layout_engine.radii());
-          } else {
-            drag.update(lx, ly);
+          if let Some(drag) = self.begun_selection_drag(drag.clone(), lx, ly) {
+            self.drag_selection_to(&drag, lx, ly);
           }
           let has_selection = drag.has_selection(self.root.as_ref());
           drag.finish(self.root.as_ref());
@@ -6345,6 +6433,7 @@ impl Tree {
         meta: evt.meta,
         from_keyboard: false,
         pointer_kind: evt.pointer_kind,
+        click_count: evt.click_count,
         target_id: hits
           .first()
           .map(|(node, _)| node.node_id())
@@ -6409,6 +6498,9 @@ impl Tree {
             if evt.immediate_propagation_stopped() {
               break 'mouse_dispatch;
             }
+          }
+          if taken_press::takes_press(node, evt.button) {
+            evt.control.take_press();
           }
         }
         MouseEventKind::Up => {
@@ -6478,6 +6570,21 @@ impl Tree {
       blur_on_press = !on_menu && !blocked && press_blurs_focus(&hits);
     }
 
+    // Another button focuses the text input it is pressed on too, and leaves its caret and selection: what is pasted
+    // from a menu goes into the field the menu was opened on.
+    if !evt.default_prevented()
+      && matches!(evt.kind, MouseEventKind::Down)
+      && !is_left_button
+      && !on_scrollbar
+      && !pressed_inside_input(&hits)
+      && let Some((node, _)) = hits.iter().find(|(node, _)| is_typed_input(node))
+    {
+      pending_focus = Some(FocusTarget {
+        input_id: node.node_id(),
+        event_id: node.node_id(),
+      });
+    }
+
     if !evt.default_prevented() && (is_left_click || is_left_down) && !on_scrollbar {
       // A press on what an input holds over its text (a link's node, the bar of a block of code) is that
       // thing's: the input does not take it for its caret, its selection or its focus.
@@ -6499,6 +6606,7 @@ impl Tree {
             rect.local_x - rect.x - padding.left,
             rect.local_y - rect.y - vertical_offset,
           );
+          let waits_from = (!state.is_focused() && state.selects_on_focus()).then_some((lx, ly));
           // A press on the box of a checklist's item checks it as the click ends, and leaves the caret and the
           // selection where they were.
           if !state.check_at_point(text_x, text_y) {
@@ -6516,6 +6624,7 @@ impl Tree {
               x: rect.x + padding.left,
               y: rect.y + vertical_offset,
               transform: rect.transform,
+              waits_from,
             });
           }
           pending_focus = Some(FocusTarget {
@@ -6545,7 +6654,10 @@ impl Tree {
             .flatten()
             .and_then(|anchor| anchor.extend_to(root, node.node_id(), caret));
           let kind = match extended {
-            Some(kind) => kind,
+            Some((kind, texts)) => {
+              self.selected_texts = Some(texts);
+              kind
+            }
             None => {
               let preserve_existing = evt.ctrl;
               if !preserve_existing {
@@ -6576,6 +6688,7 @@ impl Tree {
             x: rect.x,
             y: rect.y,
             transform: rect.transform,
+            waits_from: None,
           });
           builtin_needs_redraw = true;
         }
@@ -6779,9 +6892,12 @@ impl Tree {
     if button == MouseButton::Middle
       && matches!(evt.kind, MouseEventKind::Down)
       && !evt.default_prevented()
-      && let Some(target) = autoscroll::autoscroll_target(&hits)
+      && let Some(target) = autoscroll::autoscroll_target(&hits, self.autoscrolls_everywhere)
     {
       drop(hits);
+      if let Some(target) = pending_focus {
+        self.focus_node(target);
+      }
       self.begin_autoscroll(target, lx, ly);
       return;
     }
@@ -6852,7 +6968,7 @@ impl Tree {
         .iter()
         .find(|(node, _)| node.node_id() == event.target_id)
         .and_then(|(node, _)| node.events.focuses.clone())?;
-      focus_target_of_ref(root, &target)
+      focus_target_of_ref(root, &target, &self.dropped_nodes)
     });
 
     #[cfg(feature = "form")]
@@ -7083,9 +7199,11 @@ impl Tree {
     })
   }
 
-  fn blur_focused_text_input_on_key(&mut self, key: &str, code: &str) -> bool {
+  fn blur_focused_text_input_on_key(&mut self, key: &str, code: &str, modifiers: MouseModifiers) -> bool {
     let escape = matches!(key, "Escape") || code == "Escape";
-    let enter = matches!(key, "Enter") || code == "Enter";
+    // Enter with a modifier is a shortcut of the app's, and the field is written in after it.
+    let enter = (matches!(key, "Enter") || code == "Enter")
+      && !(modifiers.shift || modifiers.ctrl || modifiers.alt || modifiers.meta);
     if !escape && !enter {
       return false;
     }
@@ -7285,6 +7403,17 @@ impl Tree {
     {
       self.scroll_state_to(&state, x, y);
     }
+    if let Some(back) = self.root_ctx.as_ref().and_then(Ctx::take_focus_tab_request) {
+      let had = self
+        .focused_node
+        .zip(self.focused_event_node)
+        .map(|(input_id, event_id)| FocusTarget { input_id, event_id });
+      self.focus_tab(back);
+      if let Some(target) = had.filter(|had| self.focused_node == Some(had.input_id)) {
+        self.blur_focus();
+        self.focus_node(target);
+      }
+    }
     if self.root_ctx.as_ref().is_some_and(Ctx::take_focus_onward_request) {
       self.focus_onward();
     }
@@ -7294,7 +7423,13 @@ impl Tree {
     let target = self
       .root
       .as_ref()
-      .and_then(|root| focus_target_of_ref(root, &reference));
+      .and_then(|root| focus_target_of_ref(root, &reference, &self.dropped_nodes));
+    if !discard_missing && target.is_some_and(|target| self.is_in_stale_layer(target.input_id)) {
+      self.focus_waits_for_layers = true;
+      self.needs_redraw = true;
+      return;
+    }
+    self.focus_waits_for_layers = false;
     if target.is_some() || discard_missing {
       self.root_ctx.as_ref().unwrap().take_focus_request();
     }
@@ -7563,6 +7698,8 @@ impl Tree {
             input.source,
           );
           overflow
+        } else if self.touch_scroll_latched {
+          state.pull_by_with_overflow(dx, dy)
         } else {
           state.scroll_sideways_by_with_overflow(dx, dy)
         };
@@ -8225,20 +8362,20 @@ impl Tree {
     }
     {
       crate::app::profile_support::frame_section!("ul:focus_request");
-      self.apply_focus_request();
+      self.apply_focus_request_after_event();
     }
     // A command an Edit menu's item or a tool asked for runs on what has the focus once the event is done and the
     // focus it moved is where it goes (a menu that closed gave it back), and what it changed is rendered.
     if self.run_requested_edits() && self.root_ctx.as_ref().is_some_and(Ctx::any_dirty) {
       crate::app::profile_support::frame_section!("ul:rebuild");
       self.rebuild_if_dirty();
-      self.apply_focus_request();
+      self.apply_focus_request_after_event();
     }
     // Going back or forward, asked for without input (a menu's item, a stack's back button), as an edit is.
     if self.run_requested_navigations() && self.root_ctx.as_ref().is_some_and(Ctx::any_dirty) {
       crate::app::profile_support::frame_section!("ul:rebuild");
       self.rebuild_if_dirty();
-      self.apply_focus_request();
+      self.apply_focus_request_after_event();
     }
     if let Some((group, key)) = self.pressed_focus_key.take() {
       self.focus_keyed_in_group(group, &key, false);
@@ -8441,7 +8578,7 @@ impl Tree {
       Some(ctx) => {
         let replacements = {
           crate::app::profile_support::frame_section!("refresh:components");
-          ctx.refresh_dirty_subtrees()
+          ctx.refresh_components()
         };
         let dirty_after_refresh = ctx.any_dirty();
         (replacements, dirty_after_refresh)
@@ -8590,6 +8727,23 @@ impl Tree {
   fn changed_before_paint(&self) -> bool {
     self.root_ctx.as_ref().is_some_and(Ctx::any_dirty)
       || self.root.as_ref().is_some_and(has_dirty_element_ref_recursive)
+  }
+
+  /// Lays out what this frame shows. An element's size may change what a component that watches it before paint
+  /// renders (a timeline that folds its sides to one in a narrow room), or the sizes it gives its parts through
+  /// their refs (a splitter that keeps a pane at its least size): it is rendered and laid out again, so this frame
+  /// already shows the form that fits. What is laid out again may be measured anew (a splitter in a pane that
+  /// changed), so this goes on until nothing it watches changes, a few times at most.
+  fn update_layout_before_paint(&mut self, app: &mut App) -> bool {
+    let mut updated = self.update_layout(app);
+    for _ in 0..BEFORE_PAINT_PASSES {
+      if !(crate::core::element_ref::take_observed_before_paint() && self.changed_before_paint()) {
+        break;
+      }
+      updated |= self.update_layout(app);
+    }
+    crate::core::element_ref::take_observed_before_paint();
+    updated
   }
 
   fn update_layout(&mut self, app: &mut App) -> bool {
@@ -8970,6 +9124,9 @@ impl Tree {
         }
       }
       self.last_layout = Some(layout);
+      if self.tree_rebuilt_since_layout {
+        self.select_texts_between();
+      }
       self.rest_pages_after_layout();
       self.leave_window_controls();
       {
@@ -9055,11 +9212,13 @@ impl Tree {
       self.overlay_layer_anchors.clear();
       self.overlay_layer_parents.clear();
       self.overlay_focus_movers.clear();
+      self.overlay_focus_takers.clear();
+      self.overlay_layer_takes.clear();
       self.overlay_focus_entry = None;
       self.overlay_layer_origins.clear();
       self.built_focus_modals.clear();
       self.modals_built.clear();
-      self.modal_open_order.clear();
+      self.layer_open_order.clear();
       self.overlay_focus_returns.clear();
       self.leaving_layers.clear();
       self.dropdown_anchors.clear();
@@ -9074,8 +9233,8 @@ impl Tree {
     let title_bar = self.window.handle().title_bar_inset().min(viewport.height);
     let mut layers = OverlayLayers::default();
     layers.modals_before = std::mem::take(&mut self.modals_built);
-    self.modals_met.clear();
-    self.stack_modals_in_open_order(&mut base_overlay_index.overlays);
+    self.layers_met.clear();
+    self.stack_in_open_order(&mut base_overlay_index.overlays);
     let mut dropdown_anchors = std::mem::take(&mut base_overlay_index.dropdown_anchors);
     let mut overlays = build_overlays_from_layout_index(
       base_overlay_index,
@@ -9134,7 +9293,7 @@ impl Tree {
         };
         translate_overlay_layout_index(&mut overlay_layout_index, origin_x, origin_y);
         dropdown_anchors.append(&mut overlay_layout_index.dropdown_anchors);
-        self.stack_modals_in_open_order(&mut overlay_layout_index.overlays);
+        self.stack_in_open_order(&mut overlay_layout_index.overlays);
         let nested_entries_start = layers.dismiss_entries.len();
         let nested = build_overlays_from_layout_index(
           overlay_layout_index,
@@ -9204,7 +9363,7 @@ impl Tree {
       self.request_redraw_at(at);
     }
     self.built_focus_modals = std::mem::take(&mut layers.focus_modals);
-    self.forget_closed_modals();
+    self.forget_closed_layers();
     // A layer that came back while it left goes on entering from where its exit had got to, and what had the focus
     // in it has it again.
     self.animation_engine.turn_round(&came_back, now);
@@ -9227,6 +9386,8 @@ impl Tree {
         .or_else(|| self.focused_overlay_closed(had_host, &layers));
       self.note_focus_returns(&layers, focus_return.as_ref());
       self.overlay_focus_movers = layers.focus_movers;
+      self.overlay_focus_takers = layers.focus_takers;
+      self.overlay_layer_takes.clear();
       self.overlay_tab_traps = layers.tab_traps;
       self.overlay_focus_entry = None;
       #[cfg(feature = "canvas")]
@@ -9267,6 +9428,8 @@ impl Tree {
     self.overlay_focus_entry = self.opened_overlay_focus(&layers);
     self.note_focus_returns(&layers, focus_return.as_ref());
     self.overlay_focus_movers = std::mem::take(&mut layers.focus_movers);
+    self.overlay_focus_takers = std::mem::take(&mut layers.focus_takers);
+    self.overlay_layer_takes = std::mem::take(&mut layers.takes_focus);
     self.overlay_tab_traps = std::mem::take(&mut layers.tab_traps);
     self.overlay_dismiss_entries = layers.dismiss_entries;
     self.overlay_layer_anchors = layers.anchors;
@@ -9712,7 +9875,7 @@ impl Tree {
     let input = find_node_by_path(root, &input_path);
     let visible =
       input.is_some_and(|node| focus_visible::shows_focus_ring(self.input_modality, self.focus_shown, node));
-    memory.within = element_refs_along_path(root, &event_path);
+    memory.within = element_refs_along_path(root, &input_path);
     for old in &self.focus_memory.within {
       if !memory.within.iter().any(|current| old.same_handle(current)) {
         old.set_focus_visible_within(false);
@@ -10986,6 +11149,8 @@ struct TextSelectionDrag {
   x: f32,
   y: f32,
   transform: Transform2D,
+  /// Where the press was, while it leaves the selection the focus made: see `select_on_focus`.
+  waits_from: Option<(f32, f32)>,
 }
 
 /// Where a selection of the selectable texts started: the text pressed and
@@ -11002,16 +11167,22 @@ impl SelectableTextAnchor {
   /// The drag that extends the selection from this anchor to `caret` in the
   /// text `end_id`, selecting that range now; `None` when the anchor's text
   /// is gone or no longer selectable.
-  fn extend_to(self, root: &Node, end_id: NodeId, caret: usize) -> Option<TextSelectionDragKind> {
+  fn extend_to(
+    self,
+    root: &Node,
+    end_id: NodeId,
+    caret: usize,
+  ) -> Option<(TextSelectionDragKind, selected_range::SelectedTexts)> {
     let (state, value) = selectable_text_state_and_value(find_node_by_id(root, self.node_id)?)?;
-    set_selectable_text_range(root, self.node_id, self.index, end_id, caret);
-    Some(TextSelectionDragKind::Text {
+    let texts = selected_range::select_texts(root, self.node_id, self.index, end_id, caret);
+    let kind = TextSelectionDragKind::Text {
       start_id: self.node_id,
       anchor: self.index,
       state,
       value,
       preserve_existing: false,
-    })
+    };
+    Some((kind, texts))
   }
 }
 
@@ -11051,6 +11222,7 @@ impl TextSelectionDrag {
     }
   }
 
+  /// Draws the selection on to the point `(x, y)`. Gives the texts it runs between, where it is one of the page's.
   fn update_with_tree(
     &self,
     root: &Node,
@@ -11058,12 +11230,12 @@ impl TextSelectionDrag {
     x: f32,
     y: f32,
     radii: &crate::app::theme::ThemeRadii,
-  ) {
+  ) -> Option<selected_range::SelectedTexts> {
     match &self.kind {
       TextSelectionDragKind::Input { .. } => {
         let Some(state) = self.current_input_state(root) else {
           self.update(x, y);
-          return;
+          return None;
         };
         let (local_x, local_y) = self.local_point(x, y);
         state.update_selection_to_point(local_x - self.x, local_y - self.y);
@@ -11078,13 +11250,19 @@ impl TextSelectionDrag {
           && let Some((state, value)) = selectable_text_state_and_value(node)
         {
           let caret = state.caret_index_at_point(&value, rect.local_x - rect.x, rect.local_y - rect.y);
-          set_selectable_text_range(root, *start_id, *anchor, node.node_id(), caret);
-        } else {
-          self.update(x, y);
+          return Some(selected_range::select_texts(
+            root,
+            *start_id,
+            *anchor,
+            node.node_id(),
+            caret,
+          ));
         }
+        self.update(x, y);
       }
       TextSelectionDragKind::Text { .. } => self.update(x, y),
     }
+    None
   }
 
   fn has_selection(&self, root: Option<&Node>) -> bool {
@@ -11243,6 +11421,7 @@ impl ClickTracker {
     modifiers: MouseModifiers,
     target_id: NodeId,
     kind: crate::app::events::PointerKind,
+    count: u32,
   ) {
     self.pending_click = Some(PendingClick {
       time: now,
@@ -11252,6 +11431,7 @@ impl ClickTracker {
       target_id,
       source: input_source(),
       kind,
+      count,
     });
   }
 
@@ -11271,6 +11451,8 @@ struct PendingClick {
   source: InputSource,
   /// What pressed: a click held back for a finger's double tap is still a finger's when it is told.
   kind: crate::app::events::PointerKind,
+  /// Which press of its run it was.
+  count: u32,
 }
 
 struct ClickPress {
@@ -11320,6 +11502,7 @@ impl MouseModifiers {
       meta: self.meta,
       from_keyboard: true,
       pointer_kind: crate::app::events::PointerKind::Mouse,
+      click_count: 1,
       target_id,
       time: Instant::now(),
       control: EventControl::new(),
@@ -11791,6 +11974,7 @@ impl<'t> ElementHandle<'t> {
       meta: false,
       from_keyboard: false,
       pointer_kind: crate::app::events::PointerKind::Mouse,
+      click_count: 1,
       target_id: self.node_id,
       time: Instant::now(),
       control: EventControl::new(),
@@ -12235,21 +12419,39 @@ fn element_refs_along_path(root: &Node, path: &[usize]) -> Vec<OwnedElementRef> 
 }
 
 /// The element of `reference` in the tree under `root` as the focus takes it: the first node in it, or itself, that
-/// takes the focus, and the element whose handlers hear of it.
-fn focus_target_of_ref(root: &Node, reference: &OwnedElementRef) -> Option<FocusTarget> {
+/// can take the focus, as Tab finds it, and the element whose handlers hear of it. `dropped` are the nodes the last
+/// layout dropped.
+fn focus_target_of_ref(root: &Node, reference: &OwnedElementRef, dropped: &[NodeId]) -> Option<FocusTarget> {
   if root
     .element_ref
     .as_ref()
     .is_some_and(|current| current.same_handle(reference))
   {
-    fn control(node: &Node) -> Option<NodeId> {
-      if node.is_focusable() {
-        Some(node.node_id())
-      } else {
-        node.children().iter().find_map(control)
+    fn control(node: &Node, dropped: &[NodeId]) -> Option<NodeId> {
+      if node.is_disabled() || node.is_inert() || dropped.contains(&node.node_id()) {
+        return None;
       }
+      if node.is_focusable() {
+        return Some(node.node_id());
+      }
+      node.children().iter().find_map(|child| control(child, dropped))
     }
-    return control(root).map(|input_id| FocusTarget {
+    fn marked(node: &Node, dropped: &[NodeId]) -> Option<NodeId> {
+      if node.is_disabled() || node.is_inert() || dropped.contains(&node.node_id()) {
+        return None;
+      }
+      if node.is_autofocus() && node.is_focusable() {
+        return Some(node.node_id());
+      }
+      node.children().iter().find_map(|child| marked(child, dropped))
+    }
+    // A dialog drawn in place says where the focus goes in it, as one over the window does.
+    let within = if root.is_focusable() {
+      None
+    } else {
+      marked(root, dropped)
+    };
+    return within.or_else(|| control(root, dropped)).map(|input_id| FocusTarget {
       input_id,
       event_id: root.node_id(),
     });
@@ -12257,7 +12459,7 @@ fn focus_target_of_ref(root: &Node, reference: &OwnedElementRef) -> Option<Focus
   root
     .children()
     .iter()
-    .find_map(|child| focus_target_of_ref(child, reference))
+    .find_map(|child| focus_target_of_ref(child, reference, dropped))
 }
 
 fn find_node_by_path<'a>(node: &'a Node, path: &[usize]) -> Option<&'a Node> {
@@ -12385,18 +12587,10 @@ impl Tree {
   }
 
   fn screenshot_window_clip(&self) -> Option<RenderFrameCaptureWindowClip> {
-    let info = self.window.info();
-    if info.is_decorated || info.is_maximized || info.is_full_screen {
+    if self.window.info().is_decorated {
       return None;
     }
-
-    use crate::app::WindowCornerRadius;
-    let logical_radius = match self.window.corner_radius() {
-      WindowCornerRadius::Rounded => 10.0,
-      WindowCornerRadius::RoundedSmall => 4.0,
-      WindowCornerRadius::Default | WindowCornerRadius::None => return None,
-    };
-    let radius = logical_radius * self.scale_factor();
+    let radius = self.window.corner_rounding() * self.scale_factor();
     (radius > 0.0).then_some(RenderFrameCaptureWindowClip {
       width: self.viewport_physical.width,
       height: self.viewport_physical.height,
@@ -14710,7 +14904,7 @@ fn dispatch_builtin_pointer(
 fn selected_selectable_text(node: &Node, layout: &LayoutResult) -> Option<String> {
   let mut fragments = Vec::new();
   collect_selected_selectable_text(node, layout, 0.0, 0.0, &mut fragments);
-  if fragments.is_empty() {
+  if fragments.iter().all(|fragment| fragment.text.is_empty()) {
     return None;
   }
   Some(join_selected_text(fragments))
@@ -14759,6 +14953,22 @@ fn collect_selected_selectable_text(
       top: abs_y,
       bottom: abs_y + layout.size.height,
       text,
+    });
+    // A document says what it holds itself: its blocks of code among it, which are drawn as texts of their own.
+    if matches!(node.node_kind(), NodeKind::TextInput { .. }) {
+      return;
+    }
+  } else if let Some((state, value)) = selectable_text_state_and_value(node)
+    && value.is_empty()
+    && state.selection_anchor().is_some()
+  {
+    // An empty text among those selected is an empty line of the copy.
+    fragments.push(SelectedTextFragment {
+      x: abs_x,
+      end_x: abs_x,
+      top: abs_y,
+      bottom: abs_y + layout.size.height,
+      text: String::new(),
     });
   }
 
@@ -15887,6 +16097,9 @@ fn append_text_shadow_glyphs(
 /// How far a glyph's ink may reach past the box its text was laid out in, in
 /// physical pixels: glyphs are placed at whole pixels.
 const RASTERIZATION_SLOP_PX: f32 = 1.0;
+/// How far a line of a text on whole pixels stands from where it was laid out, at most: half a pixel for the text and
+/// half for the line in it.
+const ROW_SNAP_PX: f32 = 1.0;
 
 /// The clip a text's glyphs are culled by: its clip let out by
 /// `RASTERIZATION_SLOP_PX` on every side. What they are drawn under is
@@ -15927,24 +16140,35 @@ fn expand_text_clip_for_rasterization(clip: ClipRect) -> ClipRect {
 /// they scrolled under it, though the header painted over them covered the
 /// rest of it.
 ///
+/// `snapped_by` is how far a text placed on whole pixels was moved along its
+/// line for it. Its rects reach further than the ink that was laid out, by that
+/// and by the rest of a pixel the ink ends in, and down the page by
+/// `ROW_SNAP_PX` as well: the clip does not cut the text for it (#448).
+///
 /// A glyph drawn through a transform is not its rect: a run with one keeps
 /// the clip let out on every side.
-fn text_glyph_clip(clip: ClipRect, text_box: [f32; 4], glyphs: &[GlyphCmd]) -> ClipRect {
+fn text_glyph_clip(clip: ClipRect, text_box: [f32; 4], snapped_by: Option<f32>, glyphs: &[GlyphCmd]) -> ClipRect {
   if !clip.active {
     return clip;
   }
   const IDENTITY: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
   // A glyph's rect holds the transparent texels the atlas keeps around it; its ink is inside them.
   let inset = crate::app::glyph_engine::GLYPH_ATLAS_PADDING as f32;
+  let (rest, row_rest) = if snapped_by.is_some() {
+    (1.0, 1.0 + ROW_SNAP_PX)
+  } else {
+    (0.0, 0.0)
+  };
+  let snapped_by = snapped_by.unwrap_or(0.0);
   let [mut left, mut top, mut right, mut bottom] = text_box;
   for glyph in glyphs {
     if glyph.transform != IDENTITY {
       return expand_text_clip_for_rasterization(clip);
     }
-    left = left.min(glyph.x + inset);
-    top = top.min(glyph.y + inset);
-    right = right.max(glyph.x + glyph.width - inset);
-    bottom = bottom.max(glyph.y + glyph.height - inset);
+    left = left.min(glyph.x + inset - snapped_by + rest);
+    top = top.min(glyph.y + inset + row_rest);
+    right = right.max(glyph.x + glyph.width - inset - snapped_by - rest);
+    bottom = bottom.max(glyph.y + glyph.height - inset - row_rest);
   }
   let cut = [
     left < clip.x - RASTERIZATION_SLOP_PX,
@@ -15977,11 +16201,11 @@ fn text_glyph_clip(clip: ClipRect, text_box: [f32; 4], glyphs: &[GlyphCmd]) -> C
 }
 
 /// Draws the glyphs of one text under [`text_glyph_clip`].
-fn settle_text_glyph_clip(clip: ClipRect, text_box: [f32; 4], glyphs: &mut [GlyphCmd]) {
+fn settle_text_glyph_clip(clip: ClipRect, text_box: [f32; 4], snapped_by: Option<f32>, glyphs: &mut [GlyphCmd]) {
   if !clip.active || glyphs.is_empty() {
     return;
   }
-  let clip = text_glyph_clip(clip, text_box, glyphs);
+  let clip = text_glyph_clip(clip, text_box, snapped_by, glyphs);
   for glyph in glyphs {
     glyph.clip = clip;
   }
@@ -16062,7 +16286,7 @@ mod tests {
     let glyphs = [glyph(12.0, 17.0), glyph(40.0, 47.0)];
 
     assert_eq!(
-      edges(text_glyph_clip(clip_box(), INSIDE, &glyphs)),
+      edges(text_glyph_clip(clip_box(), INSIDE, None, &glyphs)),
       edges(expand_text_clip_for_rasterization(clip_box()))
     );
   }
@@ -16072,7 +16296,7 @@ mod tests {
     // The first line is scrolled under the top edge, the last runs past the right one.
     let glyphs = [glyph(12.0, 12.0), glyph(104.0, 40.0)];
 
-    let clip = text_glyph_clip(clip_box(), INSIDE, &glyphs);
+    let clip = text_glyph_clip(clip_box(), INSIDE, None, &glyphs);
 
     assert_eq!(
       (clip.y, clip.x + clip.width),
@@ -16090,7 +16314,7 @@ mod tests {
     let edge = ClipRect::rect(10.5, 271.25, 100.25, 40.0);
     let glyphs = [glyph(12.0, 264.0), glyph(104.0, 280.0)];
 
-    let clip = text_glyph_clip(edge, [20.0, 262.0, 60.0, 290.0], &glyphs);
+    let clip = text_glyph_clip(edge, [20.0, 262.0, 60.0, 290.0], None, &glyphs);
 
     assert_eq!(edges(clip), (9.5, 272.0, 110.0, 312.25));
   }
@@ -16100,9 +16324,25 @@ mod tests {
     // A line whose ink rounds just past the bottom, of a text laid out further down: the clip cuts it.
     let glyphs = [glyph(12.0, 49.0)];
 
-    let clip = text_glyph_clip(clip_box(), [10.0, 30.0, 60.0, 90.0], &glyphs);
+    let clip = text_glyph_clip(clip_box(), [10.0, 30.0, 60.0, 90.0], None, &glyphs);
 
     assert_eq!(edges(clip), (9.0, 19.0, 111.0, 60.0));
+  }
+
+  #[test]
+  fn a_text_moved_to_a_whole_pixel_is_not_cut_by_the_move() {
+    // A label cut to its own box from 20.5 to 60.5, whose letters begin at 21: the last one's ink ends at 62 there,
+    // and at 61.5 in the text as it was laid out, a pixel past the box and no more.
+    let own_box = ClipRect::rect(20.5, 30.0, 40.0, 20.0);
+    let text_box = [20.5, 30.0, 60.5, 50.0];
+    let inset = crate::app::glyph_engine::GLYPH_ATLAS_PADDING as f32;
+    let mut last = glyph(50.0, 34.0);
+    last.width = 62.0 + inset - last.x;
+
+    assert_eq!(
+      edges(text_glyph_clip(own_box, text_box, Some(0.5), &[last])),
+      (19.5, 29.0, 61.5, 51.0)
+    );
   }
 
   #[test]
@@ -16111,7 +16351,7 @@ mod tests {
     turned.transform = [0.0, -1.0, 1.0, 0.0];
 
     assert_eq!(
-      edges(text_glyph_clip(clip_box(), INSIDE, &[turned])),
+      edges(text_glyph_clip(clip_box(), INSIDE, None, &[turned])),
       edges(expand_text_clip_for_rasterization(clip_box()))
     );
   }

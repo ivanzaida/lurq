@@ -17,7 +17,7 @@ use std::{
   collections::HashMap,
   sync::{
     Arc, Mutex, OnceLock,
-    atomic::{AtomicBool, AtomicUsize, Ordering},
+    atomic::{AtomicUsize, Ordering},
   },
 };
 
@@ -151,17 +151,17 @@ thread_local! {
   static MEMO_TRIGGER: Cell<Option<RenderSource>> = const { Cell::new(None) };
 }
 
-/// Notes that `source` notified the component whose dirty flag is `dirty`,
-/// while a detailed recording runs. Its render takes the cause.
+/// Notes that `source` notified the component known by `key`, while a detailed
+/// recording runs. Its render takes the cause.
 #[inline]
-pub(crate) fn note(dirty: &Arc<AtomicBool>, component: &'static str, source: RenderSource) {
+pub(crate) fn note(key: usize, component: &'static str, source: RenderSource) {
   if recording() {
-    note_cause(dirty, component, source);
+    note_cause(key, component, source);
   }
 }
 
 #[inline(never)]
-fn note_cause(dirty: &Arc<AtomicBool>, component: &'static str, source: RenderSource) {
+fn note_cause(key: usize, component: &'static str, source: RenderSource) {
   let via = if source.trigger == RenderTrigger::Memo {
     MEMO_TRIGGER.with(Cell::get).map(shortened)
   } else {
@@ -172,7 +172,6 @@ fn note_cause(dirty: &Arc<AtomicBool>, component: &'static str, source: RenderSo
     source: shortened(source),
     via,
   };
-  let key = Arc::as_ptr(dirty) as usize;
   let mut pending = pending().lock().unwrap_or_else(|error| error.into_inner());
   if pending.iter().any(|entry| entry.key == key && entry.cause == cause) {
     return;
@@ -303,21 +302,21 @@ impl HookSpans {
   }
 }
 
-/// Called before component `component` (a `std::any::type_name`), whose
-/// dirty flag is `dirty`, renders. In an update a detailed recording records,
+/// Called before component `component` (a `std::any::type_name`), known by
+/// `key`, renders. In an update a detailed recording records,
 /// takes the notifications that made it render as its causes, with
 /// `trigger()` when its parent rendered it for another reason, and opens its
 /// span; None otherwise, after one thread-local read.
 #[inline]
 pub(crate) fn component_render(
-  dirty: &Arc<AtomicBool>,
+  key: usize,
   component: &'static str,
   trigger: impl FnOnce() -> Option<RenderTrigger>,
 ) -> Option<ComponentSpan> {
   if !RECORDING_UPDATE.with(Cell::get) {
     return None;
   }
-  record_render(Arc::as_ptr(dirty) as usize, short_type_name(component), trigger())
+  record_render(key, short_type_name(component), trigger())
 }
 
 #[inline(never)]

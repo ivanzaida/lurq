@@ -96,6 +96,8 @@ Everything after it stands on it.
   meant. A combobox is one element, its input, with the select's name and state.
 - On Windows a window opened without the focus has its adapter too (2026-12-23): it is made hidden, and shown
   without being activated. On a Mac it has none yet: showing a hidden window there gives it the focus.
+- Not yet: on macOS a web page of `lurq_browser` is not found in the window. AccessKit's `accessibilityChildren` of the
+  view leaves out what the view was given by others (`mac/spoken.rs`). To be tried on a Mac.
 
 ### Phase 2. Text
 

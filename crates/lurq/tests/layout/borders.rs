@@ -216,3 +216,28 @@ fn pill_radius_clip_keeps_a_usable_interior_for_children() {
   );
   assert!(radius.top_left > 0.0, "clamping must keep the pill rounded");
 }
+
+#[cfg(feature = "image")]
+#[test]
+fn a_border_inside_is_drawn_over_the_background_image() {
+  use lurq::{images::ImageData, layout::quad::QuadContent};
+
+  let border_color = Color::from_hex("#ff0000");
+  let mut tree = Tree::new();
+  tree.set_root(
+    lurq::components::Row::new()
+      .size(40.0, 40.0)
+      .rounded(8.0)
+      .background_image(ImageData::from_rgba([0, 0, 255, 255].repeat(16), 4, 4))
+      .border_inside(4.0, border_color),
+  );
+  render_pass(&mut tree);
+  let quads = tree.resolve_quads(tree.last_layout().unwrap());
+  let edges: Vec<_> = (0..quads.len()).filter(|at| quads[*at].border.is_some()).collect();
+  let picture = quads
+    .iter()
+    .position(|quad| matches!(quad.content, QuadContent::Image { .. }))
+    .expect("the picture");
+  assert_eq!(edges.len(), 1, "one edge");
+  assert!(edges[0] > picture, "the edge at {}, the picture at {picture}", edges[0]);
+}

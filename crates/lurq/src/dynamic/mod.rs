@@ -445,7 +445,7 @@ pub enum DynType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventKind {
   /// `x`, `y`, `button` (`left`, `right`, `middle`, `back`, `forward`), `shift`, `ctrl`, `alt`, `meta`,
-  /// `from_keyboard`, `pointer` (`mouse`, `touch`, `pen`).
+  /// `from_keyboard`, `pointer` (`mouse`, `touch`, `pen`), `click_count`.
   Mouse,
   /// `key`, `code`, `shift`, `ctrl`, `alt`, `meta`, `repeat`, `text_input_focused`.
   Key,

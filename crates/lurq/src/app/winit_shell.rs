@@ -1,4 +1,7 @@
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawWindowHandle};
+/// The activity an app of Android runs in, which its `android_main` is given; see [`WinitWindow::run_in`].
+#[cfg(target_os = "android")]
+pub use winit::platform::android::activity::AndroidApp;
 #[cfg(target_os = "macos")]
 use winit::platform::macos::EventLoopBuilderExtMacOS;
 #[cfg(windows)]
@@ -33,12 +36,25 @@ use crate::{
 
 #[cfg(any(windows, target_os = "macos"))]
 mod accessibility;
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(target_os = "android")]
+mod android_text;
 mod cursor;
+#[cfg(any(target_os = "android", test))]
+mod editor_change;
+#[cfg(any(target_os = "android", test))]
+mod editor_sync;
+#[cfg(test)]
+mod editor_sync_tests;
 mod file_drag;
+#[cfg(all(test, feature = "raster"))]
+mod frame_after_video_tests;
 mod frame_pacing;
 #[cfg(test)]
 mod frame_pacing_tests;
 mod frame_source;
+mod held_keys;
 mod history_swipes;
 mod ime;
 #[cfg(target_os = "ios")]
@@ -54,9 +70,12 @@ mod macos_caret;
 mod macos_controls;
 #[cfg(target_os = "macos")]
 mod macos_urls;
+mod monitors;
 mod native_resize;
 mod native_traits;
 mod notched_wheel;
+#[cfg(windows)]
+mod size_loop;
 #[cfg(windows)]
 mod system_caret;
 #[cfg(test)]
@@ -70,6 +89,8 @@ mod web_drop;
 mod web_text;
 #[cfg(any(target_arch = "wasm32", test))]
 mod web_wheel;
+#[cfg(windows)]
+mod window_corners;
 #[cfg(windows)]
 mod window_styles;
 
@@ -112,16 +133,16 @@ pub struct WinitWindow {
   on_size_changed: Option<SizeChangedFn>,
 }
 
-/// The windows draw on lurq's render thread on Windows (`Tree::set_render_thread`), unless the app said otherwise
-/// ([`WinitWindow::with_render_thread`]) or `LURQ_RENDER_THREAD` is `0`. Elsewhere they draw on the UI thread: macOS
-/// and iOS ask for their views on the main thread when a surface is made of them, which the render thread does not
-/// do yet.
+/// The windows draw on lurq's render thread on Windows and macOS (`Tree::set_render_thread`), unless the app said
+/// otherwise ([`WinitWindow::with_render_thread`]) or `LURQ_RENDER_THREAD` is `0`. Elsewhere they draw on the UI
+/// thread: iOS asks for its views on the main thread when a surface is made of them, which the render thread does
+/// for macOS alone.
 fn draw_on_render_thread(tree: &mut Tree, wanted: bool) {
-  #[cfg(target_os = "windows")]
+  #[cfg(any(target_os = "windows", target_os = "macos"))]
   if wanted && std::env::var_os("LURQ_RENDER_THREAD").is_none_or(|value| value != "0") {
     tree.set_render_thread(true);
   }
-  #[cfg(not(target_os = "windows"))]
+  #[cfg(not(any(target_os = "windows", target_os = "macos")))]
   let _ = (tree, wanted);
 }
 
@@ -142,10 +163,10 @@ impl WinitWindow {
     }
   }
 
-  /// Whether the windows draw on lurq's render thread, on by default where there is one (Windows): the UI thread
-  /// lays a frame out and hands it over, and the render thread encodes, submits and presents it while the UI thread
-  /// goes on to the next input. `false` keeps them on the UI thread, for an app whose own render engine or frame
-  /// extension must stay there. `LURQ_RENDER_THREAD=0` turns it off as well, for a build that did not.
+  /// Whether the windows draw on lurq's render thread, on by default where there is one (Windows and macOS): the
+  /// UI thread lays a frame out and hands it over, and the render thread encodes, submits and presents it while the
+  /// UI thread goes on to the next input. `false` keeps them on the UI thread, for an app whose own render engine or
+  /// frame extension must stay there. `LURQ_RENDER_THREAD=0` turns it off as well, for a build that did not.
   pub fn with_render_thread(mut self, on: bool) -> Self {
     self.render_thread = on;
     self
@@ -166,6 +187,14 @@ impl WinitWindow {
       .attrs
       .with_position(Position::Physical(PhysicalPosition::new(x, y)));
     self
+  }
+
+  /// [`with_position`](Self::with_position) for a place the app remembered from the last time
+  /// ([`on_position_changed`](Self::on_position_changed)), whose monitor may be gone: where no monitor would show
+  /// enough of the window's top to take it by, it opens whole on the nearest one.
+  pub fn with_remembered_position(mut self, x: i32, y: i32) -> Self {
+    self.traits.keep_on_screen = true;
+    self.with_position(x, y)
   }
 
   pub fn with_min_size(mut self, width: u32, height: u32) -> Self {
@@ -275,9 +304,6 @@ impl WinitWindow {
     self
   }
 
-  /// Show the initial window without activating the application or taking keyboard focus.
-  /// Intended for app instances driven through automation rather than local input.
-  /// Winit supports this startup behavior on Windows and macOS.
   /// The ways a phone's app lets its content be turned: `Orientation`s joined with `|`. Without it the app
   /// turns every way its `Info.plist` names. It does nothing on a desktop.
   pub fn with_orientations(self, orientations: impl Into<crate::app::window::Orientations>) -> Self {
@@ -289,6 +315,9 @@ impl WinitWindow {
     self
   }
 
+  /// Show the initial window without activating the application or taking keyboard focus.
+  /// Intended for app instances driven through automation rather than local input.
+  /// Winit supports this startup behavior on Windows and macOS.
   pub fn with_start_without_focus(mut self, start_without_focus: bool) -> Self {
     self.start_without_focus = start_without_focus;
     self.attrs = self.attrs.with_active(!start_without_focus);
@@ -329,6 +358,22 @@ impl WinitWindow {
     self
   }
 
+  /// Runs the window in an activity of Android, the one `android_main` is given. It returns when the loop ends.
+  ///
+  /// ```ignore
+  /// #[unsafe(no_mangle)]
+  /// fn android_main(activity: lurq::app::winit_shell::AndroidApp) {
+  ///   window().run_in(activity);
+  /// }
+  /// ```
+  #[cfg(target_os = "android")]
+  pub fn run_in(self, activity: AndroidApp) {
+    android::set_app(activity);
+    self.run();
+  }
+
+  /// Runs the window until the app exits. On Android use [`run_in`](Self::run_in): there is no loop without the
+  /// activity.
   pub fn run(self) {
     // UIKit makes the scene's delegate when the loop starts the app.
     #[cfg(target_os = "ios")]
@@ -337,6 +382,11 @@ impl WinitWindow {
     #[cfg(target_os = "macos")]
     if self.start_without_focus {
       event_loop_builder.with_activate_ignoring_other_apps(false);
+    }
+    #[cfg(target_os = "android")]
+    if let Some(activity) = android::app() {
+      use winit::platform::android::EventLoopBuilderExtAndroid;
+      event_loop_builder.with_android_app(activity);
     }
     let event_loop = event_loop_builder.build().unwrap();
 
@@ -432,6 +482,7 @@ struct ManagedWindow {
   cursor_pos: (f64, f64),
   cursor: CursorIcon,
   modifiers: ModifiersState,
+  held_keys: held_keys::HeldKeys,
   attrs: Option<WindowAttributes>,
   /// The window's ways with the desktop, as the app last said them.
   traits: WindowTraits,
@@ -489,6 +540,9 @@ struct ManagedWindow {
   /// The view the keyboard types into; see [`ios_text`].
   #[cfg(target_os = "ios")]
   text_input: Option<ios_text::TextInput>,
+  /// What the keyboard types into; see [`android_text`].
+  #[cfg(target_os = "android")]
+  text_input: android_text::TextInput,
   /// An Apple Pencil's hover over the window; see `ios::PencilHover`.
   #[cfg(target_os = "ios")]
   pencil_hover: Option<ios::PencilHover>,
@@ -520,6 +574,7 @@ impl ManagedWindow {
       cursor_pos: (0.0, 0.0),
       cursor: CursorIcon::Default,
       modifiers: ModifiersState::empty(),
+      held_keys: held_keys::HeldKeys::default(),
       attrs: Some(attrs),
       traits: WindowTraits::default(),
       start_without_focus,
@@ -563,6 +618,8 @@ impl ManagedWindow {
       keyboard_overlap: 0.0,
       #[cfg(target_os = "ios")]
       text_input: None,
+      #[cfg(target_os = "android")]
+      text_input: android_text::TextInput::default(),
       #[cfg(target_os = "ios")]
       pencil_hover: None,
       #[cfg(target_os = "ios")]
@@ -695,12 +752,18 @@ impl ManagedWindow {
     };
     #[cfg(target_arch = "wasm32")]
     let attrs = web::window_attributes(attrs);
+    let attrs = if self.traits.keep_on_screen {
+      monitors::keep_on_screen(attrs, event_loop)
+    } else {
+      attrs
+    };
     let window = event_loop.create_window(attrs).unwrap();
     // Before the window is shown, as AccessKit takes it.
     #[cfg(any(windows, target_os = "macos"))]
     {
       self.accessibility = accessibility::Accessibility::attach(event_loop, &window, self.tree.window().loop_waker());
     }
+    self.tree.window().set_monitors(monitors::of(&window));
     #[cfg(target_arch = "wasm32")]
     {
       self.wheel_pointer = web::WheelPointer::watch(&window);
@@ -709,6 +772,8 @@ impl ManagedWindow {
       self.web_drop = web_drop::WebDrop::new(&window, self.tree.window().loop_waker());
     }
     native_traits::made(&window, &self.traits);
+    #[cfg(windows)]
+    size_loop::watch(&window, self.tree.window().loop_waker());
     if show_once_made {
       window.set_visible(true);
     }
@@ -726,7 +791,7 @@ impl ManagedWindow {
         .set_double_click_distance(finger::DOUBLE_TAP_DISTANCE * window.scale_factor() as f32);
       self.tree.set_double_click_interval(finger::DOUBLE_TAP_INTERVAL);
       ios::watch_keyboard();
-      self.frames.attach();
+      self.frames.attach(Box::new(ios::FrameLink::new()));
       if let Ok(RawWindowHandle::UiKit(handle)) = window.window_handle().map(|handle| handle.as_raw()) {
         ios::join_scene(handle.ui_view);
         ios::hear_hardware_keys(handle.ui_view);
@@ -792,6 +857,11 @@ impl ManagedWindow {
     let Some(window) = &self.window else {
       return false;
     };
+    // winit tells no size of a window whose surface the system has taken.
+    #[cfg(target_os = "android")]
+    if !android::has_surface() {
+      return false;
+    }
 
     let size = surface_size(window);
     let minimized = window.is_minimized();
@@ -811,6 +881,8 @@ impl ManagedWindow {
     self.tree.window().set_maximized(maximized);
     self.tree.window().set_full_screen(full_screen);
     self.tree.window().set_focused(focused);
+    #[cfg(windows)]
+    self.tree.window().set_corners_square(window_corners::square(window));
     self.report_size();
 
     size_changed
@@ -983,9 +1055,7 @@ impl ManagedWindow {
   }
 
   fn request_redraw(&mut self) {
-    if let Some(window) = &self.window {
-      self.frames.request(window);
-    }
+    self.frames.request(self.window.as_ref());
   }
 
   /// Whether a frame is to be presented in this turn of the loop; see [`FrameSource::take_due`].
@@ -1000,12 +1070,26 @@ impl ManagedWindow {
   /// Runs a pass and presents its frame. `may_put_off`: the pass waits until the window's render thread is ready
   /// for the frame (see below); an input of an MCP call has a pass of its own at once.
   fn present(&mut self, app: &mut App, request_followup_redraw: bool, may_put_off: bool) -> bool {
+    #[cfg(target_os = "android")]
+    if !android::has_surface() {
+      self.frames.settle();
+      return false;
+    }
     if let Some(w) = &self.window {
       let started_at = Instant::now();
       let setup_started_at = Instant::now();
       let size = surface_size(w);
       self.tree.set_scale_factor(w.scale_factor() as f32);
       self.tree.resize(size.width, size.height);
+      // An input the keyboard would cover comes into view as it rises.
+      #[cfg(target_os = "android")]
+      {
+        let safe_area = android::safe_area(w.scale_factor());
+        if safe_area.keyboard != self.tree.window().info().safe_area.keyboard {
+          self.tree.reveal_focused_input();
+        }
+        self.tree.window().set_safe_area(safe_area);
+      }
       #[cfg(target_os = "ios")]
       {
         self.presented_size = Some(size);
@@ -1140,6 +1224,25 @@ impl ManagedWindow {
       && (self.tree.has_continuous_redraw_video() || self.tree.needs_redraw())
   }
 
+  /// Asks for the next frame of what runs, at the end of a turn, and returns whether winit is to be asked for a
+  /// redraw ([`Self::check_redraw`]). What [`Self::tick`] asked for is not enough when a video plays or has just
+  /// left the window, and nothing wakes the loop again:
+  ///
+  /// - the frame a turn presents directly (`drawn_directly`) may be the one an animation starts with, after the
+  ///   tick saw none run: the frame that follows it is asked for here;
+  /// - the tick leaves a redraw to the direct present, and by the time of that the video may have been gone for too
+  ///   long to be presented for.
+  ///
+  /// While a video plays, or has just gone, winit is not asked: the next turn presents, or waits until the window
+  /// can be seen.
+  fn redraw_left(&mut self, drawn_directly: bool, now: Instant) -> bool {
+    if drawn_directly {
+      let window = self.window.as_ref();
+      self.frames.request_frame_after_present(&mut self.tree, window, now);
+    }
+    self.tree.needs_redraw() && !self.has_continuous_redraw_video_recently(now)
+  }
+
   fn has_continuous_redraw_video_recently(&mut self, now: Instant) -> bool {
     if self.tree.has_continuous_redraw_video() {
       self.continuous_redraw_until = now.checked_add(CONTINUOUS_REDRAW_GRACE);
@@ -1176,6 +1279,18 @@ impl ManagedWindow {
     #[cfg(any(windows, target_os = "macos"))]
     if let (Some(accessibility), Some(window)) = (&mut self.accessibility, &self.window) {
       accessibility.sync(window, &mut self.tree, false);
+    }
+    // What the keyboard did goes to the focused input, and the keyboard follows the focus.
+    #[cfg(target_os = "android")]
+    self.text_input.sync(&mut self.tree);
+    // The bars and the keyboard come and go with no event of winit's: a window that draws nothing would keep the
+    // padding it has.
+    #[cfg(target_os = "android")]
+    if android::has_surface()
+      && let Some(window) = &self.window
+      && self.tree.window().info().safe_area != android::safe_area(window.scale_factor())
+    {
+      self.tree.request_redraw();
     }
     // The links of the app's own scheme go to the window's handler of app events; the one the app was started
     // with waits until there is one.
@@ -1355,6 +1470,10 @@ impl ManagedWindow {
         self.request_redraw();
       }
       WindowEvent::Focused(focused) => {
+        self.held_keys.focus_changed(focused);
+        if focused && let Some(window) = &self.window {
+          self.tree.window().set_monitors(monitors::of(window));
+        }
         self.tree.window().set_focused(focused);
         // The thread's system caret goes with the focus: given up at once when it is lost.
         if let Some(window) = &self.window {
@@ -1435,34 +1554,26 @@ impl ManagedWindow {
         self.modifiers = modifiers.state();
       }
       WindowEvent::Ime(ime) => {
+        self.held_keys.composed();
         self.tree.ime(ime::to_ime_event(ime));
         self.check_redraw();
       }
-      WindowEvent::KeyboardInput { event, .. } => {
+      WindowEvent::KeyboardInput {
+        event, is_synthetic, ..
+      } => {
+        let Some(input) = self
+          .held_keys
+          .input(event.physical_key, event.state, event.repeat, is_synthetic)
+        else {
+          return false;
+        };
         if is_open_devtools_shortcut(&event, self.modifiers) {
           self.tree.open_devtools();
           self.apply_cursor();
           self.check_redraw();
           return false;
         }
-        match event.state {
-          ElementState::Pressed => self.tree.key_down_with_meta(
-            key_to_string(&event),
-            physical_key_to_string(&event.physical_key),
-            self.modifiers.shift_key(),
-            self.modifiers.control_key(),
-            self.modifiers.alt_key(),
-            self.modifiers.super_key(),
-          ),
-          ElementState::Released => self.tree.key_up_with_meta(
-            key_to_string(&event),
-            physical_key_to_string(&event.physical_key),
-            self.modifiers.shift_key(),
-            self.modifiers.control_key(),
-            self.modifiers.alt_key(),
-            self.modifiers.super_key(),
-          ),
-        }
+        give_key(&mut self.tree, input, &event, self.modifiers);
         self.apply_cursor();
         self.check_redraw();
       }
@@ -1546,6 +1657,13 @@ impl ManagedWindow {
           drag.set_interactive(follows);
         }
         let route = deliver_touch(&mut self.tree, &mut self.cursor_pos, &touch, Instant::now());
+        #[cfg(target_os = "android")]
+        {
+          let scale = self.window.as_ref().map_or(1.0, |window| window.scale_factor());
+          let place = touch.location.to_logical::<f32>(scale);
+          let input = self.tree.focused_text_input_bounds();
+          self.text_input.finger(touch.phase, (place.x, place.y), input);
+        }
         if route != crate::app::runtime::TouchRoute::Pointer {
           self.apply_window_commands(event_loop);
           self.check_redraw();
@@ -1585,6 +1703,7 @@ struct ManagedSecondaryWindow {
   cursor_pos: (f64, f64),
   cursor: CursorIcon,
   modifiers: ModifiersState,
+  held_keys: held_keys::HeldKeys,
   attrs: Option<WindowAttributes>,
   /// The window's ways with the desktop, as the app last said them.
   traits: WindowTraits,
@@ -1652,6 +1771,7 @@ impl ManagedSecondaryWindow {
       cursor_pos: (0.0, 0.0),
       cursor: CursorIcon::Default,
       modifiers: ModifiersState::empty(),
+      held_keys: held_keys::HeldKeys::default(),
       attrs: Some({
         let attrs = native_traits::with_traits(
           WindowAttributes::default()
@@ -1719,12 +1839,20 @@ impl ManagedSecondaryWindow {
     } else {
       attrs
     };
+    let attrs = if self.traits.keep_on_screen {
+      monitors::keep_on_screen(attrs, event_loop)
+    } else {
+      attrs
+    };
     let window = event_loop.create_window(attrs).unwrap();
     #[cfg(any(windows, target_os = "macos"))]
     {
       self.accessibility = accessibility::Accessibility::attach(event_loop, &window, tree.window().loop_waker());
     }
+    tree.window().set_monitors(monitors::of(&window));
     native_traits::made(&window, &self.traits);
+    #[cfg(windows)]
+    size_loop::watch(&window, tree.window().loop_waker());
     let size = surface_size(&window);
     let metadata = secondary_window_metadata(&window);
     tree.set_scale_factor(window.scale_factor() as f32);
@@ -1788,6 +1916,8 @@ impl ManagedSecondaryWindow {
       tree.window().set_full_screen(window.fullscreen().is_some());
       tree.window().set_decorated(window.is_decorated());
       tree.window().set_focused(window.has_focus());
+      #[cfg(windows)]
+      tree.window().set_corners_square(window_corners::square(window));
     }
   }
 
@@ -1945,9 +2075,7 @@ impl ManagedSecondaryWindow {
   }
 
   fn request_redraw(&mut self) {
-    if let Some(window) = &self.window {
-      self.frames.request(window);
-    }
+    self.frames.request(self.window.as_ref());
   }
 
   fn present_now(&mut self, app: &mut App, tree: &mut Tree) -> bool {
@@ -2069,6 +2197,10 @@ impl ManagedSecondaryWindow {
         }
       }
       WindowEvent::Focused(focused) => {
+        self.held_keys.focus_changed(focused);
+        if focused && let Some(window) = &self.window {
+          tree.window().set_monitors(monitors::of(window));
+        }
         tree.window().set_focused(focused);
         if let Some(window) = &self.window {
           self.ime.apply(window, tree);
@@ -2131,28 +2263,20 @@ impl ManagedSecondaryWindow {
         self.modifiers = modifiers.state();
       }
       WindowEvent::Ime(ime) => {
+        self.held_keys.composed();
         tree.ime(ime::to_ime_event(ime));
         self.check_redraw(tree);
       }
-      WindowEvent::KeyboardInput { event, .. } => {
-        match event.state {
-          ElementState::Pressed => tree.key_down_with_meta(
-            key_to_string(&event),
-            physical_key_to_string(&event.physical_key),
-            self.modifiers.shift_key(),
-            self.modifiers.control_key(),
-            self.modifiers.alt_key(),
-            self.modifiers.super_key(),
-          ),
-          ElementState::Released => tree.key_up_with_meta(
-            key_to_string(&event),
-            physical_key_to_string(&event.physical_key),
-            self.modifiers.shift_key(),
-            self.modifiers.control_key(),
-            self.modifiers.alt_key(),
-            self.modifiers.super_key(),
-          ),
-        }
+      WindowEvent::KeyboardInput {
+        event, is_synthetic, ..
+      } => {
+        let Some(input) = self
+          .held_keys
+          .input(event.physical_key, event.state, event.repeat, is_synthetic)
+        else {
+          return false;
+        };
+        give_key(tree, input, &event, self.modifiers);
         self.apply_cursor(tree);
         self.check_redraw(tree);
       }
@@ -2465,6 +2589,16 @@ impl WinitHandler {
       if self.secondaries.iter().any(|secondary| secondary.index() == index) {
         continue;
       }
+      // An activity has one window, and winit gives every window of it the same id and the same native window.
+      if cfg!(target_os = "android") {
+        if self.main.tree.secondary_window(index).is_some() {
+          tracing::warn!("lurq: an app of Android has one window; another one is closed as it opens");
+          if self.main.tree.close_secondary_window(index) {
+            self.main.request_redraw();
+          }
+        }
+        continue;
+      }
 
       let Some(secondary) = self.main.tree.secondary_window(index) else {
         continue;
@@ -2645,8 +2779,29 @@ impl ApplicationHandler for WinitHandler {
     crate::app::window::set_in_loop_turn(true);
   }
 
+  /// The system takes the window's surface: the engine lets go of it, and the next frame makes it again.
+  #[cfg(target_os = "android")]
+  fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+    android::set_has_surface(false);
+    self.main.tree.release_window_surface();
+    // The app's handle of the window points at what the system takes back.
+    self.main.tree.window().set_parent(None);
+    self.main.frames.settle();
+    self.main.frames.set_shown(false, &mut self.main.tree);
+  }
+
   fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+    #[cfg(target_os = "android")]
+    android::set_has_surface(true);
     self.main.create_window(event_loop, &mut self.app);
+    #[cfg(target_os = "android")]
+    {
+      let parent = (self.main.window.as_ref()).and_then(crate::app::window::parent::ParentWindow::of);
+      self.main.tree.window().set_parent(parent);
+      self.main.frames.set_shown(true, &mut self.main.tree);
+      self.main.tree.request_redraw();
+      self.main.request_redraw();
+    }
     #[cfg(not(target_os = "ios"))]
     if let Some(theme) = self.main.window.as_ref().and_then(|window| window.theme()) {
       self.follow_appearance(theme);
@@ -2654,6 +2809,18 @@ impl ApplicationHandler for WinitHandler {
     #[cfg(target_os = "macos")]
     crate::app::macos_menu::sync();
     self.sync_secondary_windows(event_loop);
+  }
+
+  /// A waker woke the loop: the turn that follows does the work of it. While the person holds a window by its edge or
+  /// its title bar on Windows none follows, and it is taken here (see `size_loop`).
+  #[cfg(windows)]
+  fn user_event(&mut self, event_loop: &ActiveEventLoop, _event: ()) {
+    if size_loop::is_running() {
+      self.about_to_wait(event_loop);
+      if event_loop.exiting() {
+        size_loop::let_go();
+      }
+    }
   }
 
   fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
@@ -2851,6 +3018,7 @@ impl ApplicationHandler for WinitHandler {
       self.main.check_redraw();
       self.check_secondary_redraw();
     }
+    self.main.tree.let_go_of_closed_windows();
     let main_commands = stage_started_at.elapsed();
     let stage_started_at = Instant::now();
     self.apply_secondary_window_requests(event_loop);
@@ -2868,7 +3036,8 @@ impl ApplicationHandler for WinitHandler {
     let mut present = Duration::ZERO;
     let mut post_present = Duration::ZERO;
     let main_frame_due = self.main.take_frame_due();
-    if main_has_continuous_video || main_has_interactive_drag || main_frame_due {
+    let main_drawn_directly = main_has_continuous_video || main_has_interactive_drag || main_frame_due;
+    if main_drawn_directly {
       let stage_started_at = Instant::now();
       let presented = self.main.present_now(&mut self.app, false);
       present = stage_started_at.elapsed();
@@ -2911,6 +3080,12 @@ impl ApplicationHandler for WinitHandler {
     let sync_secondary = stage_started_at.elapsed();
 
     let stage_started_at = Instant::now();
+    // The last word of the main window before the loop sleeps. The other windows need none: they are drawn before
+    // they are ticked, and their tick asks for a redraw whether a video plays or not.
+    let now = Instant::now();
+    if self.main.redraw_left(main_drawn_directly, now) {
+      self.main.check_redraw();
+    }
     let secondary_needs_polling = self.secondaries.iter().any(|secondary_window| {
       self
         .main
@@ -3093,6 +3268,23 @@ fn key_to_string(event: &winit::event::KeyEvent) -> String {
   }
 }
 
+fn give_key(tree: &mut Tree, input: held_keys::KeyInput, event: &winit::event::KeyEvent, modifiers: ModifiersState) {
+  let give = match input {
+    held_keys::KeyInput::Press => Tree::key_down_with_meta,
+    held_keys::KeyInput::Repeat => Tree::key_repeat,
+    held_keys::KeyInput::Release => Tree::key_up_with_meta,
+  };
+  give(
+    tree,
+    key_to_string(event),
+    physical_key_to_string(&event.physical_key),
+    modifiers.shift_key(),
+    modifiers.control_key(),
+    modifiers.alt_key(),
+    modifiers.super_key(),
+  );
+}
+
 fn is_open_devtools_shortcut(event: &winit::event::KeyEvent, modifiers: ModifiersState) -> bool {
   event.state == ElementState::Pressed
     && modifiers.control_key()
@@ -3103,7 +3295,8 @@ fn is_open_devtools_shortcut(event: &winit::event::KeyEvent, modifiers: Modifier
 }
 
 fn is_open_devtools_window_event(event: &WindowEvent, modifiers: ModifiersState) -> bool {
-  matches!(event, WindowEvent::KeyboardInput { event, .. } if is_open_devtools_shortcut(event, modifiers))
+  matches!(event, WindowEvent::KeyboardInput { event, is_synthetic: false, .. }
+    if is_open_devtools_shortcut(event, modifiers))
 }
 
 fn named_key_to_string(key: NamedKey) -> &'static str {

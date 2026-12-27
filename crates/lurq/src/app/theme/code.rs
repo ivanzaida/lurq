@@ -240,13 +240,13 @@ impl Theme {
   /// The colors of code in the appearance the theme is in. Read in a render, it renders that again when they change.
   pub fn code_scheme(&self) -> Arc<CodeScheme> {
     self.track_access();
-    let inner = self.inner.read().unwrap();
+    let inner = self.inner.read();
     inner.code.of(inner.appearance).clone()
   }
 
   /// The colors of code in `appearance`, whatever appearance the theme is in now.
   pub fn code_scheme_for(&self, appearance: Appearance) -> Arc<CodeScheme> {
-    self.inner.read().unwrap().code.of(appearance).clone()
+    self.inner.read().code.of(appearance).clone()
   }
 
   /// The style a token named `name` is drawn in, dropping the tail of a name the scheme has nothing for.

@@ -252,3 +252,123 @@ fn estimated_heights_leave_the_rows_not_measured_where_they_were() {
     "only the grown row's height changed the content: {content}"
   );
 }
+
+/// How many of the rows of [`Shifting`] were made.
+static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A row between 20 and 40 high.
+struct Uneven;
+
+fn uneven(row: usize) -> f32 {
+  20.0 + (row * 7 % 21) as f32
+}
+
+impl Component for Uneven {
+  type Props = usize;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let row = *ctx.props::<usize>();
+    Rect::new(100.0, uneven(row)).id(format!("row-{row}"))
+  }
+}
+
+#[derive(Clone)]
+struct ShiftingProps {
+  rows: Signal<std::ops::Range<usize>>,
+  scroll: ScrollState,
+}
+
+impl PartialEq for ShiftingProps {
+  fn eq(&self, other: &Self) -> bool {
+    self.rows.id() == other.rows.id()
+  }
+}
+
+#[cfg(feature = "devtools")]
+impl lurq::app::component::DevtoolsInspectable for ShiftingProps {}
+
+struct Shifting;
+
+impl Component for Shifting {
+  type Props = ShiftingProps;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let ShiftingProps { rows, scroll } = ctx.props::<Self::Props>().clone();
+    let rows = rows.get();
+    VirtualizedList::new(ctx, rows)
+      .size(100.0, VIEWPORT_HEIGHT)
+      .with_scroll_state(scroll)
+      .mount_keyed::<Uneven, _, _, _>(|row| *row, |row| *row)
+  }
+}
+
+#[test]
+fn rows_that_come_and_go_above_the_view_leave_it_in_place_and_measure_no_others() {
+  let (mut app, mut tree) = (App::new(), Tree::new());
+  let (rows, scroll) = (Signal::new(1000..6000), ScrollState::new());
+  tree.mount_root::<Shifting>(
+    &mut app,
+    ShiftingProps {
+      rows: rows.clone(),
+      scroll: scroll.clone(),
+    },
+  );
+  tree.resize(100, VIEWPORT_HEIGHT as u32);
+  let settle = |tree: &mut Tree, app: &mut App| {
+    for _ in 0..12 {
+      tree.request_redraw();
+      tree.pass(app, &TestSurface);
+    }
+  };
+  settle(&mut tree, &mut app);
+  let shown = |tree: &mut Tree| {
+    (0..6000).find_map(|row| {
+      let bounds = tree.get_element_by_id_mut(&format!("row-{row}"))?.bounds()?;
+      (bounds.y + bounds.height > 0.5).then_some((row, bounds.y))
+    })
+  };
+
+  let check = |tree: &mut Tree, app: &mut App, change: std::ops::Range<usize>| {
+    let (row, top) = shown(tree).expect("a row is shown");
+    let before = MADE.load(std::sync::atomic::Ordering::Relaxed);
+    rows.set(change.clone());
+    tree.request_redraw();
+    tree.pass(app, &TestSurface);
+    let first_frame = shown(tree).expect("a row is shown in the frame of the change");
+    settle(tree, app);
+    let (row_after, top_after) = shown(tree).expect("a row is shown");
+    let made = MADE.load(std::sync::atomic::Ordering::Relaxed) - before;
+    assert_eq!((first_frame.0, row_after), (row, row), "{change:?}");
+    assert!(
+      (first_frame.1 - top).abs() <= 1.0 && (top_after - top).abs() <= 1.0,
+      "{change:?}: row {row} was at {top}, then at {} and at {top_after}",
+      first_frame.1
+    );
+    assert!(made < 100, "{change:?}: {made} rows were made");
+  };
+
+  scroll.set_scroll(0.0, 50_000.0);
+  settle(&mut tree, &mut app);
+  for change in [1001..6000, 900..6000, 1200..5990] {
+    check(&mut tree, &mut app, change);
+  }
+
+  // At the end of a list that does not follow its end, too.
+  scroll.scroll_to_bottom_pending();
+  settle(&mut tree, &mut app);
+  let end = scroll.scroll_y();
+  scroll.set_scroll(0.0, end - 30.0);
+  settle(&mut tree, &mut app);
+  scroll.set_scroll(0.0, 1.0e9);
+  settle(&mut tree, &mut app);
+  check(&mut tree, &mut app, 1100..5990);
+}

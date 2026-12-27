@@ -126,6 +126,7 @@ impl Tree {
       meta: false,
       from_keyboard: false,
       pointer_kind: self.pointer_kind_now(),
+      click_count: 1,
       target_id: node,
       time: self.press_now(),
       control: EventControl::new(),

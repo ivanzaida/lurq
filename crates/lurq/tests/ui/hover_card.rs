@@ -11,10 +11,12 @@ use std::{
 use lurq::{
   app::{
     App,
+    component::Component,
     ctx::{CollisionStrategy, Ctx},
     theme::{PaletteColor, ShadowStyle, Theme, ThemePalette},
   },
-  components::{Column, Placement, Row},
+  components::{Column, Placement, Row, Text},
+  core::Signal,
   layout::{
     Alignment,
     quad::{Quad, QuadContent},
@@ -604,4 +606,68 @@ fn a_card_the_pointer_passes_through_takes_no_pointer_while_it_shows() {
   stage.pass();
   after(&mut stage, Duration::from_millis(500));
   assert!(!stage.paints(NAME), "the card is not hovered: it went with the pointer");
+}
+
+/// A label that counts what `count` says.
+struct Counted;
+
+#[derive(Clone, lurq::DevtoolsInspectable)]
+struct Count(Signal<usize>);
+
+impl PartialEq for Count {
+  fn eq(&self, other: &Self) -> bool {
+    self.0.id() == other.0.id()
+  }
+}
+
+impl Component for Counted {
+  type Props = Count;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    Row::new()
+      .size(200.0, 40.0)
+      .child(Text::new(&format!("{} stars", ctx.props::<Count>().0.get())))
+  }
+}
+
+#[test]
+fn what_is_mounted_in_the_element_stays_as_it_is_while_the_card_comes_and_goes() {
+  // The component in an element of the app's, and the component's root the element itself.
+  for in_a_row in [true, false] {
+    let count = Signal::new(1);
+    let counted = count.clone();
+    let mut stage = Stage::new(move |ctx| {
+      let label = ctx.mount::<Counted>(Count(counted.clone()));
+      let element: Element = match in_a_row {
+        true => Row::new().id("author").child(label).into(),
+        false => label.id("author"),
+      };
+      Column::new()
+        .size(400.0, 300.0)
+        .padding_top(40.0)
+        .align_items(Alignment::Center)
+        .child(card().open_delay(Duration::ZERO).mount(ctx, element))
+        .into()
+    });
+    count.set(2);
+    stage.pass();
+    assert!(stage.paints("2 stars"));
+    stage.hover("author");
+    assert!(
+      stage.paints(NAME) && stage.paints("2 stars"),
+      "the card came, in a row: {in_a_row}"
+    );
+    count.set(3);
+    stage.pass();
+    assert!(stage.paints(NAME) && stage.paints("3 stars"));
+    stage.key("Escape");
+    assert!(
+      !stage.paints(NAME) && stage.paints("3 stars"),
+      "the card went, in a row: {in_a_row}"
+    );
+  }
 }

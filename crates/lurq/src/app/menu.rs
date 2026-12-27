@@ -623,6 +623,7 @@ mod accelerator_tests {
       ctrl,
       alt: false,
       meta: false,
+      repeat: false,
       target_id: NodeId::UNASSIGNED,
       text_input_focused: false,
       composing: false,

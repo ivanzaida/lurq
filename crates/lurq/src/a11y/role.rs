@@ -16,6 +16,9 @@ macro_rules! roles {
       /// Every role, in the order they are declared.
       pub const ALL: &'static [Role] = &[$(Role::$variant,)+];
 
+      #[cfg(feature = "dynamic")]
+      pub(crate) const WORDS: &'static [(&'static str, Role)] = &[$(($name, Role::$variant),)+];
+
       /// The role's word in WAI-ARIA (`"button"`, `"listbox"`, `"img"`).
       pub fn as_str(self) -> &'static str {
         match self {

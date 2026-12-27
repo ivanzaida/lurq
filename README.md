@@ -9,6 +9,9 @@ Edge, Firefox and Safari, through WebGPU, or WebGL2 with the `webgl` feature. In
 the platform's limit (one thread, no paths, the clipboard read only through the browser, another server's addresses
 only where it allows them, no video yet): see [Web](docs/src/content/docs/web.md).
 
+**Android** is experimental: the window, touch and the safe area work, and much does not yet. See
+[Android](docs/src/content/docs/android.md).
+
 **Linux is not supported.** The crate builds there, so that it publishes and its documentation builds, but it is not
 run or tested on Linux, and issues only Linux shows are not worked on.
 
@@ -16,14 +19,14 @@ run or tested on Linux, and issues only Linux shows are not worked on.
 
 ```toml
 [dependencies]
-lurq = "0.85.1"
+lurq = "0.90.0"
 ```
 
 The default features are the desktop set, enough to run the example below:
 
 ```toml
 [dependencies]
-lurq = "0.85.1"
+lurq = "0.90.0"
 ```
 
 | Feature | Default | Purpose |

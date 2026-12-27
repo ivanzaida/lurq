@@ -87,7 +87,7 @@ fn the_design_systems_components_take_their_own_props_from_jsx() {
         return (
           <Column>
             <Badge variant="success" max={99}>new</Badge>
-            <Alert title="Saved" description="Your note is kept." variant="success" />
+            <Alert title="Saved" description="Your note is kept." variant="success" role="alert" />
             <Breadcrumb steps={["Home", { label: "Docs" }, "Bindings"]} />
             <Tag style={["root", { background: "#fde68a", radius: 4 }]}>styled</Tag>
           </Column>

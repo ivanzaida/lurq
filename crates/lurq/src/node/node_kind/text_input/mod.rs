@@ -82,6 +82,15 @@ struct TypingRun {
 /// [`App::set_typing_undo_pause`]: crate::app::App::set_typing_undo_pause
 pub(crate) const TYPING_UNDO_PAUSE: Option<std::time::Duration> = Some(std::time::Duration::from_secs(1));
 
+/// The rows with no glyph in an input's laid-out text.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct EmptyRows {
+  /// Where the caret stands on such a row.
+  pub(crate) x: f32,
+  /// The top of the one after the line break a multiline text ends with. The caret positions have none on it.
+  pub(crate) trailing_y: Option<f32>,
+}
+
 struct TextInputInner {
   tokens: Option<crate::components::InputTokens>,
   /// What gives the tokens of a value the tokens above are not of.
@@ -111,6 +120,8 @@ struct TextInputInner {
   /// descent, as `(top, height)`; selections cover it.
   text_band: Option<(f32, f32)>,
   caret_positions: CaretPositions,
+  /// Of the layout `caret_positions` are of.
+  empty_rows: EmptyRows,
   scroll_x: f32,
   /// The vertical scroll of a multiline input: the offset it shows its text
   /// from and the scrollbar, wheel and scrollbar drags move.
@@ -258,6 +269,7 @@ impl TextInputState {
           y: 0.0,
         }]
         .into(),
+        empty_rows: EmptyRows::default(),
         scroll_x: 0.0,
         scroll: ScrollState::new(),
         follow_caret: true,
@@ -467,6 +479,11 @@ impl TextInputState {
     self.inner.lock().select_on_focus = selects;
   }
 
+  /// Whether all its text is selected as the focus comes. A masked input's is not.
+  pub(crate) fn selects_on_focus(&self) -> bool {
+    self.inner.lock().selects_on_focus()
+  }
+
   pub(crate) fn set_kept_selection(&self, kept: Option<Option<crate::node::TextColor>>) {
     self.inner.lock().kept_selection = kept;
   }
@@ -519,6 +536,11 @@ impl TextInputState {
     (inner.keyboard, inner.return_key)
   }
 
+  #[cfg(target_os = "android")]
+  pub(crate) fn is_multiline(&self) -> bool {
+    self.inner.lock().overflow == TextInputOverflow::Multiline
+  }
+
   /// The configured display mask, if this is a masked input.
   pub fn mask(&self) -> Option<char> {
     self.inner.lock().mask
@@ -538,30 +560,25 @@ impl TextInputState {
     let inner = self.inner.lock();
     let content_x = x + inner.scroll_x;
     let content_y = y + inner.scroll_y();
+    if inner.empty_rows.trailing_y.is_some_and(|top| content_y >= top) {
+      return value.len();
+    }
     let index = closest_caret_to_point(&inner.caret_positions, content_x, content_y);
     Self::composed_to_value_index(&inner, &value, index)
   }
 
   fn delete_selection_if_present(&self) -> Option<usize> {
-    let mut selected = None;
-    {
-      let value = self.value();
-      let inner = self.inner.lock();
-      if let Some(range) = selection_range_indices(&value, inner.selection_anchor, inner.caret) {
-        selected = Some(range);
-      }
+    if !self.has_selection() {
+      return None;
     }
-
-    let (start, end) = selected?;
     let styled = self.styled_before_edit();
-    self.value.update(|value| {
-      value.replace_range(start..end, "");
-    });
+    let (removed, _) = self.replace_selected("");
+    let start = removed.start;
     let mut inner = self.inner.lock();
     inner.caret = start;
     inner.selection_anchor = None;
     drop(inner);
-    self.styled_after_edit(styled, start..end, 0);
+    self.styled_after_edit(styled, removed, 0);
     self.mark_layout_dirty();
     Some(start)
   }
@@ -819,6 +836,10 @@ impl TextInputState {
 }
 
 impl TextInputInner {
+  fn selects_on_focus(&self) -> bool {
+    self.select_on_focus && self.mask.is_none()
+  }
+
   fn scroll_y(&self) -> f32 {
     self.scroll.scroll_y()
   }

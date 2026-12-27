@@ -1254,8 +1254,11 @@ ScrollVertical::new(Column::new().child(section)).size(240.0, 320.0)
 ### Middle-button autoscroll
 
 A scroll container can scroll the way browsers do while the middle button is held: `.middle_button_autoscroll(true)` on
-`ScrollVertical`, `ScrollHorizontal`, `ScrollBoth` or `VirtualizedList` turns it on for that container; it is off by
-default, so an app picks the containers that have it (a long chat, not a code editor, for example).
+`ScrollVertical`, `ScrollHorizontal`, `ScrollBoth`, `VirtualizedList` or `ui::ScrollArea` turns it on for that container;
+it is off by default, so an app picks the containers that have it (a long chat, not a code editor, for example).
+`app.theme().set_middle_button_autoscroll(true)` turns it on for every container that does not say itself, those lurq
+makes among them: the body of a dialog, a drawer or a sheet, a menu, a listbox, the command palette, a text field of
+several lines.
 
 ```rust
 VirtualizedList::new(ctx, entries)
@@ -1267,13 +1270,23 @@ VirtualizedList::new(ctx, entries)
 A middle press over the container draws a mark where the button went down. While the button is held, the content
 scrolls toward the pointer, faster the farther the pointer is from the mark, on the axes the container scrolls; within
 about 12 logical pixels of the mark it stands still. Releasing the button, pressing Esc or the pointer leaving the window
-ends it, and that release clicks nothing. The container's `on_scroll` handlers (and its scroll-reach handlers) hear each
+ends it, and that release clicks nothing; the Esc is heard by nothing else, however long it is held. The container's `on_scroll` handlers (and its scroll-reach handlers) hear each
 step, so a `VirtualizedList` mounts the rows it scrolls to.
+
+The mark is the theme's: `theme.autoscroll_mark()`, a `ThemeAutoscrollMark` with the disc's color and radius, its line
+and its dot, in the palette's `Popover` and `MutedForeground` unless `theme.set_autoscroll_mark(..)` says otherwise.
 
 The innermost container under the pointer that has it on and has content to scroll takes the press. A press on an
 element that takes the middle button itself is left to it: an `on_mouse_click(MouseButton::Middle, ...)` handler, a drag
 that starts with the middle button, or a `on_mouse_down` handler that calls `prevent_default()` (as a Markdown link does
 when the app takes middle clicks). The wheel, the scrollbar and text selection are unchanged.
+
+### Text selected in a virtualized list
+
+The rows a text selection runs over stay mounted when they scroll out of the rendered window, until the selection is
+gone: a person selects some lines, scrolls on and copies them all, and draws a selection on over more than one view.
+Rows a jump passed over are mounted for it, some hundreds in a frame. So a selection of thousands of rows costs what
+thousands of mounted rows cost.
 
 ### Row state in a virtualized list
 

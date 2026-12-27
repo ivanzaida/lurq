@@ -16,6 +16,8 @@ use std::ops::Range;
 use cosmic_text::{AttrsList, Buffer, BufferLine, FontSystem};
 use unicode_bidi::{BidiClass, BidiInfo, Level, bidi_class};
 
+use super::han_fonts;
+
 /// The bit of an attribute's metadata that says its run goes right to left.
 const RIGHT_TO_LEFT: usize = 1 << (usize::BITS - 1);
 
@@ -26,26 +28,32 @@ pub(crate) fn span_of(metadata: usize) -> usize {
 
 /// Shaping that tells the direction of its runs.
 pub(crate) trait ShapeMarked {
-  /// `Buffer::shape_until_scroll` without pruning, after the lines it is to shape were marked.
+  /// `Buffer::shape_until_scroll` without pruning, after the lines it is to shape were marked ([`mark_line`]).
   fn shape_marked(&mut self, fonts: &mut FontSystem);
 }
 
 impl ShapeMarked for Buffer {
   fn shape_marked(&mut self, fonts: &mut FontSystem) {
     for line in &mut self.lines {
-      mark_line(line);
+      mark_line(line, fonts);
     }
     self.shape_until_scroll(fonts, false);
   }
 }
 
-/// Marks the runs of a line that is yet to be shaped. A shaped line was marked before it was.
-pub(crate) fn mark_line(line: &mut BufferLine) {
-  if line.shape_opt().is_some() || !may_run_right_to_left(line.text()) {
+/// Tells the shaping of a line that is yet to be shaped what cosmic-text does not see by itself: the font of a
+/// Japanese line, and the runs that go right to left. A shaped line was marked before it was.
+pub(crate) fn mark_line(line: &mut BufferLine, fonts: &mut FontSystem) {
+  if line.shape_opt().is_some() {
+    return;
+  }
+  let japanese = han_fonts::is_japanese(line.text());
+  if !japanese && !may_run_right_to_left(line.text()) {
     return;
   }
   let mut attrs = line.attrs_list().clone();
-  if mark_runs(line.text(), &mut attrs) {
+  let marked = japanese && han_fonts::mark_japanese(line.text(), &mut attrs, fonts);
+  if mark_runs(line.text(), &mut attrs) || marked {
     line.set_attrs_list(attrs);
   }
 }

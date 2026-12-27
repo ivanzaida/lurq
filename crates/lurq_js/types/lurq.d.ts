@@ -350,6 +350,8 @@ declare module "lurq" {
     meta: boolean
     fromKeyboard: boolean
     pointer: "mouse" | "touch" | "pen"
+    /** Which press of a run: 2 for the second of a double click. */
+    clickCount: number
     preventDefault(): void
     stopPropagation(): void
   }
@@ -361,6 +363,8 @@ declare module "lurq" {
     ctrl: boolean
     alt: boolean
     meta: boolean
+    /** The key is held and the system repeats it. */
+    repeat: boolean
     textInputFocused: boolean
     preventDefault(): void
     stopPropagation(): void
@@ -612,6 +616,8 @@ declare module "lurq" {
     offDblclick?: (event: MouseEvent) => void
     /** The node's `on_mouse_down`. */
     onMouseDown?: (event: MouseEvent) => void
+    /** The node's `on_mouse_down_passive`. */
+    onMouseDownPassive?: (event: MouseEvent) => void
     /** The node's `off_mouse_down`. */
     offMouseDown?: (event: MouseEvent) => void
     /** The node's `on_mouse_up`. */
@@ -1657,7 +1663,7 @@ declare module "lurq" {
   export const DataGrid: (props: DataGridProps) => LurqElement
 
   /** lurq::ui's Calendar, built from its own setters. */
-  export interface CalendarProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
+  export interface CalendarProps extends Omit<Modifiers, "disabled" | "autofocus" | "id" | "focusable"> {
     /** What `Calendar` needs: its `value`. */
     value?: (string | null) | Signal<string | null>
     /** The month the calendar shows, the app's: the first of them where it shows several. The buttons of its heading and the keys that leave it set it. */
@@ -1680,6 +1686,8 @@ declare module "lurq" {
     today?: string
     /** Whether the calendar takes no input. */
     disabled?: boolean
+    /** Whether the day Tab would enter at, the chosen one or today, takes the focus as the calendar comes to be: in a popup that opens on it, which the button of the month before would have otherwise. */
+    autofocus?: boolean
     /** What stands under the months, across the panel, in the part `Footer`: the app's own buttons (Today, Clear), a line of what the days mean. What is in it is the app's, and is not in the focus group of the days: a button in it is a stop of Tab of its own. A second footer takes the place of the first. */
     footer?: Child
     /** How the headings are laid out: the month between the buttons, by default, or the month first and both buttons at the end (`CalendarHeading::MonthThenNav`). */
@@ -3498,6 +3506,8 @@ declare module "lurq" {
     checkboxes?: boolean
     /** Called with what is chosen after each press or key that changes it, after the signal is set: the value of a listbox of one, `&Option<T>` of an `optional` one, and the whole new set of one of any number. It is not called for what is already so (a press of the chosen option), nor when the app sets the signal. A second handler is called after the first. A handler of another type does not compile: */
     onChange?: (value0: string | number | boolean | null) => any
+    /** Called with the value of an option a person chooses, by a press, Enter or Space, whether or not it is what is chosen already, as `on_change` is not: what closes a popup that holds the listbox. Where the choice follows the focus the arrows choose too. A second handler is called after the first. */
+    onChoose?: (value0: string | number | boolean | null) => any
     /** What the listbox is called, to what reads the tree. The field it is in shows its label. */
     label?: string
     /** Whether what is chosen is wrong, or nothing is and something has to be: its edge is in the destructive color. */
@@ -3533,6 +3543,8 @@ declare module "lurq" {
     checkboxes?: boolean
     /** Called with what is chosen after each press or key that changes it, after the signal is set: the value of a listbox of one, `&Option<T>` of an `optional` one, and the whole new set of one of any number. It is not called for what is already so (a press of the chosen option), nor when the app sets the signal. A second handler is called after the first. A handler of another type does not compile: */
     onChange?: (value0: string | number | boolean | null) => any
+    /** Called with the value of an option a person chooses, by a press, Enter or Space, whether or not it is what is chosen already, as `on_change` is not: what closes a popup that holds the listbox. Where the choice follows the focus the arrows choose too. A second handler is called after the first. */
+    onChoose?: (value0: string | number | boolean | null) => any
     /** What the listbox is called, to what reads the tree. The field it is in shows its label. */
     label?: string
     /** Whether what is chosen is wrong, or nothing is and something has to be: its edge is in the destructive color. */
@@ -3568,6 +3580,8 @@ declare module "lurq" {
     checkboxes?: boolean
     /** Called with what is chosen after each press or key that changes it, after the signal is set: the value of a listbox of one, `&Option<T>` of an `optional` one, and the whole new set of one of any number. It is not called for what is already so (a press of the chosen option), nor when the app sets the signal. A second handler is called after the first. A handler of another type does not compile: */
     onChange?: (value0: (string | number | boolean | null) | (string | number | boolean | null)[]) => any
+    /** Called with the value of an option a person chooses, by a press, Enter or Space, whether or not it is what is chosen already, as `on_change` is not: what closes a popup that holds the listbox. Where the choice follows the focus the arrows choose too. A second handler is called after the first. */
+    onChoose?: (value0: string | number | boolean | null) => any
     /** What the listbox is called, to what reads the tree. The field it is in shows its label. */
     label?: string
     /** Whether what is chosen is wrong, or nothing is and something has to be: its edge is in the destructive color. */
@@ -3992,8 +4006,8 @@ declare module "lurq" {
     children?: Child | Child[]
     /** What it is called to tooling that reads the tree, in place of its title. */
     label?: string
-    /** What it is to tooling that reads the tree, in place of its variant's: `"status"` for a warning that is no news, `"alert"` for an informative one that is urgent. */
-    role?: string
+    /** What it is to tooling that reads the tree, in place of its variant's: `Role::Status` for a warning that is no news, `Role::Alert` for an informative one that is urgent. */
+    role?: "alert" | "alertdialog" | "application" | "article" | "banner" | "blockquote" | "button" | "canvas" | "caption" | "cell" | "checkbox" | "code" | "columnheader" | "combobox" | "complementary" | "contentinfo" | "definition" | "deletion" | "dialog" | "document" | "emphasis" | "feed" | "figure" | "form" | "generic" | "grid" | "gridcell" | "group" | "heading" | "img" | "insertion" | "link" | "list" | "listbox" | "listitem" | "log" | "main" | "marquee" | "math" | "menu" | "menubar" | "menuitem" | "menuitemcheckbox" | "menuitemradio" | "meter" | "navigation" | "none" | "note" | "option" | "paragraph" | "progressbar" | "radio" | "radiogroup" | "region" | "row" | "rowgroup" | "rowheader" | "scrollbar" | "search" | "searchbox" | "separator" | "slider" | "spinbutton" | "status" | "strong" | "subscript" | "superscript" | "switch" | "tab" | "table" | "tablist" | "tabpanel" | "term" | "text" | "textbox" | "time" | "timer" | "toolbar" | "tooltip" | "tree" | "treegrid" | "treeitem"
     /** Puts the alert in a state the theme's recipe names, or takes it out. */
     state?: [string, boolean]
     /** Called on a press of its close control, which it has once it is given one: an alert with no `on_close` has no close control. The app takes the alert away. A second handler is called after the first. */
@@ -4220,7 +4234,7 @@ declare module "lurq" {
     /** What it is called to tooling that reads the tree, in place of its text. */
     label?: string
     /** What it is to tooling that reads the tree, in place of its variant's. */
-    role?: string
+    role?: "alert" | "alertdialog" | "application" | "article" | "banner" | "blockquote" | "button" | "canvas" | "caption" | "cell" | "checkbox" | "code" | "columnheader" | "combobox" | "complementary" | "contentinfo" | "definition" | "deletion" | "dialog" | "document" | "emphasis" | "feed" | "figure" | "form" | "generic" | "grid" | "gridcell" | "group" | "heading" | "img" | "insertion" | "link" | "list" | "listbox" | "listitem" | "log" | "main" | "marquee" | "math" | "menu" | "menubar" | "menuitem" | "menuitemcheckbox" | "menuitemradio" | "meter" | "navigation" | "none" | "note" | "option" | "paragraph" | "progressbar" | "radio" | "radiogroup" | "region" | "row" | "rowgroup" | "rowheader" | "scrollbar" | "search" | "searchbox" | "separator" | "slider" | "spinbutton" | "status" | "strong" | "subscript" | "superscript" | "switch" | "tab" | "table" | "tablist" | "tabpanel" | "term" | "text" | "textbox" | "time" | "timer" | "toolbar" | "tooltip" | "tree" | "treegrid" | "treeitem"
     /** Puts the banner in a state the theme's recipe names, or takes it out. */
     state?: [string, boolean]
     /** Called on a press of its close control, which it has once it is given one: a banner with no `on_close` has no close control. The app takes the banner away: `open(false)`. A second handler is called after the first. */
@@ -4407,8 +4421,8 @@ declare module "lurq" {
     bar?: boolean
     /** What it is called to tooling that reads the tree, in place of its title. */
     label?: string
-    /** What it is to tooling that reads the tree, in place of a `note`. */
-    role?: string
+    /** What it is to tooling that reads the tree, in place of a `Role::Note`. */
+    role?: "alert" | "alertdialog" | "application" | "article" | "banner" | "blockquote" | "button" | "canvas" | "caption" | "cell" | "checkbox" | "code" | "columnheader" | "combobox" | "complementary" | "contentinfo" | "definition" | "deletion" | "dialog" | "document" | "emphasis" | "feed" | "figure" | "form" | "generic" | "grid" | "gridcell" | "group" | "heading" | "img" | "insertion" | "link" | "list" | "listbox" | "listitem" | "log" | "main" | "marquee" | "math" | "menu" | "menubar" | "menuitem" | "menuitemcheckbox" | "menuitemradio" | "meter" | "navigation" | "none" | "note" | "option" | "paragraph" | "progressbar" | "radio" | "radiogroup" | "region" | "row" | "rowgroup" | "rowheader" | "scrollbar" | "search" | "searchbox" | "separator" | "slider" | "spinbutton" | "status" | "strong" | "subscript" | "superscript" | "switch" | "tab" | "table" | "tablist" | "tabpanel" | "term" | "text" | "textbox" | "time" | "timer" | "toolbar" | "tooltip" | "tree" | "treegrid" | "treeitem"
     /** Puts the callout in a state the theme's recipe names, or takes it out. */
     state?: [string, boolean]
     /** Styles one part of this callout over what the theme gives it. */
@@ -6381,7 +6395,7 @@ declare module "lurq" {
     dismissOnEscape?: boolean
     /** Whether a press outside the menu closes it. On by default. */
     dismissOnOutsidePress?: boolean
-    /** Leaves the focus in the app's field as the menu opens, where a person goes on typing: a combobox's list, the commands after a `/`, the people after an `@`. The panel takes no focus, nor does a press of an item; one item is the active one (state `MenuItemState::Active`, `a11y_selected` to tooling), the first that can be chosen as the menu opens and the one the pointer comes onto. Where what the menu holds changes while it is open (a row that opens its own rows under it), the active item stays the item of the same `key` where there is one that can be chosen, and its section stays where it is scrolled to; an item with no key, or one gone, gives way to the first, as in a list that typing filters. While the field `keys` was made with has the focus, the panel reads its keys (`MenuKeys::key_down`): Up and Down move the active item, Enter chooses it, Ctrl+Enter (Cmd+Enter on macOS) asks for it aside, Escape closes the menu, and every other key is the field's. A press outside the panel, in the field too, closes the menu and goes on to what it was on, unless `dismiss_on_outside_press` says otherwise; a press of the anchor opens nothing. The items of an item's page and of a submenu are not reached by these keys. */
+    /** Leaves the focus in the app's field as the menu opens, where a person goes on typing: a combobox's list, the commands after a `/`, the people after an `@`. The panel takes no focus, nor does a press of an item; one item is the active one (state `MenuItemState::Active`, `a11y_selected` to tooling), the first that can be chosen as the menu opens and the one the pointer moves onto; an item that comes to lie under a pointer that holds still is not marked. Where what the menu holds changes while it is open (a row that opens its own rows under it), the active item stays the item of the same `key` where there is one that can be chosen, and its section stays where it is scrolled to; an item with no key, or one gone, gives way to the first, as in a list that typing filters. While the field `keys` was made with has the focus, the panel reads its keys (`MenuKeys::key_down`): Up and Down move the active item, Enter chooses it, Ctrl+Enter (Cmd+Enter on macOS) asks for it aside, Escape closes the menu, and every other key is the field's. A press outside the panel, in the field too, closes the menu and goes on to what it was on, unless `dismiss_on_outside_press` says otherwise; a press of the anchor opens nothing. The items of an item's page and of a submenu are not reached by these keys. */
     keepsFocus?: MenuKeysOptions
     /** Draws the panel where the menu is in the tree, open or not, and not over the window from its anchor: for a gallery, a test, or a list of commands that is part of a page. Choosing an item still calls its handler and sets the open signal to `false`. */
     inline?: boolean
@@ -7195,6 +7209,8 @@ declare module "lurq" {
     switchOnAnchorPress?: boolean
     /** Whether the popover leaves the focus where it is as it opens, in the app's field or panel, in place of taking it: a list of choices under a field being typed in, a calendar whose keys the app reads where it keeps the focus (`Calendar::keys`). A press outside it then closes it, where it closes it, and goes on to what it was on. `false` by default: the focus goes into the popover and back as it closes. */
     keepsFocus?: boolean
+    /** Whether the press outside that closes the popover also reaches what is under the pointer. It does not (`OutsidePress::Consume`), unless the popover keeps the focus where it is. */
+    outsidePress?: "consume" | "passThrough"
     /** Draws the panel where the popover is declared, whether or not it is open, and not over the window beside its anchor: for a gallery, a screenshot, a test. Its trigger is not drawn, and Escape and a press outside do not close it. */
     inline?: boolean
     /** Puts the popover in a state the theme's recipe names, or takes it out. */
@@ -7570,7 +7586,7 @@ declare module "lurq" {
   export const ScatterChart: (props: ScatterChartProps) => LurqElement
 
   /** lurq::ui's ScrollArea, built from its own setters. */
-  export interface ScrollAreaProps extends Omit<Modifiers, "width" | "height" | "maxHeight" | "id" | "focusable"> {
+  export interface ScrollAreaProps extends Omit<Modifiers, "middleButtonAutoscroll" | "width" | "height" | "maxHeight" | "id" | "focusable"> {
     /** What scrolls, after what the area has. */
     children?: Child | Child[]
     /** Which way it scrolls: down (the default), across, or `ScrollAreaOrientation::Both`. */
@@ -7583,6 +7599,8 @@ declare module "lurq" {
     fillWidth?: boolean
     /** The app's `ScrollState`: where the content is scrolled to, read and set by the app. */
     scrollState?: Native<"scroll state">
+    /** Whether it scrolls toward the pointer while the middle button is held over it, as a browser does: see the engine's `middle_button_autoscroll`. As the theme has it unless this says (`Theme::set_middle_button_autoscroll`). */
+    middleButtonAutoscroll?: boolean
     /** What the area is called to what reads the tree: it is a region of that name, and a stop of Tab whose keys scroll it. */
     label?: string
     /** How wide it is: a number, a share of what holds it, or what fills it. */
@@ -9362,7 +9380,7 @@ declare module "lurq" {
     variant?: string
     /** A `ButtonSize`, or a size the theme's recipe names. */
     size?: string
-    /** A second line under the label that says more of what the button does: "Schedule", and under it "Pick a date and time". The button is then as high as the two lines, with a larger icon beside them. */
+    /** A second line under the label that says more of what the button does: "Schedule", and under it "Pick a date and time". The button is then as high as the two lines, with a larger icon beside them. Tooling is told it as the button's description. */
     description?: string
     /** Whether the description goes on to the next lines in the room the button has, in place of one line cut with an ellipsis: an answer that says what a press of it leads to. The button is as high as its lines. */
     descriptionWraps?: boolean
@@ -9964,7 +9982,7 @@ declare module "lurq" {
     dismissOnEscape?: boolean
     /** Whether a press outside the menu closes it. On by default. */
     dismissOnOutsidePress?: boolean
-    /** Leaves the focus in the app's field as the menu opens, where a person goes on typing: a combobox's list, the commands after a `/`, the people after an `@`. The panel takes no focus, nor does a press of an item; one item is the active one (state `MenuItemState::Active`, `a11y_selected` to tooling), the first that can be chosen as the menu opens and the one the pointer comes onto. Where what the menu holds changes while it is open (a row that opens its own rows under it), the active item stays the item of the same `key` where there is one that can be chosen, and its section stays where it is scrolled to; an item with no key, or one gone, gives way to the first, as in a list that typing filters. While the field `keys` was made with has the focus, the panel reads its keys (`MenuKeys::key_down`): Up and Down move the active item, Enter chooses it, Ctrl+Enter (Cmd+Enter on macOS) asks for it aside, Escape closes the menu, and every other key is the field's. A press outside the panel, in the field too, closes the menu and goes on to what it was on, unless `dismiss_on_outside_press` says otherwise; a press of the anchor opens nothing. The items of an item's page and of a submenu are not reached by these keys. */
+    /** Leaves the focus in the app's field as the menu opens, where a person goes on typing: a combobox's list, the commands after a `/`, the people after an `@`. The panel takes no focus, nor does a press of an item; one item is the active one (state `MenuItemState::Active`, `a11y_selected` to tooling), the first that can be chosen as the menu opens and the one the pointer moves onto; an item that comes to lie under a pointer that holds still is not marked. Where what the menu holds changes while it is open (a row that opens its own rows under it), the active item stays the item of the same `key` where there is one that can be chosen, and its section stays where it is scrolled to; an item with no key, or one gone, gives way to the first, as in a list that typing filters. While the field `keys` was made with has the focus, the panel reads its keys (`MenuKeys::key_down`): Up and Down move the active item, Enter chooses it, Ctrl+Enter (Cmd+Enter on macOS) asks for it aside, Escape closes the menu, and every other key is the field's. A press outside the panel, in the field too, closes the menu and goes on to what it was on, unless `dismiss_on_outside_press` says otherwise; a press of the anchor opens nothing. The items of an item's page and of a submenu are not reached by these keys. */
     keepsFocus?: MenuKeysOptions
     /** Draws the panel where the menu is in the tree, open or not, and not over the window from its anchor: for a gallery, a test, or a list of commands that is part of a page. Choosing an item still calls its handler and sets the open signal to `false`. */
     inline?: boolean

@@ -18,6 +18,8 @@ pub(crate) struct WindowTraits {
   pub(crate) no_activate: bool,
   /// The mouse goes through the window to what is under it.
   pub(crate) click_through: bool,
+  /// The position the window is made at is a remembered one: moved where no monitor shows the window there.
+  pub(crate) keep_on_screen: bool,
 }
 
 impl Default for WindowTraits {
@@ -29,6 +31,7 @@ impl Default for WindowTraits {
       skip_taskbar: false,
       no_activate: false,
       click_through: false,
+      keep_on_screen: false,
     }
   }
 }

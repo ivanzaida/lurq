@@ -517,3 +517,101 @@ fn the_controls_are_the_windows_to_a_shell_that_asks() {
     "the content"
   );
 }
+
+/// A window with a line of `OUTLINE` around it and nothing else, whose corners `rounded` says.
+struct Outlined;
+
+const OUTLINE: &str = "#ff0000";
+
+impl Component for Outlined {
+  type Props = bool;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let rounded = *ctx.props::<bool>();
+    ctx.window().set_rounded_corners(rounded);
+    WindowChrome::new()
+      .mode(WindowChromeMode::AlwaysCustom)
+      .border(ChromeBorderPolicy::Visible {
+        size: 1.0,
+        color: Color::from_hex(OUTLINE).into(),
+      })
+      .title_bar(ChromeTitleBar::new().border_bottom(None))
+      .content(Column::new())
+      .mount(ctx)
+  }
+}
+
+#[test]
+fn the_outline_goes_round_the_corners_the_system_rounds_and_follows_the_window() {
+  // How round each system draws the corners of a window that asks for round ones.
+  let round = if cfg!(windows) {
+    8.0
+  } else if cfg!(target_os = "macos") {
+    10.0
+  } else {
+    0.0
+  };
+  for (rounded, radius) in [(true, round), (false, 0.0)] {
+    let (mut app, mut tree) = (App::new(), Tree::new());
+    tree.resize(600, 300);
+    tree.mount_root::<Outlined>(&mut app, rounded);
+    render_pass_with_app(&mut tree, &mut app);
+    for (width, height) in [(600, 300), (500, 250)] {
+      tree.resize(width, height);
+      render_pass_with_app(&mut tree, &mut app);
+      let quads = tree.resolve_quads(tree.last_layout().unwrap());
+      let lines: Vec<_> = quads
+        .iter()
+        .filter(|quad| {
+          quad
+            .border
+            .is_some_and(|border| border.top.is_some_and(|top| top.color == Color::from_hex(OUTLINE)))
+        })
+        .map(|quad| {
+          let radius = quad.border_radius.map_or(0.0, |radius| radius.top_left);
+          (quad.x, quad.y, quad.width, quad.height, radius)
+        })
+        .collect();
+      assert_eq!(
+        lines,
+        [(0.0, 0.0, width as f32, height as f32, radius)],
+        "rounded: {rounded}"
+      );
+    }
+  }
+}
+
+#[test]
+fn the_zones_that_resize_the_window_stay_on_its_edges_as_it_is_resized() {
+  let (mut app, mut tree, _) = mount(Controls::Default, ResizeHandlePlacement::Overlay);
+  let (width, height) = (700.0, 500.0);
+  tree.resize(width as u32, height as u32);
+  render_pass_with_app(&mut tree, &mut app);
+  for ((x, y), cursor) in [
+    ((1.0, 250.0), CursorIcon::WResize),
+    ((width - 1.0, 250.0), CursorIcon::EResize),
+    ((350.0, height - 1.0), CursorIcon::SResize),
+    ((width - 1.0, height - 1.0), CursorIcon::SeResize),
+    ((width - 1.0, 1.0), CursorIcon::NeResize),
+  ] {
+    tree.mouse_move(x, y);
+    render_pass_with_app(&mut tree, &mut app);
+    assert_eq!(tree.cursor(), cursor, "at ({x}, {y})");
+  }
+}
+
+#[test]
+fn west_is_the_left_of_the_window_in_an_app_that_runs_right_to_left() {
+  let (mut app, mut tree, _) = mount(Controls::Default, ResizeHandlePlacement::Overlay);
+  app.set_direction(lurq::layout::Direction::Rtl);
+  render_pass_with_app(&mut tree, &mut app);
+  for (x, cursor) in [(1.0, CursorIcon::WResize), (WIDTH - 1.0, CursorIcon::EResize)] {
+    tree.mouse_move(x, 450.0);
+    render_pass_with_app(&mut tree, &mut app);
+    assert_eq!(tree.cursor(), cursor);
+  }
+}

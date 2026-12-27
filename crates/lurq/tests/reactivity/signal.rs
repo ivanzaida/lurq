@@ -1,5 +1,8 @@
 use lurq::core::Signal;
 
+#[cfg(debug_assertions)]
+use crate::support::window::within;
+
 #[test]
 fn get_returns_initial_value() {
   let s = Signal::new(42);
@@ -93,4 +96,50 @@ fn update_complex_struct() {
   let val = s.get();
   assert_eq!(val.x, 10);
   assert_eq!(val.y, "b");
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "was written inside its own `with`")]
+fn set_inside_its_own_with_panics() {
+  within(20, || {
+    let value = Signal::new(1);
+    value.with(|_| value.set(2));
+  });
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "was written inside its own `with`")]
+fn update_inside_its_own_with_untracked_panics() {
+  within(20, || {
+    let value = Signal::new(1);
+    value.with_untracked(|_| value.update(|value| *value += 1));
+  });
+}
+
+#[test]
+fn another_signal_is_written_inside_with() {
+  let (value, other) = (Signal::new(1), Signal::new(0));
+  value.with(|value| other.set(*value));
+  value.set(2);
+  assert_eq!((value.get(), other.get()), (2, 1));
+}
+
+#[test]
+fn a_signal_is_read_inside_its_own_with_while_another_thread_waits_to_write_it() {
+  let read = within(20, || {
+    let value = Signal::new(1);
+    let written = value.clone();
+    value.with(|outer| {
+      let writer = std::thread::spawn(move || written.set(2));
+      // Long enough for the writer to be waiting for the lock.
+      std::thread::sleep(std::time::Duration::from_millis(100));
+      let inner = value.get_untracked();
+      (*outer, inner, writer)
+    })
+  });
+  let (outer, inner, writer) = read;
+  writer.join().unwrap();
+  assert_eq!((outer, inner), (1, 1));
 }

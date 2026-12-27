@@ -15,7 +15,11 @@
 //! `mount_with`, the child a wrapper such as `Draggable` is given) is not a
 //! component of this one: it is kept whole, with what this render put on it.
 //! When its component renders again by itself afterwards, the output is put
-//! together with its fresh render there, as the live tree has it.
+//! together with its fresh render there, as the live tree has it. The
+//! component that holds it may render again by itself too, with the element it
+//! was handed before that: each root says which render it is of
+//! (`Node::component_rendered_at`), and an older one is replaced as the output
+//! goes to the live tree (`Ctx::refresh_components`).
 //!
 //! A component an element declares (`Element::component`) is mounted once
 //! its parent's render returned, where nothing can change the node it gives
@@ -76,7 +80,7 @@ impl Node {
   /// placeholder.
   pub(crate) fn clone_own_output(&self, own: &dyn Fn(u64) -> bool) -> Box<Node> {
     Box::new(self.clone_with_component_roots(&mut |root: &Node| {
-      own(root.component_slot_id?).then(|| root.component_slot_placeholder())
+      own(root.component_slot_id()?).then(|| root.component_slot_placeholder())
     }))
   }
 
@@ -102,12 +106,33 @@ impl Node {
     self.clone_around(overlay_declaration, modal_declaration, children)
   }
 
+  /// The components whose roots are in this output, in children and declarations, each with the render its root is
+  /// of. One that is only stood for ([`Self::held_component`]) is not among them.
+  pub(crate) fn component_renders(&self, renders: &mut HashMap<u64, u64>) {
+    if self.is_held_component() {
+      return;
+    }
+    if let Some(slot) = self.component_slot_id() {
+      let oldest = renders.entry(slot).or_insert(self.component_rendered_at);
+      *oldest = self.component_rendered_at.min(*oldest);
+    }
+    for child in &self.children {
+      child.component_renders(renders);
+    }
+    if let Some(spec) = self.overlay_declaration.as_deref() {
+      spec.node.component_renders(renders);
+    }
+    if let Some(spec) = self.modal_declaration.as_deref() {
+      spec.node.component_renders(renders);
+    }
+  }
+
   /// A node that stands, in the output of its parent's render, for the unchanged component in slot `slot`:
   /// see the module.
   pub(crate) fn held_component(slot: u64, key: Option<&str>) -> Node {
     HELD_IN_USE.store(true, Ordering::Relaxed);
     let mut held = Node::new();
-    held.component_slot_id = Some(slot);
+    held.set_component_slot_id(slot);
     held.component_key = key.map(Arc::from);
     held.synthetic_role = Some(SyntheticNodeRole::HeldComponent);
     held
@@ -163,7 +188,7 @@ impl Node {
 
   fn find_held<'a>(&'a self, declared: bool, held: &mut HashMap<u64, Held<'a>>) {
     if self.is_held_component() {
-      if let Some(slot) = self.component_slot_id {
+      if let Some(slot) = self.component_slot_id() {
         let entry = held.entry(slot).or_default();
         entry.stands = Some(self);
         entry.count.0 += 1;
@@ -183,7 +208,7 @@ impl Node {
   }
 
   fn find_held_roots<'a>(&'a self, declared: bool, held: &mut HashMap<u64, Held<'a>>) {
-    if let Some(entry) = self.component_slot_id.and_then(|slot| held.get_mut(&slot)) {
+    if let Some(entry) = self.component_slot_id().and_then(|slot| held.get_mut(&slot)) {
       entry.root = Some(self);
       entry.count.1 += 1;
       entry.declared |= declared;
@@ -203,7 +228,7 @@ impl Node {
   /// Puts the copy from its slot in the place of every held component that is not in `moved`.
   fn make_held(&mut self, moved: &HashSet<u64>, cached: &dyn Fn(u64) -> Option<Box<Node>>) {
     if self.is_held_component() {
-      let Some(slot) = self.component_slot_id else {
+      let Some(slot) = self.component_slot_id() else {
         return;
       };
       if moved.contains(&slot) {
@@ -229,7 +254,7 @@ impl Node {
   }
 
   fn take_roots(&mut self, moved: &HashSet<u64>, taken: &mut HashMap<u64, Node>) {
-    if let Some(slot) = self.component_slot_id
+    if let Some(slot) = self.component_slot_id()
       && moved.contains(&slot)
     {
       taken.insert(slot, std::mem::take(self));
@@ -242,7 +267,7 @@ impl Node {
 
   fn put_held(&mut self, taken: &mut HashMap<u64, Node>) {
     if self.is_held_component() {
-      if let Some(mut root) = self.component_slot_id.and_then(|slot| taken.remove(&slot)) {
+      if let Some(mut root) = self.component_slot_id().and_then(|slot| taken.remove(&slot)) {
         // A theme of a subtree put on the node that stood for the component is the live root's now.
         if let Some(theme) = self.theme_scope.as_deref() {
           root.set_theme_scope(theme);

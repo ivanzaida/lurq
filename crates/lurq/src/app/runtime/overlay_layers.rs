@@ -26,6 +26,29 @@ pub(super) struct HiddenDismiss {
   pub(super) on_dismiss: Option<crate::app::ctx::OverlayDismiss>,
 }
 
+/// Where the focus goes back to from an overlay: see [`Tree::note_focus_returns`].
+pub(super) struct FocusReturn {
+  anchor: OwnedElementRef,
+  /// Whether the overlay took the focus as it opened, and is not one that Tab reaches after the same anchor.
+  takes: bool,
+  had: Option<FocusTarget>,
+}
+
+fn count(anchors: &[OwnedElementRef], anchor: &OwnedElementRef) -> usize {
+  anchors.iter().filter(|held| held.same_handle(anchor)).count()
+}
+
+/// Whether an overlay on `anchor` is among those of `movers` and `takers` (which `movers` has too): with `takes`, one
+/// that takes the focus as it opens, else one that Tab reaches and that took nothing.
+fn moves(movers: &[OwnedElementRef], takers: &[OwnedElementRef], anchor: &OwnedElementRef, takes: bool) -> bool {
+  let taking = count(takers, anchor);
+  if takes {
+    taking > 0
+  } else {
+    count(movers, anchor) > taking
+  }
+}
+
 #[derive(Default)]
 pub(super) struct OverlayLayers {
   pub(super) dismiss_entries: Vec<OverlayDismissEntry>,
@@ -183,9 +206,11 @@ impl Tree {
       return None;
     }
     let closed = |layer: usize| -> Option<&OwnedElementRef> {
-      let anchor = self.overlay_layer_anchors.get(layer.checked_sub(1)?)?.as_ref()?;
-      let moved = self.overlay_focus_movers.iter().any(|mover| mover.same_handle(anchor));
-      let open = layers.focus_movers.iter().any(|mover| mover.same_handle(anchor));
+      let index = layer.checked_sub(1)?;
+      let anchor = self.overlay_layer_anchors.get(index)?.as_ref()?;
+      let takes = self.overlay_layer_takes.get(index).copied().unwrap_or(false);
+      let moved = moves(&self.overlay_focus_movers, &self.overlay_focus_takers, anchor, takes);
+      let open = moves(&layers.focus_movers, &layers.focus_takers, anchor, takes);
       // One that went to another anchor is open still.
       (moved && !open && self.anchor_after(anchor, layers).is_none()).then_some(anchor)
     };
@@ -274,13 +299,14 @@ impl Tree {
 
   /// The first element that takes the focus in the topmost layer of the overlay host whose overlay takes the
   /// focus and opened in this pass: where the focus goes. `layers` are the layers as the host stacks them. Of the
-  /// layers on one anchor it is the one that takes the focus, not a tooltip's on the same element.
+  /// layers on one anchor it is the one that takes the focus, not a tooltip's on the same element, and it opened
+  /// though a hover card was open there before.
   pub(super) fn opened_overlay_focus(&self, layers: &OverlayLayers) -> Option<NodeId> {
     let host = self.root.as_ref()?;
     layers
       .focus_takers
       .iter()
-      .filter(|mover| !self.overlay_focus_movers.iter().any(|old| old.same_handle(mover)))
+      .filter(|mover| !self.overlay_focus_takers.iter().any(|old| old.same_handle(mover)))
       // One that came from another anchor opened before: the focus is where it was left.
       .filter(|mover| self.anchor_before(mover, layers).is_none())
       .filter_map(|mover| {
@@ -292,7 +318,7 @@ impl Tree {
       })
       .max()
       .and_then(|layer| host.children().get(layer + 1))
-      .and_then(|layer| autofocused(layer).or_else(|| first_focusable(layer)))
+      .and_then(|layer| autofocused(layer).or_else(|| first_stop(layer)))
   }
 
   /// Remembers what has the focus as the overlays that take it open in this
@@ -308,23 +334,36 @@ impl Tree {
       .zip(self.focused_event_node)
       .map(|(input_id, event_id)| FocusTarget { input_id, event_id });
     for mover in movers {
-      if !self.overlay_focus_movers.iter().any(|old| old.same_handle(mover)) {
+      for takes in [true, false] {
+        if !moves(movers, &layers.focus_takers, mover, takes)
+          || moves(&self.overlay_focus_movers, &self.overlay_focus_takers, mover, takes)
+          || self
+            .overlay_focus_returns
+            .iter()
+            .any(|held| held.takes == takes && held.anchor.same_handle(mover))
+        {
+          continue;
+        }
         // One that came from another anchor keeps what it gives the focus back to, under its new anchor.
         if let Some(before) = self.anchor_before(mover, layers).cloned()
           && let Some(kept) = self
             .overlay_focus_returns
             .iter_mut()
-            .find(|(anchor, _)| anchor.same_handle(&before))
+            .find(|held| held.takes == takes && held.anchor.same_handle(&before))
         {
-          kept.0 = mover.clone();
+          kept.anchor = mover.clone();
           continue;
         }
-        let takes = layers.focus_takers.iter().any(|taker| taker.same_handle(mover));
-        self.overlay_focus_returns.push((mover.clone(), had.filter(|_| takes)));
+        self.overlay_focus_returns.push(FocusReturn {
+          anchor: mover.clone(),
+          takes,
+          had: had.filter(|_| takes),
+        });
       }
     }
-    self.overlay_focus_returns.retain(|(anchor, _)| {
-      movers.iter().any(|mover| mover.same_handle(anchor)) || returning.is_some_and(|back| back.same_handle(anchor))
+    self.overlay_focus_returns.retain(|held| {
+      moves(movers, &layers.focus_takers, &held.anchor, held.takes)
+        || returning.is_some_and(|back| back.same_handle(&held.anchor))
     });
   }
 
@@ -337,14 +376,18 @@ impl Tree {
     let had = self
       .overlay_focus_returns
       .iter()
-      .position(|(held, _)| held.same_handle(anchor))
-      .and_then(|index| {
-        let open = self.overlay_focus_movers.iter().any(|mover| mover.same_handle(anchor));
+      .enumerate()
+      .filter(|(_, held)| held.anchor.same_handle(anchor))
+      // Of a menu and a hover card on one element, it is the menu that had the focus.
+      .max_by_key(|(_, held)| held.takes)
+      .map(|(index, held)| (index, held.takes))
+      .and_then(|(index, takes)| {
+        let open = moves(&self.overlay_focus_movers, &self.overlay_focus_takers, anchor, takes);
         // An overlay hidden with its anchor is still open, and keeps what it gives the focus back to.
         if open {
-          self.overlay_focus_returns[index].1
+          self.overlay_focus_returns[index].had
         } else {
-          self.overlay_focus_returns.remove(index).1
+          self.overlay_focus_returns.remove(index).had
         }
       });
     if self.focused_node.is_some() {
@@ -389,6 +432,26 @@ fn autofocused(node: &Node) -> Option<NodeId> {
     return Some(node.node_id());
   }
   node.children().iter().find_map(autofocused)
+}
+
+/// Where Tab would enter `node`: at its first stop, and of a group that is one stop at its entry, the option chosen
+/// already.
+fn first_stop(node: &Node) -> Option<NodeId> {
+  if takes_focus(node) {
+    return Some(node.node_id());
+  }
+  let entry = match node.focus_group_value() {
+    Some(group) if group.one_stop => entry_of(node),
+    _ => None,
+  };
+  entry.or_else(|| node.children().iter().find_map(first_stop))
+}
+
+fn entry_of(node: &Node) -> Option<NodeId> {
+  if node.is_focus_entry() && takes_focus(node) {
+    return Some(node.node_id());
+  }
+  node.children().iter().find_map(entry_of)
 }
 
 fn first_focusable(node: &Node) -> Option<NodeId> {

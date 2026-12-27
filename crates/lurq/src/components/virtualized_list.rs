@@ -19,6 +19,8 @@ use crate::{
   node::{Element, EventHandler, IntoScrollEventHandler, dimension::Dimension},
 };
 
+mod selection;
+
 const DEFAULT_OVERSCAN_PX: f32 = 256.0;
 const HEIGHT_EPSILON: f32 = 0.01;
 /// How far a revealed row's top may sit from the viewport's top and still
@@ -51,9 +53,6 @@ fn debug_build_tint(build_seq: u64) -> crate::node::color::Color {
   let (r, g, b) = PALETTE[(build_seq % PALETTE.len() as u64) as usize];
   crate::node::color::Color::new(r, g, b, 36)
 }
-/// Upper bound on not-yet-measured rows mounted per frame while a pending
-/// scroll anchor needs exact heights.
-const MEASURE_CHUNK: usize = 256;
 /// Rows rendered on the very first pass, before any height is known, from
 /// where the list opens; their measured heights seed the estimate that sizes
 /// the rest of the list. See [`VirtualizedList::bootstrap_rows`].
@@ -89,7 +88,7 @@ struct VirtualizedListOptions {
   /// Reveals the `reveal_key` row again whenever it changes; see [`VirtualizedList::reveal_request`].
   reveal_request: u64,
   /// Middle-button autoscroll; see [`VirtualizedList::middle_button_autoscroll`].
-  middle_button_autoscroll: bool,
+  middle_button_autoscroll: Option<bool>,
 }
 
 /// A vertically scrolling list that mounts only the rows in and near its
@@ -101,9 +100,9 @@ struct VirtualizedListOptions {
 /// height [`estimate_height`](Self::estimate_height) gives them.
 ///
 /// When measured heights change (a row grows, rows scrolled to measure other
-/// than their estimate), the first row in view stays where it is on screen:
-/// the offset moves with the content above it. A list at its end stays at
-/// its end instead.
+/// than their estimate) or rows come and go above it, the first row in view
+/// stays where it is on screen: the offset moves with the content above it. A
+/// list at its end stays at its end instead.
 ///
 /// # Row state
 ///
@@ -285,7 +284,7 @@ impl<'a, T> VirtualizedList<'a, T> {
   /// the pointer is, until the release. See
   /// `Node::middle_button_autoscroll`.
   pub fn middle_button_autoscroll(mut self, enabled: bool) -> Self {
-    self.options.middle_button_autoscroll = enabled;
+    self.options.middle_button_autoscroll = Some(enabled);
     self
   }
 
@@ -406,7 +405,8 @@ struct VirtualizedRuntime<T> {
   prefix: Vec<f32>,
   prefix_dirty: bool,
   rendered_refs: HashMap<String, ElementRef>,
-  pending_anchor: Option<ScrollAnchor>,
+  /// The rows the page's text selection runs over, where both its ends are known: see `selection.rs`.
+  selected_span: Option<selection::SelectedSpan>,
   /// A row key requested via `reveal_key` that still needs to be scrolled into
   /// view (deferred until every row above it is measured for an exact offset).
   pending_reveal: Option<String>,
@@ -459,15 +459,9 @@ struct ShownFirst {
   /// `ScrollState::scroll_y_requests` at the render: a scroll request that
   /// took effect since puts the list where it asked, which stands.
   scroll_y_requests: u64,
-}
-
-struct ScrollAnchor {
-  key: String,
-  offset: f32,
-  /// `ScrollState::scroll_y_requests` at capture. A scroll request that took
-  /// effect since (an app's `set_scroll` or resolved `scroll_to_bottom_pending`,
-  /// a reveal) moved the view on purpose; restoring the anchor would undo it.
-  scroll_y_requests: u64,
+  /// Rows came, went or moved above it: it keeps its place at the list's end
+  /// too, where the list does not follow its end.
+  rows_moved_above: bool,
 }
 
 impl<T> Default for VirtualizedRuntime<T> {
@@ -483,7 +477,7 @@ impl<T> Default for VirtualizedRuntime<T> {
       prefix: vec![0.0],
       prefix_dirty: false,
       rendered_refs: HashMap::new(),
-      pending_anchor: None,
+      selected_span: None,
       pending_reveal: None,
       last_reveal: None,
       last_reveal_request: 0,
@@ -578,9 +572,10 @@ where
     // applied through a macro.
     macro_rules! configure_scroll {
       ($scroll:expr) => {{
-        let mut scroll = $scroll
-          .with_scroll_state(scroll_state.clone())
-          .middle_button_autoscroll(options.middle_button_autoscroll);
+        let mut scroll = $scroll.with_scroll_state(scroll_state.clone());
+        if let Some(autoscroll) = options.middle_button_autoscroll {
+          scroll = scroll.middle_button_autoscroll(autoscroll);
+        }
         if let Some(style) = options.scrollbar.clone() {
           scroll = scroll.scrollbar(style);
         }
@@ -783,33 +778,9 @@ where
         changed = true;
       }
 
-      // Restore the anchored row's viewport position once every height is
-      // exact (the bounded measure march in `rows` fills the gaps). An
-      // anchor whose row VANISHED with the new items — a different dataset
-      // swapped in under the same list, e.g. switching record categories —
-      // is dropped immediately instead: chasing it forced the march across
-      // every row of the new list (seconds of first-render jank on
-      // multi-thousand-row tables) for a position that no longer means
-      // anything there. An anchor is dropped as well once a scroll request
-      // took effect after it was captured (see `ScrollAnchor`), including
-      // one that lands while the march is still running.
-      if let Some(anchor) = runtime.pending_anchor.take()
-        && anchor.scroll_y_requests == scroll_state.scroll_y_requests()
-      {
-        if runtime.heights.len() >= runtime.order.len() {
-          if let Some(anchor_index) = runtime.order.iter().position(|key| key == &anchor.key) {
-            let new_top = prefix_height(&runtime.order[..anchor_index], &runtime.heights);
-            // The row is kept where it was shown: a wheel's scroll on its way goes on from there.
-            scroll_state.keep_scroll(0.0, new_top + anchor.offset);
-            changed = true;
-          }
-        } else {
-          runtime.pending_anchor = Some(anchor);
-        }
-      }
-
       changed |= runtime.restore_bootstrap_scroll(&scroll_state);
       changed |= runtime.apply_pending_reveal(&scroll_state);
+      changed |= runtime.selected_rows_missing();
       // The row recorded at the render stands for every layout until the next
       // render, the scrolls between them included.
       if heights_changed && scroll_state.scroll_y_requests() == scroll_y_requests {
@@ -952,13 +923,8 @@ where
     runtime.row_estimate = estimate;
 
     // A scroll the app queued for this pass (`scroll_to_bottom_pending`,
-    // `set_scroll_pending`, ...) wins over keeping the current rows in place:
-    // no anchor is captured for the position being scrolled away from, and
-    // one still marching is dropped instead of measuring rows for it.
+    // `set_scroll_pending`, ...) wins over keeping the current rows in place.
     let scroll_requested = scroll_state.has_pending_scroll_y_request();
-    if scroll_requested {
-      runtime.pending_anchor = None;
-    }
 
     // Steady-state scroll ticks must be free of O(n) work: the shared item
     // list is compared by pointer, and contents only when the pointer changed
@@ -969,8 +935,7 @@ where
       // Same contents, new allocation — adopt it so the next compare is O(1).
       runtime.items_snapshot = items.clone();
     }
-    // The first visible row when rows changed below it only, with its top
-    // before the change.
+    // The first visible row, with its top before the rows changed.
     let mut kept_row = None;
     if items_changed {
       let keys: Vec<String> = items.iter().map(|item| format!("{}", key_fn(item))).collect();
@@ -992,14 +957,10 @@ where
       if !runtime.order.is_empty() && survivors == 0 {
         // No key survived: a DIFFERENT dataset swapped in under the same
         // list (e.g. switching record categories). There is no position to
-        // restore and every retained height is meaningless — chasing an
-        // anchor here forced a measure march across the whole new list
-        // (seconds of first-render jank on multi-thousand-row tables).
-        // The heights go; their average stays as the estimate, so the new
-        // rows are windowed where the list opens (its top, or the end a
+        // restore and every retained height is meaningless. The heights go; their average stays as the estimate, so the
+        // new rows are windowed where the list opens (its top, or the end a
         // queued scroll asks for) instead of bootstrapped from the top.
         runtime.heights.clear();
-        runtime.pending_anchor = None;
         // An offset the list itself queued again, to open the rows before
         // at it, is not a place in these rows: it goes with them. An offset
         // the app queued for them stays.
@@ -1013,34 +974,25 @@ where
         runtime.bootstrap_restore = None;
         scroll_state.set_scroll(0.0, 0.0);
       } else {
-        if runtime.order != keys && runtime.pending_anchor.is_none() && !scroll_requested && !runtime.order.is_empty() {
-          // Anchor the first (partially) visible row using the pre-change
-          // prefix, so the viewport is restored once the new heights settle.
-          let scroll_y = scroll_state.scroll_y();
+        if runtime.order != keys && !scroll_requested && !runtime.order.is_empty() {
+          // The first (partially) visible row stays where it is: the offset
+          // follows its top once the prefix is rebuilt. Where that is comes
+          // from the estimate of the rows above it that were never measured,
+          // before the change and after it, so none of them is mounted for
+          // it, and as they are measured the offset goes on following it
+          // (`keep_shown_first`). A row that left the items has no place to
+          // keep.
+          let scroll_y = scroll_state.kept_scroll_y();
           let index = runtime.prefix[1..runtime.order.len() + 1]
             .partition_point(|&bottom| bottom <= scroll_y)
             .min(runtime.order.len() - 1);
-          // Only a change up to that row moves it among the rows. Rows added
-          // or removed below it (a row appended at the end, a trailing row
-          // dropped) anchor nothing: an anchor measures every row not
-          // measured yet before it restores, and holds the offset in pixels
-          // meanwhile while the rows above measure away from their estimate.
-          // The rows above it keep their heights, so only the estimate of
-          // those not measured can move it (a removed row no longer counts in
-          // the average), which the offset follows once the prefix is
-          // rebuilt. A row that left the items has no place to keep.
           let key = runtime.order[index].clone();
-          if keys.get(..=index) == Some(&runtime.order[..=index]) {
+          if current_keys.contains(key.as_str()) {
             kept_row = Some(ShownFirst {
               key,
               top: runtime.prefix[index],
               scroll_y_requests: scroll_state.scroll_y_requests(),
-            });
-          } else if current_keys.contains(key.as_str()) {
-            runtime.pending_anchor = Some(ScrollAnchor {
-              key,
-              offset: scroll_y - runtime.prefix[index],
-              scroll_y_requests: scroll_state.scroll_y_requests(),
+              rows_moved_above: keys.get(..=index) != Some(&runtime.order[..=index]),
             });
           }
         }
@@ -1120,19 +1072,9 @@ where
       runtime.bootstrap_range(scroll_state, options.bootstrap_rows)
     };
     let mut rendered_indices: Vec<usize> = (visible_range.0..visible_range.1).collect();
-    // A pending anchor (same rows re-shaped in place) restores an exact
-    // position, so the not-yet-measured remainder is measured in bounded
-    // chunks per frame. Reveals never march: they apply from the estimate
-    // prefix in `after_layout` and converge as the revealed window measures.
-    if runtime.pending_anchor.is_some() && runtime.heights.len() < count {
-      rendered_indices.extend(
-        runtime
-          .order
-          .iter()
-          .enumerate()
-          .filter_map(|(index, key)| (!runtime.heights.contains_key(key)).then_some(index))
-          .take(MEASURE_CHUNK),
-      );
+    let selected = runtime.rows_in_selection(&ctx.mounted_keys_in_selection());
+    if !selected.is_empty() {
+      rendered_indices.extend(selected);
       rendered_indices.sort_unstable();
       rendered_indices.dedup();
     }
@@ -1145,6 +1087,7 @@ where
           key: runtime.order[index].clone(),
           top: runtime.prefix[index],
           scroll_y_requests: scroll_state.scroll_y_requests(),
+          rows_moved_above: false,
         }
       });
     let total_height = has_estimate.then(|| runtime.prefix[count]);
@@ -1182,6 +1125,12 @@ where
 
     let debug_tint = debug_overlay_enabled().then(|| debug_build_tint(build_seq));
     let mut column = Column::new().spacing(0.0).align_items(Alignment::Start);
+    column.update_node(|node| {
+      node.rare.selected_rows = Some(Arc::new(selection::ListSelection {
+        runtime: self.runtime.clone(),
+        revision: self.revision.clone(),
+      }));
+    });
     let mut cursor_y = 0.0;
 
     for (index, key, row_y, row_height) in rendered {
@@ -1224,30 +1173,36 @@ impl<T> VirtualizedRuntime<T> {
     self.estimate.is_some() || self.row_estimate.is_some()
   }
 
-  /// After measured heights changed, or rows changed below it, keeps the
-  /// first row in view where it was on screen: the offset moves as far as
-  /// that row's top moves in the content (rows above it measured, or placed
-  /// from an estimate a grown or removed row skewed), instead of everything
-  /// in view moving. The row and its top come from the render that placed
+  /// After measured heights or the rows changed, keeps the first row in view
+  /// where it was on screen: the offset moves as far as that row's top moves
+  /// in the content (rows above it measured, added, removed, or placed from
+  /// an estimate a grown or removed row skewed), instead of everything in
+  /// view moving. The row and its top come from the render that placed
   /// the window (`shown_first`), or from before the rows changed, so a row
   /// that grew above it in this layout is made up for too. A scroll request that
   /// took effect since that render put the list where it asked, which
   /// stands: an offset is kept as asked, not moved to keep rows that an
-  /// estimate placed there. Leaves a list at its end there too, and a scroll
-  /// that something else is placing (an anchor across new items, a reveal,
-  /// the bootstrap's restore) to it. Returns whether the offset moves.
+  /// estimate placed there. Leaves a list at its end there too, unless rows
+  /// changed above the row and the list does not follow its end, and a scroll
+  /// that something else is placing (a reveal, the bootstrap's restore) to
+  /// it. Returns whether the offset moves.
   fn keep_shown_first(&mut self, shown_first: Option<ShownFirst>, scroll_state: &ScrollState) -> bool {
-    if self.pending_anchor.is_some() || self.pending_reveal.is_some() || self.bootstrap_restore.is_some() {
+    if self.pending_reveal.is_some() || self.bootstrap_restore.is_some() {
       return false;
     }
-    let Some(ShownFirst { key, top, .. }) =
-      shown_first.filter(|shown| shown.scroll_y_requests == scroll_state.scroll_y_requests())
+    let Some(ShownFirst {
+      key,
+      top,
+      rows_moved_above,
+      ..
+    }) = shown_first.filter(|shown| shown.scroll_y_requests == scroll_state.scroll_y_requests())
     else {
       return false;
     };
-    let scroll_y = scroll_state.scroll_y();
+    let scroll_y = scroll_state.kept_scroll_y();
     let max_scroll = (scroll_state.content_height() - scroll_state.viewport_height()).max(0.0);
-    if max_scroll > 0.0 && max_scroll - scroll_y <= REVEAL_EPSILON {
+    let at_end = max_scroll > 0.0 && max_scroll - scroll_y <= REVEAL_EPSILON;
+    if at_end && (!rows_moved_above || scroll_state.follows_end()) {
       return false;
     }
     let Some(index) = self.order.iter().position(|k| *k == key) else {
@@ -1427,10 +1382,6 @@ impl<T> VirtualizedRuntime<T> {
     scroll_state.set_scroll(0.0, row_top.max(0.0));
     true
   }
-}
-
-fn prefix_height(keys: &[String], heights: &HashMap<String, f32>) -> f32 {
-  keys.iter().map(|key| heights.get(key).copied().unwrap_or(0.0)).sum()
 }
 
 /// Visible index window from the cumulative-height prefix (see

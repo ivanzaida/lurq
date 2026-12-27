@@ -8,6 +8,8 @@ struct EventControlState {
   default_prevented: AtomicBool,
   propagation_stopped: AtomicBool,
   immediate_propagation_stopped: AtomicBool,
+  /// The press is an element's that heard it before: see `app::runtime::taken_press`.
+  press_taken: AtomicBool,
   /// The key of the element of the focus group around the focus that the focus is to go to once the event and the
   /// render it causes are done: [`KeyboardEvent::focus_key`](super::KeyboardEvent::focus_key),
   /// [`MouseEvent::focus_key`](super::MouseEvent::focus_key).
@@ -47,6 +49,14 @@ impl EventControl {
 
   pub fn immediate_propagation_stopped(&self) -> bool {
     self.state.immediate_propagation_stopped.load(Ordering::Relaxed)
+  }
+
+  pub(crate) fn take_press(&self) {
+    self.state.press_taken.store(true, Ordering::Relaxed);
+  }
+
+  pub(crate) fn press_taken(&self) -> bool {
+    self.state.press_taken.load(Ordering::Relaxed)
   }
 
   pub(crate) fn request_focus_key(&self, key: Arc<str>) {

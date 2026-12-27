@@ -11,6 +11,9 @@ pub struct KeyboardEvent {
   pub ctrl: bool,
   pub alt: bool,
   pub meta: bool,
+  /// Whether the key was down already and the system repeats it, as the DOM's `repeat`. A shortcut that is to run
+  /// once for a press steps aside where this is set. Never set on a key that goes up.
+  pub repeat: bool,
   pub target_id: NodeId,
   /// Whether a text input holds keyboard focus when this event fires.
   /// `on_key_down` handlers run before the focused input consumes the key,
@@ -80,6 +83,7 @@ impl KeyboardEvent {
       ctrl,
       alt,
       meta,
+      repeat: false,
       target_id,
       text_input_focused: false,
       composing: false,

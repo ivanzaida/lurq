@@ -73,7 +73,7 @@ Modal::new(content).open(open.clone()).target(panel_ref);
 - Setting the signal back to `false` removes the modal on the next render pass. Content with an exit animation stays
   on screen, taking no input, until the animation ends: see
   [Presence](../animation-transforms/#presence-entering-and-leaving-layers).
-- Open modals stack in the order they opened, as a browser's top layer holds dialogs opened with `showModal()`: one opened over another is over it whatever their order in the tree, so a search declared in an app's shell before the page opens over a dialog of the page. The topmost takes the pointer and Tab, Escape closes it first, and one that takes the focus gives it back into the modal under it as it closes. Modals that open in the same pass stack in the order they are declared.
+- Open modals stack in the order they opened, as a browser's top layer holds dialogs opened with `showModal()`: one opened over another is over it whatever their order in the tree, so a search declared in an app's shell before the page opens over a dialog of the page. The topmost takes the pointer and Tab, Escape closes it first, and one that takes the focus gives it back into the modal under it as it closes. Modals that open in the same pass stack in the order they are declared. Popups, overlays and the menus of selects lie in the same order, among themselves and among the modals: what opened last is over the rest.
 - Signal-backed modals close on `Escape` by default, wherever the focus is.
 - `Modal::on_dismiss(handler)` hears a person dismiss the modal: Escape, after the modal has set its signal to
   `false`. Content of the app's that closes the modal for a person (a press on its veil, a close button) calls the

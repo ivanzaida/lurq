@@ -17,6 +17,8 @@ use std::sync::Arc;
 #[cfg(feature = "markdown")]
 use super::transformed_quad_frame;
 use super::{LayoutEngine, TextLayoutOutput};
+#[cfg(feature = "markdown")]
+use crate::core::ElementRect;
 use crate::{
   app::glyph_engine::{GlyphEngine, SpanBox},
   layout::{
@@ -107,6 +109,31 @@ impl InlineLinkOutput {
   pub(crate) fn hits(&self, x: f32, y: f32) -> bool {
     let (x, y) = (x + self.origin.x, y + self.origin.y);
     self.target.iter().any(|rect| rect.contains(x, y))
+  }
+
+  /// The box around every row of a link whose node, the box of its first row, is at `node`: `None` for a link on
+  /// one row.
+  pub(super) fn around_rows(&self, node: ElementRect) -> Option<ElementRect> {
+    let mut rows = self.label.iter().chain(&self.target);
+    let first = *rows.next()?;
+    if rows.clone().all(|row| row.y == first.y) {
+      return None;
+    }
+    let (mut left, mut top) = (first.x, first.y);
+    let (mut right, mut bottom) = (first.x + first.width, first.y + first.height);
+    for row in rows {
+      (left, top) = (left.min(row.x), top.min(row.y));
+      (right, bottom) = (right.max(row.x + row.width), bottom.max(row.y + row.height));
+    }
+    let (dx, dy) = (left - self.origin.x, top - self.origin.y);
+    Some(ElementRect {
+      x: node.x + dx,
+      y: node.y + dy,
+      relative_x: node.relative_x + dx,
+      relative_y: node.relative_y + dy,
+      width: right - left,
+      height: bottom - top,
+    })
   }
 
   pub(super) fn estimated_memory_bytes(&self) -> usize {

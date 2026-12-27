@@ -9,6 +9,456 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-26
+
+### What a page asks is over the page, and takes the keyboard only from the page
+
+- **Question.** A `prompt`, a sign-in, a list or a picker of a page took the keyboard out of whatever field of the app
+  one was writing in, and what was typed went to the site (#504). Where are they drawn, and when do they get the focus?
+- **Decision (Ivan, 2026-12-26).** Over the page, not over the window. They take the focus only while the page has it;
+  else they wait for a press or for Tab. The first press beside a list or a picker reaches what it is on. That a page
+  does not react can be left to the app.
+- **How.** The dialog is drawn in place over the page (`lurq_browser/src/over/asks.rs`), and is no modal of the window:
+  Tab and the pointer go on beside it. `WebView::shows_stuck(false)` leaves the hanging page to the app.
+- **State.** Built, and released with 0.90.0, each part held by a test over a real page on Windows. On macOS a
+  page is not told that it lost the focus.
+
+### A handler may watch a press and not take it
+
+- **Question.** Since 0.89.0 the title bar of a window lets go of a press that something in it hears, so a row there with
+  an `on_mouse_down` that only wants to know of the press holds the window (#501). How does an app say so?
+- **Decision (Ivan, 2026-12-26).** With a handler of its own, `on_mouse_down_passive`, as lurq's tooltips watched a
+  press already. `EventControl::press_taken` and `Ctx::window_following` stay lurq's own.
+- **Why.** An `on_mouse_down` is most often a control's, and a control dragged as the window would be the worse fault.
+- **State.** Built, and released with 0.90.0.
+
+## 2026-12-25
+
+### On macOS the pages are drawn by the system's WebKit
+
+- **Question.** `lurq_browser` is to work on macOS in full (Ivan, 2026-12-25: "треба повну підтримку на маку браузера").
+  macOS has no WebView2. Whose engine draws the pages there, and how does its picture come to lurq with no copy?
+- **Measured first (macOS 27.2, Apple silicon; a page of 1280 by 720 at twice the scale that draws 60 frames a second).**
+  - **WebKit** in a window of the app's own, captured by ScreenCaptureKit: 60 frames a second, each an `IOSurface`, a
+    change seen in 18 ms (median). `SCShareableContent.currentProcess` needs no permission to record the screen: it was
+    tried from an app that has none.
+  - WebKit pauses a page whose window is covered or past the screens. A window with one point on the screen, over all
+    else, that takes no press counts as seen, by public means alone.
+  - Trusted presses and keys with the cursor and the focus left alone, composed text, scripts in a world of their own,
+    windows, `alert`, a file chooser, a private profile, a cookie hidden from scripts, and the end of a page's process
+    were each tried in a prototype.
+  - **An installed Chrome** by the DevTools screencast: 45 frames a second as JPEG of 0.8 MB, 5 as PNG, each to be
+    decoded. It has the whole DevTools protocol, and is not on every Mac.
+- **Decision (Ivan, 2026-12-25: "Системний WebKit").** WebKit, captured by ScreenCaptureKit. It takes the place of "a
+  Chromium the machine has" (2026-12-23) on macOS; on Windows that stands.
+- **What it costs.** WebKit gives an app no DevTools protocol: `Page::cdp` and `on_cdp` are refused there, and what is
+  built on the protocol on Windows (the agent's tools, the journal, storage, input) is made anew by WebKit's own means.
+  What cannot be had is told so, and is under the known gaps of [browser.md](browser.md).
+- **State.** Built, by public API alone, and its tests over real pages pass on a Mac (macOS 27.2, Apple silicon). Not
+  released. Whether private API of WebKit is to be had by a feature that is off by default is not decided: it would give
+  what is under the known gaps, and no app with it goes to the App Store.
+
+### A page that comes back is waited for only so long, and is tried again in a new view
+
+- **Question.** `a_page_outlives_the_process_that_draws_it` failed in 6 of 8 runs on GitHub's machine: every process of
+  the browser but its own was ended, the page's reload began (`Loading(true)`), and then nothing came: no document, no
+  end, no failure. Nothing bounded that wait. What was asked of the page waited with it, and so did `reload`, `go` and
+  `stop`, so that a person had no way out either. How long is such a page waited for, and what is done then?
+- **Measured first (Chrome 157 on a Mac, by the DevTools protocol; the same Chromium code begins and ends a load, but it
+  is not WebView2).**
+  - That the load is lost with another process was only a guess, and is not borne out: with the network's process, the
+    card's or a spare one ended 0 to 30 ms after the reload began, the page came in each of 16 runs.
+  - Where the process a page is to be shown in stands still, the load looks as it did on GitHub: it begins, its document
+    is asked for and given, and nothing more is told. A second `Reload` ends the same, after a `Stop` too: the view goes
+    on with that process. The same address in a new view came at once.
+  - `Network.requestWillBeSent` with no `Network.responseReceived` after it says that a server was asked and has not
+    answered. An address of data is answered in the same moment. It is told where `Network.enable` came after the crash.
+  - What stood still on GitHub's machine, and why, is not known: its log says only what the page told.
+- **Decision (Claude, 2026-12-25; Ivan asked for the fix).**
+  - While a page comes back it is looked at each second (`src/patience.rs`, `win/coming.rs`). Ten seconds in which it
+    waits for the browser alone, and the load is lost. The looks are counted, not the time, so a machine that slept does
+    not count as waiting.
+  - A lost load is tried again in a new view, as often as `Revive::times` says, and then the page says `Life::Crashed`.
+    The view's history is lost, as where the browser fell.
+  - A server that was asked has five minutes, as in Firefox, and is not asked twice. After them the page says
+    `Life::Crashed`, but the load goes on: an answer that comes yet is shown. A person who signs in has all the time.
+  - `go`, `reload`, `back`, `forward` and `stop` reach a page that comes back at once. What was asked of it before is
+    answered by the document that comes.
+  - A page made anew after its browser fell is there with its document, as one that came back in its own view is. Before,
+    it answered at once, of an empty document.
+- **Not taken.** `Reload` once more in the same view, for what is measured above; a limit on the whole load, which would
+  cut a slow server short; the limits as options, until an app wants other ones.
+- **Measured on Windows afterwards (WebView2, the tests held to one core of the machine).** What GitHub's machine showed
+  is another matter: the load did end with another process, the network's.
+  - It ended between the load's `NavigationStarting` and its document: 7 pages of 8 loaded for ever. With the card's
+    process (0 of 15) or the storage's (0 of 14) each page came. `a_page_outlives_the_process_that_draws_it` of 0.88.0
+    failed in 4 runs of 4 on one core, with the very words of GitHub's log.
+  - It is WebView2's way with an address of data: a healthy page that goes to one hangs as well (6 of 6). Of a site's
+    page it says at once that the load was aborted, and lurq gave such a page up as crashed (6 of 7).
+  - `ProcessFailed` tells of it, always before the load's own end (17 of 17). A `Reload` in the same view is enough.
+- **Decided for that (Claude, 2026-12-25).** What was under way as the network's process ended is stopped. A page that was
+  coming back is loaded again at once in its own view, as often as `Revive` says; any other stays where it was, as with
+  a load that failed, for a form would be sent twice. The ten seconds stay for a process that stands still.
+- **State.** Built. The tests over pages pass on Windows 11, `tests/lost.rs` among them, and the one that failed on
+  GitHub's machine passed in every run on one core. With the ten seconds alone all of them passed on GitHub's Windows on
+  2026-12-25.
+
+## 2026-12-24
+
+### `lurq_browser` is released with the next lurq, and a merge alone publishes nothing
+
+- **Question.** The eighth stage of [browser.md](browser.md). `publish-crates.yml` publishes each crate it names whose
+  version crates.io has not, at every push to `master`. `lurq_browser` is built on what lurq has gained on the same
+  branch, so against the lurq that is out (0.86.0) it does not compile, and a merge would fail there.
+- **Decision (Ivan, 2026-12-24: "Етап 8: реліз"; Claude chose the forms).**
+  - `lurq_browser_engine` and `lurq_browser` have lurq's version, as `lurq_js` has, and are published after lurq in the
+    same run.
+  - The workflow names them now, and skips a crate whose manifest says `publish = false`. Both say it until the release:
+    its commit takes the two lines out with the version raised. So merging the branch publishes nothing, and nothing has
+    to be remembered but that.
+  - They are for Windows and are published from Linux, which would check two empty crates: the workflow checks them for
+    `x86_64-pc-windows-msvc` first. docs.rs builds them for the same target.
+  - `lurq-browser.yml` checks them on Windows, when the other crates' checks run: with a release, on `master`, and by
+    hand. The tests over a real browser are a job of their own that does not fail the run until it was seen to pass on
+    GitHub's machines, which have no graphics card.
+  - The gallery has the page on Windows; elsewhere the page says that there is no browser there yet.
+- **The release (Ivan, 2026-12-25: "давай вмержимо і підготуємо новий реліз", "нам треба браузер на крейтс іо релізити
+  теж").** It is 0.87.0, for lurq gained features since 0.86.0, and both crates go out with it.
+- **State.** Published on 2026-12-25 with 0.87.0 (#438, #440).
+
+### What reads the screen finds a page where it is shown, in the browser's own words
+
+- **Question.** The seventh stage of [browser.md](browser.md). A page is drawn by lurq as a picture, so what reads the
+  screen to a person (Narrator, NVDA) finds nothing in the app's window.
+- **Measured first (WebView2 159).** The browser tells UI Automation all of the page by itself, with its text, its
+  headings and its fields, but in a window of its own at the corner of the desktop: apart from the app's window, and
+  where nothing is drawn. The provider WebView2 gives an app for its own tree
+  (`ICoreWebView2CompositionController2::AutomationProvider`) names that window and nothing else, and knows no way up.
+- **Decision (Ivan: "Так, далі"; Claude chose the forms).** The page stands in the tree of the window that shows it, as
+  the browser tells it. It is not told again through lurq: a second telling of a document, its text and its caret would
+  be worse than the browser's and late.
+  - A view puts a window of one pixel into the app's, whose only work is to answer for the page. No input and no drawing
+    touches it.
+  - The window the browser hangs from (`Seat`) stays the browser thread's own, and says that its parent is the view's.
+    Made a child of the app's window it would do the same with less code, but Windows ties the input of the two threads
+    together then, so a browser that hangs would hang the app, and a window closed would end its pages.
+  - Where the page is on the screen is told at each move, not only before input.
+- **Apart from lurq's own accessibility**, which is on `feat/accessibility` and not merged: this needs nothing of it, and
+  stands beside it once it is.
+- **State.** Built on `feat/browser`, held by `crates/lurq_browser/tests/spoken.rs`, a client of UI Automation. Not yet heard
+  with a screen reader.
+
+### An agent has a desk of pages, waits until a page settles, and gives way to a person
+
+- **Question.** The sixth stage of [browser.md](browser.md). An agent's tools were of one page, answered before anything
+  came of what it did, and pressed on while a person's hand was in the same page.
+- **Decision (Ivan: "Так, далі"; Claude chose the forms).**
+  - **`Desk`** has the pages an agent works in: those the app puts on it, and those the agent opens where the app lets it
+    (`AgentOptions::opens`). A tool names its page, and need not where there is one. The desk keeps open only what the
+    agent opened; a page of the app's ends as before.
+  - **An act is answered once the page settled**: nothing loads, no request the act began is under way, and nothing in
+    the document changes for a while. What was under way before does not count, or a page that polls would never settle.
+    That the limit came first, or that a dialog waits, is said in the answer.
+  - **A person comes first, with no button.** While they press and type in a page the agent's acts there wait, and it is
+    told that they were there. A person may also take a page over for as long as they like, and give it back. An agent
+    may ask something of them (to sign in), and waits for "Done".
+  - Who is at work is shown over the page (`AtWork`), in the locale's words; an app may show it itself.
+  - The tools are the desk's and not MCP's: `Desk::call` runs one for an agent loop of the app's own. The feature `mcp`
+    serves the same ones.
+- **In lurq.** A custom MCP tool may answer with a picture (`McpTool::async_output`).
+- **State.** Built on `feat/browser`, with the tests in `crates/lurq_browser/tests/agent.rs`.
+
+### What a page opens is drawn by lurq
+
+- **Question.** A page opens much that is not in it: the list of a `<select>`, a calendar, a choice of color, an `alert`, a
+  question to sign in, one for a right. The system drew the first three in windows of its own, and the app was to draw the
+  rest by itself, all but the menu of the right button.
+- **Decision (Ivan, 2026-12-24: "нам доречі треба реалізувати всі ці селекти, алерти і тд в рамках нашої ліби").** The
+  library draws all of it with lurq's components, in the app's theme and language. Claude chose the forms:
+  - It is there with nothing asked of the app: `WebView` shows what its page wants. An app that wants another takes the
+    request first, and gives back what it leaves (`on_request` answers `Option<Request>`).
+  - The engine still draws nothing. A `<select>`'s list and an input's picker are requests as an `alert` is, taken from the
+    page by a script in a world of its own, which the page does not see.
+  - What nobody can see is refused as before: a page in no view must not wait for an answer that will not come.
+  - A crash and a page that hangs are said over the page, with what to do. This changes what was said of the crates that
+    morning, that they say nothing to a person: the engine does not, `lurq_browser` does, in the words of lurq's locale
+    (`Locale::web`).
+- **In lurq.** `Listbox::on_choose`, `Calendar::autofocus`, a popup entered at the chosen option, and a tree an app drives by
+  itself knows its window.
+- **State.** Built on `feat/browser`, each held by a test over a real page. The tip of a `title` is the browser's still.
+
+### A page outlives its process, and one that nobody sees rests
+
+- **Question.** The fifth stage of [browser.md](browser.md): what becomes of a page whose process crashed, of all pages
+  where the browser did, of one that hangs, and of those that nobody sees?
+- **Measured first (WebView2 159).** With the page's process every call in flight, and each after it, is left with no
+  answer. A page in an endless script does not reload, and WebView2 says that it hangs only where a person touched it.
+  Where the whole browser is killed its environment starts another one. A page told that it has the focus goes on drawing
+  while it is hidden. One put to sleep keeps a promise of a timer waiting for ever.
+- **Decision (Ivan: "Так, далі"; Claude chose the forms).**
+  - The app holds one `Page` through it all. A crash answers what was asked with `Error::Crashed`; the page is loaded
+    again by itself, twice in a minute at most (`PageOptions::revive`), and then waits for `reload` or `go`. As Safari
+    does: a page that always crashes must not do so for ever.
+  - How a page is, is one thing (`Life`): awake, asleep, stuck, crashed, failed. The app draws it: the crates still say
+    nothing to a person.
+  - What nobody sees is not captured and is told that it is hidden, as a tab in the back is. It sleeps only where the
+    app says after how long (`Unseen::Asleep`): asleep it gets no message of a chat, so that is no default.
+  - A page that was never shown is as if it were seen: an agent works in it.
+  - What is asked of a sleeping page wakes it.
+- **Limits.** How many unseen pages are awake at once (`EngineOptions::awake`), and what a page takes of the memory
+  (`Page::memory`), for the app to judge by.
+- **State.** Built on `feat/browser`, each held by a test that ends the very processes.
+
+### The page's place, its input and its menu
+
+- **Question.** The fourth stage of [browser.md](browser.md): what the system draws for a page is where the page is; an input
+  method, fingers, a pen and dragged files reach it; who draws its menu?
+- **Decision (Ivan: "Так, далі", "Так, продовжуй"; Claude chose the forms).**
+  - A window never shown keeps the place of the page on the screen, for WebView2 places its lists by it.
+  - The menu is a `Request` as all else a page wants, with the browser's own commands. `PageMenu` draws it with lurq's
+    `ui::Menu`; an app may draw its own, or change the items.
+  - Fingers and a pen go through the DevTools protocol. WebView2's own way moves the person's cursor, which Ivan saw on his
+    own screen ("це ти блядь мою мишку двигаєш?"): it is not used, and a test fails where the cursor follows.
+- **In lurq.** An element that is no text input takes composed text (`events::TextComposer`, `.composes_into`): one object
+  that says where the caret is and is told what is composed, not a handler beside a place. `TouchEvent` says a pen apart
+  from a finger.
+- **State.** Built on `feat/browser`, each held by a test on WebView2, the view's in a tree with no window.
+
+### What a page asks for: everything is the app's, and a window is a page
+
+- **Question.** The third stage of [browser.md](browser.md): where does a window a page opens go, and what of dialogs, files,
+  a sign-in of HTTP, a bad certificate, an address of another app?
+- **Decision (Ivan: "Так, далі", to the stages; Claude chose the forms).**
+  - Each is a `Request`. Nothing opens by itself, but that with no handler a page's window opens in the page, and an
+    `alert` is passed over.
+  - A window is answered with a page (`Opens::In`), made empty for it, of the same profile. The two know of each other,
+    as a sign-in in a window needs; where the page is shown is the app's. That its script closed it is a signal
+    (`close_wanted`), for a window is let go of by whoever shows it.
+  - A bad certificate is asked of the app and never of `Rules`: it is not to be allowed "always" by a press.
+- **In lurq.** `WindowOpener` wakes the loop where another thread asks for a window: a page asks on the browser's.
+- **State.** Built on `feat/browser`, each held by a test on WebView2.
+
+## 2026-12-23
+
+### The browser is to be a library ready for production, with an architecture before more parts
+
+- **Question.** What comes next for the browser: a part at a time (windows for a sign-in, a journal for an agent), or the
+  whole?
+- **Decision (Ivan, 2026-12-23: "нам треба зробити продакшн реді лібу з пермішнами, доступом до кукі, локалстораджа, з
+  доступом до логів консолі і тд, потрібна правилньа архітектура").** The whole, with its architecture first.
+- **Design (Claude, 2026-12-23).** [browser.md](browser.md): what it is made of, answers and threads, what is safe by
+  default, the platform's border, and eight stages to a release. In short: data is the profile's and is read with no page
+  open; what happens in a page is kept by number, not only told; a right of a site is one rule, whether a page or an
+  agent wants it, and lasts for once, for the run or always; every later answer is one type.
+- **State.** The first two stages are built on `feat/browser`.
+
+### The browser is two crates of this repository, as `lurq_js` is
+
+- **Question.** Pages of the browser the system has, shown in an app built on lurq: a library of its own, or lurq's? It
+  was begun apart while it was to bring a Chromium of its own.
+- **Decision (Ivan, 2026-12-23: first "Окремо", then "давай в лурку тоді як джс рантайм").** In this repository:
+  `crates/lurq_browser_engine`, the browser with no lurq in it, and `crates/lurq_browser`, its pages in lurq. As
+  `lurq_js`, they are outside the workspace's default members and have lurq's version.
+- **Why.** It brings no browser now, so nothing holds it to a pace of its own; and what it wants of lurq (an input
+  method's text for an element that is no text input) is made in one change with it.
+- **State.** Built on `feat/browser`. The crates go out with a release of lurq: the decision of 2026-12-24.
+  Rules, layout and what is missing: [browser.md](browser.md).
+
+### How `lurq_browser` is built up
+
+- **Question.** What are its parts, and in what order are they made?
+- **Decision (proposed by Claude on 2026-12-23; Ivan's remarks on profiles and options are taken in, and he chose where it
+  lives).**
+  1. **A page lives by itself; a window only shows it.** It may be shown in a layout, be moved to a window of its own,
+     or have no window at all, for an agent or a test.
+  2. **Three layers**: the platform (WebView2 on Windows, behind `cfg`), the engine with no lurq in it, and a thin layer
+     for lurq: signals, the component, the MCP tools.
+  3. **An agent acts by the same means as a person**, on the page the person sees.
+- **Order.** The window's place for what the system draws itself (a `<select>`'s list) and windows a page opens; what a
+  page asks that is not asked yet (dialogs, files); a page's journal (console, network, what the agent did) and tools
+  for many pages; an input method and accessibility; macOS.
+- **State.** The layers, the options, the requests and the agent's tools are built for one page; the rest is not begun.
+
+### The browser is a library: the app decides, in its options
+
+- **Question.** The three kinds of profile below were a choice of the library's. Whose are such choices: which
+  profiles there are, what a site may do, what an agent may use?
+- **Decision (Ivan, 2026-12-23: "ми робимо лібу яку можна буде підключити до додатків, так шо це все має бути
+  налаштовуєме").** The app's. The library gives the means and a default for each.
+- **Design (Claude, 2026-12-23).**
+  - **A profile is a name, kept or temporary** (`Profile::kept("work")`, `Profile::temporary("guest")`), as many as the
+    app wants. The three of the entry below are what an app makes of these.
+  - **`PageOptions`**: the profile, scripts run at the start, whether the page runs its own, the user agent, the zoom,
+    the sound, the background, the frame rate.
+  - **What a page wants is a `Request`**, which the app answers from any thread, at once or later: to navigate, a
+    window, a permission, a download (answered with the file). Unanswered it is refused. With no handler a page
+    navigates freely, its windows open in itself, and permissions and downloads are refused.
+  - **`AgentOptions`**: which tools the agent has, their prefix, and a call before each use that allows it or not:
+    "once", "for the session" and "always" of Claude Code are the app's to remember.
+- **State.** Built in the prototype (2026-12-23), each held by a test.
+
+### The browser's profiles are as those of Claude Code's built-in browser
+
+- **Question.** Where do a page's cookies and storage live, for how long, and who shares them?
+- **Decision (Ivan, 2026-12-23: "профілі треба як в вбудовануму браузері клод кода").** As its documentation has it: the
+  browser has data of its own, apart from the person's Edge or Chrome, and what is kept of it is one of three:
+  1. **Temporary**, the default: shared by the app's pages while it runs, and gone when it ends.
+  2. **Shared**: kept between runs, one for the whole app.
+  3. **Of a session**: kept between runs, each session's apart from the others'.
+  And its data can be cleared.
+- **Design (Claude, 2026-12-23).** They are profiles of one WebView2 folder, so one browser process serves all of
+  them; a temporary one is WebView2's private mode, whose data is not written. Which of them a page is in is told when
+  it is opened. An agent that may act on a page is not thereby given its cookies: the whole DevTools protocol reads
+  those hidden from scripts too, so it is a right of its own.
+  - Not begun: importing cookies from the person's browser, and the approvals of sites (once, for the session, always,
+    never), which Claude Code has too.
+- **State.** Generalized the same day by the entry above: they are an app's choice of profiles, not three of the
+  library's. Built in the prototype: the keeping and the clearing, held by tests on
+  WebView2 159: a sign-in of the shared and of a session's profile outlives the browser and is seen in no other, a
+  temporary one leaves its storage in no file of the folder. An agent's scripts and DevTools protocol are of a scope
+  of their own (`agent::FULL`).
+
+### A browser in an app built on lurq, on the Chromium the machine has
+
+- **Question.** An app built on lurq should be able to show web pages, embedded in its layout or in a window of their
+  own, with full control of them for agents that develop with it. What draws the pages, and where does the code live?
+- **Decision (Ivan, 2026-12-23).**
+  1. It is begun as a prototype apart from lurq. (Replaced the same day: the crates are in this repository, see the first
+     entry of the day about the browser.)
+  2. No Chromium is shipped or downloaded ("я не хочу тягнути цеф, ми ж можемо використовувати едж або інший хроміум
+     бейзд браузер"): the pages are drawn by a Chromium the machine already has.
+  3. It is designed anew.
+- **Design (Claude, 2026-12-23; the prototype is to prove it).** On Windows the engine is WebView2, Edge's, which
+  Windows 11 has and Edge's updater keeps new. It draws into a visual of the system's compositor, the visual is
+  captured as Direct3D 11 textures (`Windows.Graphics.Capture`), and lurq draws from those textures themselves
+  (`images::CardFrames`), each held by its frame's lease until it is drawn: no copy, not even on the card. A first form
+  copied each into a texture of `SharedFrames`; Ivan had the copy taken out the same day ("Так, прибирай"). Agents drive the page by the DevTools protocol through
+  WebView2's own calls, with no port open. Its processes are its own already, so a page that crashes does not take the
+  app with it, and no helper process is needed.
+  - Not taken: CEF (130 to 180 MB of archive for each app to ship and keep new, and its sandbox on Windows asks the
+    app to be a DLL under its `bootstrap.exe`); a browser driven only over the DevTools protocol from outside, whose
+    screencast sends compressed pictures through memory, against the rule for video frames.
+  - Open: macOS, which has no WebView2: an installed Chrome or Edge gives its frames there only by the screencast, or
+    by a capture of its window.
+- **State.** Built on Windows, with lurq 0.85.2 from crates.io and no change to lurq. Measured on an RTX 5080, a debug build, with no window and a
+  game taking most of the card (2026-12-23): a page whose every pixel changes is shown at every frame the system's
+  compositor draws, at 640 by 480, 1080p and 4K alike. The machine has displays of 120 and of 160 Hz, and the
+  compositor went at the pace of one or of the other: 113 to 120 frames a second in some runs, 155 to 158 in others,
+  with the copy and without it, with two buffers and with four. So taking the copy out was not seen to make it faster.
+  A press is seen in the page's pixels in 11 to 17 ms (median of 40). 326 frames
+  of 4K were each of one color and did not change while held; the same test fails where the lease is let go of. In a
+  window of lurq's beside the game the page gave 132 to 138 frames a second, drawn where they were
+  (`CardFramesWay::Card`). In a window of lurq's a page takes the
+  mouse, the keys, a drag and the wheel, follows the window's size, and an agent reads, clicks and types in it through
+  lurq's MCP server. Open: a `<select>`'s list opens at the wrong place of the screen, an input method does not reach a
+  page (`Tree::ime` is for lurq's text inputs), and macOS.
+
+### A Mac checks that lurq builds on macOS and iOS
+
+- **Question.** 0.84.0 to 0.85.1 were published and did not compile on macOS or iOS: the wgpu engine had to become
+  `Send` for the render thread of Windows, and what it keeps of a video's frame on Apple's systems alone (a
+  `CVMetalTexture`) was not. The workflows run on Linux and Windows, where that code is not compiled.
+- **Decision (Ivan, 2026-12-23: "підтверджую рішення").** A workflow of its own, `apple.yml`, on a macOS runner:
+  `cargo check -p lurq` for macOS and for iOS (`aarch64-apple-ios`), and the tests of the render thread, which open
+  no window. It runs when `web.yml` does: on a pull request only where it changes the version of a crate lurq
+  publishes (the decision of 2026-12-18 below), on a push to `master`, and by hand.
+- **Why.** A release is checked on a Mac before it is merged. `publish-crates.yml` does not wait for this check, as
+  it does not for the others: what fails on `master` alone is still published.
+- **State.** Built on `ivz/upbeat-einstein-84a130`, after the fix of `feat/render-thread-macos` came to `master`:
+  without `unsafe impl Send for CvMetalTexture` the check fails with E0277, as it should have for 0.84.0.
+
+### On macOS a frame of a new size is shown with the window's new size
+
+- **Question.** While a window is resized by the mouse on a Mac its frame is seen stretched, on both threads: the
+  window's new size and the frame drawn for it reach the display apart, and the layer stretches what it has to the
+  size it is given. How are they shown together?
+- **Decision (Ivan, 2026-12-23: "Do this task here: macOS: розтягнутий кадр під час зміни розміру").** It is fixed on
+  the branch of the render thread, for both threads.
+- **Design (Claude, 2026-12-23).** The first frame of a size is presented in the Core Animation transaction that
+  gives the window that size (`CAMetalLayer.presentsWithTransaction`), and every other frame as before. The
+  transaction is the main thread's, so on the render thread the frame is drawn and submitted there and its present
+  is left to the UI thread, which waits for that frame anyway (`RenderEngine::leave_present`, `take_present`). A UI
+  thread that waited too long has it presented by the render thread, late rather than never. While a window is
+  resized its layer has three drawables, not two: one is on the screen and one in the transaction.
+  - One frame a transaction: of six presented in one, the display kept the fifth, of a size the window no longer had.
+    A size given while the transaction has a frame is drawn once it ended. That it has not ended is told by the
+    layer, whose size on the display (`presentationLayer`) is not yet the one it has; a value kept in the
+    transaction does not tell, for AppKit resizes a window in transactions nested in it.
+  - Not taken: `contentsGravity` at a corner, which leaves the frame unstretched and the window's edge bare; and
+    `presentsWithTransaction` for every frame, for which the layer runs out of drawables: the UI thread then waited
+    in `nextDrawable` for up to a second.
+- **Measured (2026-12-23, an M4, 120 Hz, a window dragged by its corner for 4 s by events in its own queue, every
+  frame of the display captured with ScreenCaptureKit).** The runs varied with the machine's other work.
+
+  | Of the frames of a new size, stretched | Before | After |
+  | --- | --- | --- |
+  | A small window, UI thread | 12–41% | 0% |
+  | A small window, render thread | 12–31% | 0% |
+  | The gallery, UI thread | 7% | 0% |
+  | The gallery, render thread | 16% | 0% |
+
+  | Sizes the window took in those 4 s | Before | After |
+  | --- | --- | --- |
+  | A small window, both threads | 409–473 | 445–456 |
+  | The same with an animation in it, render thread | 433–454 | 362–391 |
+  | The gallery, UI thread, two runs | 431, 441 | 396, 331 |
+  | The gallery, render thread, two runs | 409, 402 | 430, 399 |
+
+  So the resize keeps its pace on the render thread, but for a window that is animated meanwhile, and is somewhat
+  slower on the UI thread in an app of the gallery's size. Six sizes given in one turn of the loop still show about
+  one stretched frame, and end with the right one.
+- **State.** Built on `feat/render-thread-macos`. A zoom (a double click on the title bar) is animated by the system
+  from pictures of the window, and is as it was.
+
+### On macOS the windows draw on the render thread too
+
+- **Question.** The render thread of 2026-12-16 is on Windows only: on macOS a surface is made of a window's view,
+  which AppKit lets be asked for its layer on the main thread alone. And lurq has not built on a Mac since 0.84.0:
+  `take_send` asks the wgpu engine to be `Send`, and the video path's `CVMetalTexture`, compiled for macOS and iOS
+  alone, was not; no check runs on a Mac.
+- **Decision (Ivan, 2026-12-23: "давай попрацюємо над додачею підтримки рендер треда для макоса").** macOS gets the
+  render thread. iOS stays on the UI thread.
+- **Design (Claude, 2026-12-23, on `feat/render-thread-macos`).**
+  - **The layer is made on the main thread, the surface on the render thread.** As a window's first frame is handed
+    over, the `CAMetalLayer` of its view is made (`app::window_layer::WindowLayer`), and goes with the frame:
+    `RenderEngine::set_window_layer` gives it to the engine, which makes its surface of the layer and not of the
+    view. It is taken out of the view when the surface is released.
+  - **A frame starts at a refresh of the window's display.** macOS has no frame latency object to wait on. A
+    drawable's presented handler comes about three refreshes after the present, too late to start the next frame
+    by, and a wait in `nextDrawable` cannot be cut short for another window. So a `CADisplayLink` of the view
+    (macOS 14) says when: the first refresh after a present makes the window ready. It fires on the main thread and
+    stops after 30 refreshes with no frame. No refresh in 50 ms (a window that cannot be seen), and the window is
+    ready without one; before macOS 14 it is ready as soon as its frame is presented.
+  - **What a thread without a run loop does for itself.** An autorelease pool around each job, a flush of Core
+    Animation's changes once the surface is configured, and the main thread's class with the scheduler
+    (user interactive), for the UI thread and the display wait for it.
+  - **On by default, as on Windows**, with the same ways back: `WinitWindow::with_render_thread(false)` and
+    `LURQ_RENDER_THREAD=0`. So an app's `WgpuFrameExtension` runs on the render thread on macOS from here on.
+- **Found on the way, fixed on the branch.**
+  - A window whose own `build` gives it a render engine factory was left on the UI thread, on Windows as well, and
+    held up the others: with two such windows the first drew about 23 frames a second.
+  - A minimized window whose state keeps changing turned its loop as fast as it could (about 20 000 passes a second,
+    a whole core), on the UI thread as well: with nothing to draw to, each failed frame asked for the next at once.
+    On the render thread on macOS the next try waits for a refresh, or 50 ms: about 20 passes a second. The UI
+    thread's loop is as it was.
+- **Measured (2026-12-23, an M4 with a 120 Hz display, `examples/input_to_display_probe.rs`, release, one build,
+  `LURQ_RENDER_THREAD=0` against the render thread, to `MTLDrawable.presentedTime`).** The machine was busy with
+  other work in part of the runs; these are the quiet ones.
+
+  | | UI thread | Render thread |
+  | --- | --- | --- |
+  | Scrolling, input to display, p50 / p95 | 36 / 39.7 ms | 28.5 / 32.3 ms |
+  | Typing, input to display, p50 | 21–23 ms | 21–23 ms |
+  | Waiting for a drawable, while scrolling | about 7 ms | 0.03 ms |
+  | Two windows that draw all the time, the first one | 35–53 fps | about 120 fps |
+
+- **Compared by eye (2026-12-23).** The gallery's 198 pages, captured from the screen at 1200×800 on both threads:
+  194 are the same to the pixel, and the other four differ in a small area each (Animation, Spinner, Status Label,
+  Timeline). A canvas, a title bar of the app's own and a transparent window are the same as well.
+- **State.** Built on `feat/render-thread-macos`. A check on a Mac in CI, which would have found the build, is
+  decided in an entry of its own above. Not decided: the UI thread's loop of a minimized window. The last frame was
+  seen stretched to a new size while a window was resized by the mouse, on both threads: see the entry above.
+
 ## 2026-12-20
 
 ### A skill teaches agents to write lurq code that renders only what changed

@@ -690,7 +690,7 @@ impl GlyphEngine {
     let mut prepared = Vec::new();
     for line in &mut buffer.lines {
       let bytes = line.text().len();
-      super::direction::mark_line(line);
+      super::direction::mark_line(line, &mut self.font_system);
       let chunked = self.shape_in_chunks(line.text(), line.attrs_list());
       let shape = match &chunked {
         Some(shape) => shape,

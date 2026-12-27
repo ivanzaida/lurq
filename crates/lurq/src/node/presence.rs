@@ -93,7 +93,7 @@ pub(crate) struct Forgotten {
 struct Names {
   element_id: Option<Arc<str>>,
   component_key: Option<Arc<str>>,
-  component_slot_id: Option<u64>,
+  component_slot_id: Option<std::num::NonZeroU64>,
 }
 
 impl Forgotten {

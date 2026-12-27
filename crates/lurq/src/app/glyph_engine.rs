@@ -19,10 +19,13 @@ use crate::time::Instant;
 
 mod cap_height;
 mod carets;
+#[cfg(feature = "canvas")]
+pub(crate) mod color_graphs;
 pub(crate) mod direction;
 mod face_weight;
 mod fallback_weights;
 mod generic_families;
+mod han_fonts;
 mod hinted;
 pub(crate) mod input_tokens;
 #[cfg(target_os = "ios")]
@@ -562,15 +565,13 @@ impl GlyphEngine {
     load_platform_fonts(&mut font_system);
     generic_families::set_generic_families(font_system.db_mut());
     // The platform's fallback families at every weight: else text at a weight one lacks falls back to any font.
-    #[cfg(not(target_os = "ios"))]
-    fallback_weights::fill_fallback_weights(font_system.db_mut(), &cosmic_text::PlatformFallback);
-    #[cfg(target_os = "ios")]
-    fallback_weights::fill_fallback_weights(font_system.db_mut(), &ios_fallback::IosFallback);
-    // The same fonts, with the fallback lists cosmic-text has no iOS for.
-    #[cfg(target_os = "ios")]
-    let font_system = {
-      let (locale, db) = font_system.into_locale_and_db();
-      FontSystem::new_with_locale_and_db_and_fallback(locale, db, ios_fallback::IosFallback)
+    fallback_weights::fill_fallback_weights(font_system.db_mut(), &han_fonts::PLATFORM_FALLBACK);
+    // The same fonts, with the fallback lists cosmic-text has no iOS for, and its own for the system's language.
+    let locale = han_fonts::fallback_locale(font_system.locale()).to_owned();
+    let font_system = if cfg!(target_os = "ios") || locale != font_system.locale() {
+      platform_font_system(locale, font_system.into_locale_and_db().1)
+    } else {
+      font_system
     };
 
     let mut engine = Self {
@@ -1266,6 +1267,11 @@ impl GlyphEngine {
       self.profile.caret_total += start.elapsed();
     }
     positions
+  }
+
+  /// Where a row with no glyph has its caret in text of `style` laid out in `max_width`.
+  pub(crate) fn empty_row_x(style: &TextStyle, max_width: f32) -> f32 {
+    carets::aligned_empty_row_x(text_buffer_width(max_width), Some(style.text_align.to_cosmic()))
   }
 
   fn compute_caret_positions(&mut self, text: &str, style: &TextStyle, max_width: f32, wrap: bool) -> CaretPositions {
@@ -2336,6 +2342,10 @@ impl GlyphEngine {
     }
 
     let font = self.font_system.get_font(cache_key.font_id, cache_key.font_weight)?;
+    #[cfg(feature = "canvas")]
+    let graph = color_graphs::draw(&font, cache_key, Some(transform));
+    #[cfg(not(feature = "canvas"))]
+    let graph = None;
     let mut scaler = scaler::unhinted_scaler(&mut self.transformed_scale_context, &font, cache_key).build();
     let offset = Vector::new(cache_key.x_bin.as_float(), cache_key.y_bin.as_float());
     let transform = if cache_key.flags.contains(cosmic_text::CacheKeyFlags::FAKE_ITALIC) {
@@ -2349,15 +2359,17 @@ impl GlyphEngine {
     }
     #[cfg(feature = "perf_profile")]
     let swash_start = Instant::now();
-    let image = Render::new(&[
-      Source::ColorOutline(0),
-      Source::ColorBitmap(StrikeWith::BestFit),
-      Source::Outline,
-    ])
-    .format(Format::Alpha)
-    .offset(offset)
-    .transform(Some(transform))
-    .render(&mut scaler, cache_key.glyph_id);
+    let image = graph.or_else(|| {
+      Render::new(&[
+        Source::ColorOutline(0),
+        Source::ColorBitmap(StrikeWith::BestFit),
+        Source::Outline,
+      ])
+      .format(Format::Alpha)
+      .offset(offset)
+      .transform(Some(transform))
+      .render(&mut scaler, cache_key.glyph_id)
+    });
     #[cfg(feature = "perf_profile")]
     {
       self.profile.swash_lookup += swash_start.elapsed();
@@ -2741,7 +2753,7 @@ impl GlyphEngine {
   }
 
   fn layout_plain_paragraph(&mut self, buffer: &mut Buffer, index: usize) {
-    direction::mark_line(&mut buffer.lines[index]);
+    direction::mark_line(&mut buffer.lines[index], &mut self.font_system);
     #[cfg(feature = "perf_profile")]
     {
       let start = Instant::now();
@@ -3482,6 +3494,11 @@ pub(crate) fn glyph_debug_force() -> Option<String> {
 }
 
 fn render_glyph_image(context: &mut ScaleContext, font: &Font, cache_key: GlyphCacheKey) -> Option<SwashImage> {
+  // A graph of shapes comes before swash, which would take the plain outline such a glyph may have beside it.
+  #[cfg(feature = "canvas")]
+  if let Some(image) = color_graphs::draw(font, cache_key, None) {
+    return Some(image);
+  }
   // Hinting must stay OFF here: cosmic quantizes glyph x positions into
   // quarter-pixel bins, so the same glyph rasterizes at four subpixel phases.
   // TrueType hinting snaps stems to the pixel grid FIRST, and shifting that
@@ -3903,10 +3920,7 @@ fn write_subpixel_row_as_rgba(data: &mut [u8], dst_start: usize, subpixel: &[u8]
 
 /// A font system over `db` with the platform's fallback fonts.
 fn platform_font_system(locale: String, db: cosmic_text::fontdb::Database) -> FontSystem {
-  #[cfg(target_os = "ios")]
-  return FontSystem::new_with_locale_and_db_and_fallback(locale, db, ios_fallback::IosFallback);
-  #[cfg(not(target_os = "ios"))]
-  FontSystem::new_with_locale_and_db(locale, db)
+  FontSystem::new_with_locale_and_db_and_fallback(locale, db, han_fonts::PLATFORM_FALLBACK)
 }
 
 pub(crate) fn load_platform_fonts(font_system: &mut FontSystem) {
@@ -3930,7 +3944,11 @@ pub(crate) fn load_platform_fonts(font_system: &mut FontSystem) {
     font_system.db_mut().load_fonts_dir(root.join("System/Library/Fonts"));
   }
 
-  #[cfg(not(any(target_os = "windows", target_os = "ios")))]
+  // fontdb looks into no folder on Android.
+  #[cfg(target_os = "android")]
+  font_system.db_mut().load_fonts_dir("/system/fonts");
+
+  #[cfg(not(any(target_os = "windows", target_os = "ios", target_os = "android")))]
   {
     let _ = font_system;
   }
@@ -6198,8 +6216,8 @@ mod tests {
       let clip_bottom = (measured.height * scale).ceil();
       let transparent_padding = GLYPH_ATLAS_PADDING as f32;
       assert!(
-        glyph_bottom <= clip_bottom + transparent_padding + 1.0,
-        "painted scaled glyph bottom should fit scaled measured height plus rasterization slop and transparent atlas padding: bottom={}, clip={}, measured={}, scale={}, padding={}",
+        glyph_bottom <= clip_bottom + transparent_padding + 2.0,
+        "painted scaled glyph bottom should fit scaled measured height plus a row for its rounding, rasterization slop and transparent atlas padding: bottom={}, clip={}, measured={}, scale={}, padding={}",
         glyph_bottom,
         clip_bottom,
         measured.height,

@@ -500,8 +500,9 @@ Button::new("Remove").on_click(move |_| {
 `ctx.focus_handle()` is a `FocusHandle` a component keeps and gives its handlers, which have no `Ctx`.
 `focus(&element)` is `ctx.focus`. `focus_onward()` moves the focus on as Tab would, from where it is, or from where it
 was where what had it left the tree, and to the stop before where nothing follows: what a control that takes itself
-out (a chip, the close of a preview in a draft) asks, so that the focus is never left to nothing. Either is carried out
-once the render that follows it is reconciled.
+out (a chip, the close of a preview in a draft) asks, so that the focus is never left to nothing. `tab(back)` moves it as
+Tab does, or with `true` as Shift+Tab: what an element that takes the Tab key itself asks where its own stops end, as a web
+page does. Each is carried out once the render that follows it is reconciled.
 
 ## Opening An Address
 
@@ -605,7 +606,7 @@ ctx.children();
 
 `children()` returns an empty slice when no slot children were provided. Clone elements from this slice when forwarding them into a container, for example `Column::new().with_children(ctx.children().iter().cloned())`.
 
-The children are the output of the components the parent mounted for this one. A child that renders again by itself (its own signal changed) is on the screen at once, and a holder that renders again by itself after that, with no render of the parent between, has its children as they are then: `children()` is never a child as it was at the parent's last render.
+The children are the output of the components the parent mounted for this one. A child that renders again by itself (its own signal changed) is on the screen at once, and a holder that renders again by itself after that, with no render of the parent between, has its children as they are then: `children()` is never a child as it was at the parent's last render. An element handed over in a component's props is shown as it is now in the same way, though the props themselves still have it as it was handed: a render that reads into the element, and does not only show it, takes it as a slot child.
 
 ## Element Refs
 

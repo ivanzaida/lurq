@@ -843,7 +843,8 @@ impl ButtonPage {
         "description",
         "&str",
         "none",
-        "A second line under the label: the button is as high as the two lines.",
+        "A second line under the label: the button is as high as the two lines. Tooling is told it as the button's \
+         description.",
       ),
       (
         "loading",

@@ -5,6 +5,7 @@
 //! height and no width. The cells of a table row are one line however tall
 //! each cell is and wherever its words sit in it; paragraphs stacked in a
 //! column, or texts stacked beside a taller one, are lines of their own.
+//! An empty text with nothing beside it is an empty line between them.
 
 /// The gap, in logical pixels, below which two boxes count as touching, not
 /// overlapping, and two texts as joined, not apart.
@@ -33,14 +34,20 @@ fn overlap(start: f32, end: f32, other_start: f32, other_end: f32) -> bool {
 }
 
 /// The copied text of `fragments`, in reading order.
-pub(super) fn join_selected_text(mut fragments: Vec<SelectedTextFragment>) -> String {
-  fragments.sort_by(|a, b| a.top.total_cmp(&b.top).then(a.x.total_cmp(&b.x)));
+pub(super) fn join_selected_text(fragments: Vec<SelectedTextFragment>) -> String {
+  let (empty, mut said): (Vec<_>, Vec<_>) = fragments.into_iter().partition(|fragment| fragment.text.is_empty());
+  said.sort_by(|a, b| a.top.total_cmp(&b.top).then(a.x.total_cmp(&b.x)));
+  let blank = blank_lines(empty, &said);
   let mut lines: Vec<Vec<SelectedTextFragment>> = Vec::new();
-  for fragment in fragments {
+  for fragment in said {
     match lines.last_mut() {
       Some(line) if line.iter().all(|other| fragment.beside(other)) => line.push(fragment),
       _ => lines.push(vec![fragment]),
     }
+  }
+  for blank in blank {
+    let at = lines.partition_point(|line| line[0].top < blank.top);
+    lines.insert(at, vec![blank]);
   }
 
   let mut selected = String::new();
@@ -63,6 +70,31 @@ pub(super) fn join_selected_text(mut fragments: Vec<SelectedTextFragment>) -> St
     }
   }
   selected
+}
+
+/// The texts of `empty` that are empty lines among `said`: those between the first and the last of them with nothing
+/// said at their height, one for each height.
+fn blank_lines(mut empty: Vec<SelectedTextFragment>, said: &[SelectedTextFragment]) -> Vec<SelectedTextFragment> {
+  let level = |a: &SelectedTextFragment, b: &SelectedTextFragment| overlap(a.top, a.bottom, b.top, b.bottom);
+  let first = said.iter().map(|fragment| fragment.top).fold(f32::INFINITY, f32::min);
+  let last = said
+    .iter()
+    .map(|fragment| fragment.top)
+    .fold(f32::NEG_INFINITY, f32::max);
+  empty.sort_by(|a, b| a.top.total_cmp(&b.top));
+  let mut blank: Vec<SelectedTextFragment> = Vec::new();
+  for fragment in empty {
+    let takes_room = fragment.bottom - fragment.top > EPSILON;
+    let is_between = first < fragment.top && fragment.top < last;
+    if takes_room
+      && is_between
+      && !said.iter().any(|other| level(&fragment, other))
+      && !blank.last().is_some_and(|other| level(&fragment, other))
+    {
+      blank.push(fragment);
+    }
+  }
+  blank
 }
 
 #[cfg(test)]
@@ -88,6 +120,21 @@ mod tests {
       fragment("first", [200.0, 0.0, 260.0, 20.0]),
     ]);
     assert_eq!(copied, "tall first\nsecond\nthird");
+  }
+
+  #[test]
+  fn an_empty_text_is_a_line_where_nothing_is_said_at_its_height() {
+    let copied = join_selected_text(vec![
+      fragment("", [0.0, 0.0, 0.0, 20.0]),
+      fragment("first", [0.0, 20.0, 50.0, 40.0]),
+      fragment("", [60.0, 20.0, 60.0, 40.0]),
+      fragment("", [0.0, 40.0, 0.0, 60.0]),
+      fragment("", [60.0, 42.0, 60.0, 58.0]),
+      fragment("", [0.0, 60.0, 0.0, 60.0]),
+      fragment("last", [0.0, 60.0, 50.0, 80.0]),
+      fragment("", [0.0, 80.0, 0.0, 100.0]),
+    ]);
+    assert_eq!(copied, "first\n\nlast");
   }
 
   #[test]

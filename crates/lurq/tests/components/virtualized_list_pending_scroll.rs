@@ -1,12 +1,10 @@
 //! A scroll the app queues on a `VirtualizedList`'s `ScrollState`
 //! (`scroll_to_bottom_pending`, `set_scroll_pending`) or asks for with
-//! `reveal_key` wins over the list's own scroll anchor. Changing the key order
-//! up to the first visible row anchors that row; that anchor stands for the
-//! position before the requested scroll and must not move the view back there,
-//! neither in the pass that resolves the scroll nor frames later, when the
-//! measure march across unmeasured rows completes. A content change with no
-//! scroll request stays anchored. Rows added or removed below the first
-//! visible row do not move it, so they anchor nothing and measure nothing.
+//! `reveal_key` wins over the place the list keeps by itself. As the rows
+//! change, the first visible row stays where it is; that is the position
+//! before the requested scroll, and must not move the view back there, neither
+//! in the pass that resolves the scroll nor frames later. Rows are not measured
+//! to keep one in place, wherever others came or went.
 
 use std::sync::{Arc, Mutex};
 
@@ -32,10 +30,9 @@ const VIEW_H: f32 = 100.0;
 /// heights are the list's.
 const BOOTSTRAP: usize = 64;
 /// Fewer rows than the bootstrap window: every height is known after the
-/// first pass, so an anchor restores in the pass that captured it.
+/// first pass.
 const SHORT_LIST: usize = 40;
-/// Far more rows than one measure-march chunk: an anchor waits frames for
-/// every height before it restores.
+/// Far more rows than a list measures by itself.
 const LONG_LIST: usize = 1000;
 /// Key of the trailing room row an app shows only while the list is away from
 /// its end.
@@ -296,20 +293,17 @@ fn set_scroll_pending_wins_over_the_anchor_of_an_added_row() {
 }
 
 #[test]
-fn scroll_to_bottom_pending_is_not_undone_when_the_measure_march_completes() {
+fn scroll_to_bottom_pending_is_not_undone_by_rows_that_came_above_the_view() {
   let mut list = List::mount(rows(0..LONG_LIST));
   list.wheel_down(3000.0);
-  let before = list.scroll_y();
 
-  // A row arrives above the view: the key order changes there while most rows
-  // were never measured, so the anchor waits for the measure march.
+  // A row arrives above the view while most rows were never measured.
   let mut items = rows(LONG_LIST..LONG_LIST + 1);
   items.extend(rows(0..LONG_LIST));
   list.update(items, None);
   run_pass(&mut list.tree);
-  assert_near(list.scroll_y(), before, "the anchor has not restored yet");
 
-  // The person jumps to the end while the march is still running.
+  // The person jumps to the end in the next frame.
   list.scroll.scroll_to_bottom_pending();
   run_pass(&mut list.tree);
   list.settle();
@@ -322,7 +316,7 @@ fn scroll_to_bottom_pending_is_not_undone_when_the_measure_march_completes() {
 }
 
 #[test]
-fn scroll_to_bottom_pending_with_an_arrival_wins_over_a_marching_anchor() {
+fn scroll_to_bottom_pending_with_an_arrival_wins_over_the_first_row_in_view() {
   let mut list = List::mount(rows(0..LONG_LIST));
   list.wheel_down(3000.0);
 
@@ -339,20 +333,18 @@ fn scroll_to_bottom_pending_with_an_arrival_wins_over_a_marching_anchor() {
 }
 
 #[test]
-fn reveal_key_is_not_undone_when_the_measure_march_completes() {
-  // Long enough that the march outlasts the reveal: the reveal lands and
-  // settles while the anchor still waits for heights.
+fn reveal_key_is_not_undone_by_rows_that_came_above_the_view() {
   let count = 5000;
   let mut list = List::mount(rows(0..count));
   list.wheel_down(3000.0);
 
-  // A row arrives above the view, so an anchor marches.
+  // A row arrives above the view.
   let mut items = rows(count..count + 1);
   items.extend(rows(0..count));
   list.update(items.clone(), None);
   run_pass(&mut list.tree);
 
-  // Reveal a row far below while the anchor still marches.
+  // Reveal a row far below in the next frame.
   list.update(items, Some("4000"));
   for _ in 0..40 {
     run_pass(&mut list.tree);
@@ -366,32 +358,28 @@ fn reveal_key_is_not_undone_when_the_measure_march_completes() {
 }
 
 #[test]
-fn rows_inserted_above_without_a_scroll_request_stay_anchored_after_the_march() {
+fn rows_inserted_above_without_a_scroll_request_leave_the_first_row_where_it_is() {
   let mut list = List::mount(rows(0..LONG_LIST));
   list.wheel_down(3000.0);
-  // The first visible row and how far it is scrolled past.
-  let before = list.scroll_y();
-  let mut top = 0.0;
-  let mut first = 0;
-  for id in 0..LONG_LIST {
-    if top + row_height(id) > before {
-      first = id;
-      break;
-    }
-    top += row_height(id);
-  }
-  let into_row = before - top;
+  let shown = list.first_shown();
 
   let mut items = rows(LONG_LIST..LONG_LIST + 3);
   items.extend(rows(0..LONG_LIST));
-  list.update(items.clone(), None);
-  list.settle();
-
-  assert_near(
-    list.scroll_y(),
-    top_of(&items, first) + into_row,
-    "row {first} kept its place after the insert above",
-  );
+  list.update(items, None);
+  for pass in 0..12 {
+    run_pass(&mut list.tree);
+    let now = list.first_shown();
+    assert!(
+      now.0 == shown.0 && (now.1 - shown.1).abs() <= 1.0,
+      "pass {pass}: row {} at {}, was row {} at {}",
+      now.0,
+      now.1,
+      shown.0,
+      shown.1
+    );
+    let laid_out = list.rows_laid_out();
+    assert!(laid_out < 60, "pass {pass}: {laid_out} rows laid out");
+  }
 }
 
 /// Opens `opened`, a chat of tall rows, at its end, scrolls up one wheel tick

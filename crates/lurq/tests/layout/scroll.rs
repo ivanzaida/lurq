@@ -1,5 +1,8 @@
 use lurq::{
-  app::{App, Tree, events::ScrollEvent},
+  app::{
+    App, Tree,
+    events::{ScrollEvent, ScrollPhase},
+  },
   components::{Column, Row, ScrollVertical, Spacer},
   layout::{
     Constraints, Size,
@@ -922,4 +925,58 @@ fn a_list_that_sticks_to_its_end_or_was_sent_there_follows_it() {
     900.0,
     "moved away and back by the person, it is the person's"
   );
+}
+
+/// A list of [`rows_of`] in a tree of its own, scrolled by the wheel.
+fn wheel(tree: &mut Tree, by: f32) {
+  tree.scroll(50.0, 50.0, 0.0, -by, ScrollPhase::Scroll);
+  run_pass(tree);
+}
+
+#[test]
+fn a_list_given_another_scroll_state_at_the_same_place_scrolls_that_one() {
+  let mut tree = rt();
+  tree.resize(300, 300);
+  let (first, second) = (ScrollState::new(), ScrollState::new());
+  tree.set_root(rows_of(&first, 10));
+  run_pass(&mut tree);
+  wheel(&mut tree, 50.0);
+
+  tree.set_root(rows_of(&second, 10));
+  run_pass(&mut tree);
+  assert_eq!((second.content_height(), second.viewport_height()), (1000.0, 300.0));
+  assert_eq!(second.scroll_y(), 0.0, "another list starts where its own state is");
+  wheel(&mut tree, 40.0);
+  assert_eq!((first.scroll_y(), second.scroll_y()), (50.0, 40.0));
+
+  // Back to the first one, which is where it was left.
+  tree.set_root(rows_of(&first, 10));
+  run_pass(&mut tree);
+  assert_eq!(tree.last_layout().unwrap().children[0].offset.y, -50.0);
+}
+
+#[test]
+fn a_list_keeps_its_place_where_no_one_else_holds_the_state_it_is_built_with() {
+  let mut tree = rt();
+  tree.resize(300, 300);
+  let state = ScrollState::new();
+  tree.set_root(rows_of(&state, 10));
+  run_pass(&mut tree);
+  wheel(&mut tree, 50.0);
+
+  // Built anew with no state, and with one made for this build alone.
+  let plain = || {
+    ScrollVertical::new(
+      Column::new()
+        .width(300.0)
+        .child(Spacer::new().width(300.0).height(1000.0)),
+    )
+    .size(300.0, 300.0)
+  };
+  tree.set_root(plain());
+  run_pass(&mut tree);
+  assert_eq!(tree.last_layout().unwrap().children[0].offset.y, -50.0);
+  tree.set_root(plain().with_scroll_state(ScrollState::new()));
+  run_pass(&mut tree);
+  assert_eq!(tree.last_layout().unwrap().children[0].offset.y, -50.0);
 }

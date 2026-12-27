@@ -948,6 +948,14 @@ macro_rules! impl_into_node {
         self
       }
 
+      /// Hears a press as [`on_mouse_down`](Self::on_mouse_down) does, and leaves it to what is around: a title bar drags
+      /// the window by a press that is only watched ([`ChromeTitleBar`](crate::components::ChromeTitleBar)). For what
+      /// closes the app's menus at any press, or counts them.
+      pub fn on_mouse_down_passive(mut self, f: impl $crate::node::IntoMouseEventHandler) -> Self {
+        self.update_node(|node| $crate::node::NodeUpdate::on_mouse_down_passive(node, f));
+        self
+      }
+
       pub fn off_mouse_down(mut self, f: impl $crate::node::IntoMouseEventHandler) -> Self {
         self.update_node(|node| $crate::node::NodeUpdate::off_mouse_down(node, f));
         self
@@ -1090,6 +1098,13 @@ macro_rules! impl_into_node {
 
       pub fn off_paste(mut self, f: impl $crate::node::IntoPasteEventHandler) -> Self {
         self.update_node(|node| $crate::node::NodeUpdate::off_paste(node, f));
+        self
+      }
+
+      /// Lets an input method compose text into the element while it has the focus, though it is no text input: see
+      /// [`TextComposer`](crate::app::events::TextComposer).
+      pub fn composes_into(mut self, composer: &$crate::app::events::TextComposer) -> Self {
+        self.update_node(|node| $crate::node::NodeUpdate::composes_into(node, composer));
         self
       }
 

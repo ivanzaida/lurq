@@ -9,9 +9,158 @@ Added:
 - **`Tree::accessibility_tree()` and `Tree::perform_accessibility_action(..)`**: the semantic tree with no window, for tests.
 - **`WindowHandle::announce(text, Live)`** says what is not shown. Toasts of warnings and failures, a field's error, a copied code block and a row moved by the keyboard are said by themselves.
 
+Changed:
+
+- **`ui::Alert::role`, `Banner::role` and `Callout::role` take a `Role`** and not a word: `.role(Role::Alert)` for `.role("alert")`. In `lurq_js` it is ARIA's word still, and one that is no role is an error.
+
+## 0.90.0 — 2026-12-26
+
+Added:
+
+- **`on_mouse_down_passive`: a handler that hears a press and leaves it to what is around.** Since 0.89.0 a title bar lets go of each press that something in it hears, so a row there that only wanted to know of the press kept the window from being dragged (#501).
+- **`WebPage::zoom` and `WebPage::set_zoom`**: how large an open page is shown can be read, as a signal, and changed (#506).
+- **Tab leaves a web page at its end, for what follows it in the window, and comes into it at its first stop**; Shift+Tab goes the other way. On Windows only (#507).
+- **`WebView::shows_stuck(false)`** leaves it to the app to say that a page does not answer (#504).
+- **`ui::Popover::outside_press`**: whether the press that closes a popover also reaches what is under the pointer.
+- **`FocusHandle::tab`** moves the focus as Tab does, for an element that takes the Tab key itself.
+
+Changed:
+
+- **What a page asks is drawn over the page and not over the window, and takes the keyboard only from the page.** While a person writes in another field, a `prompt`, a sign-in, a list or a picker waits for a press or for Tab; what was typed went to the site. The first press beside a list or a picker reaches what it is on (#504).
+- **A page is told when its view loses the focus**: `document.hasFocus()` is false and its caret stops. A page that no view shows, and one an agent works in, has it as before. On Windows only (#505).
+- **`Ctx::focus` of an element that holds one marked `autofocus` focuses that one**, not the first in it, unless the element takes the focus itself.
+
 Fixed:
 
-- **lurq builds for macOS and iOS again.** The render engine can move to the render thread since 0.84.0, and CoreVideo's texture of a video frame was not `Send`.
+- **A menu or a popup that takes the focus takes it while a `HoverCard` is open on the same element**, and gives it back as it closes. With the keyboard the card is always open there, so the arrows did nothing in the menu (#498).
+- **Enter with Shift, Ctrl, Alt or Meta leaves the focus in a text field of one line.** Enter alone leaves the field as before (#499).
+- **A field whose tooltip or hover card is disabled as it gets the focus keeps the press that focused it**: the caret goes where the pointer is, and a drag selects (#500).
+- **A press of the right or the middle button focuses a text field**, and leaves its caret and its selection (#502).
+- **The description of `Ctx::window` is at `Ctx::window`** (#503).
+- **A page that crashed no longer sends its form again** after a link to a place in it, `#there`, was followed (#497).
+- **Asking a page for its caret is no longer a person's press to it**: the page could open a window by itself. On macOS it still is, for WebKit has no other way (#508).
+
+## 0.89.0 — 2026-12-26
+
+Added:
+
+- **Web pages in an app on macOS: `lurq_browser` and `lurq_browser_engine` work there as on Windows** (decided 2026-12-25). A page is drawn by the WebKit the Mac has, and lurq draws it from where the system captured it, with no copy: in its layout, in several windows, or with none. What it opens is lurq's (menus, lists, pickers, dialogs, sign-ins, permissions), and profiles, cookies and storage, the page's log, rules, a page's life, input methods, screen readers and an agent's tools are there by the same calls, so an app's code does not change. It needs macOS 14.4. WebKit gives an app no DevTools protocol, so `WebPage::cdp` and `on_cdp` are Windows' alone; what else differs is listed in the guide: [Web pages](https://ivanzaida.github.io/lurq/browser/#on-macos).
+- **The locale has the words of the commands in a web page's menu** (`WebWords`: `open_link`, `save_link`, `copy_link`, `save_image`, `copy_image_link`, `paste_plain`, `back`, `forward`, `reload`), in the eight languages lurq knows. WebKit gives none, and `lurq_browser` writes them on macOS.
+- **`images::CardFramesWay` is there on macOS too**, for who shows frames of the system's.
+- **`KeyboardEvent::repeat`: a key that is held and that the system repeats is told apart from its press.** A shortcut that should run once ran again and again while it was held. A shell that drives a `Tree` itself tells a repeat with `Tree::key_repeat`. `lurq_js` has it as `repeat` (#451).
+- **`MouseEvent::click_count`: which press of a run a press, its release and its click are**, as the DOM's `detail`: 2 for the second of a double click. One `on_click` can do a first thing at once and another on the second click, where `on_dblclick` holds back every single click. `lurq_js` has it as `clickCount` (#454).
+- **`WinitWindow::with_remembered_position` and `WindowOptions::remembered_position`: a window opens where it was the last time, unless no monitor would show it there**; then it opens whole on the nearest one. `WindowHandle::monitors()` lists the monitors with their places, sizes and scales (#455).
+- **The mark of the middle button's autoscroll is the theme's: `Theme::autoscroll_mark`, `ThemeAutoscrollMark`** (#453).
+- **`ui::ScrollArea::middle_button_autoscroll`, and one switch for every scroll container: `Theme::set_middle_button_autoscroll`.** With it on, what lurq scrolls itself scrolls toward the pointer while the middle button is held too: the body of a dialog, a drawer and a sheet, a menu, a listbox, the command palette and a text field of several lines. A container that says it itself stays as it says. A theme's renderer of a scroll area is given the app's `ScrollState` (`ScrollAreaView::scroll_state`) (#493).
+- **`ThemeMarkdown::link_tooltip_max_width`**: where the tooltip of a link in `Markdown` wraps, 200 unless set (#485).
+
+Changed:
+
+- **The mark of the autoscroll is in the palette's colors**, dark in a dark window, where it was a white disc in every one. `ThemeDefinition::legacy()` keeps the white one, and `ThemeAutoscrollMark::legacy()` has it for any theme.
+- **The close button of `components::WindowControls` asks the window to close, as `ui::WindowControls` does.** It closed it whatever the handler of `on_close_requested` said, so an app with unsaved work was not asked. Its `on_close` is called first, as before. An app whose `on_close` asks for the close itself has its handler asked once, not twice (#447).
+- **The component that mounts a `WindowChrome` no longer renders at each step the window is moved or resized.** With a bar of its own (`ChromeTitleBar::draw`) it does for a resize, not for a move: what shows where the window is reads `ctx.window()` itself (#491).
+
+Fixed:
+
+- **A key held in another program as the window gets the focus presses nothing in it.** Windows and X11 told of it as of a press, and its repeats came on every system, so an Enter still down pressed the button the window opened on. It counts once it was let go and pressed again (#446).
+- **A text that may be cut and begins at half a pixel keeps the right edge of its last letter** (#448).
+- **Letters stand on the row of pixels nearest to their baseline**, in a text and in an input. Their row was cut off and not rounded, so at some sizes (13 px in a line of 16, 16 in 24) they stood a pixel too high beside an icon (#449).
+- **A Japanese line is drawn from one font on a system in another language.** Its kanji came from the Chinese font and its kana from the Japanese one, much lighter. A line that has kana is drawn from the Japanese font now, and Han characters alone from the font of the system's language, which was not found where the system names a region with it (`ja-JP`) (#450).
+- **A click goes to what was under both the press and the release.** A "Stop" that its press turned into another button, "Send", in the same place sent. An element built anew by the press is not clicked; what is around both is (#463).
+- **A popup, an overlay or a select's menu that opens last is over what was open**, as dialogs were already, whatever their order in the tree. An overlay that is always open is under what opens after it (#476).
+- **A row that comes to lie under a pointer that holds still is not marked** in a menu that keeps the focus in the app's field (`Menu::keeps_focus`), the command palette, `Mentions` and the offers of an editor's link trigger. Enter took that row and not the first match, and in a section that scrolls the arrow keys jumped back to it. Only a pointer that moves marks now; the row under it is lit only while it is the marked one, and such a menu opens a submenu only for a pointer that moves onto its item (#495).
+- **A signal written on another thread is always drawn.** A component could miss it where the window rendered something near it at that moment (#466).
+- **A memo whose sources two threads write ends with the newest result.** The slower computation could put its older one over it for good (#465).
+- **An effect no longer follows what a memo reads that its own write makes run** (#467).
+- **A signal written inside its own `with` says so.** It waited for itself forever; a build with debug assertions panics now, with the signal and what to do instead. A read inside `with` no longer hangs while another thread waits to write (#462).
+- **A change of the app's texts no longer hangs where a memo or an effect reads one**: `I18n::set_locale`, `set_fallback_locale`, `add_resource` and `add_resources` held the texts' lock while they told their readers (#458).
+- **Building a control while another thread writes the theme no longer hangs both.** The theme may be read again while a part of it is held (#461).
+- **Delete in a field whose `on_input` clears or shortens its text no longer panics**, and removes nothing more (#459).
+- **Typing in a field while another thread writes its text no longer panics.** An edit is made in the text there is by then (#460).
+- **A click into a field with `select_on_focus` leaves all of its text selected.** A press that is dragged on selects what it goes over (#464).
+- **A focus asked for together with new content of a popup or a dialog goes into it.** `Ctx::focus` and `event.focus_key` looked in what the layer held before (#469).
+- **`Ctx::focus` on a container goes to its first control that can take the focus**, past those that are disabled, inert or dropped (#470).
+- **`FocusGroup::follow_pointer` focuses the innermost element under the pointer**, as its documentation says (#474).
+- **`ElementRef::focus_visible_within` is right below an element with `on_focus` or `on_blur`** (#475).
+- **Text selected in a `VirtualizedList` is copied whole after its rows scroll away**, and a selection may run over more than the view: the rows it runs over stay built (#471).
+- **A selection over two Markdown documents copies the code of the first once** (#472).
+- **An empty text between two selected ones is an empty line of the copy** (#473).
+- **What is mounted in an element stays as it is now when the component the element was handed to renders by itself.** An element in a component's props was put back as it was when it was handed: a label in the element of a `ui::HoverCard` that had changed since went back to its first words as the card came or went, and so in any component of an app's that holds an `Element` in its props. Slot children were shown as they are already, where the component just above had mounted them; they are now wherever they were mounted.
+- **A press on a button, an input or another element that takes it in a `ChromeTitleBar` does not move the window.** The system took the press, and no click came (#468).
+- **The outline of `WindowChrome` goes round the window's rounded corners, and is not drawn round a maximized window or a full screen.** A screenshot on Windows cuts the corners by 8 pixels, as the system does, and not by 10 (#489).
+- **A scroll container drawn at the same place with another `ScrollState` scrolls that one.** It went on with the one before (#477).
+- **Two elements scrolled into view in one frame are each brought there.** The ways added up, and both were missed; Tab pressed twice before a frame too (#478).
+- **What `observe_rect_before_paint` changes after a scroll into view is drawn in the same frame** (#479).
+- **A slow autoscroll, a drag at the edge or a finger leaves the end of a list that sticks to it.** Steps of two pixels or less were put back (#480).
+- **The Esc that ends an autoscroll is heard by nothing else while it is held** (#481).
+- **A row added or removed above the view of a `VirtualizedList` mounts no others.** Every row never measured was mounted, 256 a render (#490).
+- **A tooltip with nothing to say (`when_cut`, the text whole) leaves the tooltip of what is around it.** What is mounted in an element with a tooltip no longer goes back to how it was first drawn as the tooltip comes (#482).
+- **A text with a tooltip keeps its `shrink_order`, `shrink_limit` and flex factors** (#483).
+- **The tooltip of a Markdown link that breaks stands under its last row** (#484), **and wraps a long address**, which was one line from edge to edge of the window (#485).
+- **The copy button of a short code block in `Markdown` shows that it copied** (#486).
+- **A render that reads `ui::current_theme()` is rendered again as the theme changes**, as with `ctx.theme()` (#487).
+- **`border_inside` is drawn over the element's `background_image`** (#488).
+- **A `ui::Button`'s description is told to tooling as its description** (#492).
+- The descriptions of `WinitWindow::with_start_without_focus` and `WindowHandle::request_close` stand at them, and not at `with_orientations` and `haptic` (#456).
+- **A page of `lurq_browser` that crashed does not load for ever.** Where the process it was to come back in did not answer either, the page stayed as it was, and `reload`, `go` and `stop` waited with all else that was asked of it. A load in which the browser does nothing for ten seconds is lost now: it is tried again in a new view, as often as `PageOptions::revive` says, and then the page says `Life::Crashed`. A slow server is waited for, for five minutes, and is not asked twice. `reload`, `go`, `back`, `forward` and `stop` reach a page that comes back at once.
+- **A page of `lurq_browser` whose load ended with the browser's network process does not hang, and is not given up.** On Windows that process may end by itself, and the browser begins another. A page that was coming back after a crash was left as crashed, and one of a `data:` address loaded for ever. It is loaded again at once now, as often as `PageOptions::revive` says; a page that had not crashed stays where it was, and says that nothing loads.
+
+## 0.88.0 — 2026-12-25
+
+Added:
+
+- **`images::HardwareBufferFrames`: the frames of an app's own video decoder on Android are drawn from where the decoder left them.** Each is an `AHardwareBuffer`, as an `ImageReader` gives it, with the part of it that is the picture, its colors and a lease that is let go of once the graphics card has read it. The `wgpu` renderer reads it under Vulkan, through a sampler that converts its gray and color, into a texture that is drawn as any picture is; nothing goes through the program's memory. `images::hardware_buffer_frames_drawn()` says whether the device can, which is asked for with what it takes wherever lurq asks for one, after a lost one too. See [Android](docs/src/content/docs/android.md).
+
+Fixed:
+
+- **`lurq_js`'s typings in the repository and the crate have what lurq gained in 0.87.0**: `Calendar`'s `autofocus` and `Listbox`'s `onChoose`. The typings an app writes itself (`lurq_js::write_typings`) had them.
+- **A page that takes the place of a video appears whole, and not only its first frame.** For half a second after a video has left the window its frames are still presented straight from the loop, and an animation or a transition that began with such a frame had its next one asked for by nothing: with the video gone the loop slept until the next input, the page as transparent as it starts. The next frame is asked for after that present too; on iOS, where the display's refreshes pace the frames, they go on for it, and it comes with the next one. A redraw asked for in the turn in which the half second ends is no longer left out either.
+
+## 0.87.0 — 2026-12-25
+
+Added:
+
+- **Web pages in an app on Windows: the crates `lurq_browser` and `lurq_browser_engine`** (decided 2026-12-23, `design/browser.md`). `WebView` shows a page of the Edge engine Windows has in lurq's layout, with no frame copied and nothing shipped; a page may as well have no window. What it opens (menus, lists, pickers, dialogs, permissions) lurq draws in the app's theme and language. Profiles, cookies and storage, a page's log, rules for sites, pages that outlive a crash, and a desk of tools for an agent, over MCP too. Guide: [Web pages](https://ivanzaida.github.io/lurq/browser/).
+- **An element that is no text input takes composed text: `events::TextComposer` and `.composes_into(&composer)`.** What an input method composes (Japanese, Chinese, Korean) reached lurq's own text inputs alone, so an editor an app draws itself, a terminal or a page of `lurq_browser` never got it. While such an element has the focus the window lets an input method compose, with its candidate window at the caret the app says (`set_caret`), and what is composed and committed is told to the app.
+- **A touch says whether a finger or a pen made it: `TouchEvent::pointer_kind`**, as a `MouseEvent` does.
+- **`ui::Listbox::on_choose` is told of each option a person chooses, the one chosen already too**, as a calendar's is: what closes a popup that holds the list. `on_change` is told of changes alone.
+- **`ui::Calendar::autofocus`**: the day Tab would enter at takes the focus as the calendar comes to be, for a popup of the app's that opens on it.
+- **A custom MCP tool may answer with a picture: `McpTool::async_output`.** `async_handler` answers with JSON alone; a tool that draws had to give its picture as text, which no client shows.
+- **The locale has the words said for a page of the web: `Locale::web` (`WebWords`)**, in the eight languages lurq knows: who asks in a page's dialogs, what a site wants to be allowed, that a page crashed or does not respond. `lurq_browser` draws with them.
+
+Fixed:
+
+- **A popup that takes the focus is entered where Tab would enter it.** `Popup`, `Popover` and `Overlay` with `takes_focus` put it on the first element that takes one, so of a list, a radio group or a row of tabs on the first option, whichever was chosen. It goes to the chosen one, as Tab does.
+- **An element that takes every key (`captures_keys`) is not told of the keys an input method took**, as no other element is, and is told that the others came while text was composed (`KeyboardEvent::composing`).
+- **A tree an app drives by itself knows its window.** `WindowHandle::raw_window_handle` was `None` in any window no shell of lurq's made, so what goes by it (a page of `lurq_browser`) was never shown there. It is the window of the surface `Tree::pass` is given.
+- **A window asked for on another thread is opened at once.** `WindowOpener::open` (and `open_with`) queued the window and woke no one, so an idle app opened it at its next event: a press, a timer, the pointer over a window. It wakes the loop now, as a `Signal` set on another thread does.
+- **The caret after Enter at the end of a multiline input stands at the start of the new row.** It went down a row and kept the x of the end of the row before, until the next letter was typed. It stands where the row's text would start now: at the left, in the middle of a centered input and at the right of one that is aligned there or runs right to left. ArrowUp from that row goes to the side the caret is at (#437).
+- **A press on the empty row a multiline input's text ends with puts the caret on it.** It went to the row above, and only the keyboard reached the last row; a drag onto it selects up to the end of the text now. `TextInputController::caret_point` of the end of such a text is on that row too: it was a row higher, and so was a list hung from it.
+
+## 0.86.0 — 2026-12-23
+
+Added:
+
+- **Android, as experimental: a window in an activity, `WinitWindow::run_in(AndroidApp)`.** The surface is let go in the background and made again after it, `ctx.safe_area()` has the system's bars, the cutout and the keyboard, and the system's fonts are loaded. The software keyboard types into a focused input, corrections and emoji included. What is not done is listed in [Android](docs/src/content/docs/android.md). `crates/mobile_demo` has a Gradle project for it, and is a library beside its binary for that.
+
+Fixed:
+
+- **An emoji of a font that keeps its glyphs as graphs of shapes (`COLR` version 1) is drawn.** Newer builds of Noto Color Emoji are such fonts, and Android's own is. The text had the emoji's room and nothing in it, for swash reads layers and bitmaps only. skrifa walks the graph now and tiny-skia paints it, both of which lurq has already; it takes the `canvas` feature, which is on by default. A sweep gradient is painted in the mean of its colours.
+- **A window the app opened is let go of once it is closed.** Its render engine and its components stayed for as long as the app ran: about 8 MB for each window opened and closed, a `WgpuFrameExtension` in it was never told `shutdown` and `on_unmounted` was not called. The engine goes with the window now, and its components are unmounted right after: what is to outlive a window is kept outside it. DevTools keeps its state from one opening to the next, and is given another engine.
+
+## 0.85.2 — 2026-12-23
+
+Changed:
+
+- **On macOS the windows draw on a render thread of lurq's own, as on Windows** (decided 2026-12-23, `design/decisions.md`). The UI thread lays a frame out and hands it over, and `lurq-render` encodes, submits and presents it while the UI thread goes on to the next input; a frame starts at the refresh in which the window's display took the one before (a `CADisplayLink`; before macOS 14 as soon as that one is presented). On an M4 with a 120 Hz display, scrolling reaches the screen 7 ms sooner at the median (28.5 ms where it took 36), typing as before, and two windows that draw all the time each keep the display's rate. **An app's `WgpuFrameExtension` is initialized, prepared and told on that thread on macOS too.** `WinitWindow::with_render_thread(false)` and `LURQ_RENDER_THREAD=0` keep the windows on the UI thread. An app's own `RenderEngine` that moves itself there (`take_send`) is given the window's layer to make its surface of: `RenderEngine::set_window_layer`, `app::window_layer::WindowLayer`. iOS draws on the UI thread as before.
+
+Fixed:
+
+- **A window held by its edge or its title bar on Windows goes on with what it shows.** The system runs a loop of its own while a window is moved or resized, in which winit's loop has no turns: the window's animations stood still, its timers did not fire and what other threads wrote was not shown, for as long as the mouse was held without moving. The shell takes its turns there now.
+- **lurq builds on macOS and iOS with the `wgpu` renderer again.** The renderer has to be `Send` since 0.84.0, and what it keeps of a video's frame there (a `CVMetalTexture`) was not: error E0277 in `wgpu_render/mod.rs`.
+- **A window whose `build` gives it a render engine factory of its own draws on the render thread as the others do.** It was left on the UI thread, on Windows too, and held the app's other windows up while it waited for its display.
+- **A window resized by the mouse is not seen stretched on macOS.** Its new size and the frame drawn for it reached the display apart, and the last frame was stretched to a size it was not drawn for, for a refresh or two at each step. The first frame of a size is presented in the Core Animation transaction that gives the window that size, whichever thread draws (`RenderEngine::leave_present`, `take_present` for an app's own engine on the render thread). In a resize of four seconds on a 120 Hz display 12 to 41% of the frames of a new size were stretched, and none is now.
+- **A minimized window whose state keeps changing no longer keeps a core busy on macOS.** It is given nothing to draw to, and each frame that failed asked for the next at once: about 20 000 passes a second. On the render thread the next try waits for the display, or for 50 ms.
 
 ## 0.85.1 — 2026-12-22
 

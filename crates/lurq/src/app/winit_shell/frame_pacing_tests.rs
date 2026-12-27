@@ -44,7 +44,7 @@ const SPINNER: (f32, f32) = (20.0, 20.0);
 /// How many vblanks of a 0.6 s wall-clock run may go without a frame because the machine held the loop back.
 const MACHINE_SKIPS: u128 = 2;
 
-struct TestSurface;
+pub(super) struct TestSurface;
 
 impl HasWindowHandle for TestSurface {
   fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
@@ -976,6 +976,25 @@ fn a_minimized_window_draws_no_perf_overlay_frames() {
     frames_before,
     "the overlay's samples draw nothing while the window is minimized"
   );
+}
+
+#[test]
+fn a_window_said_to_be_hidden_is_so_at_once_and_draws_when_it_shows() {
+  let mut app = App::new();
+  let mut tree = spinner(Easing::Linear);
+  tree.pass_headless(&mut app);
+  let mut pacing = FramePacing::default();
+  pacing.request_frame(&mut tree, || REFRESH, Instant::now());
+
+  pacing.set_occluded(true, &mut tree);
+  assert!(pacing.hidden(), "a video asks before the next request for a frame");
+  tree.pass_headless(&mut app);
+  pacing.request_frame(&mut tree, || REFRESH, Instant::now());
+  assert!(!tree.needs_redraw(), "nothing is drawn for a window no one sees");
+
+  pacing.set_occluded(false, &mut tree);
+  pacing.request_frame(&mut tree, || REFRESH, Instant::now());
+  assert!(!pacing.hidden() && tree.needs_redraw(), "it is drawn as it shows");
 }
 
 #[test]

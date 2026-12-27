@@ -494,3 +494,36 @@ fn a_press_of_the_mouse_takes_away_the_ring_a_layer_showed() {
   pointer_click(&mut tree, 300.0, 250.0, MouseButton::Left);
   assert!(!tree.focus_visible(), "a press shows no ring");
 }
+
+#[test]
+fn every_ref_around_the_focused_control_is_told_whatever_hears_of_the_focus() {
+  use lurq::{components::Row, core::ElementRef, node::Element};
+
+  use crate::support::window::Window;
+
+  let refs: [ElementRef; 3] = std::array::from_fn(|_| ElementRef::new());
+  let [outer, between, control] = refs.clone();
+  let mut window = Window::of(400, 100, move |_| {
+    let button = Button::new("Go").id("go").tab_index(0).ref_element(control.clone());
+    let row: Element = Row::new().ref_element(between.clone()).child(button).into();
+    Row::new()
+      .ref_element(outer.clone())
+      .on_focus(|| {})
+      .on_blur(|| {})
+      .child(row)
+      .child(Button::new("Next").id("next").tab_index(0))
+      .into()
+  });
+  let within = || refs.each_ref().map(ElementRef::focus_visible_within);
+
+  window.key("Tab");
+  assert_eq!(window.focus().as_deref(), Some("go"));
+  assert_eq!(within(), [true; 3]);
+
+  window.key("Tab");
+  assert_eq!(window.focus().as_deref(), Some("next"));
+  assert_eq!(within(), [true, false, false]);
+
+  window.click("go");
+  assert_eq!(within(), [false; 3], "the ring of a press is not shown");
+}

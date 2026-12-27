@@ -572,8 +572,9 @@ fn pointer_events_none_ignores_node_and_children() {
 }
 
 #[test]
-fn rebuilt_descendant_at_same_position_receives_click() {
+fn another_element_built_in_the_place_of_the_pressed_one_leaves_the_click_to_what_is_around_both() {
   let clicks = Signal::new(0);
+  let around = Signal::new(0);
   let mut runtime = Tree::new();
 
   runtime.set_root(Column::new().child(Rect::new(100.0, 40.0).background("#22c55e")));
@@ -585,14 +586,21 @@ fn rebuilt_descendant_at_same_position_receives_click() {
   let (x, y) = rect.center();
 
   runtime.mouse_down(x, y, MouseButton::Left);
-  runtime.set_root(Column::new().child(Stack::new().size(100.0, 40.0).on_click({
-    let clicks = clicks.clone();
-    move |_| clicks.update(|count| *count += 1)
-  })));
+  runtime.set_root(
+    Column::new()
+      .child(Stack::new().size(100.0, 40.0).on_click({
+        let clicks = clicks.clone();
+        move |_| clicks.update(|count| *count += 1)
+      }))
+      .on_click({
+        let around = around.clone();
+        move |_| around.update(|count| *count += 1)
+      }),
+  );
   run_pass(&mut runtime);
   runtime.mouse_up(x, y, MouseButton::Left);
 
-  assert_eq!(clicks.get(), 1);
+  assert_eq!((clicks.get(), around.get()), (0, 1));
 }
 
 #[test]

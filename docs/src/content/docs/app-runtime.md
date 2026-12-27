@@ -57,7 +57,7 @@ tree.set_root(lurq::components::Text::new("Hello"));
 
 Use a factory, not a prebuilt render engine. Secondary windows, including DevTools, can inherit the same renderer choice by asking the factory for their own engine instance.
 
-The factory is called on the UI thread. On Windows the engine it makes is then moved to lurq's render thread, which draws every window's frames ([The Render Thread](../render-thread/)); an app's own engine stays on the UI thread unless it can be moved (`RenderEngine::take_send`).
+The factory is called on the UI thread. On Windows and macOS the engine it makes is then moved to lurq's render thread, which draws every window's frames ([The Render Thread](../render-thread/)); an app's own engine stays on the UI thread unless it can be moved (`RenderEngine::take_send`).
 
 ```rust
 tree.set_render_engine_factory(|| {
@@ -213,7 +213,7 @@ winit shell, the emulator and MCP's `lurq_touch` all go through these; a test dr
 - perf overlay updates,
 - DevTools pick/overlay state.
 
-The shell observes `needs_redraw`, requests a redraw, then calls `Tree::pass(app, window)`. On Windows the pass hands its frame to the render thread and returns, and the shell starts a window's next pass only when the render thread can take its frame at once; the inputs that come meanwhile go into that frame ([How A Frame Goes](../render-thread/#how-a-frame-goes)).
+The shell observes `needs_redraw`, requests a redraw, then calls `Tree::pass(app, window)`. On Windows and macOS the pass hands its frame to the render thread and returns, and the shell starts a window's next pass only when the render thread can take its frame at once; the inputs that come meanwhile go into that frame ([How A Frame Goes](../render-thread/#how-a-frame-goes)).
 
 While a video plays, the shell presents its frames, and the redraws asked for meanwhile, straight from the loop. A
 window that cannot be seen presents none: its surface gives no frame to draw into.
@@ -236,7 +236,7 @@ WinitWindow::new(app, tree)
 
 ## Input Dispatch
 
-Pointer input is resolved against the latest layout and hit-tested in visual coordinates. A press, a release or a wheel that comes before any frame laid out what an earlier event rebuilt (a hover that opened a box or pushed a row away) lays it out first, so it lands on what the next frame shows. The runtime tracks hover, active, focus, drag, scroll, cursor, text selection, and text click counts across retained nodes. Mouse handlers run before pointer defaults such as input focus, text selection, form submit, and outside-click overlay dismissal, so handlers can call `event.prevent_default()` to block those defaults.
+Pointer input is resolved against the latest layout and hit-tested in visual coordinates. A press, a release or a wheel that comes before any frame laid out what an earlier event rebuilt (a hover that opened a box or pushed a row away) lays it out first, so it lands on what the next frame shows. A press and a release click the innermost element that was under both: what a render put under the pointer between the two (a "Stop" that turned into another button, "Send") was not pressed and is not clicked. The runtime tracks hover, active, focus, drag, scroll, cursor, text selection, and text click counts across retained nodes. Mouse handlers run before pointer defaults such as input focus, text selection, form submit, and outside-click overlay dismissal, so handlers can call `event.prevent_default()` to block those defaults.
 
 User keyboard handlers run before built-in keyboard defaults. Built-in text behavior handles caret movement, selection replacement, undo/redo, and clipboard shortcuts when the `clipboard` feature is enabled; which keys are undo, redo, cut, copy, paste and select all is `KeyboardEvent::edit_command()`'s, and what an element does for them is its `on_undo`, `on_redo`, `on_select_all`, `on_copy` and `on_paste` (see [Editing commands](../styling-events/#editing-commands-undo-redo-copy-cut-paste)). Call `event.prevent_default()` from an `on_key_down` handler to block those built-in defaults for that key. `TextInput::on_input` runs inside the text-edit default, before the edit is applied, and can mutate the input signal or prevent that edit. Scroll handlers also run before default scroll movement.
 

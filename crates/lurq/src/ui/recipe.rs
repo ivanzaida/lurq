@@ -529,6 +529,8 @@ pub struct ResolvedRecipe {
   lent: Option<Lent>,
   /// What the root's node says of itself to tooling: what the recipes said with [`Recipe::describe`].
   descriptions: Option<Arc<[Description]>>,
+  /// Whether its parts show nothing for the pointer over them: see [`unlit`](Self::unlit).
+  unlit: bool,
 }
 
 impl ResolvedRecipe {
@@ -540,7 +542,16 @@ impl ResolvedRecipe {
       owner: None,
       lent,
       descriptions: None,
+      unlit: false,
     }
+  }
+
+  /// This recipe with nothing shown for the pointer over its parts where `unlit`: a row that is not the marked one
+  /// of a list whose keys a field reads. The pointer marks the row it moves onto, so a row under it that is not
+  /// marked came there by itself, or the keys have moved on from it.
+  pub(crate) fn unlit(mut self, unlit: bool) -> Self {
+    self.unlit = unlit;
+    self
   }
 
   /// This recipe saying on its root's node what `recipes` said with [`Recipe::describe`], the earlier first.
@@ -839,7 +850,8 @@ impl ResolvedPart {
     let theme = self.theme();
     let styles = self.styles();
     self.rest().apply(node, theme);
-    if let Some(style) = styles.hovered.state_style(theme) {
+    let lit = !self.recipe.unlit;
+    if let Some(style) = styles.hovered.state_style(theme).filter(|_| lit) {
       NodeUpdate::hovered_style(node, style);
     }
     if let Some(style) = styles.pressed.state_style(theme) {
@@ -851,7 +863,7 @@ impl ResolvedPart {
     if let Some(style) = styles.within.state_style(theme) {
       NodeUpdate::within_style(node, style);
     }
-    if let Some(style) = styles.within_hovered.state_style(theme) {
+    if let Some(style) = styles.within_hovered.state_style(theme).filter(|_| lit) {
       NodeUpdate::within_hovered_style(node, style);
     }
     if let Some(style) = styles.within_pressed.state_style(theme) {

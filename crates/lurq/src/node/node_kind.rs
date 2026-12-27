@@ -32,7 +32,7 @@ pub(crate) mod text_input;
 
 pub(crate) use checkbox::CheckboxState;
 pub(crate) use slider::{SliderAxis, SliderChangeHandler, SliderPartRect, SliderState, SliderThumb};
-pub(crate) use text_input::{InputHistory, TextInputState, WeakTextInputState};
+pub(crate) use text_input::{EmptyRows, InputHistory, TextInputState, WeakTextInputState};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextInputOverflow {
@@ -576,6 +576,12 @@ impl TextState {
   /// Forgets the selections kept beside the one that is made: a press without the key starts over.
   pub(crate) fn forget_kept(&self) {
     self.inner.lock().unwrap().kept.clear();
+  }
+
+  /// Whether a selection began in the text or runs over it, though it may have nothing of it selected.
+  pub(crate) fn is_in_selection(&self) -> bool {
+    let inner = self.inner.lock().unwrap();
+    inner.selectable && (inner.selection_anchor.is_some() || !inner.kept.is_empty())
   }
 
   /// The selections kept beside the one that is made, as bytes of `value`.

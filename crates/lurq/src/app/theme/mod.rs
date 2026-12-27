@@ -1,7 +1,6 @@
-use std::{
-  ops::Deref,
-  sync::{Arc, RwLock, RwLockReadGuard},
-};
+use std::{ops::Deref, sync::Arc};
+
+use parking_lot::RwLockReadGuard;
 
 use crate::{
   core::Signal,
@@ -9,12 +8,14 @@ use crate::{
   node::{box_shadow::BoxShadow, color::Color, dimension::Dimension},
 };
 
+mod autoscroll_mark;
 mod border;
 mod breakpoints;
 mod caret;
 mod code;
 mod definition;
 mod icons;
+mod lock;
 #[cfg(feature = "markdown")]
 mod markdown;
 mod motion;
@@ -28,6 +29,7 @@ mod text_marks;
 mod tokens;
 mod typography;
 
+pub use autoscroll_mark::ThemeAutoscrollMark;
 pub use border::{BorderSize, ThemeBorderSizes};
 pub use breakpoints::{Breakpoint, ThemeBreakpoints};
 pub use caret::{CaretHeight, CaretMode, ThemeCaret};
@@ -55,7 +57,7 @@ pub use typography::{ThemeFonts, ThemeTypography, TypographyStyle};
 
 #[derive(Clone)]
 pub struct Theme {
-  inner: Arc<RwLock<ThemeInner>>,
+  inner: Arc<lock::ThemeLock<ThemeInner>>,
   version_signal: Signal<u64>,
   /// The component styles resolved at the theme's version: see `ui::theme`.
   resolved: Arc<std::sync::Mutex<crate::ui::theme::ResolvedCache>>,
@@ -70,6 +72,7 @@ struct ThemeInner {
   breakpoints: ThemeBreakpoints,
   caret: ThemeCaret,
   scrollbar: ScrollBarStyle,
+  autoscroll_mark: ThemeAutoscrollMark,
   control_sizes: ThemeControlSizes,
   icon_sizes: ThemeIconSizes,
   densities: ThemeDensities,
@@ -113,6 +116,8 @@ struct ThemeInner {
   reduce_fades: bool,
   /// See [`Theme::set_smooth_scroll`].
   smooth_scroll: bool,
+  /// See [`Theme::set_middle_button_autoscroll`].
+  middle_button_autoscroll: bool,
   /// The app's keyframes, and whether each plays in phase: see [`Theme::set_keyframes`].
   keyframes: Arc<Vec<(crate::animation::Keyframes, bool)>>,
   version: u64,
@@ -167,7 +172,7 @@ impl Theme {
     let palette = definition.palette(appearance).clone();
     let palettes = definition.dark.clone().map(|dark| (definition.light.clone(), dark));
     Self {
-      inner: Arc::new(RwLock::new(ThemeInner {
+      inner: Arc::new(lock::ThemeLock::new(ThemeInner {
         palette,
         border_sizes: definition.border_sizes,
         spacing: definition.spacing,
@@ -176,6 +181,7 @@ impl Theme {
         breakpoints: definition.breakpoints,
         caret: definition.caret,
         scrollbar: definition.scrollbar,
+        autoscroll_mark: definition.autoscroll_mark,
         control_sizes: definition.control_sizes,
         icon_sizes: definition.icon_sizes,
         densities: definition.densities,
@@ -209,6 +215,7 @@ impl Theme {
         system_reduced_motion: false,
         reduce_fades: false,
         smooth_scroll: true,
+        middle_button_autoscroll: false,
         keyframes: Arc::default(),
         version: 0,
       })),
@@ -224,7 +231,7 @@ impl Theme {
 
   /// Reads what the theme says about components.
   pub(crate) fn with_ui<R>(&self, read: impl FnOnce(&crate::ui::UiDefinition) -> R) -> R {
-    read(&self.inner.read().unwrap().ui)
+    read(&self.inner.read().ui)
   }
 
   /// Changes what the theme says about components: components that read the theme render again.
@@ -253,7 +260,7 @@ impl Theme {
 
   /// The look of the theme as it is now, as one value: to keep, to compare, or to change and apply again.
   pub fn definition(&self) -> ThemeDefinition {
-    self.inner.read().unwrap().definition()
+    self.inner.read().definition()
   }
 
   pub fn lens<T: Clone + Send + Sync + 'static>(
@@ -270,7 +277,7 @@ impl Theme {
 
   pub fn palette(&self) -> ThemeRef<'_, ThemePalette> {
     ThemeRef {
-      inner: self.inner.read().unwrap(),
+      inner: self.inner.read(),
       value: |inner| &inner.palette,
     }
   }
@@ -326,8 +333,11 @@ impl Theme {
     });
   }
 
+  /// The color of one role now. A render follows the theme it was given by [`Ctx::theme`](crate::app::ctx::Ctx::theme)
+  /// or [`ui::current_theme`](crate::ui::current_theme): it is rendered again when the theme changes. Read from a
+  /// handle kept from elsewhere (the app's `App::theme`) it is the color of the moment.
   pub fn palette_color(&self, palette_color: impl Into<PaletteColor>) -> Color {
-    self.inner.read().unwrap().palette.get(palette_color)
+    self.inner.read().palette.get(palette_color)
   }
 
   /// The color of one role in the palette of `appearance`, whatever appearance the theme is in now: what is
@@ -338,7 +348,7 @@ impl Theme {
     appearance: crate::app::window::Appearance,
     palette_color: impl Into<PaletteColor>,
   ) -> Color {
-    let inner = self.inner.read().unwrap();
+    let inner = self.inner.read();
     match (&inner.palettes, appearance) {
       (Some((light, _)), crate::app::window::Appearance::Light) => light.get(palette_color),
       (Some((_, dark)), crate::app::window::Appearance::Dark) => dark.get(palette_color),
@@ -348,7 +358,7 @@ impl Theme {
 
   pub fn border_sizes(&self) -> ThemeRef<'_, ThemeBorderSizes> {
     ThemeRef {
-      inner: self.inner.read().unwrap(),
+      inner: self.inner.read(),
       value: |inner| &inner.border_sizes,
     }
   }
@@ -362,12 +372,12 @@ impl Theme {
   }
 
   pub fn border_size_value(&self, size: impl Into<BorderSize>) -> f32 {
-    self.inner.read().unwrap().border_sizes.get(size)
+    self.inner.read().border_sizes.get(size)
   }
 
   pub fn spacing(&self) -> ThemeRef<'_, ThemeSpacing> {
     ThemeRef {
-      inner: self.inner.read().unwrap(),
+      inner: self.inner.read(),
       value: |inner| &inner.spacing,
     }
   }
@@ -381,12 +391,12 @@ impl Theme {
   }
 
   pub fn spacing_value(&self, size: impl Into<SpacingSize>) -> Dimension {
-    self.inner.read().unwrap().spacing.get(size)
+    self.inner.read().spacing.get(size)
   }
 
   pub fn radii(&self) -> ThemeRef<'_, ThemeRadii> {
     ThemeRef {
-      inner: self.inner.read().unwrap(),
+      inner: self.inner.read(),
       value: |inner| &inner.radii,
     }
   }
@@ -400,12 +410,12 @@ impl Theme {
   }
 
   pub fn radius_value(&self, size: impl Into<RadiusSize>) -> f32 {
-    self.inner.read().unwrap().radii.get(size)
+    self.inner.read().radii.get(size)
   }
 
   pub fn shadows(&self) -> ThemeRef<'_, ThemeShadows> {
     ThemeRef {
-      inner: self.inner.read().unwrap(),
+      inner: self.inner.read(),
       value: |inner| &inner.shadows,
     }
   }
@@ -421,17 +431,17 @@ impl Theme {
 
   /// Panics when a [`ShadowStyle::Extra`] name is not in the table; see [`ThemeShadows::try_get`].
   pub fn shadow_style(&self, style: impl Into<ShadowStyle>) -> Arc<[BoxShadow]> {
-    self.inner.read().unwrap().shadows.get(style)
+    self.inner.read().shadows.get(style)
   }
 
   /// The shared shadow table, for painting without copying it.
   pub(crate) fn shared_shadows(&self) -> Arc<ThemeShadows> {
-    self.inner.read().unwrap().shadows.clone()
+    self.inner.read().shadows.clone()
   }
 
   pub fn breakpoints(&self) -> ThemeRef<'_, ThemeBreakpoints> {
     ThemeRef {
-      inner: self.inner.read().unwrap(),
+      inner: self.inner.read(),
       value: |inner| &inner.breakpoints,
     }
   }
@@ -445,12 +455,12 @@ impl Theme {
   }
 
   pub fn breakpoint_value(&self, breakpoint: Breakpoint) -> f32 {
-    self.inner.read().unwrap().breakpoints.get(breakpoint)
+    self.inner.read().breakpoints.get(breakpoint)
   }
 
   pub fn caret(&self) -> ThemeRef<'_, ThemeCaret> {
     ThemeRef {
-      inner: self.inner.read().unwrap(),
+      inner: self.inner.read(),
       value: |inner| &inner.caret,
     }
   }
@@ -464,12 +474,12 @@ impl Theme {
   }
 
   pub fn caret_mode(&self) -> CaretMode {
-    self.inner.read().unwrap().caret.mode()
+    self.inner.read().caret.mode()
   }
 
   pub fn scrollbar(&self) -> ThemeRef<'_, ScrollBarStyle> {
     ThemeRef {
-      inner: self.inner.read().unwrap(),
+      inner: self.inner.read(),
       value: |inner| &inner.scrollbar,
     }
   }
@@ -478,9 +488,21 @@ impl Theme {
     self.mutate_inner(|inner| inner.scrollbar = scrollbar);
   }
 
+  /// The mark of the middle button's autoscroll.
+  pub fn autoscroll_mark(&self) -> ThemeRef<'_, ThemeAutoscrollMark> {
+    ThemeRef {
+      inner: self.inner.read(),
+      value: |inner| &inner.autoscroll_mark,
+    }
+  }
+
+  pub fn set_autoscroll_mark(&self, mark: ThemeAutoscrollMark) {
+    self.mutate_inner(|inner| inner.autoscroll_mark = mark);
+  }
+
   pub fn control_sizes(&self) -> ThemeRef<'_, ThemeControlSizes> {
     ThemeRef {
-      inner: self.inner.read().unwrap(),
+      inner: self.inner.read(),
       value: |inner| &inner.control_sizes,
     }
   }
@@ -491,7 +513,7 @@ impl Theme {
 
   /// The height of a control of a size, in logical pixels. Panics when an `Extra` name is not in the table.
   pub fn control_size_value(&self, role: impl Into<ControlSize>) -> f32 {
-    self.inner.read().unwrap().control_sizes.get(role)
+    self.inner.read().control_sizes.get(role)
   }
 
   pub fn set_control_size_value(&self, role: impl Into<ControlSize>, value: f32) {
@@ -500,7 +522,7 @@ impl Theme {
 
   pub fn icon_sizes(&self) -> ThemeRef<'_, ThemeIconSizes> {
     ThemeRef {
-      inner: self.inner.read().unwrap(),
+      inner: self.inner.read(),
       value: |inner| &inner.icon_sizes,
     }
   }
@@ -511,7 +533,7 @@ impl Theme {
 
   /// The side of an icon of a size, in logical pixels. Panics when an `Extra` name is not in the table.
   pub fn icon_size_value(&self, role: impl Into<IconSize>) -> f32 {
-    self.inner.read().unwrap().icon_sizes.get(role)
+    self.inner.read().icon_sizes.get(role)
   }
 
   pub fn set_icon_size_value(&self, role: impl Into<IconSize>, value: f32) {
@@ -520,7 +542,7 @@ impl Theme {
 
   pub fn densities(&self) -> ThemeRef<'_, ThemeDensities> {
     ThemeRef {
-      inner: self.inner.read().unwrap(),
+      inner: self.inner.read(),
       value: |inner| &inner.densities,
     }
   }
@@ -531,7 +553,7 @@ impl Theme {
 
   /// The height of a row at a density, in logical pixels. Panics when an `Extra` name is not in the table.
   pub fn density_value(&self, role: impl Into<Density>) -> f32 {
-    self.inner.read().unwrap().densities.get(role)
+    self.inner.read().densities.get(role)
   }
 
   pub fn set_density_value(&self, role: impl Into<Density>, value: f32) {
@@ -544,7 +566,7 @@ impl Theme {
   /// `theme.density_value(theme.density())` is the height of a row.
   pub fn density(&self) -> Density {
     self.track_access();
-    self.inner.read().unwrap().density
+    self.inner.read().density
   }
 
   /// Puts the theme at a density: a tool with much to show at
@@ -552,14 +574,14 @@ impl Theme {
   /// Everything drawn from the theme is built again.
   pub fn set_density(&self, density: impl Into<Density>) {
     let density = density.into();
-    if self.inner.read().unwrap().density != density {
+    if self.inner.read().density != density {
       self.mutate_inner(|inner| inner.density = density);
     }
   }
 
   pub fn durations(&self) -> ThemeRef<'_, ThemeDurations> {
     ThemeRef {
-      inner: self.inner.read().unwrap(),
+      inner: self.inner.read(),
       value: |inner| &inner.durations,
     }
   }
@@ -570,7 +592,7 @@ impl Theme {
 
   /// How long a duration is. Panics when an `Extra` name is not in the table.
   pub fn duration_value(&self, role: impl Into<MotionDuration>) -> std::time::Duration {
-    self.inner.read().unwrap().durations.get(role)
+    self.inner.read().durations.get(role)
   }
 
   pub fn set_duration_value(&self, role: impl Into<MotionDuration>, value: std::time::Duration) {
@@ -579,7 +601,7 @@ impl Theme {
 
   pub fn easings(&self) -> ThemeRef<'_, ThemeEasings> {
     ThemeRef {
-      inner: self.inner.read().unwrap(),
+      inner: self.inner.read(),
       value: |inner| &inner.easings,
     }
   }
@@ -590,7 +612,7 @@ impl Theme {
 
   /// The curve of an easing. Panics when an `Extra` name is not in the table.
   pub fn easing_value(&self, role: impl Into<MotionEasing>) -> crate::animation::Easing {
-    self.inner.read().unwrap().easings.get(role)
+    self.inner.read().easings.get(role)
   }
 
   pub fn set_easing_value(&self, role: impl Into<MotionEasing>, value: crate::animation::Easing) {
@@ -599,7 +621,7 @@ impl Theme {
 
   pub fn opacities(&self) -> ThemeRef<'_, ThemeOpacities> {
     ThemeRef {
-      inner: self.inner.read().unwrap(),
+      inner: self.inner.read(),
       value: |inner| &inner.opacities,
     }
   }
@@ -610,7 +632,7 @@ impl Theme {
 
   /// The opacity of a level, from 0 to 1. Panics when an `Extra` name is not in the table.
   pub fn opacity_value(&self, role: impl Into<OpacityLevel>) -> f32 {
-    self.inner.read().unwrap().opacities.get(role)
+    self.inner.read().opacities.get(role)
   }
 
   pub fn set_opacity_value(&self, role: impl Into<OpacityLevel>, value: f32) {
@@ -619,7 +641,7 @@ impl Theme {
 
   pub fn blurs(&self) -> ThemeRef<'_, ThemeBlurs> {
     ThemeRef {
-      inner: self.inner.read().unwrap(),
+      inner: self.inner.read(),
       value: |inner| &inner.blurs,
     }
   }
@@ -630,7 +652,7 @@ impl Theme {
 
   /// The radius of a blur, in logical pixels. Panics when an `Extra` name is not in the table.
   pub fn blur_value(&self, role: impl Into<BlurSize>) -> f32 {
-    self.inner.read().unwrap().blurs.get(role)
+    self.inner.read().blurs.get(role)
   }
 
   pub fn set_blur_value(&self, role: impl Into<BlurSize>, value: f32) {
@@ -640,7 +662,7 @@ impl Theme {
   /// The ring around the control the keyboard is on.
   pub fn focus_ring(&self) -> ThemeRef<'_, ThemeFocusRing> {
     ThemeRef {
-      inner: self.inner.read().unwrap(),
+      inner: self.inner.read(),
       value: |inner| &inner.focus_ring,
     }
   }
@@ -653,7 +675,7 @@ impl Theme {
   pub fn icons(&self) -> ThemeRef<'_, ThemeIcons> {
     self.track_access();
     ThemeRef {
-      inner: self.inner.read().unwrap(),
+      inner: self.inner.read(),
       value: |inner| &inner.icons,
     }
   }
@@ -665,7 +687,7 @@ impl Theme {
   /// The glyph the theme draws the icon `name` with, if it has one.
   pub fn icon(&self, name: impl Into<RoleName>) -> Option<IconGlyph> {
     self.track_access();
-    self.inner.read().unwrap().icons.get(name).cloned()
+    self.inner.read().icons.get(name).cloned()
   }
 
   /// Gives the icon `name` a glyph: a new icon, or another drawing of one there is. Every
@@ -678,7 +700,7 @@ impl Theme {
   /// The SVG the theme draws the icon `name` with, if it draws it with one ([`ThemeIcons::set_svg`]).
   pub fn icon_svg(&self, name: impl Into<RoleName>) -> Option<IconSvg> {
     self.track_access();
-    self.inner.read().unwrap().icons.svg(name).cloned()
+    self.inner.read().icons.svg(name).cloned()
   }
 
   /// Gives the icon `name` an SVG in place of a glyph: an app's mark. Every [`Icon`](crate::ui::Icon) of that name on
@@ -690,7 +712,7 @@ impl Theme {
 
   pub fn typography(&self) -> ThemeRef<'_, ThemeTypography> {
     ThemeRef {
-      inner: self.inner.read().unwrap(),
+      inner: self.inner.read(),
       value: |inner| &inner.typography,
     }
   }
@@ -713,7 +735,7 @@ impl Theme {
   /// Dynamic Type), 1 where they asked for nothing. A size that is not one of the typography's is scaled
   /// with [`Theme::scaled`].
   pub fn text_scale(&self) -> f32 {
-    self.inner.read().unwrap().text_scale
+    self.inner.read().text_scale
   }
 
   pub fn set_text_scale(&self, scale: f32) {
@@ -735,7 +757,7 @@ impl Theme {
   /// Every text is drawn two weights heavier, whatever set its weight: a person asked the system for bold
   /// text.
   pub fn bold_text(&self) -> bool {
-    self.inner.read().unwrap().bold_text
+    self.inner.read().bold_text
   }
 
   pub fn set_bold_text(&self, bold: bool) {
@@ -759,7 +781,7 @@ impl Theme {
 
   /// Light or dark: the system's where the theme follows it, and what [`Theme::set_appearance`] said.
   pub fn appearance(&self) -> crate::app::window::Appearance {
-    self.inner.read().unwrap().appearance
+    self.inner.read().appearance
   }
 
   pub fn set_appearance(&self, appearance: crate::app::window::Appearance) {
@@ -781,17 +803,17 @@ impl Theme {
   /// text. It does unless told not to; an app with a look of its own, or its own setting for these, says no
   /// and sets them itself.
   pub fn follows_system(&self) -> bool {
-    self.inner.read().unwrap().follows_system
+    self.inner.read().follows_system
   }
 
   pub fn set_follows_system(&self, follows: bool) {
-    self.inner.write().unwrap().follows_system = follows;
+    self.inner.write().follows_system = follows;
   }
 
   /// The appearance the app chose with [`Theme::set_preferred_appearance`], or `None` where it takes the
   /// system's.
   pub fn preferred_appearance(&self) -> Option<crate::app::window::Appearance> {
-    self.inner.read().unwrap().preferred_appearance
+    self.inner.read().preferred_appearance
   }
 
   /// Chooses light or dark for the app whatever the system is in: the setting an app gives a person as
@@ -799,7 +821,7 @@ impl Theme {
   /// the theme goes on taking the system's text size and bold text.
   pub fn set_preferred_appearance(&self, appearance: Option<crate::app::window::Appearance>) {
     let system = {
-      let mut inner = self.inner.write().unwrap();
+      let mut inner = self.inner.write();
       inner.preferred_appearance = appearance;
       inner.system_appearance
     };
@@ -813,7 +835,7 @@ impl Theme {
   /// Takes the system's settings, if the theme follows them. A shell calls it when they change.
   pub fn apply_system(&self, system: &crate::app::window::SystemSettings) {
     {
-      let mut inner = self.inner.write().unwrap();
+      let mut inner = self.inner.write();
       inner.system_appearance = system.appearance;
       inner.system_heard = true;
     }
@@ -830,7 +852,7 @@ impl Theme {
   /// window. The text scale and bold text are as they were.
   pub fn apply_system_appearance(&self, appearance: crate::app::window::Appearance) {
     {
-      let mut inner = self.inner.write().unwrap();
+      let mut inner = self.inner.write();
       inner.system_appearance = appearance;
       inner.system_heard = true;
     }
@@ -842,13 +864,13 @@ impl Theme {
   /// The system's appearance, once it said it: a tree mounted after that tells its window so from the first
   /// render.
   pub(crate) fn heard_system_appearance(&self) -> Option<crate::app::window::Appearance> {
-    let inner = self.inner.read().unwrap();
+    let inner = self.inner.read();
     inner.system_heard.then_some(inner.system_appearance)
   }
 
   /// The family of interface text: [`ThemeTypography::sans`].
   pub fn sans_family(&self) -> Arc<str> {
-    self.inner.read().unwrap().base_typography.sans.clone()
+    self.inner.read().base_typography.sans.clone()
   }
 
   /// Sets the font of the whole interface: every typography style in the family it was in is in `family`
@@ -862,7 +884,7 @@ impl Theme {
 
   /// The family of code: [`ThemeTypography::mono_family`].
   pub fn mono_family(&self) -> Arc<str> {
-    self.inner.read().unwrap().base_typography.mono_family.clone()
+    self.inner.read().base_typography.mono_family.clone()
   }
 
   /// Sets the font of code: every typography style in the family it was in is in `family` now.
@@ -874,7 +896,7 @@ impl Theme {
   }
 
   pub fn default_text_style(&self) -> TextStyle {
-    self.inner.read().unwrap().typography.default_style().clone()
+    self.inner.read().typography.default_style().clone()
   }
 
   pub fn set_default_text_style(&self, style: TextStyle) {
@@ -884,14 +906,15 @@ impl Theme {
     });
   }
 
+  /// The style of one role of text now, followed by a render as [`palette_color`](Self::palette_color) is.
   pub fn typography_style(&self, typography_style: impl Into<TypographyStyle>) -> TextStyle {
-    self.inner.read().unwrap().typography.get(typography_style)
+    self.inner.read().typography.get(typography_style)
   }
 
   #[cfg(feature = "markdown")]
   pub fn markdown(&self) -> ThemeRef<'_, ThemeMarkdown> {
     ThemeRef {
-      inner: self.inner.read().unwrap(),
+      inner: self.inner.read(),
       value: |inner| &inner.markdown,
     }
   }
@@ -905,7 +928,7 @@ impl Theme {
   #[cfg(feature = "markdown")]
   pub fn text_marks(&self) -> ThemeRef<'_, ThemeTextMarks> {
     ThemeRef {
-      inner: self.inner.read().unwrap_or_else(std::sync::PoisonError::into_inner),
+      inner: self.inner.read(),
       value: |inner| &inner.text_marks,
     }
   }
@@ -918,16 +941,11 @@ impl Theme {
   /// The shared text marks, for layout without copying them.
   #[cfg(feature = "markdown")]
   pub(crate) fn shared_text_marks(&self) -> Arc<ThemeTextMarks> {
-    self
-      .inner
-      .read()
-      .unwrap_or_else(std::sync::PoisonError::into_inner)
-      .text_marks
-      .clone()
+    self.inner.read().text_marks.clone()
   }
 
   pub fn fonts(&self) -> ThemeFonts {
-    self.inner.read().unwrap().typography.clone().into()
+    self.inner.read().typography.clone().into()
   }
 
   pub fn set_fonts(&self, fonts: ThemeFonts) {
@@ -943,21 +961,21 @@ impl Theme {
   /// change of color still runs. Keyframe animations are the app's: read
   /// this, or `Ctx::reduced_motion`, to hold back one that moves.
   pub fn reduced_motion(&self) -> bool {
-    let inner = self.inner.read().unwrap();
+    let inner = self.inner.read();
     inner.reduced_motion.unwrap_or(inner.system_reduced_motion)
   }
 
   /// Decides whether motion is reduced, for the app: `Some(true)` or
   /// `Some(false)`. `None`, the default, follows the system's setting.
   pub fn set_reduced_motion(&self, reduced: Option<bool>) {
-    if self.inner.read().unwrap().reduced_motion != reduced {
+    if self.inner.read().reduced_motion != reduced {
       self.mutate_inner(|inner| inner.reduced_motion = reduced);
     }
   }
 
   /// Whether a fade or a change of color ends at once too while motion is reduced: see [`Self::set_reduce_fades`].
   pub fn reduce_fades(&self) -> bool {
-    self.inner.read().unwrap().reduce_fades
+    self.inner.read().reduce_fades
   }
 
   /// Makes every transition end at once while motion is reduced ([`Self::reduced_motion`]): a fill, a color, an
@@ -966,7 +984,7 @@ impl Theme {
   /// are a part's own, which says what it plays then (`PartStyle::reduced_enter`), a spinner's turning on. As
   /// reduced motion, it is the app's, not part of a [`ThemeDefinition`], and stays when one is applied.
   pub fn set_reduce_fades(&self, reduce: bool) {
-    if self.inner.read().unwrap().reduce_fades != reduce {
+    if self.inner.read().reduce_fades != reduce {
       self.mutate_inner(|inner| inner.reduce_fades = reduce);
     }
   }
@@ -975,15 +993,32 @@ impl Theme {
   /// instead of drawn there in the next frame. It does unless [`Self::set_smooth_scroll`] turned it off, and
   /// never while motion is reduced ([`Self::reduced_motion`]).
   pub fn smooth_scroll(&self) -> bool {
-    self.inner.read().unwrap().smooth_scroll
+    self.inner.read().smooth_scroll
   }
 
   /// Turns the animation of a mouse's wheel on or off, in every scroll container of the windows that draw
   /// with this theme. On by default. As reduced motion, it is the app's or the person's, not part of a
   /// [`ThemeDefinition`], and stays when one is applied.
   pub fn set_smooth_scroll(&self, smooth: bool) {
-    if self.inner.read().unwrap().smooth_scroll != smooth {
+    if self.inner.read().smooth_scroll != smooth {
       self.mutate_inner(|inner| inner.smooth_scroll = smooth);
+    }
+  }
+
+  /// Whether every scroll container scrolls with the middle button held, unless it says otherwise itself.
+  pub fn middle_button_autoscroll(&self) -> bool {
+    self.inner.read().middle_button_autoscroll
+  }
+
+  /// Turns the scrolling with the middle button held
+  /// ([`middle_button_autoscroll`](crate::components::ScrollVertical::middle_button_autoscroll)) on or off in every
+  /// scroll container of the windows that draw with this theme: the app's own, and those lurq scrolls itself (the body
+  /// of a dialog, a menu, a list, a text field of several lines). One that says it itself stays as it says. Off by
+  /// default. As smooth scrolling, it is the app's or the person's, not part of a [`ThemeDefinition`], and stays when
+  /// one is applied.
+  pub fn set_middle_button_autoscroll(&self, autoscroll: bool) {
+    if self.inner.read().middle_button_autoscroll != autoscroll {
+      self.mutate_inner(|inner| inner.middle_button_autoscroll = autoscroll);
     }
   }
 
@@ -1026,19 +1061,19 @@ impl Theme {
 
   /// The app's keyframes: the same `Arc` until they change.
   pub(crate) fn keyframes(&self) -> Arc<Vec<(crate::animation::Keyframes, bool)>> {
-    self.inner.read().unwrap().keyframes.clone()
+    self.inner.read().keyframes.clone()
   }
 
   /// The system's setting, from the shell that read it.
   #[cfg_attr(not(feature = "winit"), allow(dead_code))]
   pub(crate) fn set_system_reduced_motion(&self, reduced: bool) {
-    if self.inner.read().unwrap().system_reduced_motion != reduced {
+    if self.inner.read().system_reduced_motion != reduced {
       self.mutate_inner(|inner| inner.system_reduced_motion = reduced);
     }
   }
 
   pub(crate) fn version(&self) -> u64 {
-    self.inner.read().unwrap().version
+    self.inner.read().version
   }
 
   /// Whether `other` is this theme or a clone of it: the same values, which
@@ -1059,7 +1094,7 @@ impl Theme {
   fn mutate_inner(&self, f: impl FnOnce(&mut ThemeInner)) {
     THEME_MUTATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let version = {
-      let mut inner = self.inner.write().unwrap();
+      let mut inner = self.inner.write();
       f(&mut inner);
       inner.version = inner.version.wrapping_add(1);
       inner.version

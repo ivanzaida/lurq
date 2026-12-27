@@ -46,7 +46,7 @@ let accent = ctx.theme().palette_color(PaletteColor::Primary);
 let gap = ctx.theme().spacing_value(SpacingSize::Sm);
 ```
 
-Calling `ctx.theme()` during render subscribes that component to theme version changes. Mutating the theme rerenders subscribers on the next pass.
+Calling `ctx.theme()` during render subscribes that component to theme version changes, and so does `ui::current_theme()`, for a builder that has no `ctx`. Mutating the theme rerenders subscribers on the next pass. A value read from a theme kept from elsewhere, as `app.theme()` in a handler, is the value of the moment.
 
 The main theme accessors are:
 
@@ -694,10 +694,11 @@ let fade = Transition::opacity()
   .easing(theme.easing_value(MotionEasing::Standard));
 ```
 
-Two settings of the theme say whether things move at all, and neither is part of a definition:
+Three settings of the theme say whether and how things move, and none is part of a definition:
 
 - `theme.set_reduced_motion(Some(true))` holds back what moves across the screen, whatever the system says: see [Reduced Motion](../animation-transforms/#reduced-motion). `theme.set_reduce_fades(true)` has fades and changes of color end at once too while it is reduced.
 - `theme.set_smooth_scroll(false)` scrolls a notch of a mouse's wheel at once, where it is animated by default: see [The mouse wheel](../styling-events/#the-mouse-wheel). `theme.smooth_scroll()` reads it.
+- `theme.set_middle_button_autoscroll(true)` has every scroll container scroll toward the pointer while the middle button is held: see [Middle-button autoscroll](../layout/#middle-button-autoscroll). `theme.middle_button_autoscroll()` reads it.
 
 ## Opacity
 

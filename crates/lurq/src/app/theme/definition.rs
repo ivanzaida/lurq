@@ -4,9 +4,9 @@
 use std::sync::Arc;
 
 use super::{
-  CodeScheme, Density, ThemeBlurs, ThemeBorderSizes, ThemeBreakpoints, ThemeCaret, ThemeControlSizes, ThemeDensities,
-  ThemeDurations, ThemeEasings, ThemeFocusRing, ThemeIconSizes, ThemeIcons, ThemeInner, ThemeOpacities, ThemePalette,
-  ThemeRadii, ThemeShadows, ThemeSpacing, ThemeTypography,
+  CodeScheme, Density, ThemeAutoscrollMark, ThemeBlurs, ThemeBorderSizes, ThemeBreakpoints, ThemeCaret,
+  ThemeControlSizes, ThemeDensities, ThemeDurations, ThemeEasings, ThemeFocusRing, ThemeIconSizes, ThemeIcons,
+  ThemeInner, ThemeOpacities, ThemePalette, ThemeRadii, ThemeShadows, ThemeSpacing, ThemeTypography,
 };
 #[cfg(feature = "markdown")]
 use super::{ThemeMarkdown, ThemeTextMarks};
@@ -49,6 +49,7 @@ pub struct ThemeDefinition {
   pub breakpoints: ThemeBreakpoints,
   pub caret: ThemeCaret,
   pub scrollbar: ScrollBarStyle,
+  pub autoscroll_mark: ThemeAutoscrollMark,
   pub control_sizes: ThemeControlSizes,
   pub icon_sizes: ThemeIconSizes,
   pub densities: ThemeDensities,
@@ -121,6 +122,7 @@ impl ThemeDefinition {
       breakpoints: ThemeBreakpoints::default(),
       caret: ThemeCaret::default(),
       scrollbar: design_scrollbar(),
+      autoscroll_mark: ThemeAutoscrollMark::default(),
       control_sizes: ThemeControlSizes::default(),
       icon_sizes: ThemeIconSizes::default(),
       densities: ThemeDensities::default(),
@@ -154,6 +156,7 @@ impl ThemeDefinition {
       radii: ThemeRadii::legacy(),
       shadows: ThemeShadows::legacy(),
       scrollbar: legacy_scrollbar(),
+      autoscroll_mark: ThemeAutoscrollMark::legacy(),
       caret: ThemeCaret::legacy(),
       ui: crate::ui::UiDefinition::legacy(),
       ..Self::neutral()
@@ -206,6 +209,7 @@ impl ThemeInner {
     self.breakpoints = definition.breakpoints;
     self.caret = definition.caret;
     self.scrollbar = definition.scrollbar;
+    self.autoscroll_mark = definition.autoscroll_mark;
     self.control_sizes = definition.control_sizes;
     self.icon_sizes = definition.icon_sizes;
     self.densities = definition.densities;
@@ -245,6 +249,7 @@ impl ThemeInner {
       breakpoints: self.breakpoints,
       caret: self.caret,
       scrollbar: self.scrollbar.clone(),
+      autoscroll_mark: self.autoscroll_mark.clone(),
       control_sizes: self.control_sizes.clone(),
       icon_sizes: self.icon_sizes.clone(),
       densities: self.densities.clone(),

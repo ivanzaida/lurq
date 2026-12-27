@@ -132,6 +132,8 @@ impl WindowControls {
     self
   }
 
+  /// Called as the close button is pressed. The window is asked to close after it, as by its system's own button:
+  /// a handler of [`WindowHandle::on_close_requested`] may keep it open.
   pub fn on_close(mut self, f: impl Fn() + Send + Sync + 'static) -> Self {
     self.on_close = Some(Arc::new(f));
     self
@@ -286,7 +288,7 @@ impl WindowControls {
             if let Some(on_close) = &on_close {
               on_close();
             }
-            close_window.close();
+            close_window.request_close();
             event.prevent_default();
             event.stop_immediate_propagation();
           }),
@@ -313,7 +315,7 @@ impl WindowControls {
             if let Some(on_close) = &on_close {
               on_close();
             }
-            close_window.close();
+            close_window.request_close();
             event.prevent_default();
             event.stop_immediate_propagation();
           },
@@ -480,4 +482,48 @@ fn macos_control_button(color: BackgroundColor, active_color: BackgroundColor, c
         .hovered_style(Style::new().background(color))
         .active_style(Style::new().background(active_color)),
     )
+}
+
+#[cfg(test)]
+mod tests {
+  use std::sync::atomic::{AtomicUsize, Ordering};
+
+  use super::*;
+  use crate::app::{App, Tree, window::WindowCommand};
+
+  fn closed_by_its_button(style: WindowControlStyle, x: f32) -> (Vec<WindowCommand>, usize) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let count = calls.clone();
+    let mut tree = Tree::new();
+    let window = tree.window().handle();
+    window.on_close_requested(|request| request.cancel());
+    tree.set_root(
+      WindowControls::new()
+        .style(style)
+        .on_close(move || {
+          count.fetch_add(1, Ordering::SeqCst);
+        })
+        .render(&window, 32.0),
+    );
+    tree.pass_headless(&mut App::new());
+    let _ = tree.window().take_commands();
+    tree.mouse_move(x, 16.0);
+    tree.mouse_down(x, 16.0, crate::app::events::MouseButton::Left);
+    tree.mouse_up(x, 16.0, crate::app::events::MouseButton::Left);
+    (tree.window().take_shell_commands(), calls.load(Ordering::SeqCst))
+  }
+
+  #[test]
+  fn the_close_button_asks_the_handler_of_the_window() {
+    for (style, x) in [
+      (WindowControlStyle::Windows, WINDOWS_CONTROL_WIDTH * 2.5),
+      (WindowControlStyle::Macos, 18.0),
+    ] {
+      assert_eq!(
+        closed_by_its_button(style, x),
+        (vec![], 1),
+        "{style:?}: a refused close leaves the window open"
+      );
+    }
+  }
 }
