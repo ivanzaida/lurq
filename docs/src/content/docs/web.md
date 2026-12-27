@@ -343,7 +343,8 @@ Where there is none the call answers `ShareError::Unsupported`, and `share::supp
   underlined until it is committed), a dead key and its letter, a phone's keyboard, dictation and the system's
   panel of emoji. While a text input has the focus, the page's focus is on a transparent textarea of the shell's
   own at the input's caret, where the input method's window opens; its keys go on to the canvas as before, and
-  what it is given as text is the input's. A delete a phone's keyboard asks for is the input's Backspace.
+  what it is given as text is the input's. A delete a phone's keyboard asks for is the input's Backspace, and one of
+  a word its Ctrl+Backspace.
 - A finger is a touch, as on iOS: a tap presses, a drag scrolls, the gestures [iOS](../ios/#touch) tells are told.
   A pen is the browser's pen (`pointerType`): it presses as `PointerKind::Pen`, with its pressure.
 

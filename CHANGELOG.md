@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- **Ctrl+Backspace and Ctrl+Delete remove a word in every text field**, Option with them on a Mac, where they removed one character; Cmd+Backspace removes to the start of the line there. The word ends where Ctrl+Left and Ctrl+Right go, and each is a step of the undo. An atomic token or a picture stops it and is selected first, a cell of a table keeps the words of the cell beside it, and a masked field is emptied on that side of the caret. In a browser a delete of a word that a phone's keyboard asks for removes one too (#512).
+
 ## 0.90.0 — 2026-12-26
 
 Added:

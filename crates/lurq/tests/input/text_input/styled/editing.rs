@@ -5,7 +5,7 @@ use lurq::{
 };
 
 use super::{Editor, ID, bold, span};
-use crate::support::pointer_click;
+use crate::support::{pointer_click, word_key};
 
 #[test]
 fn styled_typing_takes_the_style_of_the_text_before_the_caret() {
@@ -55,6 +55,26 @@ fn styled_backspace_delete_and_selection_deletion_cross_span_boundaries() {
   editor.select(1, 3);
   editor.key("Backspace");
   assert_eq!((editor.value.get(), editor.spans()), ("ac".into(), vec![]));
+}
+
+#[test]
+fn styled_word_deletion_keeps_the_spans_and_the_rest_of_a_link_its_target() {
+  let link = SpanStyle::new().link("https://example.com");
+  let marks = vec![span(0..3, bold()), span(4..12, link.clone())];
+  let mut editor = Editor::new("see the docs now", marks.clone());
+  editor.select(12, 12);
+  word_key(&mut editor.tree, "Backspace", false);
+  assert_eq!(editor.value.get(), "see the  now");
+  assert_eq!(editor.spans(), vec![span(0..3, bold()), span(4..8, link.clone())]);
+  editor.select(4, 4);
+  word_key(&mut editor.tree, "Delete", false);
+  assert_eq!(editor.value.get(), "see now");
+  assert_eq!(editor.spans(), vec![span(0..3, bold())], "nothing of the link is left");
+  // Each step of the undo brings a word back with its marks.
+  editor.shortcut("z", "KeyZ", false);
+  assert_eq!(editor.spans(), vec![span(0..3, bold()), span(4..8, link)]);
+  editor.shortcut("z", "KeyZ", false);
+  assert_eq!((editor.value.get(), editor.spans()), ("see the docs now".into(), marks));
 }
 
 #[test]
