@@ -39,6 +39,6 @@ When releasing, update installation snippets in the README and guides together. 
 
 ## Historical material
 
-`migration-v0-13.md`, dated `text-*.md` reports, [design proposals](../design), [bug reports](../bugreports), and the [changelog](../CHANGELOG.md) retain their original context. Update their status and links without rewriting old benchmark numbers or treating old test counts as current validation. Local artifact paths in those records are provenance, not files included in a fresh checkout.
+`migration-v0-13.md`, dated `text-*.md` reports, [design proposals](../design), and the [changelog](../CHANGELOG.md) retain their original context. Update their status and links without rewriting old benchmark numbers or treating old test counts as current validation. Local artifact paths in those records are provenance, not files included in a fresh checkout.
 
 The text benchmarks include the root README as a fixture. Preserve its contents across before/after implementation comparisons and record the fixture hash or size; editing documentation can change that workload.

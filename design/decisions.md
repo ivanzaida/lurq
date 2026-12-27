@@ -9,6 +9,17 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-28
+
+### Old measurements and bug reports are not kept in the repository
+
+- **Question.** The checkout carried the logs, JSON and screenshots of old measuring runs, old bug reports and an
+  image of the glyph atlas that was committed by accident. What of it stays?
+- **Decision (2026-12-28).** `bugreports/`, `crates/lurq/target/` and all of `docs/evidence/` go, except
+  `media-sound` and `windows-undo-grouping`, which the code and these documents link to.
+- **Why.** Nothing in the code or the docs needs them, and the history of git still has them.
+- **State.** Built, on `chore/repo-cleanup`.
+
 ## 2026-12-26
 
 ### What a page asks is over the page, and takes the keyboard only from the page
