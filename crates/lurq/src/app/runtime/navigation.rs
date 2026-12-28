@@ -140,6 +140,9 @@ impl Tree {
     source: NavigationSource,
     origin: &NavigationOrigin,
   ) -> bool {
+    if matches!(origin, NavigationOrigin::Point(..)) {
+      self.lay_out_rebuilt_for_input();
+    }
     let Some(root) = &self.root else {
       return false;
     };

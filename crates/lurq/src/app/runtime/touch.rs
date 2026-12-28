@@ -305,7 +305,7 @@ impl Tree {
   pub fn touch_scrolls_at(&mut self, x: f32, y: f32) -> bool {
     let scale = self.scale_factor();
     let (lx, ly) = (x / scale, y / scale);
-    self.rebuild_if_dirty();
+    self.lay_out_rebuilt_for_input();
     let (Some(root), Some(layout)) = (&self.root, &self.last_layout) else {
       return false;
     };
@@ -344,7 +344,7 @@ impl Tree {
     }
     let scale = self.scale_factor();
     let (lx, ly) = (x / scale, y / scale);
-    self.rebuild_if_dirty();
+    self.lay_out_rebuilt_for_input();
     let (Some(root), Some(layout)) = (&self.root, &self.last_layout) else {
       return false;
     };
@@ -374,7 +374,7 @@ impl Tree {
   pub fn touch_scroll_begin(&mut self, x: f32, y: f32, delta_x: f32, delta_y: f32) {
     let scale = self.scale_factor();
     let (lx, ly) = (x / scale, y / scale);
-    self.rebuild_if_dirty();
+    self.lay_out_rebuilt_for_input();
     let heard_before = std::mem::take(&mut self.touch_scroll_targets);
     let (Some(root), Some(layout)) = (&self.root, &self.last_layout) else {
       return;

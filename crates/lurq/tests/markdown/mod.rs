@@ -10,6 +10,7 @@ mod link_bidi;
 mod link_blocks;
 mod link_direction;
 mod link_geometry;
+mod link_hovered_line;
 mod link_input;
 mod link_layout_settles;
 mod link_pointer_only;

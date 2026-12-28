@@ -17,6 +17,7 @@ mod element_lookup {
   mod transient_mutation;
   mod typed_interaction;
 }
+mod element_ref_gone;
 mod element_ref_interaction;
 #[cfg(feature = "form")]
 mod focus_reconciliation;
@@ -43,6 +44,7 @@ mod hover_after_scroll;
 mod hover_drawn_after_wheel;
 mod hover_frames;
 mod input_after_rebuild;
+mod input_beside_another_thread;
 mod input_source;
 mod one_component_rebuilt;
 mod repair_beside_rewritten_text;

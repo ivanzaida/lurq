@@ -126,6 +126,7 @@ impl Tree {
     direction: HistoryDirection,
     source: NavigationSource,
   ) {
+    self.lay_out_rebuilt_for_input();
     let (Some(root), Some(layout)) = (&self.root, &self.last_layout) else {
       return;
     };

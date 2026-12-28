@@ -947,6 +947,9 @@ impl DecoratedInputLayout {
   /// rows kept `indent` from the start. The layout is no higher or wider for it: what places it says so.
   fn append_piece_at(&mut self, piece: &Self, offset: usize, indent: f32, top: f32) {
     let first_row = self.rows.len();
+    // The paragraph's styles are those of the whole text from this one on (`local_styles`): what it says of its
+    // first token is of this one here.
+    let first_style = self.config.styles.partition_point(|style| style.range.end <= offset);
     self.glyphs.extend(piece.glyphs.iter().map(|glyph| {
       let mut layout = glyph.glyph.clone();
       layout.start += offset;
@@ -965,6 +968,8 @@ impl DecoratedInputLayout {
       .extend(piece.fragments.iter().map(|part| super::InputFragment {
         y: part.y + top,
         row: part.row + first_row,
+        token: part.token.map(|(token, edge)| (token + first_style, edge)),
+        line: part.line.map(|(token, own)| (token + first_style, own)),
         ..*part
       }));
     self.carets.extend(piece.carets.iter().map(|caret| super::InputCaret {

@@ -34,7 +34,11 @@ struct Editor {
 
 impl Editor {
   fn new(token: InputToken) -> Self {
-    let source = Signal::new(SOURCE.to_owned());
+    Self::of(SOURCE, vec![token])
+  }
+
+  fn of(text: &str, tokens: Vec<InputToken>) -> Self {
+    let source = Signal::new(text.to_owned());
     let controller = TextInputController::new();
     let mut tree = Tree::new();
     tree.set_root(
@@ -48,7 +52,9 @@ impl Editor {
       )
       .id("editor")
       .controller(controller.clone())
-      .tokens(InputTokens::new(SOURCE, vec![token]).unwrap())
+      .tokens(InputTokens::new(text, tokens).unwrap())
+      .multiline()
+      .wrap(true)
       .caret_color(CARET)
       .selection_color(SELECTION)
       .width(300.0),
@@ -156,4 +162,23 @@ fn a_selected_token_with_no_look_for_it_keeps_the_highlight_over_it() {
   let pill = snapshot.rects.iter().find(|rect| rect.color == FILL).unwrap();
   let highlight = snapshot.rects.iter().find(|rect| rect.color == SELECTION).unwrap();
   assert!(highlight.order > pill.order);
+}
+
+/// Each line of the text is laid out on its own, and its tokens are still those of the whole text (#518).
+#[test]
+fn a_token_of_a_later_line_is_drawn_over_the_selection_too() {
+  let style = chip().selected(InputTokenStyle::new(INK, PICKED).padding(START).padding_end(END));
+  let token = |range| InputToken::new(range, style.clone()).atomic(true);
+  let mut editor = Editor::of("ab wgpu\ncd wgpu", vec![token(3..7), token(11..15)]);
+  editor.controller.select(11, 15).unwrap();
+  let snapshot = editor.render();
+  let picked: Vec<_> = snapshot.rects.iter().filter(|rect| rect.color == PICKED).collect();
+  let [picked] = picked[..] else {
+    panic!("one token is selected, not {}", picked.len());
+  };
+  let highlight = snapshot.rects.iter().find(|rect| rect.color == SELECTION).unwrap();
+  assert!(picked.order > highlight.order);
+  let resting = snapshot.rects.iter().find(|rect| rect.color == FILL).unwrap();
+  assert!(resting.y < picked.y, "the first line's token is as it was");
+  assert!(resting.order < highlight.order);
 }
