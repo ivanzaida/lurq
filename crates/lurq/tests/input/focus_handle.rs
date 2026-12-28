@@ -2,7 +2,7 @@
 //! is focused.
 
 use std::sync::{
-  Arc,
+  Arc, Mutex,
   atomic::{AtomicUsize, Ordering},
 };
 
@@ -13,7 +13,7 @@ use lurq::{
     ctx::{Ctx, FocusHandle},
   },
   components::{Button, Column, Row},
-  core::{ElementRef, Signal},
+  core::ElementRef,
   node::Element,
 };
 
@@ -21,7 +21,7 @@ use lurq::{
 struct Given {
   /// How many buttons stand before the one that takes the Tab key.
   before: usize,
-  told: Signal<Option<(FocusHandle, ElementRef)>>,
+  told: Arc<Mutex<Option<(FocusHandle, ElementRef)>>>,
   came: Arc<AtomicUsize>,
 }
 
@@ -40,10 +40,8 @@ impl Component for Page {
 
   fn create(ctx: &mut Ctx) -> Self {
     let asks = ctx.element_ref();
-    ctx
-      .props::<Given>()
-      .told
-      .set(Some((ctx.focus_handle(), asks.clone())));
+    let told = ctx.props::<Given>().told.clone();
+    *told.lock().unwrap() = Some((ctx.focus_handle(), asks.clone()));
     Self(asks)
   }
 
@@ -75,7 +73,7 @@ struct Window {
 impl Window {
   fn new(before: usize) -> Self {
     let (mut app, mut tree) = (App::new(), Tree::new());
-    let (told, came) = (Signal::new(None), Arc::<AtomicUsize>::default());
+    let (told, came) = (Arc::new(Mutex::new(None)), Arc::<AtomicUsize>::default());
     tree.mount_root::<Page>(
       &mut app,
       Given {
@@ -85,7 +83,7 @@ impl Window {
       },
     );
     tree.pass_headless(&mut app);
-    let (focus, asks) = told.get_untracked().expect("the page was made");
+    let (focus, asks) = told.lock().unwrap().take().expect("the page was made");
     Self {
       app,
       tree,
