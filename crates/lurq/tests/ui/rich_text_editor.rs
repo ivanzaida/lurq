@@ -557,6 +557,20 @@ fn backspace_at_the_start_of_an_item_makes_it_a_paragraph_before_it_joins_the_on
 }
 
 #[test]
+fn a_deletion_of_a_word_in_an_item_is_as_backspace_at_its_start() {
+  let mut editor = Editor::new(RichText::new("one\ntwo three", vec![], vec![Body, Bullet { depth: 0 }]));
+  editor.focus();
+  let word = |editor: &mut Editor| {
+    crate::support::word_key(&mut editor.stage.tree, "Backspace", false);
+    editor.stage.pass();
+    (editor.document().text, editor.kinds())
+  };
+  assert_eq!(word(&mut editor), ("one\ntwo ".into(), vec![Body, Bullet { depth: 0 }]));
+  assert_eq!(word(&mut editor), ("one\n".into(), vec![Body, Bullet { depth: 0 }]));
+  assert_eq!(word(&mut editor), ("one\n".into(), vec![Body, Body]), "the item first");
+}
+
+#[test]
 fn undo_and_redo_are_off_until_there_is_something_to_take_back() {
   let mut editor = Editor::new(RichText::plain("text"));
   editor.focus();

@@ -31,6 +31,13 @@ pub fn shortcut(tree: &mut Tree, key: &str, code: &str, shift: bool) {
   tree.key_up_with_meta(key.to_owned(), code.to_owned(), shift, !apple, false, apple);
 }
 
+/// Presses and lets go of `key` with the key held that has it go by words: Ctrl, or Option on Apple's platforms.
+pub fn word_key(tree: &mut Tree, key: &str, shift: bool) {
+  let apple = cfg!(target_vendor = "apple");
+  tree.key_down(key.to_owned(), key.to_owned(), shift, !apple, apple);
+  tree.key_up(key.to_owned(), key.to_owned(), shift, !apple, apple);
+}
+
 /// Redo from the keyboard: Ctrl+Y, or Cmd+Shift+Z on Apple's platforms, which have no Cmd+Y.
 pub fn redo(tree: &mut Tree) {
   if cfg!(target_vendor = "apple") {

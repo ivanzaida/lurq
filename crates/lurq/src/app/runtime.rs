@@ -7265,12 +7265,24 @@ impl Tree {
             }
           }
           ("Backspace", _) | (_, "Backspace") => {
-            if !state.backspace(evt) {
+            let done = if Self::platform_line_delete_modifier(meta) {
+              state.delete_to_line_start(evt)
+            } else if word_navigation {
+              state.delete_word(true, evt)
+            } else {
+              state.backspace(evt)
+            };
+            if !done {
               return false;
             }
           }
           ("Delete", _) | (_, "Delete") => {
-            if !state.delete(evt) {
+            let done = if word_navigation {
+              state.delete_word(false, evt)
+            } else {
+              state.delete(evt)
+            };
+            if !done {
               return false;
             }
           }
@@ -7345,6 +7357,11 @@ impl Tree {
     } else {
       ctrl
     }
+  }
+
+  /// The key held for Backspace to delete to the start of the line: Command on Apple's platforms, none on others.
+  fn platform_line_delete_modifier(meta: bool) -> bool {
+    cfg!(any(target_os = "macos", target_os = "ios")) && meta
   }
 
   fn drop_target_at(&self, x: f32, y: f32) -> Option<(NodeId, Vec<DropCallback>)> {

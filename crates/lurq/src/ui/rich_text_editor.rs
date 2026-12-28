@@ -2727,7 +2727,10 @@ impl RichTextEditorView {
       } else {
         event.ctrl
       };
-      let handled = if command {
+      // At the start of a block Backspace does the same whatever it would delete elsewhere: a letter, a word, a line.
+      let handled = if event.key == "Backspace" {
+        backspace_key(editor)
+      } else if command {
         command_key(editor, event, &open_link)
       } else if event.alt || event.meta || event.ctrl {
         false
@@ -2736,7 +2739,6 @@ impl RichTextEditorView {
           "Enter" if !event.shift => enter_key(&kept, shortcuts),
           "Enter" => line_break_key(editor),
           "Tab" => tab_key(editor, event.shift),
-          "Backspace" => backspace_key(editor),
           " " if shortcuts => block_shortcut(&kept),
           "*" | "_" | "`" | "~" if shortcuts => mark_shortcut(&kept, &event.key),
           "]" if shortcuts => footnote_shortcut(&kept),

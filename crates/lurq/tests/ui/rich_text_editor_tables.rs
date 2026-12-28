@@ -322,6 +322,49 @@ fn the_break_between_two_cells_is_not_removed_or_typed() {
 }
 
 #[test]
+fn a_deletion_of_a_word_stays_in_the_cell() {
+  let word = |sheet: &mut Sheet, key: &str| {
+    crate::support::word_key(&mut sheet.stage.tree, key, false);
+    sheet.stage.pass();
+  };
+  let mut sheet = Sheet::new(DOCUMENT);
+  let before = sheet.text();
+  // At the edge of a cell it does what Backspace and Delete do: the word of the cell beside it stays.
+  sheet.put("Engineer", 0);
+  word(&mut sheet, "Backspace");
+  assert_eq!(sheet.selection(), (sheet.at("Ada") + 3, None));
+  word(&mut sheet, "Delete");
+  for (edge, into, key) in [
+    ("Name", 0, "Backspace"),
+    ("After.", 0, "Backspace"),
+    ("Before.", 7, "Delete"),
+    ("Admiral", 7, "Delete"),
+  ] {
+    sheet.put(edge, into);
+    word(&mut sheet, key);
+    assert_eq!(sheet.text(), before, "{key} at {edge}");
+  }
+  // In a cell the word goes, and no more than it.
+  sheet.put("Engineer", 8);
+  word(&mut sheet, "Backspace");
+  sheet.put("Grace", 0);
+  word(&mut sheet, "Delete");
+  assert_eq!(
+    sheet.paragraphs(),
+    ["Before.", "Name", "Role", "Ada", "", "", "Admiral", "After."]
+  );
+  assert_eq!(sheet.cell_count(), 6);
+  // Nor does it go over cells that are empty.
+  sheet.put("Admiral", 0);
+  word(&mut sheet, "Backspace");
+  word(&mut sheet, "Backspace");
+  assert_eq!(sheet.paragraphs()[3], "Ada");
+  sheet.stage.shortcut("z");
+  sheet.stage.shortcut("z");
+  assert_eq!(sheet.markdown(), DOCUMENT, "each word a step of the undo");
+}
+
+#[test]
 fn a_selection_through_cells_clears_them_and_a_table_covered_whole_goes() {
   let mut sheet = Sheet::new(DOCUMENT);
   let (from, to) = (sheet.at("Ada") + 1, sheet.at("Admiral") + 2);

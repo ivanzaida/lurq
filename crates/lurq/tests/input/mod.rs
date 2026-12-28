@@ -66,6 +66,7 @@ mod text_input {
   mod trailing_break;
   mod typing_updates_value;
   mod vertical_rows;
+  mod word_deletion;
   mod written_by_others;
 }
 

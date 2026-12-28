@@ -18,7 +18,7 @@ use lurq::{
   node::{Element, color::Color},
 };
 
-use crate::support::{RectSnapshot, RenderSnapshot, pointer_click, render_pass_with_app};
+use crate::support::{RectSnapshot, RenderSnapshot, pointer_click, render_pass_with_app, word_key};
 
 const ID: &str = "document";
 const O: char = OBJECT_CHARACTER;
@@ -386,6 +386,20 @@ fn styled_backspace_after_an_object_selects_it_and_the_next_deletes_it_and_undo_
   assert_eq!(document.selection(), 2..5);
   document.key("Delete");
   assert_eq!(document.text(), "abcd");
+}
+
+#[test]
+fn styled_word_deletion_stops_at_an_object_and_then_selects_it() {
+  let mut document = Document::new(&format!("ab{O}cd"), vec![swatch(2, 40, 30, false)]);
+  document.props.controller.select(7, 7).unwrap();
+  word_key(&mut document.tree, "Backspace", false);
+  assert_eq!(document.text(), format!("ab{O}"), "the letters beside it");
+  word_key(&mut document.tree, "Backspace", false);
+  assert_eq!((document.text(), document.selection()), (format!("ab{O}"), 2..5));
+  document.props.controller.select(0, 0).unwrap();
+  word_key(&mut document.tree, "Delete", false);
+  assert_eq!(document.text(), O.to_string());
+  assert_eq!(document.objects().len(), 1);
 }
 
 #[test]

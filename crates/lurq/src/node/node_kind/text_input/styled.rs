@@ -1636,6 +1636,29 @@ impl TextInputState {
     signal.with_untracked(|kinds| kinds.iter().any(|kind| kind.is_cell()))
   }
 
+  /// What of `range`, bytes that end at the caret (`backward`) or start at it, is in the caret's own paragraph,
+  /// where the range goes out of a cell of a table, into one or over one; else all of it.
+  pub(super) fn short_of_cells(&self, range: Range<usize>, backward: bool) -> Range<usize> {
+    if !self.has_tables() {
+      return range;
+    }
+    let Some(kinds) = self.current_paragraphs() else {
+      return range;
+    };
+    let paragraphs = spans_ops::paragraph_ranges(&self.shared_value());
+    let first = spans_ops::paragraph_of(&paragraphs, range.start);
+    let last = spans_ops::paragraph_of(&paragraphs, range.end);
+    let crosses_cell = first != last
+      && kinds
+        .get(first..=last)
+        .is_some_and(|kinds| kinds.iter().any(|kind| kind.is_cell()));
+    match (crosses_cell, backward) {
+      (false, _) => range,
+      (true, true) => paragraphs[last].start..range.end,
+      (true, false) => range.start..paragraphs[first].end,
+    }
+  }
+
   /// Makes the edit that puts `text` in place of the bytes `range` where it touches a table, as the table lets
   /// it be ([`spans_ops::keep_tables`]): the cells stay, what the edit covers of them cleared, and the breaks
   /// between them are neither removed nor typed. `None` where the edit touches no table and is to be made as any

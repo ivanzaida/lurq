@@ -229,3 +229,4 @@ mod window_tabs_all_tabs;
 mod window_tabs_hosted;
 mod window_tabs_list;
 mod window_tabs_title_tooltip;
+mod word_deletion;

@@ -30,6 +30,8 @@ pub(super) enum Typed {
   Ime(ImeEvent),
   /// A key the textarea was asked for as text: `"Backspace"`, `"Delete"`, `"Enter"`.
   Key(&'static str),
+  /// `"Backspace"` or `"Delete"` that is to take a word.
+  WordKey(&'static str),
 }
 
 pub(super) struct WebText {
@@ -155,8 +157,10 @@ impl WebText {
             return;
           }
           let came = match input.input_type().as_str() {
-            "deleteContentBackward" | "deleteWordBackward" | "deleteSoftLineBackward" => Some(Typed::Key("Backspace")),
-            "deleteContentForward" | "deleteWordForward" | "deleteSoftLineForward" => Some(Typed::Key("Delete")),
+            "deleteContentBackward" | "deleteSoftLineBackward" => Some(Typed::Key("Backspace")),
+            "deleteContentForward" | "deleteSoftLineForward" => Some(Typed::Key("Delete")),
+            "deleteWordBackward" => Some(Typed::WordKey("Backspace")),
+            "deleteWordForward" => Some(Typed::WordKey("Delete")),
             "insertLineBreak" | "insertParagraph" => Some(Typed::Key("Enter")),
             _ => input
               .data()
@@ -268,12 +272,16 @@ fn copy_of(kind: &str, key: &web_sys::KeyboardEvent) -> Option<web_sys::Event> {
 /// Hands what came to the tree: text as the input method's, and a key asked for as text as that key.
 pub(super) fn give(tree: &mut Tree, typed: Vec<Typed>) {
   for came in typed {
-    match came {
-      Typed::Ime(event) => tree.ime(event),
-      Typed::Key(key) => {
-        tree.key_down_with_meta(key.to_owned(), key.to_owned(), false, false, false, false);
-        tree.key_up_with_meta(key.to_owned(), key.to_owned(), false, false, false, false);
+    // In a browser Ctrl is the key held for a word.
+    let (key, ctrl) = match came {
+      Typed::Ime(event) => {
+        tree.ime(event);
+        continue;
       }
-    }
+      Typed::Key(key) => (key, false),
+      Typed::WordKey(key) => (key, true),
+    };
+    tree.key_down_with_meta(key.to_owned(), key.to_owned(), false, ctrl, false, false);
+    tree.key_up_with_meta(key.to_owned(), key.to_owned(), false, ctrl, false, false);
   }
 }

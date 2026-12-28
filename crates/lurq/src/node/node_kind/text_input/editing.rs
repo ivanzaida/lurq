@@ -320,6 +320,84 @@ impl TextInputState {
     true
   }
 
+  /// Deletes back to where [`Self::move_word_left`] would go, or on to where [`Self::move_word_right`] would.
+  pub(crate) fn delete_word(&self, backward: bool, keyboard: &KeyboardEvent) -> bool {
+    self.delete_as_far_as(backward, keyboard, |value, caret| {
+      if backward {
+        previous_word_boundary(value, caret)
+      } else {
+        next_word_boundary(value, caret)
+      }
+    })
+  }
+
+  /// Deletes back to the start of the line the caret is in, after the last line break before it. At that start it is
+  /// a Backspace, which takes the break.
+  pub(crate) fn delete_to_line_start(&self, keyboard: &KeyboardEvent) -> bool {
+    self.delete_as_far_as(true, keyboard, |value, caret| {
+      value[..caret].rfind('\n').map_or(0, |at| at + 1)
+    })
+  }
+
+  /// Deletes what is between the caret and the byte `target` finds before it (`backward`) or after it, as one edit
+  /// and a step of undo of its own. A selection is deleted alone. The deletion stops at an atomic token and at the
+  /// edge of a table's cell; with nothing before them it is what Backspace or Delete does there. All of a masked
+  /// value goes on that side of the caret: where its words and lines end is not to be told.
+  fn delete_as_far_as(
+    &self,
+    backward: bool,
+    keyboard: &KeyboardEvent,
+    target: impl FnOnce(&str, usize) -> usize,
+  ) -> bool {
+    if self.has_selection() {
+      return self.delete_beside_caret(backward, keyboard);
+    }
+    if self.select_atomic_beside_caret(backward) {
+      return true;
+    }
+    let value = self.value();
+    let caret = clamp_to_char_boundary(&value, self.inner.lock().caret);
+    let target = match (self.is_masked(), backward) {
+      (true, true) => 0,
+      (true, false) => value.len(),
+      (false, _) => target(&value, caret),
+    };
+    let range = caret.min(target)..caret.max(target);
+    let range = self.short_of_cells(self.short_of_atomic(range, backward), backward);
+    if range.is_empty() {
+      return self.delete_beside_caret(backward, keyboard);
+    }
+    if !self.fire_input(keyboard, || {
+      let mut value = value.clone();
+      value.replace_range(range.clone(), "");
+      value
+    }) {
+      return true;
+    }
+
+    self.push_undo_snapshot();
+    let styled = self.styled_before_edit();
+    let (removed, _) = self.replace_in_value(
+      |value| {
+        let start = clamp_to_char_boundary(value, range.start);
+        start..clamp_to_char_boundary(value, range.end).max(start)
+      },
+      "",
+    );
+    self.inner.lock().caret = removed.start;
+    self.styled_after_edit(styled, removed, 0);
+    self.mark_layout_dirty();
+    true
+  }
+
+  fn delete_beside_caret(&self, backward: bool, keyboard: &KeyboardEvent) -> bool {
+    if backward {
+      self.backspace(keyboard)
+    } else {
+      self.delete(keyboard)
+    }
+  }
+
   /// Whether the paragraph the caret is in runs right to left: what its first strong character says, as the text
   /// is shaped, and `around` (the direction the input is laid out in) where it has none: an empty line, digits.
   /// There an arrow that points left goes on, to the next character. A masked value is drawn as a row of marks,

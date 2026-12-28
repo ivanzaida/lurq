@@ -65,6 +65,11 @@ impl TextInputState {
   }
 
   #[inline]
+  pub(super) fn short_of_cells(&self, range: Range<usize>, _backward: bool) -> Range<usize> {
+    range
+  }
+
+  #[inline]
   pub(super) fn styled_after_edit(&self, _edit: Option<SpansBeforeEdit>, _range: Range<usize>, _inserted: usize) {}
 
   #[inline]

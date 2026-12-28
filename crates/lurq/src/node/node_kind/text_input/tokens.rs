@@ -281,6 +281,22 @@ impl TextInputState {
       .find(|range| range.start < byte && byte < range.end)
   }
 
+  /// What of `range`, bytes that end at the caret (`backward`) or start at it, is between the caret and the
+  /// nearest atomic token or object in it.
+  pub(super) fn short_of_atomic(&self, range: Range<usize>, backward: bool) -> Range<usize> {
+    let within = self
+      .atomic_ranges()
+      .into_iter()
+      .filter(|atomic| atomic.start < range.end && range.start < atomic.end);
+    if backward {
+      let start = within.map(|atomic| atomic.end).max().unwrap_or(range.start);
+      start.min(range.end)..range.end
+    } else {
+      let end = within.map(|atomic| atomic.start).min().unwrap_or(range.end);
+      range.start..end.max(range.start)
+    }
+  }
+
   /// Moves the caret, and the anchor of a selection, out of the atomic tokens they are inside of: the
   /// caret `toward` an edge, the anchor to the edge away from the caret, so that the selection takes all
   /// of a token it takes part of.

@@ -21,6 +21,8 @@ pub(crate) mod token_fade;
 mod tokens;
 #[cfg(test)]
 mod undo_tests;
+#[cfg(test)]
+mod word_deletion_tests;
 use composition::Composition;
 use token_affinity::TokenAffinity;
 
