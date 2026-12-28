@@ -453,7 +453,7 @@ impl Tree {
       if !self.touch_pointer.pen {
         self.pointer_input(crate::app::Pointer::Coarse);
       }
-      self.rebuild_if_dirty();
+      self.lay_out_rebuilt_for_input();
       let mut targets = Vec::new();
       if let (Some(root), Some(layout)) = (&self.root, &self.last_layout) {
         let mut hits = Vec::new();
@@ -1200,7 +1200,7 @@ impl Tree {
   pub fn touch_long_press(&mut self, x: f32, y: f32) -> bool {
     let scale = self.scale_factor();
     let (lx, ly) = (x / scale, y / scale);
-    self.rebuild_if_dirty();
+    self.lay_out_rebuilt_for_input();
     let mut taken = false;
     let mut on_text_input = false;
     if let (Some(root), Some(layout)) = (&self.root, &self.last_layout) {
@@ -1407,7 +1407,11 @@ impl Tree {
   }
 
   /// Whether the focused text input is under a point, in physical pixels.
-  fn focused_input_at(&self, x: f32, y: f32) -> bool {
+  fn focused_input_at(&mut self, x: f32, y: f32) -> bool {
+    if self.focused_node.is_none() {
+      return false;
+    }
+    self.lay_out_rebuilt_for_input();
     let scale = self.scale_factor();
     let (Some(root), Some(layout), Some(focused)) = (&self.root, &self.last_layout, self.focused_node) else {
       return false;
@@ -1461,7 +1465,8 @@ impl Tree {
   }
 
   /// What a press at the point holds: the innermost element there that takes clicks, or the innermost one.
-  fn touch_press_at(&self, x: f32, y: f32) -> Option<Press> {
+  fn touch_press_at(&mut self, x: f32, y: f32) -> Option<Press> {
+    self.lay_out_rebuilt_for_input();
     let scale = self.scale_factor();
     let (root, layout) = (self.root.as_ref()?, self.last_layout.as_ref()?);
     let mut hits = Vec::new();

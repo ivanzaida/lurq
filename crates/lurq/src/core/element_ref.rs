@@ -38,6 +38,71 @@ impl WeakElementRef {
   pub(crate) fn upgrade(&self) -> Option<ElementRefMut> {
     self.inner.upgrade().map(|inner| ElementRefMut { inner })
   }
+
+  /// The element is gone, where `is_last` says that of the layout that had it last.
+  fn leave(&self, is_last: impl Fn((u64, u64)) -> bool) {
+    let Some(inner) = self.inner.upgrade() else {
+      return;
+    };
+    let mut inner = inner.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if is_last(inner.laid_out) {
+      inner.attached = false;
+    }
+  }
+}
+
+/// The refs of the elements a tree laid out: with each of its layouts, a ref that was among them and no longer is
+/// says that its element is gone.
+pub(crate) struct LaidOutRefs {
+  /// The tree, among those of the app: a ref may have gone on to an element of another window.
+  tree: u64,
+  layout: u64,
+  now: Vec<WeakElementRef>,
+  before: Vec<WeakElementRef>,
+}
+
+impl LaidOutRefs {
+  pub(crate) fn new() -> Self {
+    static TREES: AtomicU64 = AtomicU64::new(1);
+    Self {
+      tree: TREES.fetch_add(1, Ordering::Relaxed),
+      layout: 0,
+      now: Vec::new(),
+      before: Vec::new(),
+    }
+  }
+
+  /// A layout is about to tell the refs where their elements are.
+  pub(crate) fn begin(&mut self) {
+    self.layout += 1;
+    std::mem::swap(&mut self.now, &mut self.before);
+    self.now.clear();
+  }
+
+  /// The element of `element` is in the tree as it is laid out now.
+  pub(crate) fn hold(&mut self, element: &ElementRef) {
+    let here = (self.tree, self.layout);
+    let last = std::mem::replace(&mut element.inner.write().unwrap().laid_out, here);
+    if last != here {
+      self.now.push(element.downgrade());
+    }
+  }
+
+  /// Every ref was told: those of the layout before that this one did not hold are of elements that are gone.
+  pub(crate) fn finish(&mut self) {
+    let here = (self.tree, self.layout);
+    for gone in self.before.drain(..) {
+      gone.leave(|laid_out| laid_out.0 == here.0 && laid_out != here);
+    }
+  }
+
+  /// The tree is gone, and all its elements with it.
+  pub(crate) fn release(&mut self) {
+    let tree = self.tree;
+    for gone in self.now.drain(..) {
+      gone.leave(|laid_out| laid_out.0 == tree);
+    }
+  }
 }
 
 /// The refs made on this thread that are still alive: a test of what a component keeps counts them before a window
@@ -100,7 +165,10 @@ struct ElementRefInner {
   relative_y: f32,
   width: f32,
   height: f32,
+  /// The element was in the tree when the tree was last laid out ([`ElementRef::is_attached`]).
   attached: bool,
+  /// The tree that laid the element out last, and which of its layouts it was ([`LaidOutRefs`]).
+  laid_out: (u64, u64),
   /// Whether the element is a text drawn in fewer letters than it has, as the last layout drew it
   /// ([`ElementRef::text_cut`]).
   text_cut: bool,
@@ -290,6 +358,8 @@ impl ElementRef {
     (inner.x, inner.y, inner.width, inner.height)
   }
 
+  /// The element's box as it was last laid out. An element that has left the tree keeps the last it had:
+  /// [`is_attached`](Self::is_attached) says whether it is still there. All zero before the first layout.
   pub fn bounds(&self) -> ElementRect {
     let inner = self.inner.read().unwrap();
     ElementRect {
@@ -302,8 +372,18 @@ impl ElementRef {
     }
   }
 
+  /// Whether the element is in the tree, as of the last layout: `false` before its first one, and again from the
+  /// layout after the element has left the tree, or its window has closed. An element with this ref that comes back
+  /// attaches it again, and a ref that went on to another element in the same render stays attached. An element its
+  /// row or column dropped for want of room is in the tree, with a box of no size.
   pub fn is_attached(&self) -> bool {
     self.inner.read().unwrap().attached
+  }
+
+  /// Whether an element with this ref was ever laid out, though it may have left the tree since: the ref then has
+  /// the last box and the last words of it, for who takes up where it was.
+  pub(crate) fn was_laid_out(&self) -> bool {
+    self.inner.read().unwrap().laid_out != (0, 0)
   }
 
   /// Whether the element is a text that the last layout drew in fewer letters than it has: ended by an ellipsis
@@ -792,6 +872,7 @@ impl ElementRefMut {
     self.as_ref().rect()
   }
 
+  /// See [`ElementRef::bounds`].
   pub fn bounds(&self) -> ElementRect {
     self.as_ref().bounds()
   }
@@ -910,6 +991,7 @@ impl ElementRefMut {
     inner.layout_subscribers.mark();
   }
 
+  /// See [`ElementRef::is_attached`].
   pub fn is_attached(&self) -> bool {
     self.as_ref().is_attached()
   }

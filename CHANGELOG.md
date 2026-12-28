@@ -5,6 +5,9 @@
 Fixed:
 
 - **Ctrl+Backspace and Ctrl+Delete remove a word in every text field**, Option with them on a Mac, where they removed one character; Cmd+Backspace removes to the start of the line there. The word ends where Ctrl+Left and Ctrl+Right go, and each is a step of the undo. An atomic token or a picture stops it and is selected first, a cell of a table keeps the words of the cell beside it, and a masked field is emptied on that side of the caret. In a browser a delete of a word that a phone's keyboard asks for removes one too (#512).
+- **A click, a tap or a release is not lost when another thread writes a signal as it comes.** What the write added or removed beside a button was looked up in the layout from before it, and the button was missed (#516).
+- **`ElementRef::is_attached` is `false` once its element has left the tree**, or its window has closed; it stayed `true`. `bounds()` still gives the last box the element had (#517).
+- **Only the link under the pointer is underlined in a Markdown document whose links show their line on hover.** With links in several paragraphs, or cells of a table, the line of another was shown. A selected token on a later line of a text input is drawn over the selection, as one on the first line is (#518).
 
 ## 0.90.0 — 2026-12-26
 

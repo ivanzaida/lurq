@@ -733,7 +733,7 @@ impl Tree {
   fn tap_beside(&mut self, x: f32, y: f32) {
     let scale = self.scale_factor();
     let (x, y) = (x / scale, y / scale);
-    self.rebuild_if_dirty();
+    self.lay_out_rebuilt_for_input();
     let target = {
       let (Some(root), Some(layout)) = (&self.root, &self.last_layout) else {
         return;

@@ -42,7 +42,7 @@ use crate::{
   },
   core::{
     ElementRect, ElementRef as OwnedElementRef, ElementRefMut as OwnedElementRefMut, IdGenerator, NodeId, Signal,
-    visibility::Area,
+    element_ref::LaidOutRefs, visibility::Area,
   },
   layout::{
     Constraints, Size,
@@ -1115,6 +1115,8 @@ pub struct Tree {
   cached_render_list: Option<CachedRenderList>,
   #[cfg(feature = "canvas")]
   canvas_registry: Vec<crate::canvas::CanvasHandle>,
+  /// The refs of what the last layout placed: those whose elements left the tree are told so.
+  laid_out_refs: LaidOutRefs,
   /// Whether every canvas laid out is drawn on the CPU: [`Tree::set_software_canvases`].
   #[cfg(feature = "canvas")]
   software_canvases: bool,
@@ -1650,6 +1652,7 @@ impl Tree {
       cached_render_list: None,
       #[cfg(feature = "canvas")]
       canvas_registry: Vec::new(),
+      laid_out_refs: LaidOutRefs::new(),
       #[cfg(feature = "canvas")]
       software_canvases: false,
       overlay_dismiss_entries: Vec::new(),
@@ -3203,7 +3206,9 @@ impl Tree {
   pub fn find_element(&mut self, predicate: impl for<'a> Fn(ElementRef<'a>) -> bool) -> Option<OwnedElementRef> {
     let root = self.root.as_mut()?;
     let layout = self.last_layout.as_ref()?;
-    find_element_recursive(root, layout, 0.0, 0.0, 0.0, 0.0, &predicate)
+    let found = find_element_recursive(root, layout, 0.0, 0.0, 0.0, 0.0, &predicate)?;
+    self.laid_out_refs.hold(&found);
+    Some(found)
   }
 
   pub fn find_element_mut(&mut self, predicate: impl for<'a> Fn(ElementRef<'a>) -> bool) -> Option<OwnedElementRefMut> {
@@ -6040,11 +6045,7 @@ impl Tree {
     let lx = x / scale;
     let ly = y / scale;
 
-    {
-      crate::app::profile_support::frame_section!("ul:rebuild");
-      self.rebuild_if_dirty();
-    }
-
+    self.lay_out_rebuilt_for_input();
     let root = match &self.root {
       Some(r) => r,
       None => return Vec::new(),
@@ -6193,9 +6194,12 @@ impl Tree {
       }
     }
 
-    {
+    // Many moves may come in a frame, whose layout then hovers what is under the pointer: a move waits for none.
+    if matches!(evt.kind, MouseEventKind::Move) {
       crate::app::profile_support::frame_section!("ul:rebuild");
       self.rebuild_if_dirty();
+    } else {
+      self.lay_out_rebuilt_for_input();
     }
 
     if let Some(mut drag) = self.dragging_slider.clone() {
@@ -8328,6 +8332,10 @@ impl Tree {
   /// input to what that frame showed, and drops a wheel over a scroll box that
   /// has no layout yet. The layout is the one the next frame would run (with
   /// a reveal and the hover it moves), which then has nothing left to lay out.
+  ///
+  /// Whoever hit-tests calls this right before it, and builds nothing in
+  /// between: another thread may have written a signal since the last call, and
+  /// a tree built for that has no layout of its own yet (#516).
   fn lay_out_rebuilt_for_input(&mut self) {
     {
       crate::app::profile_support::frame_section!("ul:rebuild");
@@ -9074,7 +9082,9 @@ impl Tree {
       if let Some(root) = self.root.as_mut() {
         {
           crate::app::profile_support::frame_section!("ul:element_refs_walk");
-          update_element_refs_recursive(root, &layout, 0.0, 0.0, 0.0, 0.0, window);
+          self.laid_out_refs.begin();
+          update_element_refs_recursive(root, &layout, 0.0, 0.0, 0.0, 0.0, window, &mut self.laid_out_refs);
+          self.laid_out_refs.finish();
         }
         {
           crate::app::profile_support::frame_section!("ul:verify_scroll_walk");
@@ -11582,6 +11592,7 @@ impl Drop for Tree {
     if let Some(root) = &self.root {
       detach_canvas_recursive(root);
     }
+    self.laid_out_refs.release();
     if let Some(component) = self.root_component.take() {
       component.on_unmounted();
     }
@@ -11626,11 +11637,20 @@ fn find_element_recursive(
       abs_y,
       predicate,
     ) {
+      note_found_ref(node);
       return Some(found);
     }
   }
 
   None
+}
+
+/// Something in `node` was given a ref after its tracking was made: the walk that tells the refs their places goes
+/// into it from now on.
+fn note_found_ref(node: &Node) {
+  let mut subtree = node.layout_cache.subtree();
+  subtree.refs = true;
+  node.layout_cache.set_subtree(subtree);
 }
 
 /// [`find_element_recursive`] inside a subtree its Row/Column dropped: every
@@ -11655,14 +11675,17 @@ fn find_element_in_dropped(
     };
     return Some(found_element_ref(node, rect));
   }
-  node
+  let found = node
     .children
     .iter_mut()
-    .find_map(|child| find_element_in_dropped(child, abs_x, abs_y, abs_x, abs_y, predicate))
+    .find_map(|child| find_element_in_dropped(child, abs_x, abs_y, abs_x, abs_y, predicate))?;
+  note_found_ref(node);
+  Some(found)
 }
 
 fn found_element_ref(node: &mut Node, rect: ElementRect) -> OwnedElementRef {
   let element_ref = node.element_ref_handle();
+  note_found_ref(node);
   #[cfg(feature = "canvas")]
   if let Some(canvas) = node.canvas_handle() {
     element_ref.bind_canvas(&canvas);
@@ -14667,7 +14690,8 @@ fn bind_canvas_layout_recursive(
 
 /// Tells every element ref of a subtree where its element was laid out, and what watches how much of an
 /// element shows ([`ElementRef::observe_visibility`]) how much of it is inside `shown`: what the scroll
-/// containers around the node, and the window, show.
+/// containers around the node, and the window, show. Each ref is held in `laid_out`.
+#[allow(clippy::too_many_arguments)]
 fn update_element_refs_recursive(
   node: &mut Node,
   layout: &LayoutResult,
@@ -14676,12 +14700,14 @@ fn update_element_refs_recursive(
   parent_x: f32,
   parent_y: f32,
   shown: Area,
+  laid_out: &mut LaidOutRefs,
 ) {
   if layout.dropped {
-    collapse_dropped_element_refs(node, abs_x, abs_y, parent_x, parent_y);
+    collapse_dropped_element_refs(node, abs_x, abs_y, parent_x, parent_y, laid_out);
     return;
   }
   if let Some(element_ref) = &node.element_ref {
+    laid_out.hold(element_ref);
     element_ref.set_text_cut(node.text_is_cut());
     element_ref.set_text_drawn_width(node.text_drawn_width());
     element_ref.update(
@@ -14723,6 +14749,7 @@ fn update_element_refs_recursive(
       abs_x,
       abs_y,
       shown,
+      laid_out,
     );
   }
 }
@@ -14730,8 +14757,16 @@ fn update_element_refs_recursive(
 /// Every element ref in a subtree its Row/Column dropped reports a zero-size
 /// rect at the dropped child's place in the line, whatever its own layout
 /// inside the zero-size box says.
-fn collapse_dropped_element_refs(node: &Node, abs_x: f32, abs_y: f32, parent_x: f32, parent_y: f32) {
+fn collapse_dropped_element_refs(
+  node: &Node,
+  abs_x: f32,
+  abs_y: f32,
+  parent_x: f32,
+  parent_y: f32,
+  laid_out: &mut LaidOutRefs,
+) {
   if let Some(element_ref) = &node.element_ref {
+    laid_out.hold(element_ref);
     element_ref.set_text_cut(false);
     element_ref.set_text_drawn_width(None);
     element_ref.update(abs_x, abs_y, abs_x - parent_x, abs_y - parent_y, 0.0, 0.0);
@@ -14741,7 +14776,7 @@ fn collapse_dropped_element_refs(node: &Node, abs_x: f32, abs_y: f32, parent_x: 
     }
   }
   for child in node.children() {
-    collapse_dropped_element_refs(child, abs_x, abs_y, abs_x, abs_y);
+    collapse_dropped_element_refs(child, abs_x, abs_y, abs_x, abs_y, laid_out);
   }
 }
 

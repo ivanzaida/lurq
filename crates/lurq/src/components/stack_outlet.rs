@@ -1422,14 +1422,14 @@ impl Component for StackOutlet {
           && !over_part.item.bar_hidden
           && over_part.item.leading.is_none()
           && over_part.back_label.is_some()
-          && under.bar.large.is_attached() =>
+          && under.bar.large.was_laid_out() =>
       {
         let origin = self.origin.rect();
         let large = under.bar.large.rect();
         let label = over.bar.label.rect();
         // Until the label is laid out, at the push's first frame, it is taken to be where the title is: the
         // title is all there is to see then.
-        let label = if over.bar.label.is_attached() && label.2 > 0.0 {
+        let label = if over.bar.label.was_laid_out() && label.2 > 0.0 {
           label
         } else {
           (
@@ -1814,11 +1814,11 @@ impl Component for StackOutlet {
     let shown = &mut *shown;
     let mut changed = false;
     for layer in shown.layers.iter_mut().chain(shown.leaving.iter_mut()) {
-      if !layer.bar.title.is_attached() || !layer.bar.back_probe.is_attached() {
+      if !layer.bar.title.was_laid_out() || !layer.bar.back_probe.was_laid_out() {
         continue;
       }
       let room = (width - layer.bar.title.width()) / 2.0 - BACK_LEADING - BACK_GAP;
-      let short = if layer.bar.short_probe.is_attached() {
+      let short = if layer.bar.short_probe.was_laid_out() {
         layer.bar.short_probe.width()
       } else {
         BACK_WIDTH

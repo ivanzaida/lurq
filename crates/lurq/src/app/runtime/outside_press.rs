@@ -47,7 +47,7 @@ impl Tree {
   /// closes the consuming popups and the open selects but the pressed one,
   /// and is not consumed.
   pub(super) fn consume_outside_press(&mut self, x: f32, y: f32) -> bool {
-    self.rebuild_if_dirty();
+    self.lay_out_rebuilt_for_input();
     let (Some(root), Some(result)) = (&self.root, &self.last_layout) else {
       return false;
     };

@@ -927,7 +927,7 @@ impl CutRefs {
     let given = std::mem::replace(&mut self.given, texts.to_vec());
     self.laid_out.resize(texts.len(), None);
     for (laid_out, before) in self.laid_out.iter_mut().zip(given) {
-      if before.is_attached() {
+      if before.was_laid_out() {
         *laid_out = Some(before);
       }
     }
@@ -935,7 +935,7 @@ impl CutRefs {
       .iter()
       .zip(&mut self.laid_out)
       .map(|(text, laid_out)| {
-        if text.is_attached() {
+        if text.was_laid_out() {
           *laid_out = Some(text.clone());
         }
         laid_out.clone().unwrap_or_else(|| text.clone())
