@@ -1,9 +1,4 @@
-use std::{
-  collections::{HashMap, HashSet},
-  fmt::Display,
-  marker::PhantomData,
-  sync::Arc,
-};
+use std::{collections::HashMap, fmt::Display, marker::PhantomData, sync::Arc};
 
 use parking_lot::Mutex;
 
@@ -19,6 +14,7 @@ use crate::{
   node::{Element, EventHandler, IntoScrollEventHandler, dimension::Dimension},
 };
 
+mod changes;
 mod selection;
 
 const DEFAULT_OVERSCAN_PX: f32 = 256.0;
@@ -373,7 +369,8 @@ where
 }
 
 struct VirtualizedRuntime<T> {
-  heights: HashMap<String, f32>,
+  /// The height each row was last measured at, by its place in `order`; `None` for one not measured.
+  heights: Vec<Option<f32>>,
   /// The average measured height, kept when the items are swapped for others
   /// (another conversation under the same list) so the new rows are windowed
   /// where the list opens instead of bootstrapped from its top again.
@@ -396,6 +393,7 @@ struct VirtualizedRuntime<T> {
   /// steady-state scroll path must not rebuild keys or maps per frame.
   /// Compared by pointer first, contents only when the pointer changed.
   items_snapshot: Arc<Vec<T>>,
+  /// The key of each row.
   order: Vec<String>,
   /// Cumulative row heights (`prefix[i]` = top of row `i`). Rows that were
   /// never measured count as the average measured height, so the extent and
@@ -403,8 +401,10 @@ struct VirtualizedRuntime<T> {
   /// items or measured heights change; the per-scroll visible-range query is
   /// a binary search.
   prefix: Vec<f32>,
-  prefix_dirty: bool,
-  rendered_refs: HashMap<String, ElementRef>,
+  /// The first row whose bottom `prefix` may have wrong, `None` where it has none.
+  prefix_dirty: Option<usize>,
+  /// The rows the last render built, by their keys, each with its place in `order` then.
+  rendered_refs: HashMap<String, (usize, ElementRef)>,
   /// The rows the page's text selection runs over, where both its ends are known: see `selection.rs`.
   selected_span: Option<selection::SelectedSpan>,
   /// A row key requested via `reveal_key` that still needs to be scrolled into
@@ -455,6 +455,8 @@ enum BootstrapRestore {
 /// See `VirtualizedRuntime::shown_first`.
 struct ShownFirst {
   key: String,
+  /// Its place in the rows, unless they changed since.
+  row: usize,
   top: f32,
   /// `ScrollState::scroll_y_requests` at the render: a scroll request that
   /// took effect since puts the list where it asked, which stands.
@@ -467,7 +469,7 @@ struct ShownFirst {
 impl<T> Default for VirtualizedRuntime<T> {
   fn default() -> Self {
     Self {
-      heights: HashMap::new(),
+      heights: Vec::new(),
       estimate: None,
       row_estimate: None,
       shown_first: None,
@@ -475,7 +477,7 @@ impl<T> Default for VirtualizedRuntime<T> {
       items_snapshot: Arc::new(Vec::new()),
       order: Vec::new(),
       prefix: vec![0.0],
-      prefix_dirty: false,
+      prefix_dirty: None,
       rendered_refs: HashMap::new(),
       selected_span: None,
       pending_reveal: None,
@@ -635,20 +637,16 @@ where
       let scroll_state = self.active_scroll_state.lock().clone();
       let scroll_y_requests = scroll_state.scroll_y_requests();
       let mut heights_changed = false;
-      let rendered_refs: Vec<(String, ElementRef)> = runtime
-        .rendered_refs
-        .iter()
-        .map(|(key, element_ref)| (key.clone(), element_ref.clone()))
-        .collect();
+      let rendered_refs: Vec<(usize, ElementRef)> = runtime.rendered_refs.values().cloned().collect();
 
-      for (key, element_ref) in rendered_refs {
+      for (row, element_ref) in rendered_refs {
         if !element_ref.is_attached() {
           continue;
         }
         let height = element_ref.height().max(0.0);
-        let previous = runtime.heights.insert(key, height);
-        if previous.is_none_or(|old| (old - height).abs() > HEIGHT_EPSILON) {
-          runtime.prefix_dirty = true;
+        if runtime.heights[row].is_none_or(|old| (old - height).abs() > HEIGHT_EPSILON) {
+          runtime.heights[row] = Some(height);
+          runtime.prefix_dirty_from(row);
           heights_changed = true;
           changed = true;
         }
@@ -667,8 +665,8 @@ where
         let mut spans: Vec<(f32, f32)> = runtime
           .rendered_refs
           .values()
-          .filter(|element_ref| element_ref.is_attached())
-          .map(|element_ref| (element_ref.y(), element_ref.y() + element_ref.height()))
+          .filter(|(_, element_ref)| element_ref.is_attached())
+          .map(|(_, element_ref)| (element_ref.y(), element_ref.y() + element_ref.height()))
           .filter(|(top, bottom)| *bottom > viewport_top && *top < viewport_bottom)
           .collect();
         spans.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
@@ -698,8 +696,8 @@ where
           let all: Vec<(f32, f32)> = runtime
             .rendered_refs
             .values()
-            .filter(|element_ref| element_ref.is_attached())
-            .map(|element_ref| (element_ref.y(), element_ref.height()))
+            .filter(|(_, element_ref)| element_ref.is_attached())
+            .map(|(_, element_ref)| (element_ref.y(), element_ref.height()))
             .collect();
           let min_top = all.iter().map(|(y, _)| *y).fold(f32::MAX, f32::min);
           let max_bottom = all.iter().map(|(y, h)| y + h).fold(f32::MIN, f32::max);
@@ -707,6 +705,7 @@ where
           let (first_key, first_top) = runtime
             .rendered_refs
             .iter()
+            .map(|(key, (_, element_ref))| (key, element_ref))
             .filter(|(_, element_ref)| element_ref.is_attached())
             .min_by(|a, b| a.1.y().partial_cmp(&b.1.y()).unwrap_or(std::cmp::Ordering::Equal))
             .map(|(key, element_ref)| (key.clone(), element_ref.y()))
@@ -715,7 +714,7 @@ where
           // was built from — the measured/expected delta separates a stale
           // scroll translation from a stale spacer or poisoned heights.
           let expected_first_top = viewport_top + runtime.last_window_prefix_start - scroll_y;
-          let mut sorted_heights: Vec<f32> = runtime.heights.values().copied().collect();
+          let mut sorted_heights: Vec<f32> = runtime.heights.iter().copied().flatten().collect();
           sorted_heights.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
           let (height_min, height_median, height_max) = if sorted_heights.is_empty() {
             (0.0, 0.0, 0.0)
@@ -739,7 +738,7 @@ where
             runtime.last_window_prefix_start,
             scroll_state.content_height(),
             runtime.prefix.len(),
-            runtime.heights.len(),
+            sorted_heights.len(),
           );
           tracing::debug!(
             target: "lurq::vlist",
@@ -851,7 +850,11 @@ where
         scroll_state.content_height(),
         scroll_state.viewport_height()
       ),
-      format!("heights {}/{}", runtime.heights.len(), runtime.order.len()),
+      format!(
+        "heights {}/{}",
+        runtime.heights.iter().flatten().count(),
+        runtime.order.len()
+      ),
     ];
     let hole = runtime.last_hole.clone();
     drop(runtime);
@@ -918,7 +921,7 @@ where
   ) -> Column {
     let mut runtime = self.runtime.lock();
     if estimate.is_some() != runtime.row_estimate.is_some() {
-      runtime.prefix_dirty = true;
+      runtime.prefix_dirty_from(0);
     }
     runtime.row_estimate = estimate;
 
@@ -929,112 +932,11 @@ where
     // Steady-state scroll ticks must be free of O(n) work: the shared item
     // list is compared by pointer, and contents only when the pointer changed
     // (a parent re-render building an identical list).
-    let items_changed =
-      !Arc::ptr_eq(&runtime.items_snapshot, items) && runtime.items_snapshot.as_slice() != items.as_slice();
-    if !items_changed && !Arc::ptr_eq(&runtime.items_snapshot, items) {
-      // Same contents, new allocation — adopt it so the next compare is O(1).
-      runtime.items_snapshot = items.clone();
-    }
+    let first_changed = runtime.first_changed_row(items);
+    let items_changed = first_changed.is_some();
     // The first visible row, with its top before the rows changed.
-    let mut kept_row = None;
-    if items_changed {
-      let keys: Vec<String> = items.iter().map(|item| format!("{}", key_fn(item))).collect();
-      // What a list is for: a row added, a page loaded. Nothing went wrong.
-      tracing::debug!(
-        target: "lurq::vlist",
-        "items changed in place: old_len={} new_len={} keys_equal={} scroll_y={:.1}",
-        runtime.order.len(),
-        keys.len(),
-        runtime.order == keys,
-        scroll_state.scroll_y(),
-      );
-      let current_keys: HashSet<&str> = keys.iter().map(String::as_str).collect();
-      let survivors = runtime
-        .order
-        .iter()
-        .filter(|key| current_keys.contains(key.as_str()))
-        .count();
-      if !runtime.order.is_empty() && survivors == 0 {
-        // No key survived: a DIFFERENT dataset swapped in under the same
-        // list (e.g. switching record categories). There is no position to
-        // restore and every retained height is meaningless. The heights go; their average stays as the estimate, so the
-        // new rows are windowed where the list opens (its top, or the end a
-        // queued scroll asks for) instead of bootstrapped from the top.
-        runtime.heights.clear();
-        // An offset the list itself queued again, to open the rows before
-        // at it, is not a place in these rows: it goes with them. An offset
-        // the app queued for them stays.
-        if let Some(BootstrapRestore::Offset {
-          offset,
-          reached: Some(_),
-        }) = runtime.bootstrap_restore
-        {
-          scroll_state.drop_pending_scroll_y_offset(offset);
-        }
-        runtime.bootstrap_restore = None;
-        scroll_state.set_scroll(0.0, 0.0);
-      } else {
-        if runtime.order != keys && !scroll_requested && !runtime.order.is_empty() {
-          // The first (partially) visible row stays where it is: the offset
-          // follows its top once the prefix is rebuilt. Where that is comes
-          // from the estimate of the rows above it that were never measured,
-          // before the change and after it, so none of them is mounted for
-          // it, and as they are measured the offset goes on following it
-          // (`keep_shown_first`). A row that left the items has no place to
-          // keep.
-          let scroll_y = scroll_state.kept_scroll_y();
-          let index = runtime.prefix[1..runtime.order.len() + 1]
-            .partition_point(|&bottom| bottom <= scroll_y)
-            .min(runtime.order.len() - 1);
-          let key = runtime.order[index].clone();
-          if current_keys.contains(key.as_str()) {
-            kept_row = Some(ShownFirst {
-              key,
-              top: runtime.prefix[index],
-              scroll_y_requests: scroll_state.scroll_y_requests(),
-              rows_moved_above: keys.get(..=index) != Some(&runtime.order[..=index]),
-            });
-          }
-        }
-
-        // Evict heights only for keys that disappeared. Keys that survive an
-        // item change keep their old measurement as a stale-but-usable
-        // estimate: rendered rows re-measure on the very next layout, and
-        // dropping every height at once would collapse the prefix to the
-        // bootstrap window — teleporting the scroll (clamped against the
-        // collapsed content) and blanking the viewport when the same-shaped
-        // list is swapped in place (e.g. a preview re-decoded into a new
-        // allocation while scrolled deep). A key whose item changed is another
-        // row under the same key (another document's line 12): its height
-        // goes too, so it counts as the estimate until it is measured, not
-        // as the height of the row it replaced.
-        runtime.heights.retain(|key, _| current_keys.contains(key.as_str()));
-        let old_index: HashMap<&str, usize> = runtime
-          .order
-          .iter()
-          .enumerate()
-          .map(|(index, key)| (key.as_str(), index))
-          .collect();
-        let replaced: Vec<String> = keys
-          .iter()
-          .zip(items.iter())
-          .filter(|(key, item)| {
-            old_index
-              .get(key.as_str())
-              .is_some_and(|&old| runtime.items_snapshot.get(old) != Some(*item))
-          })
-          .map(|(key, _)| key.clone())
-          .collect();
-        drop(old_index);
-        for key in replaced {
-          runtime.heights.remove(&key);
-        }
-      }
-      drop(current_keys);
-      runtime.order = keys;
-      runtime.items_snapshot = items.clone();
-      runtime.prefix_dirty = true;
-    }
+    let kept_row =
+      first_changed.and_then(|first| runtime.change_items(items, first, key_fn, scroll_requested, scroll_state));
 
     // A new `reveal_key` (e.g. a selection restored by navigation) queues a
     // scroll-into-view, applied once heights above the row are known. Fires
@@ -1085,6 +987,7 @@ where
           .min(count - 1);
         ShownFirst {
           key: runtime.order[index].clone(),
+          row: index,
           top: runtime.prefix[index],
           scroll_y_requests: scroll_state.scroll_y_requests(),
           rows_moved_above: false,
@@ -1138,7 +1041,11 @@ where
         column = column.child(Spacer::new().height(row_y - cursor_y));
       }
       let row_ref = ctx.element_ref();
-      self.runtime.lock().rendered_refs.insert(key.clone(), row_ref.clone());
+      self
+        .runtime
+        .lock()
+        .rendered_refs
+        .insert(key.clone(), (index, row_ref.clone()));
       let row = ctx.mount_keyed::<C>(&key, props_fn(&items[index]));
       // Key the wrapper too: it is the row's direct sibling in the column, so
       // keying it lets node-id reconciliation re-align wrappers by key when the
@@ -1192,6 +1099,7 @@ impl<T> VirtualizedRuntime<T> {
     }
     let Some(ShownFirst {
       key,
+      row,
       top,
       rows_moved_above,
       ..
@@ -1205,8 +1113,13 @@ impl<T> VirtualizedRuntime<T> {
     if at_end && (!rows_moved_above || scroll_state.follows_end()) {
       return false;
     }
-    let Some(index) = self.order.iter().position(|k| *k == key) else {
-      return false;
+    let index = if self.order.get(row) == Some(&key) {
+      row
+    } else {
+      match self.order.iter().position(|k| *k == key) {
+        Some(index) => index,
+        None => return false,
+      }
     };
     self.rebuild_prefix_if_dirty();
     let moved = self.prefix[index] - top;
@@ -1215,51 +1128,6 @@ impl<T> VirtualizedRuntime<T> {
     }
     scroll_state.keep_scroll_y_pending((scroll_y + moved).max(0.0));
     true
-  }
-
-  /// Cumulative heights (`prefix[i]` = top of row `i`), rebuilt only when
-  /// items or measured heights changed. Rows that were never measured count
-  /// as the average measured height — off-screen rows are never mounted just
-  /// to size them; the extent refines as real heights come in. Row offsets
-  /// and the visible range then cost O(1)/O(log n) per scroll tick.
-  fn rebuild_prefix_if_dirty(&mut self) {
-    if !self.prefix_dirty {
-      return;
-    }
-    let mut measured_sum = 0.0f64;
-    let mut measured_count = 0usize;
-    let row_heights: Vec<Option<f32>> = self
-      .order
-      .iter()
-      .map(|key| {
-        let height = self.heights.get(key).copied();
-        if let Some(height) = height {
-          measured_sum += f64::from(height);
-          measured_count += 1;
-        }
-        height
-      })
-      .collect();
-    if measured_count > 0 {
-      // Rows measured at no height (collapsed, not yet laid out) give no
-      // estimate: a window sized from a zero estimate holds no row and so
-      // never measures one.
-      let average = (measured_sum / measured_count as f64) as f32;
-      self.estimate = (average > 0.0).then_some(average);
-    }
-    let estimate = self.estimate.unwrap_or(0.0);
-    let mut prefix = Vec::with_capacity(row_heights.len() + 1);
-    let mut sum = 0.0f32;
-    prefix.push(0.0);
-    for (index, height) in row_heights.into_iter().enumerate() {
-      sum += height.unwrap_or_else(|| match (&self.row_estimate, self.items_snapshot.get(index)) {
-        (Some(row_estimate), Some(item)) => row_estimate(item),
-        _ => estimate,
-      });
-      prefix.push(sum);
-    }
-    self.prefix = prefix;
-    self.prefix_dirty = false;
   }
 
   /// The rows rendered before any height is known, no more than `rows` of
@@ -1310,7 +1178,7 @@ impl<T> VirtualizedRuntime<T> {
     let Some(restore) = self.bootstrap_restore else {
       return false;
     };
-    if self.heights.is_empty() {
+    if self.heights.iter().all(Option::is_none) {
       return false;
     }
     let max_scroll = (scroll_state.content_height() - scroll_state.viewport_height()).max(0.0);
@@ -1374,7 +1242,7 @@ impl<T> VirtualizedRuntime<T> {
     let fully_visible = row_top >= view_top && row_bottom <= view_bottom;
     let top_shown = row_bottom - row_top > view_bottom - view_top && (row_top - view_top).abs() <= REVEAL_EPSILON;
     if fully_visible || top_shown {
-      if self.heights.contains_key(&key) {
+      if self.heights[index].is_some() {
         self.pending_reveal = None;
       }
       return false;
