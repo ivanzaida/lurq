@@ -2963,6 +2963,8 @@ impl Ctx {
 
   /// Current window geometry/state plus platform window commands.
   /// Reading this subscribes the component to window resize/move/scale changes.
+  /// The geometry and state read through the handle are those of this call; a handler or a callback that keeps the
+  /// handle asks [`WindowHandle::info`](crate::app::window::WindowHandle::info) for those of now.
   pub fn window(&self) -> crate::app::window::WindowHandle {
     let window = self.window.as_ref().expect("window not set");
     window.track_access();

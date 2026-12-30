@@ -1,5 +1,9 @@
 use super::{traits::WindowTraitChange, *};
 
+/// A window, to read and to command: what `ctx.window()` and [`Window::handle`](super::Window::handle) give. Its
+/// commands and its methods reach the window as it is when they are called, for as long as the handle is kept. Its
+/// fields (`window.scale_factor`, `window.logical_width()`) are those of the [`WindowInfo`] it was made with: a handler,
+/// a timer or a frame callback that keeps a handle asks [`info`](Self::info) for those of now.
 #[derive(Clone)]
 pub struct WindowHandle {
   pub(super) info: WindowInfo,
@@ -32,8 +36,11 @@ impl WindowHandle {
     self.window.parent()
   }
 
+  /// The window's geometry and state now, at the time of the call, whenever the handle was made. The fields read
+  /// through the handle itself (`window.scale_factor`) stay those of the moment it was made. Reading it does not
+  /// subscribe a component: `ctx.window()` in `render` does.
   pub fn info(&self) -> WindowInfo {
-    self.info
+    self.window.info()
   }
 
   /// Runs `callback` once in each frame this window draws, in step with its display, for as long as it returns

@@ -106,3 +106,4 @@ mod timers {
 }
 mod wheel_handler;
 mod window_controls;
+mod window_handle_info;

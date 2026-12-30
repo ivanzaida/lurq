@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Changed:
+
+- **`WindowHandle::info()` tells the window as it is at the call.** A handler, a timer or an `on_frame` callback that kept the handle was told the size of when it was made. The fields read through the handle (`window.scale_factor`, `window.logical_width()`) stay those of that moment, as a render draws them (#523).
+
+Fixed:
+
+- **A `Reveal` closes as smoothly as it opens.** What was below it stood still for the fade and then jumped up in one frame, for what it held was gone before its height ran (#521).
+
 ## 0.90.1 — 2026-12-28
 
 Fixed:

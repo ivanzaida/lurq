@@ -333,6 +333,16 @@ minimized, fullscreen, and decoration-state changes.
 The handle dereferences to `WindowInfo`, so geometry helpers such as `position()`, `resolved_size()`, `logical_size()`,
 `logical_width()`, and `logical_height()` are available directly.
 
+What is read that way is the window as it was when `ctx.window()` gave the handle, which is what a render draws. A
+handler, a timer or a frame callback that keeps the handle asks `info()`, which reads the window at the call and does not
+subscribe the component:
+
+```rust
+let window = ctx.window();
+
+Button::new("Fit").on_click(move |_| fit(window.info().logical_size()));
+```
+
 Window commands are queued and applied by the active platform shell:
 
 ```rust

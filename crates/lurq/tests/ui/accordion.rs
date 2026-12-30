@@ -788,6 +788,105 @@ fn a_reveal_opens_and_closes_what_it_holds_with_its_height() {
   assert!((top(&stage, "Under it") - closed).abs() < 0.5);
 }
 
+/// A reveal over a line of text, open: what it holds is 52 high.
+fn a_reveal_over_a_line(shown: &Signal<bool>) -> Stage {
+  use lurq::{components::Text, ui::Reveal};
+  let held = shown.clone();
+  let mut stage = Stage::new(move |_| {
+    Column::new()
+      .padding(8.0)
+      .child(Reveal::new(held.get(), Column::new().height(52.0).child(Text::new("Held"))).key("rows"))
+      .child(Text::new("Under it"))
+      .into()
+  });
+  stage.pass();
+  stage
+}
+
+/// The next `count` frames: where the line under the reveal is, and the opacity of what the reveal holds.
+fn frames(stage: &mut Stage, count: usize) -> Vec<(f32, Option<f32>)> {
+  (0..count)
+    .map(|_| {
+      stage.frame();
+      (
+        top(stage, "Under it"),
+        stage.text_quad("Held").map(|quad| quad.opacity),
+      )
+    })
+    .collect()
+}
+
+#[test]
+fn what_is_under_a_reveal_moves_up_step_by_step_as_it_closes() {
+  let shown = Signal::new(true);
+  let mut stage = a_reveal_over_a_line(&shown);
+  let opened = top(&stage, "Under it");
+  shown.set(false);
+  let seen = frames(&mut stage, 40);
+  let closed = seen.last().unwrap().0;
+  assert!((opened - closed - 52.0).abs() < 0.5, "from {opened} to {closed}");
+  let on_the_way = seen
+    .iter()
+    .filter(|(top, _)| *top < opened - 0.5 && *top > closed + 0.5)
+    .count();
+  assert!(on_the_way >= 4, "it runs, and does not jump: {seen:?}");
+  for (top, opacity) in &seen {
+    if *top < opened - 0.5 {
+      assert!(
+        opacity.is_none_or(|opacity| opacity < 0.05),
+        "what it held has faded out before its height runs: {seen:?}"
+      );
+    }
+  }
+  assert!(!stage.paints("Held"), "let go once the height has run");
+}
+
+#[test]
+fn a_reveal_opened_again_as_it_fades_does_not_begin_anew() {
+  let shown = Signal::new(true);
+  let mut stage = a_reveal_over_a_line(&shown);
+  let opened = top(&stage, "Under it");
+  shown.set(false);
+  let faded = frames(&mut stage, 4).last().unwrap().1.expect("still painted");
+  assert!(faded > 0.05 && faded < 0.95, "on its way out: {faded}");
+  shown.set(true);
+  let seen = frames(&mut stage, 30);
+  let mut least = faded;
+  for (top, opacity) in &seen {
+    let opacity = opacity.expect("painted");
+    assert!(opacity >= least - 0.01, "it only comes back, from {faded}: {seen:?}");
+    assert!((top - opened).abs() < 0.5, "its height had not begun to run: {seen:?}");
+    least = opacity;
+  }
+  assert!(least > 0.95, "{seen:?}");
+}
+
+#[test]
+fn a_reveal_opened_again_as_its_height_runs_opens_from_there() {
+  let shown = Signal::new(true);
+  let mut stage = a_reveal_over_a_line(&shown);
+  let opened = top(&stage, "Under it");
+  shown.set(false);
+  let from = frames(&mut stage, 13).last().unwrap().0;
+  assert!(from < opened - 5.0 && from > opened - 50.0, "on its way: {from}");
+  shown.set(true);
+  let seen = frames(&mut stage, 40);
+  // The first frame has the height where it had got to by then, and it turns round there.
+  let mut least = seen[0].0;
+  assert!(least > opened - 51.0 && least <= from, "from {from}: {seen:?}");
+  for (top, _) in &seen {
+    assert!(*top >= least - 0.5, "it only opens, from {from}: {seen:?}");
+    least = *top;
+  }
+  assert!((least - opened).abs() < 0.5, "{seen:?}");
+  assert!(seen.last().unwrap().1.expect("painted") > 0.95, "{seen:?}");
+  // And closes again, whole.
+  shown.set(false);
+  stage.pass();
+  assert!(!stage.paints("Held"));
+  assert!((opened - top(&stage, "Under it") - 52.0).abs() < 0.5);
+}
+
 #[test]
 fn a_collapsible_has_the_apps_element_for_its_header_and_is_called_by_its_label() {
   use lurq::components::Text;

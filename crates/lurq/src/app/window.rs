@@ -5,7 +5,8 @@ use std::{
 
 use crate::{core::Signal, layout::size::Size, node::color::Color};
 
-/// A snapshot of the window's geometry, returned by `ctx.window()`.
+/// A snapshot of the window's geometry and state: as it was when `ctx.window()` gave the handle, for the fields read
+/// through the handle, and as it is at the call, from [`WindowHandle::info`].
 ///
 /// `resolved_*` values are in physical device pixels; `logical_*` divide those
 /// by the scale factor and match the coordinate space layout reasons in.
