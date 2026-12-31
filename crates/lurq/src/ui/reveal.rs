@@ -1,6 +1,6 @@
 //! What opens and closes in place: rows a choice shows or hides, an item that comes into a live list, an answer
 //! that folds to a line. Its height runs from nothing to its content's as it opens and back as it closes, and what
-//! it holds fades in and out; closed, what it held stays, inert, until its fade is over.
+//! it holds fades in and out; closed, what it held stays, inert, until its height has run.
 
 use std::sync::Arc;
 
@@ -50,7 +50,7 @@ pub type RevealRenderer = Arc<dyn Fn(RevealView) -> Element + Send + Sync>;
 
 /// What opens and closes in place, for any element of the app's: its height runs from nothing to its content's
 /// in the theme's base time as it opens, and what it holds fades in; closing, the other way, and what it held stays,
-/// painted and inert, until its fade is over. Where motion is reduced its height is there at once.
+/// inert, until its height has run. Where motion is reduced its height is there at once.
 ///
 /// ```
 /// use lurq::{components::Text, ui::Reveal};
@@ -182,7 +182,7 @@ impl RevealView {
   }
 
   /// How the default renderer builds a reveal: what clips and opens, with what it holds while it is open, which
-  /// stays as it closes, painted and inert, until its fade is over. Opening, its height runs first and what it holds
+  /// stays as it closes, inert, until its height has run. Opening, its height runs first and what it holds
   /// fades in after; closing, what it holds fades out first and its height runs after, each in the theme's base
   /// time. Where motion is reduced it opens and closes at once.
   pub fn render(mut self) -> Element {
@@ -206,8 +206,6 @@ impl RevealView {
       && let Some(content) = self.content.take()
     {
       let mut body = Column::new()
-        .key("content")
-        .focus_group(FocusGroup::none())
         .align_items(Alignment::Stretch)
         .part(&self.part(RevealPart::Body))
         .child(content);
@@ -223,7 +221,22 @@ impl RevealView {
           )
           .exit_animation(Animation::new(FADE_OUT).duration(base).easing(easing));
       }
-      root = root.child(body);
+      let mut held = Column::new()
+        .key("content")
+        .focus_group(FocusGroup::none())
+        .align_items(Alignment::Stretch)
+        .child(body);
+      if !still {
+        // What leaves is kept until the longest exit in it is over. This one shows nothing: it keeps what faded out
+        // in its place while the height, which waited for the fade, runs back over it. It is a node of its own so
+        // that the fade is as long as it looks, and one that opens again on the way fades in from where it was.
+        held = held.exit_animation(
+          Animation::new(FADE_OUT)
+            .duration(std::time::Duration::ZERO)
+            .delay(base * 2),
+        );
+      }
+      root = root.child(held);
     }
     if let Some(id) = &self.id {
       root = root.id(id.clone());

@@ -1947,8 +1947,8 @@ Reveal::new(shown.get(), rows).key("rows");
 ```
 
 - Opening, its height runs from nothing to its content's in the theme's base time, and then what it holds fades in;
-  closing, what it holds fades out first, kept painted and inert, and then its height runs back to nothing. Where
-  motion is reduced it opens and closes at once.
+  closing, what it holds fades out first, kept inert, and then its height runs back to nothing over it. Where motion
+  is reduced it opens and closes at once.
 - Its height is a transition of its node, which stays from one render to the next where it stays in one place of the
   tree, or has a key.
 - Parts: `RevealPart::Root` (what opens, closes and clips) and `Body` (what it holds). State: `RevealState::Open`.
