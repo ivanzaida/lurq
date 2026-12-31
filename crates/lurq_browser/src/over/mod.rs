@@ -18,9 +18,9 @@ use lurq::{
   app::{
     component::{Component, DevtoolsInspectable},
     ctx::{Ctx, FocusHandle},
-    events::MouseEvent,
+    events::{KeyboardEvent, MouseEvent, ScrollEvent, TouchEvent},
   },
-  components::Row,
+  components::{Column, Row},
   core::{ElementRef, Signal},
   node::{Element, HitTestBehavior, dimension::Dimension},
 };
@@ -326,6 +326,25 @@ impl Place {
   /// Whether the keys go to the page. What it opens takes them only then: a person may be writing elsewhere.
   fn has_focus(&self) -> bool {
     self.anchor.focus_signal().get_untracked()
+  }
+
+  /// What a person does in `part` they do in the page. What is drawn over the page is beside it in the tree, so its
+  /// view does not hear of it. A popup leaves the pointer to what is in its content, and is to be told not to.
+  fn is_of_the_page(&self, part: Column) -> Column {
+    let is_in = || {
+      let page = self.page.clone();
+      move || page.0.hands.person_is_in()
+    };
+    let (presses, types, turns, touches) = (is_in(), is_in(), is_in(), is_in());
+    part
+      .on_mouse_down_passive(move |_: MouseEvent| presses())
+      .on_key_down(move |event: KeyboardEvent| {
+        if event.focus_within {
+          types();
+        }
+      })
+      .on_wheel(move |_: ScrollEvent| turns())
+      .on_touch_start(move |_: TouchEvent| touches())
   }
 }
 

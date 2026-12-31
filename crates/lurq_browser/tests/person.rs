@@ -258,3 +258,155 @@ pub fn what_a_page_logged_while_it_was_a_persons_is_kept_from_an_agent() {
   assert_eq!((&asked["done"], &asked["title"]), (&json!(true), &json!("Shop")));
   assert!(!says(&logged(&desk), "a password"));
 }
+
+const WANTS: &str = "The agent wants to go on in this page";
+
+#[cfg_attr(windows, test)]
+pub fn an_agent_asks_to_go_on_in_a_page_that_was_taken_over() {
+  let shop = Shop::new("person-asked");
+  let page = &shop.page;
+  let (mut stage, shown) = shop.stage();
+  let of = |patience: u64| {
+    shop.desk(AgentOptions {
+      patience: Duration::from_millis(patience),
+      rest: Duration::from_millis(200),
+      ..options()
+    })
+  };
+  let (desk, hasty) = (of(20_000), of(300));
+  let buy = json!({ "node": node(&desk, "Buy") });
+  let downs = || shop.eval("downs");
+  let is_gone = |stage: &mut Stage| {
+    stage.until("the message is gone", |stage| stage.says(WANTS).is_none().then_some(()));
+    assert!(!page.agent_wants().get_untracked());
+  };
+
+  page.take_over();
+  // Reading takes nothing from the person.
+  assert!(calls(&desk, "read", json!({})).came(&mut stage).0.is_ok());
+  assert!(!page.agent_wants().get_untracked() && stage.says(WANTS).is_none());
+
+  let click = calls(&desk, "click", buy.clone());
+  stage.until("it asks", |stage| stage.says(WANTS));
+  assert!(page.agent_wants().get_untracked() && click.is_waiting());
+  let touched = page.touched().get_untracked();
+  stage.press_what_says("Block");
+  let refused = click.came(&mut stage).0.unwrap_err();
+  assert!(refused.contains("keeps this page"), "{refused}");
+  is_gone(&mut stage);
+  assert_eq!((page.at_work().get_untracked(), downs()), (AtWork::Person, json!(0)));
+  assert_eq!(
+    page.touched().get_untracked(),
+    touched,
+    "the answer is taken for work there"
+  );
+
+  // Once is enough, whatever it tries.
+  for (tool, args) in [("click", buy.clone()), ("ask_person", json!({ "text": "Please" }))] {
+    let again = calls(&desk, tool, args).came(&mut stage).0.unwrap_err();
+    assert!(again.contains("keeps this page"), "{tool}: {again}");
+    assert!(stage.says(WANTS).is_none() && stage.says("Please").is_none(), "{tool}");
+  }
+
+  // Its patience ends, and the page is the person's still.
+  page.take_over();
+  let late = calls(&hasty, "click", buy.clone()).came(&mut stage).0;
+  assert_eq!(late, Err(BUSY.to_owned()));
+  is_gone(&mut stage);
+  assert_eq!((page.at_work().get_untracked(), downs()), (AtWork::Person, json!(0)));
+
+  let click = calls(&desk, "click", buy);
+  stage.press_what_says("Allow");
+  click.came(&mut stage).0.unwrap();
+  is_gone(&mut stage);
+  assert_eq!(downs(), 1);
+
+  // Nor is it the agent's for a question that nobody saw.
+  page.take_over();
+  shown.set(None);
+  let is_unseen = |_: &mut Stage| {
+    let asked = call(&desk, "ask_person", json!({ "text": "Sign in", "seconds": 0 }));
+    asked.err().filter(|why| why.contains("nobody"))
+  };
+  stage.until("nobody sees it", is_unseen);
+  assert_eq!(page.at_work().get_untracked(), AtWork::Person);
+}
+
+#[cfg_attr(windows, test)]
+pub fn what_is_done_in_what_lurq_draws_over_a_page_is_done_there() {
+  let shop = Shop::new("person-over");
+  let page = &shop.page;
+  let (mut stage, _shown) = shop.stage();
+  let touched = || page.touched().get_untracked();
+  // The arrow of a list, and the little calendar of a date.
+  let end_of = |name: &str| {
+    let at = shop.eval(&format!(
+      "(at => [at.right - 14, (at.top + at.bottom) / 2])\
+       (document.querySelector('[aria-label={name}]').getBoundingClientRect())"
+    ));
+    let side = |side: usize| at[side].as_f64().unwrap() as f32;
+    (side(0), side(1))
+  };
+  let counts = |stage: &mut Stage, what: &str, does: &dyn Fn(&mut Stage)| {
+    let before = touched();
+    does(stage);
+    stage.pass();
+    assert!(touched() > before, "{what} is not counted");
+  };
+
+  let (x, y) = end_of("Size");
+  stage.press(x, y, MouseButton::Left);
+  // It opens with a motion.
+  let still = |stage: &mut Stage| {
+    let first = stage.says("Large")?;
+    std::thread::sleep(Duration::from_millis(60));
+    stage.pass();
+    stage.says("Large").filter(|at| *at == first)
+  };
+  let (over, under) = stage.until("the list is open", still);
+  // It is there, and nobody does anything.
+  let before = touched();
+  stage.tree.mouse_move(over, under);
+  stage.pass();
+  assert_eq!(touched(), before);
+  counts(&mut stage, "a key", &|stage| stage.key("End"));
+  counts(&mut stage, "the wheel", &|stage| {
+    stage.tree.wheel(over, under, 0.0, -10.0, ScrollPhase::Scroll);
+  });
+  counts(&mut stage, "what is chosen", &|stage| stage.press_what_says("Large"));
+  let size = "document.querySelector('select').value";
+  assert!(within(5000, || shop.eval(size) == "Large"));
+
+  let (x, y) = end_of("Day");
+  stage.press(x, y, MouseButton::Left);
+  counts(&mut stage, "a day", &|stage| stage.press_what_says("Today"));
+  let day = "document.querySelector('[aria-label=Day]').value.length";
+  assert!(within(5000, || shop.eval(day) == 10));
+
+  shop.eval("setTimeout(() => { answered = confirm('Sure?') }, 0)");
+  stage.until("it asks", |stage| stage.says("Sure?"));
+  counts(&mut stage, "the answer", &|stage| stage.press_what_says("OK"));
+  assert!(within(5000, || shop.eval("answered") == true));
+}
+
+#[cfg_attr(windows, test)]
+pub fn a_cards_number_is_told_nowhere() {
+  let shop = Shop::new("person-card");
+  let desk = shop.desk(options());
+  shop.eval(
+    "document.body.insertAdjacentHTML('afterbegin', '<input id=card autocomplete=cc-number aria-label=Card>\
+     <input id=cvc autocomplete=\"billing cc-csc\" aria-label=CVC><output id=shown></output>'); \
+     card.value = '4111 1111 1111 1111'; cvc.value = '737'; \
+     shown.textContent = 'Pay by 4111-1111-1111-1111, or by 4111111111111111'; 1",
+  );
+  let read = call(&desk, "read", json!({})).unwrap();
+  let read = read["text"].as_str().unwrap();
+  assert!(read.contains("Pay by •••, or by •••"), "{read}");
+  for secret in ["4111", "737"] {
+    assert!(!read.contains(secret), "{secret}: {read}");
+  }
+  let look = call(&desk, "look", json!({})).unwrap_err();
+  assert!(look.contains("no picture"), "{look}");
+  shop.eval("[card, cvc, shown].forEach(at => at.remove()); 1");
+  assert!(call(&desk, "look", json!({})).is_ok());
+}

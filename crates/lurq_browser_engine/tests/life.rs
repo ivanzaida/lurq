@@ -10,12 +10,12 @@ use std::{
 };
 
 use common::{
-  FALLS, Folder, Nowhere, TEXT, crash, eval, kill_browser, loaded, open_on, open_with, press_with, site, site_with,
-  start, within,
+  FALLS, Folder, Nowhere, TEXT, answering, crash, eval, kill_browser, loaded, open_on, open_with, press_with, site,
+  site_with, start, within,
 };
 use lurq_browser_engine::{
   Button, Cookie, Crash, Engine, EngineOptions, Error, Frame, FrameSink, JournalOptions, Life, Page, PageEvent,
-  PageOptions, Part, Profile, Revive, Unseen, What,
+  PageOptions, Part, Profile, Request, Revive, Unseen, What,
 };
 #[cfg(windows)]
 use serde_json::Value;
@@ -120,14 +120,17 @@ pub fn a_form_is_not_sent_again_by_a_crash_after_the_page_was_loaded_again() {
   static PAGES: [(&str, &str); 1] = [("/form", "<form method=post action=/method><button>send</button></form>")];
   let folder = Folder::new("form-again");
   let engine = start(&folder);
-  let (page, heard) = open_with(&engine, &format!("{}form", site_with(&PAGES)), PageOptions::default());
+  let options = answering(|request| match request {
+    Request::Resend { reply, .. } => reply.allow(),
+    other => other.by_default(),
+  });
+  let (page, heard) = open_with(&engine, &format!("{}form", site_with(&PAGES)), options);
   eval(&page, "document.forms[0].submit()");
   assert!(within(5000, || eval(&page, "document.body?.innerText ?? null") == "POST"));
   loaded(&heard);
   page.reload();
   loaded(&heard);
-  // As `Page::reload` says of each system.
-  assert_eq!(eval(&page, TEXT), if cfg!(windows) { "POST" } else { "GET" });
+  assert_eq!(eval(&page, TEXT), "POST");
   crash(&page);
   assert_eq!(eval(&page, TEXT), "GET");
 }

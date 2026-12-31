@@ -1,7 +1,7 @@
 use std::{
   sync::{
     Arc, Mutex,
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
   },
   time::{Duration, Instant, SystemTime},
 };
@@ -23,7 +23,7 @@ pub enum AtWork {
   /// No agent does: the page is the person's.
   NoAgent,
   Agent,
-  /// The person took the page over: an agent waits until it is given back.
+  /// The person took the page over: an agent waits until it is given back, and says so ([`WebPage::agent_wants`]).
   Person,
   /// The agent asks this of the person, in words of its own, and waits as above.
   Asks(String),
@@ -43,6 +43,10 @@ pub(crate) struct Hands {
   touched: Signal<u64>,
   /// They took it over, whatever an agent asked since.
   is_taken: AtomicBool,
+  /// Whether an agent waits for the page they took over, how many of its calls do, and whether they told it no.
+  wants: Signal<bool>,
+  wanting: AtomicUsize,
+  is_refused: AtomicBool,
   times: Mutex<Times>,
   /// What was already told to the agent of them.
   told: AtomicU64,
@@ -58,6 +62,9 @@ impl Hands {
       last: Mutex::default(),
       touched: Signal::new(0),
       is_taken: AtomicBool::new(false),
+      wants: Signal::new(false),
+      wanting: AtomicUsize::new(0),
+      is_refused: AtomicBool::new(false),
       times: Mutex::default(),
       told: AtomicU64::new(0),
       acts: AtomicU64::new(0),
@@ -81,20 +88,49 @@ impl Hands {
   pub fn hold(&self, by: AtWork) {
     self.times.lock().unwrap().hold(SystemTime::now());
     tell(&self.at_work, by);
+    self.tells_wants();
   }
 
   fn let_go(&self) {
     tell(&self.at_work, AtWork::NoAgent);
     self.times.lock().unwrap().let_go(SystemTime::now());
+    self.tells_wants();
   }
 
-  /// Nobody saw what an agent asked. What they had taken over stays theirs with `stays`.
-  pub fn ends_asking(&self, asked: AtWork, stays: bool) {
-    if stays && self.is_taken.load(Ordering::Relaxed) {
+  /// Nobody saw what an agent asked. What they had taken over stays theirs.
+  pub fn ends_asking(&self, asked: AtWork) {
+    if self.is_taken.load(Ordering::Relaxed) {
       self.turn(asked, AtWork::Person);
     } else if self.turn(asked, AtWork::NoAgent) {
-      self.is_taken.store(false, Ordering::Relaxed);
       self.times.lock().unwrap().let_go(SystemTime::now());
+    }
+    self.tells_wants();
+  }
+
+  pub fn is_taken_over(&self) -> bool {
+    self.at_work.with_untracked(|at| *at == AtWork::Person)
+  }
+
+  pub fn is_refused(&self) -> bool {
+    self.is_refused.load(Ordering::SeqCst)
+  }
+
+  /// An agent waits for the page for as long as this is held.
+  pub fn want(&self) -> Wanting<'_> {
+    self.wanting.fetch_add(1, Ordering::SeqCst);
+    self.tells_wants();
+    Wanting(self)
+  }
+
+  fn tells_wants(&self) {
+    let is_wanted = || self.wanting.load(Ordering::SeqCst) > 0 && self.is_taken_over() && !self.is_refused();
+    loop {
+      let wants = is_wanted();
+      tell(&self.wants, wants);
+      // Another thread may have told the older of the two last.
+      if is_wanted() == wants {
+        return;
+      }
     }
   }
 
@@ -125,15 +161,31 @@ impl Hands {
   }
 }
 
+pub(crate) struct Wanting<'a>(&'a Hands);
+
+impl Drop for Wanting<'_> {
+  fn drop(&mut self) {
+    self.0.wanting.fetch_sub(1, Ordering::SeqCst);
+    self.0.tells_wants();
+  }
+}
+
 impl WebPage {
   /// Who works in the page. Its view shows it, unless told not to (`WebView::shows_agent`).
   pub fn at_work(&self) -> &Signal<AtWork> {
     &self.0.hands.at_work
   }
 
+  /// Whether an agent waits to go on in a page the person took over. Its view then asks them, unless told not to
+  /// (`WebView::shows_agent`): [`give_back`](Self::give_back) allows it, and [`refuse_agent`](Self::refuse_agent) does
+  /// not. It never goes on by itself.
+  pub fn agent_wants(&self) -> &Signal<bool> {
+    &self.0.hands.wants
+  }
+
   /// Grows each time a person does something in the page, in any view of it: a press, a key, the wheel, a finger, a
-  /// drag, text of an input method. What an agent or the app does there does not count, nor does a pointer that only
-  /// passes.
+  /// drag, text of an input method. What lurq draws over the page for it (a list, a calendar, a menu, a dialog) is of
+  /// the page. What an agent or the app does there does not count, nor does a pointer that only passes.
   pub fn touched(&self) -> &Signal<u64> {
     &self.0.hands.touched
   }
@@ -148,6 +200,7 @@ impl WebPage {
   /// `AgentOptions::reads_wait` says so.
   pub fn take_over(&self) {
     self.0.hands.is_taken.store(true, Ordering::Relaxed);
+    self.0.hands.is_refused.store(false, Ordering::SeqCst);
     self.0.hands.hold(AtWork::Person);
     self.tells_of_the_focus();
   }
@@ -155,8 +208,19 @@ impl WebPage {
   /// The page is the agent's to go on in, or what it asked is done.
   pub fn give_back(&self) {
     self.0.hands.is_taken.store(false, Ordering::Relaxed);
+    self.0.hands.is_refused.store(false, Ordering::SeqCst);
     self.0.hands.let_go();
     self.tells_of_the_focus();
+  }
+
+  /// The person keeps the page they took over. What the agent waits to do there is refused, and all that it asks for
+  /// after, with no more questions, until the page is given back or taken over anew.
+  pub fn refuse_agent(&self) {
+    let hands = &self.0.hands;
+    if hands.is_taken_over() {
+      hands.is_refused.store(true, Ordering::SeqCst);
+      hands.tells_wants();
+    }
   }
 
   /// It reads, or does something: `acts`. A page the person took over is still theirs.

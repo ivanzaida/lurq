@@ -91,7 +91,8 @@ pub struct AgentOptions {
   pub settle: Settle,
   /// A person is in a page for so long after they last pressed or typed there.
   pub rest: Duration,
-  /// An act waits no longer for a person who is in the page, and is then refused.
+  /// An act waits no longer for a person who is in the page, and is then refused. So long one who took the page over
+  /// is asked whether the agent may go on (`WebPage::agent_wants`).
   pub patience: Duration,
   /// Reading waits for a person too, by the same `rest` and `patience`: while a page is theirs an agent is told
   /// nothing of it, not its address either, and what it logged meanwhile is not told after. Unless told, only acts
@@ -99,8 +100,8 @@ pub struct AgentOptions {
   pub reads_wait: bool,
   /// The characters of a page read at once; the rest is read by its parts.
   pub longest: usize,
-  /// What a person or the page wrote in a field for a password or a code is left out of all that an agent is told, and
-  /// no picture is given while it is in sight. The tools of [`FULL`] still reach it.
+  /// What a person or the page wrote in a field for a password, a code, or a card's number or CVC is left out of all
+  /// that an agent is told, and no picture is given while it is in sight. The tools of [`FULL`] still reach it.
   pub hides_secrets: bool,
 }
 

@@ -2,8 +2,21 @@
 
 ## Unreleased
 
+Added:
+
+- **An agent that wants to go on in a page a person took over asks them, over the page: allow it or not.** It waited in silence, and the person had to know. "Block" keeps the page, with no more questions until it is given back or taken over anew. An app that shows this elsewhere has `WebPage::agent_wants()` and `WebPage::refuse_agent()`.
+- **`Request::Resend`**: a page of `lurq_browser` that a form led to is to be loaded again, and the app may say whether the form is sent once more.
+
+Changed:
+
+- **`WebPage::reload`, and "Reload" in a page's menu, ask before they send a form again**, as Edge and Chrome do. On Windows the form was sent with no word to anyone, and an order was made twice; on macOS it was never sent. Unless a person or the app allows it the page stays as it is, and with no view that shows the page nothing is loaded (#530).
+- **What a person does in what lurq draws over a page counts as done in the page**: in its lists, calendars, menus and dialogs. `WebPage::touched` and `is_persons` tell of it, and an agent's acts wait for it (#534).
+- **`WebWords` has four new words** (`agent_wants`, `resend_title`, `resend_text`, `resend`): one that is written with every field needs them.
+
 Fixed:
 
+- **An agent is told no card's number and no CVC that a person typed**, as it is told no password: of fields whose `autocomplete` is `cc-number` or `cc-csc`. The number is found in one, and in groups with spaces or dashes (#528).
+- **A page a person took over stays theirs after an agent's `ask_person` that nobody saw.** Unless `AgentOptions::reads_wait` was set, it was the agent's again.
 - **A text whose first and last line have letters of different sizes or fonts is as high as its lines.** With smaller letters in the last line, as under an object alone there (`Text::object`), a rich text was too low and its last line was cut off at the bottom; with smaller ones in the first there was empty room below. The same went for a text, plain or rich, that begins or ends with an empty line, and for a plain one whose lines are drawn by different fonts (#542).
 
 ## 0.91.0 — 2026-12-31

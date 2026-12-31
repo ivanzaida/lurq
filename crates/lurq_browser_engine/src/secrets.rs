@@ -1,4 +1,4 @@
-//! What was written in a page's fields for passwords and codes (`js/secrets.js`), for no agent to be told of it.
+//! What was written in a page's fields for passwords, codes and cards (`js/secrets.js`), for no agent to be told of it.
 
 use std::{
   borrow::Cow,
@@ -19,6 +19,8 @@ const SHORT: usize = 4;
 const MOST: usize = 200;
 /// An address within an address within an address.
 const ENCODED: usize = 3;
+/// The digits of a card's number.
+const CARD: std::ops::RangeInclusive<usize> = 12..=19;
 
 /// In small letters, for a page may show it in capitals.
 struct Secret {
@@ -78,6 +80,30 @@ fn bare(chars: &[char]) -> Vec<char> {
     .copied()
     .filter(|letter| letter.is_alphanumeric())
     .collect()
+}
+
+/// The other ways a page writes a card's number: in one, and in groups with a space or a dash between.
+fn ways_of(chars: &[char]) -> Vec<Vec<char>> {
+  let digits: Vec<char> = chars.iter().copied().filter(char::is_ascii_digit).collect();
+  let is_number = chars.iter().all(|at| at.is_ascii_digit() || [' ', '-'].contains(at));
+  if !is_number || !CARD.contains(&digits.len()) {
+    return Vec::new();
+  }
+  let ends: &[usize] = match digits.len() {
+    15 => &[4, 10],
+    _ => &[4, 8, 12, 16],
+  };
+  let grouped = |by: char| {
+    let mut said = Vec::new();
+    for (at, digit) in digits.iter().enumerate() {
+      said.extend(ends.contains(&at).then_some(by));
+      said.push(*digit);
+    }
+    said
+  };
+  let mut ways = vec![digits.clone(), grouped(' '), grouped('-')];
+  ways.retain(|way| way != chars);
+  ways
 }
 
 /// The letters of a text, each with where it begins in it; the last place is the end.
@@ -291,7 +317,11 @@ impl Secrets {
     if said["by"] == "page" && known.is_own(&chars) {
       return false;
     }
-    known.keep(field, chars, said["by"] == "person");
+    let is_typed = said["by"] == "person";
+    for (number, way) in ways_of(&chars).into_iter().enumerate() {
+      known.keep(&format!("{field} {number}"), way, is_typed);
+    }
+    known.keep(field, chars, is_typed);
     true
   }
 
@@ -430,6 +460,20 @@ mod tests {
   #[test]
   fn what_is_short_is_looked_for_nowhere() {
     assert_eq!(typed(&["e", "12", "abc"]).clean("the 12 abc"), "the 12 abc");
+  }
+
+  #[test]
+  fn a_cards_number_is_found_however_it_is_grouped() {
+    for typed_as in ["4111111111111111", "4111 1111 1111 1111", "4111-1111-1111-1111"] {
+      let secrets = typed(&[typed_as]);
+      for shown in ["4111111111111111", "4111 1111 1111 1111", "4111-1111-1111-1111"] {
+        assert_eq!(secrets.clean(&format!("card {shown}.")), "card •••.", "{typed_as}");
+      }
+      assert_eq!(secrets.clean("ends in 1111"), "ends in 1111");
+    }
+    assert_eq!(typed(&["378282246310005"]).clean("3782 822463 10005"), "•••");
+    // Too short for a card's.
+    assert_eq!(typed(&["12345678"]).clean("1234 5678"), "1234 5678");
   }
 
   #[test]

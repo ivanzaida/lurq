@@ -181,9 +181,8 @@ fn answer(page: &WebPage, args: &Value) -> Result<(), Failure> {
   }
 }
 
-/// Clients end a call that takes a minute, so it is called again to go on waiting. A page they took over stays theirs
-/// with `stays`, where nobody saw what was asked.
-pub(super) async fn ask_person(page: &WebPage, args: &Value, stays: bool) -> Result<Value, Failure> {
+/// Clients end a call that takes a minute, so it is called again to go on waiting.
+pub(super) async fn ask_person(page: &WebPage, args: &Value) -> Result<Value, Failure> {
   let text = args["text"]
     .as_str()
     .filter(|text| !text.trim().is_empty())
@@ -197,7 +196,7 @@ pub(super) async fn ask_person(page: &WebPage, args: &Value, stays: bool) -> Res
       if page.0.sink.is_in_a_view() {
         return Ok(json!({ "done": false, "next": "call it again to go on waiting" }));
       }
-      page.0.hands.ends_asking(asks, stays);
+      page.0.hands.ends_asking(asks);
       return Err("nobody sees this page now".into());
     }
     page.after(LOOKS).await?;

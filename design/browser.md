@@ -81,7 +81,7 @@ What is said below of WebView2 is of Windows; how the same is done on macOS is u
 
 A temporary profile. No permission, no download. No scripts, cookies or storage for an agent. No journal, for it holds
 what a page says. No DevTools port. A cookie's value and a snapshot are never in a `Debug`.
-An agent is told no password and no code that it did not write itself (`AgentOptions::hides_secrets`).
+An agent is told no password, no code and no card's number that it did not write itself (`AgentOptions::hides_secrets`).
 
 ### What a page opens
 
@@ -119,17 +119,22 @@ An agent is told no password and no code that it did not write itself (`AgentOpt
   when the page was theirs, for the log: an entry is theirs that was written or began then, by the browser's own clock
   (`Journal::began`), for it is heard a moment later and a request is written once it ended.
 - `AtWork` is who works in the page. The agent never takes it from a person: it turns only what is nobody's
-  (`Hands::turn`).
+  (`Hands::turn`). Of one they took over it asks them (`Hands::want`), and a no holds until they give the page back or take
+  it over anew: the calls after it are refused with no question.
+- **What lurq draws over a page is beside it in the tree**, so its presses and keys do not go through the view: each part
+  counts them itself (`Place::is_of_the_page`), a menu by what is chosen in it. What the page's own "take over" says does
+  not count.
 - **The desk keeps open only the pages the agent opened**, until it closes them or the app takes them. The app's own are
   held weakly.
 - A page read is its accessibility tree, in the order of the page (`agent/outline.rs`), and that of its frames.
 
 ### What an agent is not told
 
-- **A field is secret once it was one**: of the type `password`, with an `autocomplete` of a password or a one-time code,
-  or drawn as dots by the page. `js/secrets.js` sees it in each document from its start, in our own world, and tells what
-  is written there as it is written. `Secrets` (`secrets.rs`) keeps it with the page and as long as the page: the next
-  document, or the site a sign-in leads to, may show it still. It is in no `Debug`, no error and no log of ours.
+- **A field is secret once it was one**: of the type `password`, with an `autocomplete` of a password, a one-time code or a
+  card's number or CVC, or drawn as dots by the page. `js/secrets.js` sees it in each document from its start, in our own
+  world, and tells what is written there as it is written. `Secrets` (`secrets.rs`) keeps it with the page and as long as
+  the page: the next document, or the site a sign-in leads to, may show it still. It is in no `Debug`, no error and no log
+  of ours.
 - **What no event told of, the page wrote**, and so did the browser that fills a field in: the fields are looked at again
   before each answer, and as a document is left. That is a secret too.
 - **Whose a value is goes by what came.** The script is told what the agent is about to write, and only that, come as
@@ -139,7 +144,8 @@ An agent is told no password and no code that it did not write itself (`AgentOpt
 - **All that a desk answers is cleaned** (`agent/secrecy.rs`), but for the tools of `FULL`: the tree before it is drawn as
   text and cut, the text that `wait` looks in, each entry of the journal, and every address, title, dialog and error. It
   is found in capitals, encoded for an address (three times over) or for JSON, and with each letter in an element of its
-  own. The journal itself is the app's, and keeps what it heard.
+  own. A card's number is found in one, and in its groups with spaces or dashes, however it was typed. The journal itself
+  is the app's, and keeps what it heard.
 - **A value of fewer than four characters is hidden in its own field alone**, and looked for nowhere: a page is full of
   them. The boxes of a code, a digit in each, are one value.
 - **What a value was on its way**, letter by letter, is hidden from the fourth letter on where it stands alone, in its own
@@ -318,10 +324,12 @@ bundle's identifier, as tests are, one from another no better than it must (see 
   150%, where the two differ.
 - **A drag is told one event at a time.** The browser looks for what is under each apart, so a drop sent at once may come
   before what it drops has entered, and nothing is dropped.
-- **Only the app's own `reload` sends a form again**, and that on Windows. For an agent (`Way::Unsent`) and after a crash
-  the address is asked for. That a document came of a form is known by the `Content-Type` of the request that brought it
-  (`Alive::is_of_a_form`), and not by the browser's history: of a form that was sent again that says `reload`. Gone back
-  to, WebView2 shows what it kept of it, or a page of its own that asks whether to send the form.
+- **A form is sent again only by the app's own `reload` and the menu's, and once the app was asked** (`Request::Resend`).
+  WebView2 asks nobody, so it is told nothing until then (`asks_to_send`); WebKit asks itself (`FormResubmitted`). For an
+  agent (`Way::Unsent`) and after a crash the address is asked for. That a document came of a form is known on Windows by
+  the `Content-Type` of the request that brought it (`Alive::is_of_a_form`), and not by the browser's history: of a form
+  that was sent again that says `reload`. Gone back to, WebView2 shows what it kept of it, or a page of its own that asks
+  whether to send the form.
 - **`WebView` takes a key only with the focus in it** (`KeyboardEvent::focus_within`): lurq tells every element of every
   key. What is shown over the page is beside it in the tree and not in it, or its keys and presses would
   go on to the page.
@@ -378,8 +386,7 @@ bundle's identifier, as tests are, one from another no better than it must (see 
 - A pen that hovers is told as a mouse, and its tilt is not told at all.
 - An input method is tried through lurq's own events and not with one of the system's by hand.
 - What is dragged out of a page to another program goes nowhere: a drag stays in the page.
-- A person is not known to be in a page by what they do in what lurq draws over it (a list, a picker, a dialog), nor by
-  what a screen reader does there for them: neither goes through the view.
+- A person is not known to be in a page by what a screen reader does there for them: it does not go through the view.
 - `showOpenFilePicker`, `print()` and a client's certificate still open windows of the system's: WebView2 and the DevTools
   protocol have no way to take them, or none is used yet.
 - That an address of another app is opened once allowed (`ShellExecuteW`) is held by no test, for it would open one.
@@ -395,8 +402,9 @@ bundle's identifier, as tests are, one from another no better than it must (see 
   and types where the caret is.
 - An agent drags nothing, and gives a page no file.
 - What an agent is not told has these holes. A field in a closed shadow tree is not seen. A code's field that says nothing
-  of itself is a field as any other, and so is each box of a code but the one that says it. A page that takes the keys
-  itself and has no field tells of none. A secret that a page changes is not found: in base64, hashed, turned round, with
+  of itself is a field as any other, a card's too, and so is each box of a code but the one that says it. A page that
+  takes the keys itself and has no field tells of none. A secret that a page changes is not found: in base64, hashed,
+  turned round, with
   spaces put in, in parts, or drawn on a canvas. Of what a page repeats as it is typed the first three letters are read.
   A secret is forgotten with its page, so what is typed in a window that then closes is not hidden in the page that
   opened it. An agent that writes the right guess itself, or sends a page to a list of guesses, may see that it was right.
@@ -431,8 +439,8 @@ bundle's identifier, as tests are, one from another no better than it must (see 
   and for how long.
 - A page that plays does not sleep, nor do two that know of each other by a window. `freeze` and `resume` are not told.
 - The image itself is not copied from the menu, only its address. Fields of a month and of a week are of text.
-- What a form gave is asked for anew, by its address alone, as the page is reloaded or gone back to. From a place in it
-  (`#there`) that is not tried: WebKit may only go to the place, and load nothing.
+- What a form gave is asked for anew, by its address alone, as the page is gone back to, and as an agent loads it again.
+  From a place in it (`#there`) that is not tried: WebKit may only go to the place, and load nothing.
 - `open()` gives a page a window that then closes, where the app refuses it later and not at once.
 - **Two programs with one bundle's identifier, or with none, are one to the system's capture** (`replayd`): it tells one
   the windows of the other, or gives it no frame. Of a test repeated beside another such program 4 of 33 had no frame for

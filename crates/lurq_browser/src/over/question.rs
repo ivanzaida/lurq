@@ -18,6 +18,7 @@ use lurq::{
 use lurq_browser_engine::{Dialog as Kind, Fault, Lasts, Permission, Question, Reply, Request, Right, SignIn, Site};
 
 use super::{Asked, Once, Place, asks::Keys, file, layer};
+use crate::WebPage;
 
 /// The characters of a page's own text that are shown: a page may say more than a screen holds.
 const LONGEST: usize = 2000;
@@ -55,6 +56,10 @@ enum Ask {
     /// The other app's address, or the file.
     detail: String,
     decides: Once<Decides>,
+  },
+  /// A form is to be sent once more.
+  Resend {
+    reply: Once<Reply<()>>,
   },
   Files(file::Files),
 }
@@ -143,6 +148,9 @@ impl Wanted {
         });
         right(address, Right::Download, detail, Decides::Now(reply))
       }
+      Request::Resend { reply, .. } => Ask::Resend {
+        reply: Once::new(reply),
+      },
       Request::Question(question) => right(
         question.address.clone(),
         question.right.clone(),
@@ -181,6 +189,7 @@ impl Wanted {
       Ask::SignIn { reply, .. } => drop(reply.take()),
       Ask::Certificate { reply, .. } => drop(reply.take()),
       Ask::Right { decides, .. } => drop(decides.take()),
+      Ask::Resend { reply } => drop(reply.take()),
       Ask::Files(files) => drop(files.reply.take()),
     }
   }
@@ -202,6 +211,7 @@ impl Wanted {
       Ask::SignIn { .. } => serde_json::json!("the person to sign in"),
       Ask::Certificate { .. } => serde_json::json!("the person to say whether the site is to be trusted"),
       Ask::Right { .. } => serde_json::json!("the person to allow the site what it asks for"),
+      Ask::Resend { .. } => serde_json::json!("the person to say whether a form is to be sent again"),
       Ask::Files(_) => serde_json::json!("the person to choose files"),
     })
   }
@@ -267,6 +277,10 @@ impl PartialEq for Open {
 impl DevtoolsInspectable for Open {}
 
 impl Open {
+  pub(super) fn page(&self) -> &WebPage {
+    &self.place.page
+  }
+
   pub(super) fn files(&self) -> Option<&file::Files> {
     match &self.asked.what.ask {
       Ask::Files(files) => Some(files),
@@ -344,6 +358,7 @@ impl Component for OpenQuestion {
         let may_last = matches!(&*decides.0.lock().unwrap(), Some(Decides::Rules(_)));
         self.right(&open, &words.web, address, right, detail, may_last)
       }
+      Ask::Resend { .. } => self.resend(&open, &words.web),
       Ask::Files(_) => Row::new().into(),
     };
     let (over, checked) = (open.place.over().clone(), self.checked.clone());
@@ -527,6 +542,20 @@ impl OpenQuestion {
       .detail(issued, self.shows_detail.clone())
       .answer(&current_locale().common.back, MessageBoxRole::Cancel, refuse)
       .answer(&words.go_on, MessageBoxRole::Destructive, go_on)
+      .into()
+  }
+
+  fn resend(&self, open: &Open, words: &WebWords) -> Element {
+    let send = open.answers(|ask| {
+      if let Ask::Resend { reply } = ask {
+        reply.give(());
+      }
+    });
+    let cancel = &current_locale().common.cancel;
+    self
+      .asks(MessageBoxVariant::Warning, &words.resend_title, &words.resend_text)
+      .answer(cancel, MessageBoxRole::Cancel, open.answers(|_| {}))
+      .answer(&words.resend, MessageBoxRole::Default, send)
       .into()
   }
 

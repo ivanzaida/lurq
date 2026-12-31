@@ -8,7 +8,7 @@ use lurq::{
 };
 use lurq_browser_engine::{MenuItem, MenuKind};
 
-use super::{Asked, Open, What};
+use super::{Open, What};
 
 pub(super) struct OpenMenu {
   open: Signal<bool>,
@@ -75,7 +75,7 @@ impl Component for OpenMenu {
     match &open.asked.what {
       What::Menu { of, items, .. } => {
         let menu = menu.at(Some(open.place.page.in_window(of.at)));
-        filled(menu, items, &open.asked, &mut self.within.iter())
+        filled(menu, items, &open, &mut self.within.iter())
       }
       _ => menu,
     }
@@ -85,7 +85,7 @@ impl Component for OpenMenu {
 fn filled<'a>(
   mut menu: ui::Menu,
   items: &[MenuItem],
-  asked: &Arc<Asked<What>>,
+  of: &Open,
   within: &mut impl Iterator<Item = &'a (Signal<bool>, ElementRef)>,
 ) -> ui::Menu {
   for item in items {
@@ -101,7 +101,7 @@ fn filled<'a>(
       MenuKind::Submenu(items) => match within.next() {
         Some((open, anchor)) => {
           let inner = ui::Menu::new(open.clone(), anchor.clone());
-          row.submenu(filled(inner, items, asked, within))
+          row.submenu(filled(inner, items, of, within))
         }
         None => continue,
       },
@@ -109,8 +109,9 @@ fn filled<'a>(
       MenuKind::Command => row,
     };
     if !matches!(item.kind, MenuKind::Submenu(_)) {
-      let (asked, id) = (Arc::clone(asked), item.id);
+      let (page, asked, id) = (of.place.page.clone(), Arc::clone(&of.asked), item.id);
       row = row.on_select(move || {
+        page.0.hands.person_is_in();
         if let What::Menu { reply, .. } = &asked.what {
           reply.give(id);
         }

@@ -1,4 +1,4 @@
-//! What was written in fields for passwords and codes, and not by the agent, left out of all that it is told.
+//! What was written in fields for passwords, codes and cards, and not by the agent, left out of all that it is told.
 
 use std::{
   collections::{HashMap, HashSet},
@@ -14,8 +14,8 @@ use crate::WebPage;
 const HIDDEN: &str = "•••";
 /// A page that a script holds says nothing of its fields, and its log is told all the same.
 const SOON: Duration = Duration::from_secs(1);
-const IN_SIGHT: &str = "no picture is given: what was written in a field for a password or a code, and not by you, can be seen \
-                        in it. Read the page instead, or scroll until it is out of sight";
+const IN_SIGHT: &str = "no picture is given: what was written in a field for a password, a code or a card, and not by you, can \
+                        be seen in it. Read the page instead, or scroll until it is out of sight";
 
 /// The secrets of every page of a desk: a sign-in in a window is told to the page that opened it. `None` where the app
 /// hides nothing.

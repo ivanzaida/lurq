@@ -326,6 +326,9 @@ pub enum Request {
     by_person: bool,
     reply: Reply<()>,
   },
+  /// The page is to be loaded again, by `Page::reload` or its menu, and a form led to it. Allowed, the form is sent
+  /// once more, and what was ordered by it may be ordered twice; refused, the page stays as it is.
+  Resend { address: String, reply: Reply<()> },
   /// What `Rules` do not know of. It is theirs to remember the answer.
   Question(Question),
 }

@@ -165,9 +165,10 @@ impl WebPage {
 
   /// Loads the page again, and brings one that crashed back.
   ///
-  /// Where a form led to the page, Windows sends the form again with no word to anyone, so what was ordered by it is
-  /// ordered twice: an app that would not have that asks the person first. macOS asks for the address alone, as both
-  /// do for a page that crashed, and for an agent's `page_go`.
+  /// Where a form led to the page, the person is asked over it first whether to send that form again, as in Edge and
+  /// Chrome, and unless they say so the page stays as it is. An app may answer itself (`Request::Resend`); where it
+  /// does not and no view shows the page, nothing is loaded. After a crash, and for an agent's `page_go`, the address
+  /// alone is asked for, with no question.
   pub fn reload(&self) {
     self.0.over.clear();
     self.0.page.reload();

@@ -1,4 +1,4 @@
-//! That an agent works in the page, and how a person takes it over.
+//! That an agent works in the page, how a person takes it over, and what the agent asks of them.
 
 use lurq::{
   app::{
@@ -10,7 +10,7 @@ use lurq::{
   components::Row,
   layout::{Alignment, layout_kind::Justify},
   node::{Element, HitTestBehavior, border::Border, dimension::Dimension},
-  ui::{ActionBar, Alert, Button, current_locale},
+  ui::{ActionBar, Alert, Button, ButtonVariant, current_locale},
 };
 
 use super::{Place, layer};
@@ -39,6 +39,13 @@ impl Component for WorkHost {
       Button::new(label).on_click(move |_: MouseEvent| page.give_back())
     };
     let full = Dimension::Pct(100.0);
+    let asks = |alert: Alert| {
+      layer()
+        .align_items(Alignment::End)
+        .justify(Justify::Center)
+        .padding(SpacingSize::Lg)
+        .child(alert)
+    };
     match page.at_work().get() {
       AtWork::NoAgent => layer(),
       AtWork::Agent => layer()
@@ -49,6 +56,13 @@ impl Component for WorkHost {
             .border(Border::inside(BorderSize::Md, PaletteColor::Info)),
         )
         .child(ActionBar::new(1).count_text(&words.agent_works).action(take)),
+      AtWork::Person if page.agent_wants().get() => {
+        let refuses = page.clone();
+        let refuse = Button::new(&words.block)
+          .variant(ButtonVariant::Outline)
+          .on_click(move |_: MouseEvent| refuses.refuse_agent());
+        asks(Alert::new(&words.agent_wants).action(refuse).action(give(&words.allow)))
+      }
       AtWork::Person => layer().child(
         ActionBar::new(1)
           .count_text(&words.agent_waits)
@@ -56,15 +70,11 @@ impl Component for WorkHost {
       ),
       AtWork::Asks(text) => {
         let text: String = text.chars().take(LONGEST).collect();
-        layer()
-          .align_items(Alignment::End)
-          .justify(Justify::Center)
-          .padding(SpacingSize::Lg)
-          .child(
-            Alert::new(&words.agent_asks)
-              .description(&text)
-              .action(give(&locale.common.done)),
-          )
+        asks(
+          Alert::new(&words.agent_asks)
+            .description(&text)
+            .action(give(&locale.common.done)),
+        )
       }
     }
   }
