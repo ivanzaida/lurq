@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::{Answer, desk::first, outline::outline, sys};
+use super::{Answer, desk::first, outline::outline, secrecy::Secrecy, sys};
 use crate::{At, End, Entry, Pending, Settle, Settled, WebPage, What};
 
 const ANSWERS: Duration = Duration::from_secs(20);
@@ -40,8 +40,10 @@ fn cut(text: &str, longest: usize) -> Vec<&str> {
   parts
 }
 
-pub(super) async fn read(page: &WebPage, args: &Value, longest: usize) -> Result<Value, String> {
-  let (tree, frames) = sys::trees(page).await?;
+pub(super) async fn read(page: &WebPage, args: &Value, longest: usize, secrecy: &Secrecy) -> Result<Value, String> {
+  let (mut tree, mut frames) = sys::trees(page).await?;
+  let trees = std::iter::once(&mut tree).chain(frames.values_mut());
+  secrecy.hide_in(page, trees).await?;
   let text = outline(&tree, &frames);
   let parts = cut(&text, longest.max(1000));
   let part = args["part"].as_u64().unwrap_or(1).max(1) as usize;
@@ -63,10 +65,14 @@ pub(super) async fn read(page: &WebPage, args: &Value, longest: usize) -> Result
 }
 
 /// As a person sees it, in CSS pixels, so that no picture is larger than the page.
-pub(super) async fn look(page: &WebPage, args: &Value) -> Result<Answer, String> {
-  let whole = (args["whole"] == true).then_some(TALLEST);
+pub(super) async fn look(page: &WebPage, args: &Value, secrecy: &Secrecy) -> Result<Answer, String> {
+  let is_whole = args["whole"] == true;
+  secrecy.is_out_of_sight(page, is_whole).await?;
+  let data = sys::picture(page, is_whole.then_some(TALLEST)).await?;
+  // It may have come into sight meanwhile.
+  secrecy.is_out_of_sight(page, is_whole).await?;
   Ok(Answer::Picture {
-    data: sys::picture(page, whole).await?,
+    data,
     mime: "image/jpeg",
   })
 }
@@ -74,7 +80,7 @@ pub(super) async fn look(page: &WebPage, args: &Value) -> Result<Answer, String>
 /// Of a picture of a whole page.
 const TALLEST: f64 = 8000.0;
 
-pub(super) async fn wait(page: &WebPage, args: &Value, settle: Settle) -> Result<Value, String> {
+pub(super) async fn wait(page: &WebPage, args: &Value, settle: Settle, secrecy: &Secrecy) -> Result<Value, String> {
   let limit = Duration::from_secs(args["seconds"].as_u64().unwrap_or(10).min(50));
   let part = |name: &str| args[name].as_str();
   let (text, gone, address) = (part("text"), part("gone"), part("address"));
@@ -85,17 +91,23 @@ pub(super) async fn wait(page: &WebPage, args: &Value, settle: Settle) -> Result
     return Ok(json!({ "settled": settled == Settled::Quiet, "waits_for": page.0.over.dialog() }));
   }
   loop {
+    // Whether what the page says was cleaned of all that its fields hold.
+    let mut is_known = true;
     let body = match (text, gone) {
       (None, None) => String::new(),
       // A page between two documents has no body.
       _ => match eval(page, "document.body?.innerText ?? ''").await? {
-        Value::String(body) => body,
+        Value::String(body) => {
+          is_known = secrecy.learn(page).await.is_ok();
+          secrecy.clean(body)
+        }
         _ => String::new(),
       },
     };
-    let is_so = text.is_none_or(|text| body.contains(text))
+    let is_so = is_known
+      && text.is_none_or(|text| body.contains(text))
       && gone.is_none_or(|gone| !body.contains(gone))
-      && address.is_none_or(|part| page.address().with_untracked(|address| address.contains(part)));
+      && address.is_none_or(|part| secrecy.clean(page.address().get_untracked()).contains(part));
     if is_so || from.elapsed() >= limit {
       return Ok(json!({ "is_so": is_so, "after_ms": from.elapsed().as_millis() as u64 }));
     }
@@ -147,9 +159,15 @@ fn line(entry: &Entry) -> String {
   format!("[{}] {said}", entry.number)
 }
 
-pub(super) fn log(page: &WebPage, args: &Value) -> Result<Value, String> {
+pub(super) async fn log(page: &WebPage, args: &Value, secrecy: &Secrecy) -> Result<Value, String> {
+  secrecy.learn_soon(page).await;
   let read = page.journal().since(args["since"].as_u64().unwrap_or_default());
-  let lines: Vec<_> = read.entries.iter().map(line).collect();
+  let clean = |entry: &Entry| {
+    let line = line(entry);
+    let (number, said) = line.split_once(' ').unwrap_or_default();
+    format!("{number} {}", secrecy.clean_entry(entry.number, said.to_owned()))
+  };
+  let lines: Vec<_> = read.entries.iter().map(clean).collect();
   Ok(json!({ "log": lines.join("\n"), "missed": read.missed, "mark": page.journal().mark() }))
 }
 

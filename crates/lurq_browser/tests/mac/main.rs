@@ -14,6 +14,9 @@ mod harness;
 #[path = "../over.rs"]
 mod over;
 #[cfg(target_os = "macos")]
+#[path = "../secrets.rs"]
+mod secrets;
+#[cfg(target_os = "macos")]
 #[path = "../seen.rs"]
 mod seen;
 #[cfg(target_os = "macos")]
@@ -61,6 +64,22 @@ fn main() {
       the_app_says_what_an_agent_may,
       a_person_comes_first,
       an_agent_works_in_a_page_nobody_sees,
+    ],
+    secrets: [
+      what_a_person_writes_in_a_field_for_a_password_is_told_nowhere,
+      a_code_is_as_secret_as_a_password_and_one_of_two_is_too,
+      a_field_in_a_shadow_tree_and_one_in_a_frame_are_secret,
+      no_picture_is_given_while_it_is_in_sight,
+      what_the_agent_wrote_itself_it_reads,
+      it_is_secret_in_the_next_document_and_at_another_site,
+      a_page_that_tells_each_letter_does_not_tell_the_word,
+      a_short_value_is_hidden_in_its_field_and_takes_nothing_from_the_page,
+      a_code_in_boxes_is_one_secret,
+      a_field_in_a_frame_of_another_site_is_secret,
+      it_is_secret_where_a_page_runs_no_scripts_and_has_the_systems_pickers,
+      a_document_written_anew_has_secrets_too,
+      an_app_may_hide_nothing,
+      a_value_the_page_brought_is_secret_too,
     ],
   ]);
 }

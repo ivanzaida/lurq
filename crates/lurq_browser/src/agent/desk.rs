@@ -9,7 +9,11 @@ use std::{
 
 use serde_json::{Value, json};
 
-use super::{AgentOptions, Answer, Opening, Tool, ToolSpec, Use, acts, reads, signs};
+use super::{
+  AgentOptions, Answer, Opening, Tool, ToolSpec, Use, acts, reads,
+  secrecy::{Secrecy, Writes},
+  signs,
+};
 use crate::{Opened, Pending, Reply, Settled, WebPage, tell};
 
 const TICK: Duration = Duration::from_millis(100);
@@ -135,6 +139,20 @@ impl Desk {
 
   /// Runs a tool by the name it has in [`tools`](Self::tools). What went wrong is said in words for the agent.
   pub async fn call(&self, name: &str, args: Value) -> Result<Answer, String> {
+    let named = self.tools().into_iter().find(|spec| spec.name == name);
+    let (tool, before) = (named.map(|spec| spec.tool), self.secrecy());
+    let said = self.run(name, args.clone()).await;
+    let secrecy = before.and(self.secrecy());
+    secrecy.agent_did(tool, &args, &said);
+    secrecy.hide(tool, said)
+  }
+
+  fn secrecy(&self) -> Secrecy {
+    let pages = self.pages().into_iter().map(|(_, page)| page);
+    Secrecy::new(self.0.options.hides_secrets, pages)
+  }
+
+  async fn run(&self, name: &str, args: Value) -> Result<Answer, String> {
     let tool = self.tools().into_iter().find(|spec| spec.name == name);
     let tool = tool.ok_or_else(|| format!("there is no tool {name}"))?.tool;
     match tool {
@@ -237,12 +255,14 @@ impl Desk {
     if matches!(tool, Tool::Read | Tool::Look | Tool::Wait) && page.stands_still().await == Ok(true) {
       return Ok(Answer::Json(json!({ "waits_for": waits_for(page) })));
     }
+    let own = Secrecy::new(self.0.options.hides_secrets, [page.clone()]);
+    let secrecy = own.and(self.secrecy());
     let said = match tool {
-      Tool::Look => return reads::look(page, args).await,
-      Tool::Read => reads::read(page, args, longest).await,
-      Tool::Log => reads::log(page, args),
+      Tool::Look => return reads::look(page, args, &secrecy).await,
+      Tool::Read => reads::read(page, args, longest, &secrecy).await,
+      Tool::Log => reads::log(page, args, &secrecy).await,
       Tool::Frames => reads::frames(page),
-      Tool::Wait => reads::wait(page, args, self.0.options.settle).await,
+      Tool::Wait => reads::wait(page, args, self.0.options.settle, &secrecy).await,
       Tool::Ask => acts::ask_person(page, args).await,
       Tool::Cookies => signs::cookies(page, args).await,
       Tool::Storage => signs::storage(page, args).await,
@@ -263,8 +283,10 @@ impl Desk {
     let (mark, last, watched) = (page.journal().mark(), self.last(), page.watch());
     // Where a dialog comes of a press, the press is over only once it is answered.
     let held = stands_still(&page, options.settle.limit);
+    let writes = Writes::begin(&page, tool, &args).await;
     let done = first(acts::does(tool, &page, &args), held).await.transpose()?;
     let settled = watched.settled(options.settle).await;
+    drop(writes);
     let mut said = self.came_of(number, &page, settled, done)?;
     let opened: Vec<_> = self.pages().into_iter().filter(|(number, _)| *number > last).collect();
     if !opened.is_empty() {
