@@ -117,11 +117,18 @@ pub fn a_page_knows_whether_it_is_seen() {
 pub fn a_page_nobody_sees_is_held_awake() {
   let folder = Folder::new("held");
   let browser = browser(&folder);
-  let page = browser.open("data:text/html,one", PageOptions::default());
+  let open = |color| {
+    browser.open(
+      &format!("data:text/html,<body style='background:{color}'>{color}"),
+      PageOptions::default(),
+    )
+  };
+  let (page, other) = (open("red"), open("blue"));
   let (mut stage, shown) = stage_of(&page);
   is(&mut stage, &page, "visible", "shown");
-  shown.page.set(None);
-  is(&mut stage, &page, "hidden", "no view shows it");
+  // As a tab behind another.
+  shown.page.set(Some(other.clone()));
+  is(&mut stage, &page, "hidden", "the view shows another");
 
   let (awake, longer) = (page.stay_awake(), page.stay_awake());
   is(&mut stage, &page, "visible", "held awake");
