@@ -8,6 +8,9 @@
 #[path = "../agent.rs"]
 mod agent;
 #[cfg(target_os = "macos")]
+#[path = "../driven.rs"]
+mod driven;
+#[cfg(target_os = "macos")]
 #[path = "../../../lurq_browser_engine/tests/mac/harness.rs"]
 mod harness;
 #[cfg(target_os = "macos")]
@@ -69,6 +72,11 @@ fn main() {
       an_app_knows_that_a_person_is_in_a_page,
       a_page_taken_over_is_read_by_nobody,
       what_a_page_logged_while_it_was_a_persons_is_kept_from_an_agent,
+    ],
+    driven: [
+      why_a_tool_failed_is_told_apart,
+      a_page_that_does_not_answer_is_told_apart,
+      a_press_waits_for_the_apps_cursor,
     ],
   ]);
 }

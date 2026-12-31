@@ -4,27 +4,30 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::{Answer, desk::first, outline::outline, sys};
+use super::{Answer, Failure, Why, desk::first, outline::outline, sys};
 use crate::{At, End, Entry, Pending, Settle, Settled, WebPage, What};
 
 const ANSWERS: Duration = Duration::from_secs(20);
 
-pub(super) async fn eval(page: &WebPage, script: &str) -> Result<Value, String> {
+pub(super) async fn eval(page: &WebPage, script: &str) -> Result<Value, Failure> {
   in_time(page, page.eval(script)).await
 }
 
 /// A page that a script holds answers nothing.
-pub(super) async fn in_time<T>(page: &WebPage, asked: Pending<T>) -> Result<T, String> {
+pub(super) async fn in_time<T>(page: &WebPage, asked: Pending<T>) -> Result<T, Failure> {
   match first(asked, page.after(ANSWERS)).await {
-    Some(said) => said.map_err(|error| error.to_string()),
-    None => Err("the page does not answer: a script holds it. Load it again, or go elsewhere".into()),
+    Some(said) => said.map_err(Failure::from),
+    None => Err(Failure::new(
+      Why::NoAnswer,
+      "the page does not answer: a script holds it. Load it again, or go elsewhere",
+    )),
   }
 }
 
-pub(super) fn node_of(args: &Value) -> Result<u64, String> {
+pub(super) fn node_of(args: &Value) -> Result<u64, Failure> {
   args["node"]
     .as_u64()
-    .ok_or_else(|| "`node` is the number the read tool gives in brackets".to_owned())
+    .ok_or_else(|| "`node` is the number the read tool gives in brackets".into())
 }
 
 /// The characters from `from` on, at the end of a line where one is near.
@@ -40,7 +43,7 @@ fn cut(text: &str, longest: usize) -> Vec<&str> {
   parts
 }
 
-pub(super) async fn read(page: &WebPage, args: &Value, longest: usize) -> Result<Value, String> {
+pub(super) async fn read(page: &WebPage, args: &Value, longest: usize) -> Result<Value, Failure> {
   let (tree, frames) = sys::trees(page).await?;
   let text = outline(&tree, &frames);
   let parts = cut(&text, longest.max(1000));
@@ -63,7 +66,7 @@ pub(super) async fn read(page: &WebPage, args: &Value, longest: usize) -> Result
 }
 
 /// As a person sees it, in CSS pixels, so that no picture is larger than the page.
-pub(super) async fn look(page: &WebPage, args: &Value) -> Result<Answer, String> {
+pub(super) async fn look(page: &WebPage, args: &Value) -> Result<Answer, Failure> {
   let whole = (args["whole"] == true).then_some(TALLEST);
   Ok(Answer::Picture {
     data: sys::picture(page, whole).await?,
@@ -74,15 +77,14 @@ pub(super) async fn look(page: &WebPage, args: &Value) -> Result<Answer, String>
 /// Of a picture of a whole page.
 const TALLEST: f64 = 8000.0;
 
-pub(super) async fn wait(page: &WebPage, args: &Value, settle: Settle) -> Result<Value, String> {
+pub(super) async fn wait(page: &WebPage, args: &Value, settle: Settle) -> Result<Value, Failure> {
   let limit = Duration::from_secs(args["seconds"].as_u64().unwrap_or(10).min(50));
   let part = |name: &str| args[name].as_str();
   let (text, gone, address) = (part("text"), part("gone"), part("address"));
   let from = Instant::now();
   if (text, gone, address) == (None, None, None) {
     let settled = page.watch().settled(Settle { limit, ..settle }).await;
-    let settled = settled.map_err(|error| error.to_string())?;
-    return Ok(json!({ "settled": settled == Settled::Quiet, "waits_for": page.0.over.dialog() }));
+    return Ok(json!({ "settled": settled? == Settled::Quiet, "waits_for": page.0.over.dialog() }));
   }
   loop {
     let body = match (text, gone) {
@@ -99,8 +101,7 @@ pub(super) async fn wait(page: &WebPage, args: &Value, settle: Settle) -> Result
     if is_so || from.elapsed() >= limit {
       return Ok(json!({ "is_so": is_so, "after_ms": from.elapsed().as_millis() as u64 }));
     }
-    let pause = page.after(Duration::from_millis(150)).await;
-    pause.map_err(|error| error.to_string())?;
+    page.after(Duration::from_millis(150)).await?;
   }
 }
 
@@ -148,7 +149,7 @@ fn line(entry: &Entry) -> String {
 }
 
 /// What is of a person's time is left out where `rest` says how long that is after they did something.
-pub(super) fn log(page: &WebPage, args: &Value, rest: Option<Duration>) -> Result<Value, String> {
+pub(super) fn log(page: &WebPage, args: &Value, rest: Option<Duration>) -> Result<Value, Failure> {
   let read = page.journal().since(args["since"].as_u64().unwrap_or_default());
   // Of a request, and of what is told late, when it began counts too.
   let began = |entry: &Entry| page.journal().began(entry.number).unwrap_or(entry.time);
@@ -161,7 +162,7 @@ pub(super) fn log(page: &WebPage, args: &Value, rest: Option<Duration>) -> Resul
   Ok(said)
 }
 
-pub(super) fn frames(page: &WebPage) -> Result<Value, String> {
+pub(super) fn frames(page: &WebPage) -> Result<Value, Failure> {
   let (stats, way) = (page.frame_stats(), page.frames_way());
   Ok(json!({ "captured": stats.captured, "shown": stats.shown, "way": way.map(|way| format!("{way:?}")) }))
 }

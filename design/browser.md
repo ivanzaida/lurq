@@ -105,6 +105,10 @@ what a page says. No DevTools port. A cookie's value and a snapshot are never in
 - **A person's hand is known by the view**, which their presses, keys and fingers go through; the agent's go through the
   DevTools protocol. So the agent needs to be told nothing, and neither do they. `WebPage::touched` and `is_persons` tell
   the app the same. A pointer that only passes over the page is no hand in it; one that holds a button is.
+- **What went wrong is a kind besides the words** (`agent/failure.rs`). Only what does something knows whether it did: it
+  marks its failure as begun there, and not the call around it.
+- **A press may wait for the app** (`AgentOptions::before_press`), for a cursor of its own. The node is looked for again
+  after, and the person too: where either moved the app is asked anew, so nothing is pressed that the cursor is not on.
 - **Reads wait only where the app says so** (`AgentOptions::reads_wait`). A read is then of a time when the page was
   nobody's from its beginning to its end: one that a person comes into is thrown away and done again. `times.rs` keeps
   when the page was theirs, for the log: an entry is theirs that was written or began then, by the browser's own clock
@@ -213,8 +217,8 @@ failed in it up to 0.88.0 is found and mended (the decision of that day on a pag
   `mac/trust.rs` (sign-ins, certificates), `mac/makes.rs` (a page made for another), `mac/agent.rs` (what only an agent
   asks).
 - `crates/lurq_browser`: `Browser`, `WebPage`, the `WebView` component, `over/` (what is drawn over it), `hands.rs` (who works
-  in a page), `times.rs` (when it was a person's), `agent/` (`desk.rs` its pages and calls, `tools.rs` what it is told of them, `acts.rs`, `reads.rs`, `signs.rs`,
-  `tree.js` and `mac.rs`, `win.rs` for what each system does of it, and `mcp.rs` with the feature `mcp`), `sink/` (where a
+  in a page), `times.rs` (when it was a person's), `agent/` (`desk.rs` its pages and calls, `tools.rs` what it is told of
+  them, `acts.rs`, `reads.rs`, `signs.rs`, `failure.rs`, `tree.js` and `mac.rs`, `win.rs` for what each system does of it, and `mcp.rs` with the feature `mcp`), `sink/` (where a
   page is shown, and its frames for lurq). `examples/browser.rs` is a small browser.
 
 ## Commands

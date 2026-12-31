@@ -3,6 +3,7 @@
 
 mod acts;
 mod desk;
+mod failure;
 #[cfg(feature = "mcp")]
 mod mcp;
 mod outline;
@@ -19,6 +20,7 @@ mod tools;
 use std::{sync::Arc, time::Duration};
 
 pub use desk::Desk;
+pub use failure::{Failure, Why};
 use serde_json::Value;
 #[cfg(target_os = "macos")]
 pub(crate) use sys::Known;
@@ -58,6 +60,19 @@ pub struct Opening {
   pub reply: Reply<WebPage>,
 }
 
+/// An agent is about to press in a page, for an app that draws a cursor of its own to bring it there first
+/// (`WebView::shows_agent`).
+pub struct Press {
+  pub page: WebPage,
+  /// Where, in physical pixels of the page: `WebPage::in_window` says where that is in the window. A node is in sight
+  /// by then.
+  pub at: (i32, i32),
+  /// The press waits for it. Refused, or let go of, nothing is pressed. Where the node went elsewhere meanwhile, or a
+  /// person came, another `Press` is given before anything is pressed.
+  pub reply: Reply<()>,
+}
+
+pub type OnPress = Arc<dyn Fn(Press) + Send + Sync>;
 pub type OnOpening = Arc<dyn Fn(Opening) + Send + Sync>;
 
 #[derive(Clone)]
@@ -69,6 +84,8 @@ pub struct AgentOptions {
   pub on_use: Arc<dyn Fn(Use) + Send + Sync>,
   /// Without it an agent opens no page, and has no tool to.
   pub opens: Option<OnOpening>,
+  /// Told of each press of `click` before it is done, which waits for the answer. Without it nothing is waited for.
+  pub before_press: Option<OnPress>,
   /// When an act is over.
   pub settle: Settle,
   /// A person is in a page for so long after they last pressed or typed there.
@@ -108,6 +125,7 @@ impl Default for AgentOptions {
       tools: Tool::ALL.into_iter().filter(|tool| tool.scope() == SCOPE).collect(),
       on_use: Arc::new(|wanted| wanted.reply.allow()),
       opens: None,
+      before_press: None,
       settle: Settle::default(),
       rest: Duration::from_secs(2),
       patience: Duration::from_secs(30),

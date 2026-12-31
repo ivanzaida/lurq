@@ -9,10 +9,12 @@ use std::{
 
 use serde_json::{Value, json};
 
-use super::{AgentOptions, Answer, Opening, Tool, ToolSpec, Use, acts, reads, signs};
+use super::{AgentOptions, Answer, Failure, Opening, Press, Tool, ToolSpec, Use, Why, acts, reads, signs};
 use crate::{Opened, Pending, Reply, Settled, WebPage, tell};
 
 const TICK: Duration = Duration::from_millis(100);
+/// How often an app's cursor goes after a node that moves.
+const FOLLOWS: usize = 5;
 /// What a page waits for that is theirs.
 const THE_PERSON: &str = "the person";
 
@@ -137,6 +139,12 @@ impl Desk {
 
   /// Runs a tool by the name it has in [`tools`](Self::tools). What went wrong is said in words for the agent.
   pub async fn call(&self, name: &str, args: Value) -> Result<Answer, String> {
+    self.run(name, args).await.map_err(|failure| failure.to_string())
+  }
+
+  /// The same for an app that does otherwise for one failure than for another: its kind, whether anything was done by
+  /// then, and the words of [`call`](Self::call).
+  pub async fn run(&self, name: &str, args: Value) -> Result<Answer, Failure> {
     let tool = self.tools().into_iter().find(|spec| spec.name == name);
     let tool = tool.ok_or_else(|| format!("there is no tool {name}"))?.tool;
     match tool {
@@ -175,24 +183,24 @@ impl Desk {
     json!({ "page": number, "address": page.address().get_untracked(), "title": page.title().get_untracked() })
   }
 
-  fn page_of(&self, args: &Value) -> Result<(u64, WebPage), String> {
+  fn page_of(&self, args: &Value) -> Result<(u64, WebPage), Failure> {
     let mut pages = self.pages();
     let wanted = args["page"].as_u64();
     if let Some(wanted) = wanted {
       let found = pages.iter().position(|(number, _)| *number == wanted);
       return match found {
         Some(at) => Ok(pages.swap_remove(at)),
-        None => Err(format!("there is no page {wanted}: {}", self.list())),
+        None => Err(format!("there is no page {wanted}: {}", self.list()).into()),
       };
     }
     match pages.len() {
       0 => Err("no page is open".into()),
       1 => Ok(pages.remove(0)),
-      _ => Err(format!("say which `page`: {}", self.list())),
+      _ => Err(format!("say which `page`: {}", self.list()).into()),
     }
   }
 
-  async fn allowed(&self, tool: Tool, address: String, page: Option<WebPage>) -> Result<(), String> {
+  async fn allowed(&self, tool: Tool, address: String, page: Option<WebPage>) -> Result<(), Failure> {
     let (reply, answer) = Reply::later();
     (self.0.options.on_use)(Use {
       tool,
@@ -202,11 +210,11 @@ impl Desk {
     });
     match answer.await {
       Ok(Some(())) => Ok(()),
-      _ => Err("the app did not allow this".to_owned()),
+      _ => Err(Failure::not_allowed()),
     }
   }
 
-  async fn open(&self, args: &Value) -> Result<Answer, String> {
+  async fn open(&self, args: &Value) -> Result<Answer, Failure> {
     let address = args["address"].as_str().ok_or("`address` is needed")?.to_owned();
     let mut pages = self.pages();
     let at = self.0.pages.lock().unwrap().at;
@@ -218,7 +226,7 @@ impl Desk {
     let desk = self.clone();
     opens(Opening { address, desk, reply });
     let Ok(Some(page)) = page.await else {
-      return Err("the app opened no page".into());
+      return Err(Failure::new(Why::NotAllowed, "the app opened no page"));
     };
     let number = self.put(&page);
     let held = Held::Agents(page.clone());
@@ -226,10 +234,11 @@ impl Desk {
     page.agent_is_in(true);
     let settled = page.watch().settled(self.0.options.settle).await;
     self.leaves(&page).await;
-    Ok(Answer::Json(self.came_of(number, &page, settled, None)?))
+    let said = self.came_of(number, &page, settled, None);
+    said.map(Answer::Json).map_err(Failure::begun)
   }
 
-  fn close(&self, number: u64) -> Result<Answer, String> {
+  fn close(&self, number: u64) -> Result<Answer, Failure> {
     let mut pages = self.0.pages.lock().unwrap();
     match pages.all.remove(&number) {
       Some(Held::Agents(page)) => {
@@ -242,36 +251,40 @@ impl Desk {
         pages.all.insert(number, held);
         Err("the page is the app's, and not yours to close".into())
       }
-      None => Err(format!("there is no page {number}")),
+      None => Err(format!("there is no page {number}").into()),
     }
   }
 
   /// Where reads wait, what is read as a person comes is not told, and is read again once they left.
-  async fn read(&self, tool: Tool, page: &WebPage, mut args: Value) -> Result<Answer, String> {
+  async fn read(&self, tool: Tool, page: &WebPage, mut args: Value) -> Result<Answer, Failure> {
     // What is asked of a person is shown to them, whoever's the page is.
     if !self.0.options.reads_wait || tool == Tool::Ask {
       return self.reads(tool, page, &args).await;
     }
-    let mut waited = Duration::ZERO;
+    let changes = matches!(tool, Tool::Cookies | Tool::Storage);
+    let (mut waited, mut is_changed) = (Duration::ZERO, false);
     loop {
-      waited = self.wait_for_the_person(page, waited).await?;
+      let rested = self.wait_for_the_person(page, waited).await;
+      waited = rested.map_err(|failure| failure.begun_if(is_changed))?;
       let reads = self.reads(tool, page, &args);
-      let changes = matches!(tool, Tool::Cookies | Tool::Storage);
       let read = match changes {
         true => Some(reads.await),
         false => first(reads, self.person_comes(page)).await,
       };
       match read {
-        Some(Err(error)) => return Err(error),
+        Some(Err(failure)) => return Err(failure.begun_if(is_changed)),
         Some(read) if !self.is_withheld(page) => return read,
         // What it changed is not to be changed again: the person may have since.
-        _ if changes => ["set", "remove"].iter().for_each(|name| args[*name] = Value::Null),
+        _ if changes => {
+          is_changed |= signs::changes(&args);
+          ["set", "remove"].iter().for_each(|name| args[*name] = Value::Null);
+        }
         _ => {}
       }
     }
   }
 
-  async fn reads(&self, tool: Tool, page: &WebPage, args: &Value) -> Result<Answer, String> {
+  async fn reads(&self, tool: Tool, page: &WebPage, args: &Value) -> Result<Answer, Failure> {
     let options = &self.0.options;
     page.agent_is_in(false);
     if matches!(tool, Tool::Read | Tool::Look | Tool::Wait) && page.stands_still().await == Ok(true) {
@@ -284,14 +297,18 @@ impl Desk {
       Tool::Frames => reads::frames(page),
       Tool::Wait => reads::wait(page, args, options.settle).await,
       Tool::Ask => self.ask(page, args).await,
-      Tool::Cookies => signs::cookies(page, args).await,
-      Tool::Storage => signs::storage(page, args).await,
+      Tool::Cookies => signs::cookies(page, args)
+        .await
+        .map_err(|failure| failure.begun_if(signs::changes(args))),
+      Tool::Storage => signs::storage(page, args)
+        .await
+        .map_err(|failure| failure.begun_if(signs::changes(args))),
       _ => Err("not a tool of a page".into()),
     };
     said.map(Answer::Json)
   }
 
-  async fn ask(&self, page: &WebPage, args: &Value) -> Result<Value, String> {
+  async fn ask(&self, page: &WebPage, args: &Value) -> Result<Value, Failure> {
     let mut said = acts::ask_person(page, args, self.0.options.reads_wait).await?;
     if said["done"] == true {
       self.leaves(page).await;
@@ -305,21 +322,35 @@ impl Desk {
   }
 
   /// What it does is done once no person is in the page, and answered once the page settled.
-  async fn act(&self, tool: Tool, number: u64, page: WebPage, args: Value) -> Result<Answer, String> {
+  async fn act(&self, tool: Tool, number: u64, page: WebPage, mut args: Value) -> Result<Answer, Failure> {
     let options = &self.0.options;
-    // A dialog holds the page, whoever is in it.
-    if tool != Tool::Answer {
-      self.wait_for_the_person(&page, Duration::ZERO).await?;
-    }
-    let was_persons = page.0.hands.was_persons();
-    page.agent_is_in(true);
-    let (mark, last, watched) = (page.journal().mark(), self.last(), page.watch());
+    let (mut waited, mut was_persons) = (Duration::ZERO, false);
+    let (mark, last, watched) = loop {
+      // A dialog holds the page, whoever is in it.
+      if tool != Tool::Answer {
+        waited = self.wait_for_the_person(&page, waited).await?;
+      }
+      was_persons |= page.0.hands.was_persons();
+      page.agent_is_in(true);
+      let from = (page.journal().mark(), self.last(), page.watch());
+      if tool != Tool::Click {
+        break from;
+      }
+      let Some((x, y)) = self.aims(&page, &args).await? else {
+        break from;
+      };
+      // They may have come while the app's cursor was on its way.
+      if !page.is_persons(options.rest) {
+        (args["x"], args["y"]) = (json!(x), json!(y));
+        break from;
+      }
+    };
     // Where a dialog comes of a press, the press is over only once it is answered.
     let held = stands_still(&page, options.settle.limit);
     let done = first(acts::does(tool, &page, &args), held).await.transpose()?;
     let settled = watched.settled(options.settle).await;
     self.leaves(&page).await;
-    let mut said = self.came_of(number, &page, settled, done)?;
+    let mut said = self.came_of(number, &page, settled, done).map_err(Failure::begun)?;
     let opened: Vec<_> = self.pages().into_iter().filter(|(number, _)| *number > last).collect();
     if !opened.is_empty() {
       said["opened"] = opened.into_iter().map(|page| self.line(page)).collect();
@@ -334,15 +365,48 @@ impl Desk {
     Ok(Answer::Json(said))
   }
 
+  /// The point a click is to press, once the app said that it may: its own cursor goes there first. `None` where the
+  /// app does not ask for it, or the page holds still.
+  async fn aims(&self, page: &WebPage, args: &Value) -> Result<Option<(f64, f64)>, Failure> {
+    let options = &self.0.options;
+    let Some(asks) = &options.before_press else {
+      return Ok(None);
+    };
+    let pixel = |(x, y): (f64, f64)| [x, y].map(|side| (side * page.scale()).round() as i32);
+    let mut told = None;
+    for _ in 0..FOLLOWS {
+      let held = stands_still(page, options.settle.limit);
+      let Some(at) = first(acts::point(page, args), held).await.transpose()? else {
+        return Ok(None);
+      };
+      if told == Some(pixel(at)) {
+        return Ok(Some(at));
+      }
+      let [x, y] = pixel(at);
+      let (reply, answer) = Reply::later();
+      asks(Press {
+        page: page.clone(),
+        at: (x, y),
+        reply,
+      });
+      if answer.await != Ok(Some(())) {
+        return Err(Failure::not_allowed());
+      }
+      told = Some([x, y]);
+    }
+    Err("the node does not stand still: click where it is, by `x` and `y`".into())
+  }
+
   /// Says how long that was. `waited` is how long it was already.
-  async fn wait_for_the_person(&self, page: &WebPage, waited: Duration) -> Result<Duration, String> {
+  async fn wait_for_the_person(&self, page: &WebPage, waited: Duration) -> Result<Duration, Failure> {
     let options = &self.0.options;
     let from = Instant::now();
     while page.is_persons(options.rest) {
       if waited + from.elapsed() >= options.patience {
-        return Err("a person is working in this page. Go on in another, or try again later".into());
+        let says = "a person is working in this page. Go on in another, or try again later";
+        return Err(Failure::new(Why::ByPerson, says));
       }
-      page.after(TICK).await.map_err(|error| error.to_string())?;
+      page.after(TICK).await?;
     }
     Ok(waited + from.elapsed())
   }
@@ -369,9 +433,9 @@ impl Desk {
     page: &WebPage,
     settled: Result<Settled, crate::Error>,
     done: Option<Value>,
-  ) -> Result<Value, String> {
+  ) -> Result<Value, Failure> {
     let mut said = self.line((number, page.clone()));
-    let settled = settled.map_err(|error| error.to_string())?;
+    let settled = settled?;
     if !said["waits_for"].is_null() {
       return Ok(said);
     }

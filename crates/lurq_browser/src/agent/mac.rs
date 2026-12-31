@@ -10,6 +10,7 @@ use lurq_browser_engine::{Button, Input, Modifiers, Mouse};
 use serde_json::{Value, json};
 
 use super::{
+  Failure,
   outline::Frames,
   reads::{eval, in_time},
 };
@@ -57,28 +58,29 @@ impl Numbers {
   }
 }
 
-async fn ask(page: &WebPage, document: &str, asked: &str) -> Result<Value, String> {
+async fn ask(page: &WebPage, document: &str, asked: &str) -> Result<Value, Failure> {
   in_time(page, page.0.page.ask_frame(document, asked)).await
 }
 
-/// Of a function of the script's that says what a node said, or threw.
-async fn of_node(page: &WebPage, node: u64, does: &str, with: &str) -> Result<Value, String> {
+/// Of a function of the script's that says what a node said, or threw. Once it was called it may have done something.
+async fn of_node(page: &WebPage, node: u64, does: &str, with: &str) -> Result<Value, Failure> {
   let found = page.0.known.0.lock().unwrap().nodes.get(&node).cloned();
   let (document, own) = found.ok_or_else(|| format!("there is no node {node}: read the page again"))?;
-  let mut said = ask(page, &document, &format!("{does}({own}{with})")).await?;
+  let called = ask(page, &document, &format!("{does}({own}{with})")).await;
+  let mut said = called.map_err(Failure::begun)?;
   match said["thrown"].as_str() {
-    Some(thrown) => Err(thrown.to_owned()),
+    Some(thrown) => Err(Failure::from(thrown).begun()),
     None => Ok(said["said"].take()),
   }
 }
 
 /// Calls a function on a node, and says what it returned.
-pub(super) async fn run_on(page: &WebPage, node: u64, function: &str, with: Value) -> Result<Value, String> {
+pub(super) async fn run_on(page: &WebPage, node: u64, function: &str, with: Value) -> Result<Value, Failure> {
   of_node(page, node, "lurqRun", &format!(", {function}, {with}")).await
 }
 
 /// What the page says of itself, and each frame in it.
-pub(super) async fn trees(page: &WebPage) -> Result<(Value, Frames), String> {
+pub(super) async fn trees(page: &WebPage) -> Result<(Value, Frames), Failure> {
   let documents = in_time(page, page.0.page.frames()).await?;
   let documents: Vec<Arc<str>> = documents.into_iter().map(Arc::from).collect();
   let read = format!("({TREE}, lurqRead())");
@@ -119,7 +121,7 @@ pub(super) async fn trees(page: &WebPage) -> Result<(Value, Frames), String> {
 }
 
 /// A JPEG of what is in view, or of the whole page, no taller than so.
-pub(super) async fn picture(page: &WebPage, whole: Option<f64>) -> Result<Vec<u8>, String> {
+pub(super) async fn picture(page: &WebPage, whole: Option<f64>) -> Result<Vec<u8>, Failure> {
   in_time(page, page.0.page.picture(whole)).await
 }
 
@@ -128,17 +130,17 @@ fn point(said: &Value) -> Option<(f64, f64)> {
 }
 
 /// The middle of a node, brought into view.
-pub(super) async fn middle(page: &WebPage, node: u64) -> Result<(f64, f64), String> {
-  let said = of_node(page, node, "lurqMiddle", "").await?;
-  point(&said).ok_or_else(|| "the node has no box".to_owned())
+pub(super) async fn middle(page: &WebPage, node: u64) -> Result<(f64, f64), Failure> {
+  let said = of_node(page, node, "lurqMiddle", "").await;
+  point(&said.map_err(Failure::not_begun)?).ok_or_else(|| "the node has no box".into())
 }
 
-pub(super) async fn middle_of_view(page: &WebPage) -> Result<(f64, f64), String> {
+pub(super) async fn middle_of_view(page: &WebPage) -> Result<(f64, f64), Failure> {
   let said = eval(page, "[innerWidth / 2, innerHeight / 2]").await?;
-  point(&said).ok_or_else(|| "the page has no size".to_owned())
+  point(&said).ok_or_else(|| "the page has no size".into())
 }
 
-async fn mouse(page: &WebPage, at: (f64, f64), all: &[Mouse]) -> Result<(), String> {
+async fn mouse(page: &WebPage, at: (f64, f64), all: &[Mouse]) -> Result<(), Failure> {
   let (x, y) = in_time(page, page.0.page.pixel_of(at)).await?;
   for what in all {
     page.0.page.input(Input::Mouse {
@@ -152,7 +154,7 @@ async fn mouse(page: &WebPage, at: (f64, f64), all: &[Mouse]) -> Result<(), Stri
   took(page).await
 }
 
-pub(super) async fn press(page: &WebPage, at: (f64, f64), twice: bool) -> Result<(), String> {
+pub(super) async fn press(page: &WebPage, at: (f64, f64), twice: bool) -> Result<(), Failure> {
   let button = Button::Left;
   let (down, up) = (|double| Mouse::Down { button, double }, Mouse::Up { button });
   let all = [Mouse::Move, down(false), up, down(true), up];
@@ -160,7 +162,7 @@ pub(super) async fn press(page: &WebPage, at: (f64, f64), twice: bool) -> Result
 }
 
 /// By so many pixels, right and down.
-pub(super) async fn wheel(page: &WebPage, at: (f64, f64), (right, down): (f64, f64)) -> Result<(), String> {
+pub(super) async fn wheel(page: &WebPage, at: (f64, f64), (right, down): (f64, f64)) -> Result<(), Failure> {
   let side = |side: f64| (side * WHEEL).round() as i32;
   let wheel = Mouse::Wheel {
     x: side(right),
@@ -170,24 +172,25 @@ pub(super) async fn wheel(page: &WebPage, at: (f64, f64), (right, down): (f64, f
 }
 
 /// Gives a field the focus, with all it holds chosen.
-pub(super) async fn select_all(page: &WebPage, node: u64) -> Result<(), String> {
+pub(super) async fn select_all(page: &WebPage, node: u64) -> Result<(), Failure> {
   let select = "function () { this.focus(); this.select ? this.select() : getSelection().selectAllChildren(this) }";
   run_on(page, node, select, json!([])).await.map(drop)
 }
 
-pub(super) async fn insert(page: &WebPage, text: &str) -> Result<(), String> {
+pub(super) async fn insert(page: &WebPage, text: &str) -> Result<(), Failure> {
   page.0.page.input(Input::Text(text.to_owned()));
   took(page).await
 }
 
 /// The page answers after it took the keys and the presses it was given.
-pub(super) async fn took(page: &WebPage) -> Result<(), String> {
-  in_time(page, page.0.page.takes()).await
+pub(super) async fn took(page: &WebPage) -> Result<(), Failure> {
+  in_time(page, page.0.page.takes()).await.map_err(Failure::begun)
 }
 
 /// An error says why it did not load.
-pub(super) async fn load(page: &WebPage, address: &str) -> Result<(), String> {
-  in_time(page, page.0.page.load(address)).await?
+pub(super) async fn load(page: &WebPage, address: &str) -> Result<(), Failure> {
+  let said = in_time(page, page.0.page.load(address)).await;
+  said.map_err(Failure::begun)?.map_err(|why| Failure::from(why).begun())
 }
 
 #[cfg(test)]
