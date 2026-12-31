@@ -24,8 +24,8 @@ pub use lurq_browser_engine::{
   Area, At, Cause, Cookie, Crash, Data, Dialog, End, EngineOptions, Entries, Entry, Error, Fault, FrameStats, Items,
   Journal, JournalOptions, Lasts, Level, ListItem, Listening, MenuFor, MenuItem, MenuKind, Modifiers, OnRequest, Opens,
   Otherwise, PageOptions, Part, Pending, Permission, PickerFor, PickerKind, Profile, ProfileData, Question, Reply,
-  Request, Revive, Right, Rule, Rules, SameSite, Settle, Settled, SignIn, Site, Sites, Snapshot, Suggestion, Unseen,
-  Watch, What,
+  Request, Revive, Right, Rule, Rules, SameSite, Settle, Settled, SignIn, Site, Sites, Snapshot, StaysAwake,
+  Suggestion, Unseen, Watch, What,
 };
 use lurq_browser_engine::{Engine, FrameSink, Input, Key, Page, PageEvent};
 use over::Over;
@@ -217,8 +217,17 @@ impl WebPage {
   }
 
   /// Any method of the DevTools protocol. WebKit has none: it is refused on macOS.
+  ///
+  /// A hidden page draws nothing, so what waits for a frame of it (`Page.captureScreenshot`) does not answer until it
+  /// is seen, or held awake: [`stay_awake`](Self::stay_awake).
   pub fn cdp(&self, method: &str, params: serde_json::Value) -> Pending<serde_json::Value> {
     self.0.page.cdp(method, params)
+  }
+
+  /// Neither hides nor sleeps until this is dropped, though nobody sees it: it draws, and its timers keep their time.
+  /// It holds the page open too.
+  pub fn stay_awake(&self) -> StaysAwake {
+    self.0.page.stay_awake()
   }
 
   /// What `PageOptions::journal` has it keep.

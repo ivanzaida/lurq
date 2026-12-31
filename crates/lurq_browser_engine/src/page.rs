@@ -254,6 +254,9 @@ impl Page {
   }
 
   /// Any method of the DevTools protocol. WebKit has none: it is refused on macOS.
+  ///
+  /// A hidden page draws nothing, so what waits for a frame of it (`Page.captureScreenshot`) does not answer until it
+  /// is seen, or held awake: `stay_awake`.
   pub fn cdp(&self, method: &str, params: Value) -> Pending<Value> {
     let method = method.to_owned();
     self.ask(move |page, answer| page.answer_app(&method, &params, answer))
@@ -286,7 +289,7 @@ impl Page {
     }
   }
 
-  /// Neither hides nor sleeps until this is dropped, though nobody sees it.
+  /// Neither hides nor sleeps until this is dropped, though nobody sees it. It holds the page open too.
   pub fn stay_awake(&self) -> StaysAwake {
     self.0.held.fetch_add(1, Ordering::Relaxed);
     self.with(Hosted::look);
@@ -327,6 +330,7 @@ impl Page {
   }
 }
 
+/// Holds a page awake, of `stay_awake`. Of several, the last to be dropped lets it go.
 #[must_use]
 pub struct StaysAwake(Page);
 

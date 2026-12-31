@@ -31,6 +31,7 @@ fn main() {
     ],
     seen: [
       a_page_knows_whether_it_is_seen,
+      a_page_nobody_sees_is_held_awake,
     ],
     spoken: [
       a_page_is_told_of_in_the_window_that_shows_it,
