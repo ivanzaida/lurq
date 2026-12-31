@@ -269,6 +269,11 @@ impl Page {
   ///
   /// A hidden page draws nothing, so what waits for a frame of it (`Page.captureScreenshot`) does not answer until it
   /// is seen, or held awake: `stay_awake`.
+  ///
+  /// What it turns on (a domain, a binding, a script for new documents) lasts as long as the view the page is in: other
+  /// documents leave it, and a crash the page comes back from in that view. A page made anew has none of it, and says
+  /// `PageEvent::Ready` again before it goes anywhere. What is asked then is done once the document is there, and its
+  /// first scripts may be before it: `PageOptions::start_scripts` run before them in every view.
   pub fn cdp(&self, method: &str, params: Value) -> Pending<Value> {
     let method = method.to_owned();
     self.ask(move |page, answer| page.answer_app(&method, &params, answer))

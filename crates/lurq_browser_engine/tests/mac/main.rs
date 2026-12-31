@@ -126,6 +126,9 @@ fn main() {
     profile: [
       what_is_kept_is_kept_apart,
       a_temporary_profile_is_shared_while_it_lasts_and_leaves_nothing,
+      a_forgotten_profile_has_nothing_left_in_its_name,
+      a_page_keeps_the_profile_it_is_in_after_that_was_forgotten,
+      a_kept_profile_is_not_forgotten,
     ],
     requests: [
       a_navigation_is_refused_at_once_or_allowed_later,

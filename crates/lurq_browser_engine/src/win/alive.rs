@@ -207,7 +207,7 @@ impl Hosted {
     }
     self.alive.fallen.set(Some(crash));
     self.plan.fell.set(Some(crash));
-    self.coming.is_left();
+    self.coming.falls();
     let alive = &self.alive;
     for off in [&alive.stuck, &alive.loading, &alive.asleep] {
       off.set(false);

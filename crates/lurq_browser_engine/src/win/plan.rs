@@ -299,6 +299,9 @@ impl Plan {
   }
 
   fn open(&self, hosted: &Rc<Hosted>) {
+    hosted.coming.went.set(true);
+    // Told before it goes anywhere: who asked something of the view before knows it in time.
+    self.say(PageEvent::Ready);
     let address = self.at.borrow().clone();
     // One that comes back is there with its document, and not before.
     let comes = self.fell.get().filter(|_| address.is_some() && self.comes_back());
@@ -310,7 +313,6 @@ impl Plan {
       hosted.go(&address);
     }
     if comes.is_some() || self.is_open(hosted) {
-      self.say(PageEvent::Ready);
       hosted.look();
     }
   }

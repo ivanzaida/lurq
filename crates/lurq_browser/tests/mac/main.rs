@@ -17,6 +17,9 @@ mod harness;
 #[path = "../loads.rs"]
 mod loads;
 #[cfg(target_os = "macos")]
+#[path = "../made.rs"]
+mod made;
+#[cfg(target_os = "macos")]
 #[path = "../over.rs"]
 mod over;
 #[cfg(target_os = "macos")]
@@ -107,6 +110,8 @@ fn main() {
       a_page_an_agent_closed_stays_so,
       an_agents_press_counts_as_a_persons,
     ],
+    // The page that was left works on until the program ends.
+    made: [a_page_left_for_a_script_that_never_ends_is_made_anew],
   ]);
 }
 

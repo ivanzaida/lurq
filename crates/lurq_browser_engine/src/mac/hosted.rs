@@ -65,8 +65,12 @@ pub(crate) struct Hosted {
 
 pub(crate) fn close(id: u64) {
   let plan = HOSTS.with_borrow_mut(|all| all.plans.remove(&id));
+  // One let go of before it was made is closed once more as it is there.
+  let plan = plan.or_else(|| Some(Rc::clone(&Host::page(id)?.plan)));
   leave(id);
-  drop(plan);
+  if let Some(plan) = plan {
+    Host::ends(plan.of.engine, &plan.of.options.profile);
+  }
 }
 
 /// Lets go of the view the page is in, if any.

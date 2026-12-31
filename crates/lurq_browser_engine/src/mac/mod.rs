@@ -54,7 +54,9 @@ pub(crate) use spoken::Spoken;
 use turns::Queue;
 
 use crate::{
-  EngineOptions, Error, FrameSink, Journal, Page, PageEvent, PageOptions, Profile, ProfileData, kept,
+  EngineOptions, Error, FrameSink, Journal, Page, PageEvent, PageOptions, Profile, ProfileData,
+  data::Lives,
+  kept,
   page::{Opened, State},
   pending::ON_THE_BROWSERS_THREAD,
 };
@@ -82,6 +84,7 @@ thread_local! {
 pub(crate) struct Host {
   options: EngineOptions,
   stores: HashMap<Profile, Retained<WKWebsiteDataStore>>,
+  lives: Arc<Lives>,
   /// The sites whose bad certificate the app allowed.
   trusted: HashSet<String>,
   /// Whether the pages awake will be counted.
@@ -131,6 +134,7 @@ pub struct Engine(pub(crate) Arc<Thread>);
 
 pub(crate) struct Thread {
   engine: u64,
+  pub(crate) lives: Arc<Lives>,
 }
 
 impl Thread {
@@ -164,8 +168,9 @@ impl Engine {
     }
     let thread = Thread {
       engine: ENGINES.fetch_add(1, Ordering::Relaxed),
+      lives: Arc::default(),
     };
-    let engine = thread.engine;
+    let (engine, lives) = (thread.engine, Arc::clone(&thread.lives));
     if MainThreadMarker::new().is_some() {
       ON_THE_BROWSERS_THREAD.set(true);
     }
@@ -176,6 +181,7 @@ impl Engine {
       let host = Host {
         options,
         stores: HashMap::new(),
+        lives,
         trusted: HashSet::new(),
         crowded: false,
       };
@@ -205,7 +211,14 @@ impl Engine {
     self.make(None, options, sink, Arc::new(on_event))
   }
 
-  fn make(&self, address: Option<String>, options: PageOptions, sink: Arc<dyn FrameSink>, on_event: OnEvent) -> Page {
+  fn make(
+    &self,
+    address: Option<String>,
+    mut options: PageOptions,
+    sink: Arc<dyn FrameSink>,
+    on_event: OnEvent,
+  ) -> Page {
+    options.profile = self.0.lives.now(&options.profile);
     let id = PAGES.fetch_add(1, Ordering::Relaxed);
     let bell = Arc::new(Bell::of(id));
     let page = Page(Arc::new(Opened {
@@ -250,7 +263,7 @@ impl Engine {
   pub fn data(&self, profile: &Profile) -> ProfileData {
     ProfileData {
       engine: self.clone(),
-      profile: profile.clone(),
+      profile: self.0.lives.now(profile),
     }
   }
 

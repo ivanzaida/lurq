@@ -133,6 +133,26 @@ async fn sign_in(browser: &Browser, token: &str) -> Result<(), Error> {
 }
 ```
 
+A temporary profile stays until the browser ends, with a process of its own, so that a page opened in it later finds its
+sign-ins. An app that is done with one says so:
+
+```rust,no_run
+use lurq_browser::{Browser, Error, PageOptions, Profile, WebPage};
+
+/// A page whose sign-ins are its own, and go with it.
+fn apart(browser: &Browser, address: &str) -> Result<WebPage, Error> {
+  let profile = Profile::temporary("agent");
+  let page = browser.open(address, PageOptions { profile: profile.clone(), ..Default::default() });
+  // It ends with the last page in it. The next one of the name has nothing of it.
+  browser.forget(&profile)?;
+  Ok(page)
+}
+```
+
+`forget` refuses a kept profile and touches nothing of it: `data.clear` does that. A page of a forgotten profile gets no
+window of its own by `Request::Window`, for a page opened now is of the new one: where sites sign in by a window, forget
+the profile once they are done.
+
 ## What happened in a page
 
 ```rust,no_run
@@ -195,6 +215,28 @@ then it is `Life::Crashed`. A server has five minutes to answer. `reload`, `go` 
 
 A page that came back from a crash sends no form: what a form led to is asked for by its address alone. `page.reload()`
 of the app's own is as the browser's button and asks nobody: on Windows it sends the form again, on macOS it does not.
+
+After a crash a page comes back in its own view, and what `page.cdp` turned on there is on still: a domain, a binding, a
+script for new documents. A page made anew has none of it. `page.made()` is a signal that counts how often the page was
+made, and has grown before the new document begins, so an app knows then to ask for it again:
+
+```rust,no_run
+use lurq_browser::{Error, WebPage};
+use serde_json::json;
+
+/// Has a script of the app's in each document. `made` is what `page.made()` was as this was last done.
+async fn stays(page: &WebPage, made: &mut u64) -> Result<(), Error> {
+  let now = page.made().get_untracked();
+  if now != *made {
+    let script = json!({ "source": "globalThis.isHere = true", "runImmediately": true });
+    page.cdp("Page.addScriptToEvaluateOnNewDocument", script).await?;
+    *made = now;
+  }
+  Ok(())
+}
+```
+
+What the page's own first scripts are to find belongs in `PageOptions::start_scripts`: they run before them in every view.
 
 Unless told, a page that nobody sees is hidden, as a tab in the back is, and does not sleep. One that no view ever
 showed goes on as if it were seen, for an agent to work in. On Windows `page.memory()` is what its processes take.

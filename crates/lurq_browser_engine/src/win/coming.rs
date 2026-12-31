@@ -30,6 +30,8 @@ pub(super) struct Coming {
   by: Cell<Option<u64>>,
   /// The process it was to be shown in may stand still for good, and the view would go on with it.
   is_lost: Cell<bool>,
+  /// Whether the page was sent anywhere in its view.
+  pub(super) went: Cell<bool>,
   is_heard: Cell<bool>,
   /// The app has the browser tell of requests, and keep what they brought: that is left as it is.
   is_told: Cell<bool>,
@@ -63,6 +65,14 @@ impl Coming {
   pub(super) fn is_left(&self) {
     self.told.set(0);
     self.by.set(None);
+  }
+
+  /// In a view it went nowhere in there is nothing to load again.
+  pub(super) fn falls(&self) {
+    self.is_left();
+    if !self.went.get() {
+      self.is_lost.set(true);
+    }
   }
 
   /// The app calls the protocol by itself.

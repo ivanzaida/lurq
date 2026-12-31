@@ -168,8 +168,10 @@ pub struct EngineOptions {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum PageEvent {
-  /// It takes what it is asked: once it is made, and again where it was made anew: its browser fell, or a load that was
-  /// to bring it back was lost.
+  /// It takes what it is asked: once it is made, and again each time it was made anew, in another view: its browser
+  /// fell, a load that was to bring it back was lost, or on macOS a script held it or it took the window another page
+  /// opened. Told before it goes anywhere there, and so before the scripts of its document. One that comes back in its
+  /// own view does not say it.
   Ready,
   Life(Life),
   Address(String),
