@@ -14,6 +14,9 @@ mod harness;
 #[path = "../over.rs"]
 mod over;
 #[cfg(target_os = "macos")]
+#[path = "../person.rs"]
+mod person;
+#[cfg(target_os = "macos")]
 #[path = "../seen.rs"]
 mod seen;
 #[cfg(target_os = "macos")]
@@ -61,6 +64,9 @@ fn main() {
       the_app_says_what_an_agent_may,
       a_person_comes_first,
       an_agent_works_in_a_page_nobody_sees,
+    ],
+    person: [
+      an_app_knows_that_a_person_is_in_a_page,
     ],
   ]);
 }

@@ -103,7 +103,8 @@ what a page says. No DevTools port. A cookie's value and a snapshot are never in
 - What holds the page ends the wait: a dialog, a script that never ends. No act waits for what cannot come, and none is
   owed an answer for ever.
 - **A person's hand is known by the view**, which their presses, keys and fingers go through; the agent's go through the
-  DevTools protocol. So the agent needs to be told nothing, and neither do they.
+  DevTools protocol. So the agent needs to be told nothing, and neither do they. `WebPage::touched` and `is_persons` tell
+  the app the same. A pointer that only passes over the page is no hand in it; one that holds a button is.
 - `AtWork` is who works in the page. The agent never takes it from a person: it turns only what is nobody's
   (`Hands::turn`).
 - **The desk keeps open only the pages the agent opened**, until it closes them or the app takes them. The app's own are
@@ -319,6 +320,8 @@ bundle's identifier, as tests are, one from another no better than it must (see 
 - A pen that hovers is told as a mouse, and its tilt is not told at all.
 - An input method is tried through lurq's own events and not with one of the system's by hand.
 - What is dragged out of a page to another program goes nowhere: a drag stays in the page.
+- A person is not known to be in a page by what they do in what lurq draws over it (a list, a picker, a dialog), nor by
+  what a screen reader does there for them: neither goes through the view.
 - `showOpenFilePicker`, `print()` and a client's certificate still open windows of the system's: WebView2 and the DevTools
   protocol have no way to take them, or none is used yet.
 - That an address of another app is opened once allowed (`ShellExecuteW`) is held by no test, for it would open one.

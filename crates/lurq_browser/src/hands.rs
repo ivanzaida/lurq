@@ -38,9 +38,9 @@ impl DevtoolsInspectable for AtWork {
 /// The hands in a page: those of a person, told by the view, and an agent's.
 pub(crate) struct Hands {
   pub at_work: Signal<AtWork>,
-  /// When a person last pressed or typed in the page, and how often they did.
+  /// When a person last did something in the page, and how often they did.
   last: Mutex<Option<Instant>>,
-  touches: AtomicU64,
+  touched: Signal<u64>,
   /// What was already told to the agent of them.
   told: AtomicU64,
   acts: AtomicU64,
@@ -53,7 +53,7 @@ impl Hands {
     Self {
       at_work: Signal::new(AtWork::NoAgent),
       last: Mutex::default(),
-      touches: AtomicU64::new(0),
+      touched: Signal::new(0),
       told: AtomicU64::new(0),
       acts: AtomicU64::new(0),
       awake: Mutex::default(),
@@ -62,7 +62,7 @@ impl Hands {
 
   pub fn person_is_in(&self) {
     *self.last.lock().unwrap() = Some(Instant::now());
-    self.touches.fetch_add(1, Ordering::Relaxed);
+    self.touched.update(|touched| *touched += 1);
   }
 
   /// Whether the page is the person's now: held, or touched less than `rest` ago.
@@ -84,7 +84,7 @@ impl Hands {
 
   /// Whether a person was in the page since this was last asked.
   pub fn was_persons(&self) -> bool {
-    let touches = self.touches.load(Ordering::Relaxed);
+    let touches = self.touched.get_untracked();
     self.told.swap(touches, Ordering::Relaxed) != touches
   }
 }
@@ -93,6 +93,19 @@ impl WebPage {
   /// Who works in the page. Its view shows it, unless told not to (`WebView::shows_agent`).
   pub fn at_work(&self) -> &Signal<AtWork> {
     &self.0.hands.at_work
+  }
+
+  /// Grows each time a person does something in the page, in any view of it: a press, a key, the wheel, a finger, a
+  /// drag, text of an input method. What an agent or the app does there does not count, nor does a pointer that only
+  /// passes.
+  pub fn touched(&self) -> &Signal<u64> {
+    &self.0.hands.touched
+  }
+
+  /// Whether the page is a person's now, as an agent's acts go by it: they took it over, or an agent asked them for
+  /// something, or they did something there less than `rest` ago ([`touched`](Self::touched)).
+  pub fn is_persons(&self, rest: Duration) -> bool {
+    self.0.hands.is_persons(rest)
   }
 
   /// The person takes the page over: an agent's acts wait until it is given back.

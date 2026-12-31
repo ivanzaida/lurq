@@ -315,6 +315,9 @@ fn serve(tree: &mut lurq::app::Tree, desk: &lurq_browser::agent::Desk) {
   is told that they were there. The page's view says that an agent works in it, with a button to take it over;
   `page.take_over()`, `page.give_back()` and the signal `page.at_work()` are the same for a button of the app's.
   `WebView::shows_agent(false)` leaves it all to the app.
+- **An app asks the same.** `page.is_persons(Duration::from_secs(2))` is whether a person took the page over or was in it
+  so shortly ago, and the signal `page.touched()` grows with each thing they do there: a press, a key, the wheel, a finger,
+  a drag, text of an input method. Nothing an agent does counts.
 - **What is the person's to do, the agent asks of them**: to sign in, to decide. Its words are shown over the page with
   "Done". The dialogs of a page's scripts it answers itself; what a site wants to be allowed it does not.
 - **It works in pages nobody sees**: they are kept awake while it does.
