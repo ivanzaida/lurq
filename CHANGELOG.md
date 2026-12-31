@@ -20,9 +20,6 @@ Fixed:
 - **An agent is no longer given the password or the one-time code that a person typed into a page of `lurq_browser`.** Once the page showed it, by a button "Show password", in its text, its log or its address, `page_read` said it, `page_wait` told whether a guess was right, and `page_look` pictured it. It is `•••` in all that the agent is told now, on the next page too, and there is no picture while it can be seen. What the agent wrote itself it still reads; `AgentOptions::hides_secrets` turns it off, and the guide says what it does not cover (#528).
 - **An agent that loads a page again no longer sends its form a second time.** `page_go` with `reload` asks for the address alone where a form led to the page. Neither does a page that crashed after it was loaded again. `WebPage::reload` of the app's own still sends the form on Windows, and says so (#530).
 - **`WebPage::close_wanted` is `false` again once another document has come**, so the next `close()` is heard. What an agent closed stays closed (#531).
-
-Fixed:
-
 - **A row of a `VirtualizedList` that is `overflow_visible()` is drawn whole**, as in a plain `Column`: a badge at its corner or a line to the next row was cut at the row's edge. It takes the pointer there too, and is cut at the edges of the list. Any other row is cut at its own edges as before (#537).
 
 ## 0.90.2 — 2026-12-31
