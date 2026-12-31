@@ -85,6 +85,7 @@ impl Hosted {
     self.plan.say(PageEvent::Document);
     let was_stuck = self.alive.stuck.replace(false);
     self.plan.leaves.set(false);
+    self.alive.may_resend.set(false);
     if self.alive.fallen.take().is_some() {
       self.coming.came();
       self.plan.is_open(self);

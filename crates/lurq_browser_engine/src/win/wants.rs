@@ -18,6 +18,7 @@ use windows::{
 use super::{
   hosted::text,
   later::Later,
+  plan::Way,
   sessions::{Call, call, hear},
 };
 use crate::{
@@ -252,11 +253,19 @@ fn menus(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
         editable: editable.as_bool(),
       };
       let items = items(&wanted.MenuItems()?)?;
+      let reload = items.iter().find(|item| item.name == "reload").map(|item| item.id);
       let later = Later(wanted.GetDeferral()?);
       let reply = reply(id, move |chosen: Option<i32>| {
-        let _later = later;
-        if let Some(chosen) = chosen {
-          let _ = wanted.SetSelectedCommandId(chosen);
+        let later = later;
+        let Some(chosen) = chosen else { return };
+        // The browser's own would send a form again unasked.
+        let page = super::Host::page(id).filter(|page| reload == Some(chosen) && page.form().is_some());
+        match page {
+          Some(page) => {
+            drop(later);
+            page.act(Way::Again);
+          }
+          None => drop(wanted.SetSelectedCommandId(chosen)),
         }
       })?;
       on(Request::Menu { of, items, reply });

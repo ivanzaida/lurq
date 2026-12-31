@@ -58,6 +58,8 @@ pub(crate) struct Alive {
   pub(super) comes: Cell<bool>,
   /// How many documents it was to have.
   pub(super) documents: Cell<u64>,
+  /// The app loads it again, so it is asked whether to send the form that led to it once more.
+  pub(super) may_resend: Cell<bool>,
   hidden: Cell<bool>,
   asleep: Cell<bool>,
   /// The page stands still in a dialog of ours until this is called.
@@ -84,6 +86,7 @@ impl Default for Alive {
       owes: Cell::default(),
       comes: Cell::default(),
       documents: Cell::default(),
+      may_resend: Cell::default(),
       hidden: Cell::default(),
       asleep: Cell::default(),
       sleeps: RefCell::default(),
@@ -310,6 +313,8 @@ impl Hosted {
     // Until its dialog is answered a page goes nowhere.
     kept::let_go(|of| of == self.id);
     let is_there = self.alive.fallen.get().is_none();
+    let may_resend = is_there && matches!(way, Way::Again);
+    self.alive.may_resend.set(may_resend);
     // SAFETY: called on the main thread.
     let goes = unsafe {
       match &way {

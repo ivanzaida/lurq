@@ -134,11 +134,11 @@ impl Tool {
       Self::Read => {
         "Read a browser page: its text, and each thing in it as `[number] role \"name\" = \"value\" (states)`, with what is \
          in it below. The other tools take the number. A long page is read by its parts. What was written in a field for a \
-         password or a code, and not by you, is `•••` wherever the page shows it."
+         password, a code or a card, and not by you, is `•••` wherever the page shows it."
       }
       Self::Look => {
-        "A picture of what of the browser page is in view, or of all of it. There is none while a password or a code that \
-         you did not write can be seen in it."
+        "A picture of what of the browser page is in view, or of all of it. There is none while a password, a code or a \
+         card's number that you did not write can be seen in it."
       }
       Self::Click => {
         "Click a node of a browser page, or a point of the picture that `look` gives, and wait until the page settled."

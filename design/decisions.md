@@ -9,6 +9,42 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-31
+
+### An agent asks before it goes on in a page a person took over
+
+- **Question.** A person takes a page over from an agent and forgets to give it back. What does an agent do that still has
+  work there?
+- **Decision (Ivan, 2026-12-31).** A message comes up over the page that the agent wants to go on, with a choice: allow or
+  not. The agent never gets the page back by itself, however long nobody touches it.
+- **Why.** A page given back by a clock may be one the person only turned away from.
+- **How.** A no holds until the page is given back or taken over anew, or an agent would ask again and again. An app that
+  shows it elsewhere has `WebPage::agent_wants` and `refuse_agent`.
+- **State.** Built, on `feat/browser-agent-asks`.
+
+### What a person does in what lurq draws over a page is done in the page
+
+- **Question.** A list, a calendar, a menu and a dialog of a page are lurq's, and a press there did not count as a person
+  being in the page, so an agent could act between two of theirs. Does it?
+- **Decision (Ivan, 2026-12-31).** It counts. The buttons that take a page over and give it back do not.
+- **Why.** To the person it is one page, whoever draws its parts.
+- **State.** Built, on `feat/browser-agent-asks`.
+
+### A card's number and its code are kept from an agent as a password is
+
+- **Question.** `AgentOptions::hides_secrets` knew passwords and one-time codes. A card's number and CVC too?
+- **Decision (Ivan, 2026-12-31).** Yes, both: fields with the `autocomplete` of either (`cc-number`, `cc-csc`).
+- **State.** Built, on `feat/browser-agent-asks`.
+
+### A form is sent again only once the person was asked
+
+- **Question.** `WebPage::reload` of a page that a form led to sent the form again on Windows with no word to anyone, and
+  on macOS never sent it. What is it to do?
+- **Decision (Ivan, 2026-12-31).** As Chrome and Edge do: it asks first ("Confirm form resubmission"), on both.
+- **Why.** It is what every person knows of a browser, and an order sent twice is paid twice.
+- **How.** `Request::Resend`, which an app may answer itself. An agent and a page that crashed never send it.
+- **State.** Built, on `feat/browser-agent-asks`. It replaces what 0.91.0 says of `reload`.
+
 ## 2026-12-28
 
 ### Old measurements and bug reports are not kept in the repository

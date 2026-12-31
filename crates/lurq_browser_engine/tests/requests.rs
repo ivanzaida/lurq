@@ -14,8 +14,8 @@ use std::{
 };
 
 use common::{
-  Folder, Nowhere, RIGHT, answering, eval, kill_browser, loaded, may_be_asked, open_with, press_until, press_with,
-  site, site_with, start, within,
+  Folder, Nowhere, RIGHT, TEXT, answering, eval, kill_browser, loaded, may_be_asked, open_with, press_until,
+  press_with, site, site_with, start, within,
 };
 use lurq_browser_engine::{Button, Opens, Page, PageOptions, Request};
 use serde_json::json;
@@ -118,6 +118,60 @@ pub fn a_page_says_whether_a_person_sends_it_elsewhere() {
   assert!(asked("/pressed"), "its redirect");
   goes("form");
   assert!(pressed("/sent"), "a form");
+}
+
+#[cfg_attr(windows, test)]
+pub fn a_form_is_sent_again_only_where_the_app_says_so() {
+  static PAGES: [(&str, &str); 1] = [("/form", "<form method=post action=/method><button>send</button></form>")];
+  let (folder, site) = (Folder::new("resend"), site_with(&PAGES));
+  let engine = start(&folder);
+  let (asked, heard) = mpsc::channel();
+  let options = answering(move |request| match request {
+    Request::Resend { address, reply } => drop(asked.send((address, reply))),
+    Request::Menu { items, reply, .. } => {
+      let reload = items.iter().find(|item| item.name == "reload");
+      reply.give(reload.expect("the menu loads a page again").id);
+    }
+    other => other.by_default(),
+  });
+  let (page, _events) = open_with(&engine, &format!("{site}form"), options);
+  let wanted = || heard.recv_timeout(Duration::from_secs(15)).expect("it is not asked");
+  let is_at = |text: &str| within(15_000, || eval(&page, "document.body?.innerText ?? null") == text);
+  let marks = || eval(&page, "document.body.append(' old'); 1");
+  eval(&page, "document.forms[0].submit()");
+  assert!(is_at("POST"));
+
+  marks();
+  page.reload();
+  let (address, reply) = wanted();
+  assert_eq!(address, format!("{site}method"));
+  assert_eq!(eval(&page, TEXT), "POST old", "it was not waited for");
+  reply.refuse();
+  std::thread::sleep(Duration::from_millis(500));
+  assert_eq!(eval(&page, TEXT), "POST old", "refused, the page is another");
+
+  page.reload();
+  wanted().1.allow();
+  assert!(is_at("POST"), "allowed, it is not loaded again");
+
+  // A page just begun takes a moment to be led the pointer.
+  marks();
+  let by_menu = std::iter::repeat_with(|| {
+    press_with(&page, (600, 400), Button::Right);
+    heard.recv_timeout(Duration::from_secs(1)).ok()
+  });
+  let (_, reply) = by_menu.take(8).flatten().next().expect("the menu asks nobody");
+  assert_eq!(eval(&page, TEXT), "POST old");
+  reply.allow();
+  assert!(is_at("POST"));
+
+  // The form is of the page it led to alone.
+  page.go(&format!("{site}form"));
+  assert!(is_at("send"));
+  marks();
+  page.reload();
+  assert!(is_at("send"));
+  assert!(heard.try_recv().is_err(), "asked where no form is sent");
 }
 
 #[cfg_attr(windows, test)]

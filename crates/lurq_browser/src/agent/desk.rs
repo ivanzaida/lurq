@@ -21,6 +21,8 @@ const TICK: Duration = Duration::from_millis(100);
 const FOLLOWS: usize = 5;
 /// What a page waits for that is theirs.
 const THE_PERSON: &str = "the person";
+/// They were asked whether the agent may go on.
+const KEPT: &str = "the person keeps this page to themselves for now. Go on in another";
 
 /// The pages an agent works in, by numbers it is told. Its clones are the same desk.
 #[derive(Clone)]
@@ -284,7 +286,7 @@ impl Desk {
     let changes = matches!(tool, Tool::Cookies | Tool::Storage);
     let (mut waited, mut is_changed) = (Duration::ZERO, false);
     loop {
-      let rested = self.wait_for_the_person(page, waited).await;
+      let rested = self.wait_for_the_person(page, waited, true).await;
       waited = rested.map_err(|failure| failure.begun_if(is_changed))?;
       let reads = self.reads(tool, page, &args);
       let read = match changes {
@@ -331,7 +333,10 @@ impl Desk {
   }
 
   async fn ask(&self, page: &WebPage, args: &Value) -> Result<Value, Failure> {
-    let mut said = acts::ask_person(page, args, self.0.options.reads_wait).await?;
+    if page.0.hands.is_refused() {
+      return Err(Failure::new(Why::ByPerson, KEPT));
+    }
+    let mut said = acts::ask_person(page, args).await?;
     if said["done"] == true {
       self.leaves(page).await;
     }
@@ -350,7 +355,7 @@ impl Desk {
     let (mark, last, watched) = loop {
       // A dialog holds the page, whoever is in it.
       if tool != Tool::Answer {
-        waited = self.wait_for_the_person(&page, waited).await?;
+        waited = self.wait_for_the_person(&page, waited, true).await?;
       }
       was_persons |= page.0.hands.was_persons();
       page.agent_is_in(true);
@@ -422,11 +427,20 @@ impl Desk {
     Err("the node does not stand still: click where it is, by `x` and `y`".into())
   }
 
-  /// Says how long that was. `waited` is how long it was already.
-  async fn wait_for_the_person(&self, page: &WebPage, waited: Duration) -> Result<Duration, Failure> {
+  /// Says how long that was. `waited` is how long it was already. With `asks` one who took the page over is asked
+  /// whether the agent may go on.
+  async fn wait_for_the_person(&self, page: &WebPage, waited: Duration, asks: bool) -> Result<Duration, Failure> {
     let options = &self.0.options;
     let from = Instant::now();
+    let (hands, mut wanting) = (&page.0.hands, None);
     while page.is_persons(options.rest) {
+      if !asks || !hands.is_taken_over() {
+        wanting = None;
+      } else if hands.is_refused() {
+        return Err(Failure::new(Why::ByPerson, KEPT));
+      } else if wanting.is_none() {
+        wanting = Some(hands.want());
+      }
       if waited + from.elapsed() >= options.patience {
         let says = "a person is working in this page. Go on in another, or try again later";
         return Err(Failure::new(Why::ByPerson, says));
@@ -439,7 +453,7 @@ impl Desk {
   /// Before an act that is done is answered, where nothing is told of a page while it is theirs.
   async fn leaves(&self, page: &WebPage) {
     if self.0.options.reads_wait {
-      let _ = self.wait_for_the_person(page, Duration::ZERO).await;
+      let _ = self.wait_for_the_person(page, Duration::ZERO, false).await;
     }
   }
 

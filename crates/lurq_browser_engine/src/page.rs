@@ -157,9 +157,8 @@ impl Page {
 
   /// Loads the page again, and brings one that crashed back.
   ///
-  /// Where a form led to the page, Windows sends the form again with no word to anyone, so what was ordered by it is
-  /// ordered twice: an app that would not have that asks the person first. macOS asks for the address alone, as both
-  /// do for a page that crashed.
+  /// Where a form led to the page, the app is asked first whether to send it again (`Request::Resend`), and unless it
+  /// allows that the page stays as it is. One that crashed is asked for by its address alone, with no question.
   pub fn reload(&self) {
     self.act(Way::Again);
   }

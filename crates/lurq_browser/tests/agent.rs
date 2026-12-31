@@ -544,7 +544,7 @@ pub fn a_person_comes_first() {
   let refused = came(&mut stage, &refused).0.unwrap_err();
   assert!(refused.contains("a person is working"), "{refused}");
   let waits = meanwhile(&desk, "click", json!({ "node": far }));
-  stage.press_what_says("Let the agent go on");
+  stage.press_what_says("Allow");
   came(&mut stage, &waits).0.unwrap();
 
   let asked = meanwhile(&desk, "ask_person", json!({ "text": "Sign in, please" }));

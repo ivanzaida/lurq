@@ -106,6 +106,26 @@ fn stays(page: &Hosted, address: &str, kind: WKNavigationType) -> bool {
     && whole(address).is_some_and(|there| there == whole(&now).unwrap_or(now))
 }
 
+fn stays_there(id: u64, goes: &Goes) {
+  goes.decide(WKNavigationActionPolicy::Cancel);
+  if let Some(page) = Host::page(id) {
+    page.is_there(None, Err("the app did not let it".into()));
+    page.loaded();
+  }
+}
+
+/// Whether the form that led to the page is sent once more.
+fn resends(page: &Rc<Hosted>, address: String, goes: Goes) {
+  let id = page.id;
+  let reply = reply(id, move |allowed: Option<()>| match allowed {
+    Some(()) => goes.decide(WKNavigationActionPolicy::Allow),
+    None => stays_there(id, &goes),
+  });
+  if let Ok(reply) = reply {
+    asker(&page.plan.of.options.on_request)(Request::Resend { address, reply });
+  }
+}
+
 pub(super) fn goes(page: &Rc<Hosted>, goes: Goes) {
   let (id, address) = (page.id, goes.address());
   // SAFETY: WebKit gives a whole action.
@@ -128,7 +148,10 @@ pub(super) fn goes(page: &Rc<Hosted>, goes: Goes) {
     return goes.decide(WKNavigationActionPolicy::Allow);
   }
   if kind == WKNavigationType::FormResubmitted {
-    // A person is to be asked of it, and there is no such question: what the form brought is asked for and not sent.
+    if page.alive.may_resend.take() {
+      return resends(page, address, goes);
+    }
+    // After a crash, for an agent or gone back to: what the form brought is asked for and not sent.
     goes.decide(WKNavigationActionPolicy::Cancel);
     let goes = page.go(&address);
     page.coming.goes.replace(goes);
@@ -139,13 +162,7 @@ pub(super) fn goes(page: &Rc<Hosted>, goes: Goes) {
   }
   let answered = move |allowed: Option<()>| match allowed {
     Some(()) => goes.decide(WKNavigationActionPolicy::Allow),
-    None => {
-      goes.decide(WKNavigationActionPolicy::Cancel);
-      if let Some(page) = Host::page(id) {
-        page.is_there(None, Err("the app did not let it".into()));
-        page.loaded();
-      }
-    }
+    None => stays_there(id, &goes),
   };
   if let Ok(reply) = awaited(id, answered) {
     asker(&page.plan.of.options.on_request)(Request::Navigate {

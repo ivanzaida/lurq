@@ -81,6 +81,9 @@ fn main() {
       an_app_knows_that_a_person_is_in_a_page,
       a_page_taken_over_is_read_by_nobody,
       what_a_page_logged_while_it_was_a_persons_is_kept_from_an_agent,
+      an_agent_asks_to_go_on_in_a_page_that_was_taken_over,
+      what_is_done_in_what_lurq_draws_over_a_page_is_done_there,
+      a_cards_number_is_told_nowhere,
     ],
     driven: [
       why_a_tool_failed_is_told_apart,
@@ -105,6 +108,7 @@ fn main() {
     ],
     loads: [
       an_agent_that_loads_a_page_again_sends_no_form,
+      a_person_is_asked_whether_a_form_is_sent_again,
       an_agent_sends_no_form_again_before_its_answer_came,
       another_document_has_not_asked_to_be_closed,
       a_page_an_agent_closed_stays_so,

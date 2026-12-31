@@ -26,6 +26,7 @@ impl Component for OpenFiles {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (open, window) = (ctx.props::<Open>().clone(), ctx.window());
+    let page = open.page().clone();
     let choose = ctx.future_action(move |()| {
       let (close, files) = (open.closer(), open.files());
       let wanted = files.and_then(|files| Some((files.reply.take()?, files.folder)));
@@ -37,7 +38,7 @@ impl Component for OpenFiles {
           dialog = dialog.filter(&name, &kinds.iter().map(String::as_str).collect::<Vec<_>>());
         }
       }
-      let window = window.clone();
+      let (window, page) = (window.clone(), page.clone());
       async move {
         if let Some((reply, folder)) = wanted {
           let chosen: Vec<PathBuf> = match folder {
@@ -47,6 +48,7 @@ impl Component for OpenFiles {
               files.iter().filter_map(|file| Some(file.path()?.to_owned())).collect()
             }
           };
+          page.0.hands.person_is_in();
           match chosen.is_empty() {
             true => reply.refuse(),
             false => reply.give(chosen),
