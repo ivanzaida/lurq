@@ -20,7 +20,7 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 - **Why.** A page given back by a clock may be one the person only turned away from.
 - **How.** A no holds until the page is given back or taken over anew, or an agent would ask again and again. An app that
   shows it elsewhere has `WebPage::agent_wants` and `refuse_agent`.
-- **State.** Built, on `feat/browser-agent-asks`.
+- **State.** Built, and released with 0.92.0.
 
 ### What a person does in what lurq draws over a page is done in the page
 
@@ -28,13 +28,13 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   being in the page, so an agent could act between two of theirs. Does it?
 - **Decision (Ivan, 2026-12-31).** It counts. The buttons that take a page over and give it back do not.
 - **Why.** To the person it is one page, whoever draws its parts.
-- **State.** Built, on `feat/browser-agent-asks`.
+- **State.** Built, and released with 0.92.0.
 
 ### A card's number and its code are kept from an agent as a password is
 
 - **Question.** `AgentOptions::hides_secrets` knew passwords and one-time codes. A card's number and CVC too?
 - **Decision (Ivan, 2026-12-31).** Yes, both: fields with the `autocomplete` of either (`cc-number`, `cc-csc`).
-- **State.** Built, on `feat/browser-agent-asks`.
+- **State.** Built, and released with 0.92.0.
 
 ### A form is sent again only once the person was asked
 
@@ -43,7 +43,7 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 - **Decision (Ivan, 2026-12-31).** As Chrome and Edge do: it asks first ("Confirm form resubmission"), on both.
 - **Why.** It is what every person knows of a browser, and an order sent twice is paid twice.
 - **How.** `Request::Resend`, which an app may answer itself. An agent and a page that crashed never send it.
-- **State.** Built, on `feat/browser-agent-asks`. It replaces what 0.91.0 says of `reload`.
+- **State.** Built, and released with 0.92.0. It replaces what 0.91.0 says of `reload`.
 
 ## 2026-12-28
 
