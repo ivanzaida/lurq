@@ -1074,6 +1074,9 @@ pub(crate) enum SyntheticNodeRole {
   /// Stands, in the output of a render, for a component that is unchanged and whose nodes are in the live
   /// tree: the tree puts those nodes in its place (`node/component_output.rs`). Never in the live tree.
   HeldComponent,
+  /// What a virtualized list holds a row in: it cuts what reaches out of the row where the row itself does; see
+  /// [`Node::clips_overflow`].
+  ListRow,
 }
 
 #[derive(Default, Clone)]
@@ -5636,6 +5639,17 @@ impl Node {
 
   pub(crate) fn has_synthetic_role(&self, role: SyntheticNodeRole) -> bool {
     self.synthetic_role == Some(role)
+  }
+
+  /// Whether what reaches past the node's box is cut there. The holder of a list's row, which an app does not see,
+  /// does as the row's root does: asked each time, for a row is rendered again without its list.
+  pub(crate) fn clips_overflow(&self) -> bool {
+    if self.has_synthetic_role(SyntheticNodeRole::ListRow)
+      && let Some(row) = self.children.first()
+    {
+      return row.clips_overflow();
+    }
+    self.overflow == Overflow::Hidden
   }
 
   /// The open state a `Select` chevron node is drawn for, if it is one.

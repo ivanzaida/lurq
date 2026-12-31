@@ -93,7 +93,7 @@ pub(super) enum Visibility {
 /// placement compose them.
 #[cfg(feature = "canvas")]
 pub(super) fn visible_clip(tree: &Tree, node_id: NodeId) -> Visibility {
-  use crate::{layout::layout_kind::Overflow, node::transform::Transform2D};
+  use crate::node::transform::Transform2D;
 
   /// `None` when `node_id` is not in this subtree; `Some(None)` when it is but
   /// is clipped away.
@@ -113,10 +113,10 @@ pub(super) fn visible_clip(tree: &Tree, node_id: NodeId) -> Visibility {
       .effective_transform()
       .around_origin([abs.0 + width * 0.5, abs.1 + height * 0.5]);
     let composed = inherited.then(&local);
-    let clip = if node.overflow == Overflow::Visible {
-      clip
-    } else {
+    let clip = if node.clips_overflow() {
       clip.and_then(|clip| intersect(clip, transformed_box(composed, [abs.0, abs.1, width, height])))
+    } else {
+      clip
     };
     node.children().iter().enumerate().find_map(|(index, child)| {
       let child_layout = layout.children.get(index)?;

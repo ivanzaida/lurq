@@ -1288,6 +1288,23 @@ gone: a person selects some lines, scrolls on and copies them all, and draws a s
 Rows a jump passed over are mounted for it, some hundreds in a frame. So a selection of thousands of rows costs what
 thousands of mounted rows cost.
 
+### What a row draws past its edges
+
+A row of a `VirtualizedList` is cut at its own edges, its shadow too. A row whose root is `.overflow_visible()` is not: a
+badge at its corner or a line to the next row is drawn whole, over the rows before it and under the rows after it, and
+takes the pointer there, as in a plain `Column`. The list still cuts it at its own edges.
+
+```rust
+// The root of the row component: the line reaches 12 below the row, to the next one.
+Row::new()
+  .height(32.0)
+  .overflow_visible()
+  .child(Rect::new(2.0, 24.0).absolute_position(15.0, 20.0).background("#a1a1aa"))
+```
+
+Only rows the list has built are drawn, so what a row out of the view draws into it is seen as long as it reaches no
+farther than `overscan_px` (256 unless told).
+
 ### Row state in a virtualized list
 
 A row that scrolls out of the rendered window (the viewport and `overscan_px` beyond it) is unmounted, and it is created
