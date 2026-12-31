@@ -29,11 +29,11 @@ use super::{
   profile::{close_later, controller},
   requests,
   seat::Seat,
-  sessions,
+  secrets, sessions,
   spoken::Spoken,
   wants,
 };
-use crate::{Crash, Error, FrameSink, Journal, Life, PageEvent, PageOptions, Unseen, page::State};
+use crate::{Crash, Error, FrameSink, Journal, Life, PageEvent, PageOptions, Secrets, Unseen, page::State};
 
 /// As it comes from the thread that opened the page.
 pub(super) struct Making {
@@ -44,6 +44,7 @@ pub(super) struct Making {
   pub(super) on_event: OnEvent,
   pub(super) state: Arc<Mutex<State>>,
   pub(super) journal: Journal,
+  pub(super) secrets: Secrets,
   pub(super) held: Arc<AtomicUsize>,
   pub(super) spoken: Arc<Spoken>,
 }
@@ -282,12 +283,14 @@ impl Plan {
       true => Vec::new(),
       false => fields::hand_over(id, view, &options.on_request)?,
     };
+    let secrets = secrets::watch(view, &hosted.sessions, &self.of.secrets)?;
     if self.comes_back() {
       hosted.coming.hear(view, self.of.journal.options().network);
     }
     let calls = journal::keep(view, &self.of.journal)?
       .into_iter()
       .chain(wants)
+      .chain(secrets)
       .chain(fields)
       .collect();
     sessions::speak(view, calls, &ready)

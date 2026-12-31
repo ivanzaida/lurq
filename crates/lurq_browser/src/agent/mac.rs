@@ -2,7 +2,7 @@
 //! world the page has no part in, and by the input a person has.
 
 use std::{
-  collections::HashMap,
+  collections::{HashMap, HashSet},
   sync::{Arc, Mutex},
 };
 
@@ -118,6 +118,13 @@ pub(super) async fn trees(page: &WebPage) -> Result<(Value, Frames), Failure> {
     Some((known.of(by, *node), tree))
   });
   Ok((own, within.collect()))
+}
+
+/// The fields' numbers in the tree, by those their documents gave them.
+pub(super) fn nodes(page: &WebPage, fields: Vec<(String, u64)>) -> HashSet<u64> {
+  let mut known = page.0.known.0.lock().unwrap();
+  let of = |(document, own): (String, u64)| known.of(&Arc::from(document), own);
+  fields.into_iter().map(of).collect()
 }
 
 /// A JPEG of what is in view, or of the whole page, no taller than so.

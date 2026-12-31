@@ -81,6 +81,7 @@ impl Hosted {
     if !self.alive.comes.replace(false) {
       return;
     }
+    self.plan.of.secrets.is_left(self.plan.of.journal.mark());
     self.plan.say(PageEvent::Document);
     let was_stuck = self.alive.stuck.replace(false);
     self.plan.leaves.set(false);

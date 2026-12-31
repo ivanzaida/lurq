@@ -1,5 +1,7 @@
 //! What an agent reads and does in a page of WebView2, by the DevTools protocol.
 
+use std::collections::HashSet;
+
 use serde_json::{Value, json};
 
 use super::{
@@ -60,6 +62,11 @@ pub(super) async fn trees(page: &WebPage) -> Result<(Value, Frames), Failure> {
   }
   let tree = ask(page, "Accessibility.getFullAXTree", json!({})).await?;
   Ok((tree, frames))
+}
+
+/// The fields' numbers in the tree, which are the browser's own.
+pub(super) fn nodes(_page: &WebPage, fields: Vec<(String, u64)>) -> HashSet<u64> {
+  fields.into_iter().map(|(_, node)| node).collect()
 }
 
 /// A JPEG of what is in view, or of the whole page, no taller than so.

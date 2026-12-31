@@ -21,6 +21,7 @@ mod patience;
 mod pending;
 mod request;
 mod rules;
+mod secrets;
 mod settle;
 mod settling;
 mod site;
@@ -41,6 +42,8 @@ pub use request::{
   SignIn, Suggestion,
 };
 pub use rules::{Lasts, Otherwise, Question, Right, Rule, Rules, Sites};
+#[doc(hidden)]
+pub use secrets::{Held, Secrets};
 use serde_json::Value;
 pub use settle::{Settle, Settled};
 pub use site::Site;

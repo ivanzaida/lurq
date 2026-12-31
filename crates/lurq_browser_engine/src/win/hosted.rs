@@ -26,6 +26,7 @@ use super::{
   data,
   plan::Plan,
   profile::{anchor, close_later},
+  secrets::Sessions,
   sessions,
   traffic::Traffic,
   turns,
@@ -57,6 +58,7 @@ pub(crate) struct Hosted {
   pub(crate) alive: Alive,
   pub(super) coming: Coming,
   pub(super) traffic: Traffic,
+  pub(super) sessions: Sessions,
 }
 
 pub(crate) fn close(id: u64) {
@@ -163,6 +165,7 @@ impl Hosted {
       alive: Alive::default(),
       coming: Coming::default(),
       traffic: Traffic::default(),
+      sessions: Sessions::default(),
     })
   }
 

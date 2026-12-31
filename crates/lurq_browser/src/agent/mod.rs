@@ -8,6 +8,7 @@ mod failure;
 mod mcp;
 mod outline;
 mod reads;
+mod secrecy;
 mod signs;
 #[cfg(target_os = "macos")]
 #[path = "mac.rs"]
@@ -98,6 +99,9 @@ pub struct AgentOptions {
   pub reads_wait: bool,
   /// The characters of a page read at once; the rest is read by its parts.
   pub longest: usize,
+  /// What a person or the page wrote in a field for a password or a code is left out of all that an agent is told, and
+  /// no picture is given while it is in sight. The tools of [`FULL`] still reach it.
+  pub hides_secrets: bool,
 }
 
 impl AgentOptions {
@@ -131,6 +135,7 @@ impl Default for AgentOptions {
       patience: Duration::from_secs(30),
       reads_wait: false,
       longest: 30_000,
+      hides_secrets: true,
     }
   }
 }

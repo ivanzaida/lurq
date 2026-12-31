@@ -308,6 +308,9 @@ async fn click(desk: &Desk, node: u64) -> Result<Answer, String> {
 - **What is the person's to do, the agent asks of them**: to sign in, to decide. Its words are shown over the page with
   "Done". The dialogs of a page's scripts it answers itself; what a site wants to be allowed it does not.
 - **It works in pages nobody sees**: they are kept awake while it does.
+- **It is told no password and no code that it did not write itself**: what a person types into such a field is `•••` in all
+  that it reads, wherever the page shows it, and there is no picture while it can be seen. `AgentOptions::hides_secrets`
+  turns it off; what it does not cover is in the [guide](https://ivanzaida.github.io/lurq/browser/#what-it-lacks).
 
 An agent has no scripts, cookies, storage or DevTools protocol (which Windows alone has) unless it is given them (`Tool::Script`, `Tool::Cookies`,
 `Tool::Storage`, `Tool::Cdp`, of the scope `agent::FULL`): each reads the profile's sign-ins. `AgentOptions::by(&rules, ask)`

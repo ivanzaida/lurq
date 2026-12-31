@@ -9,7 +9,11 @@ use std::{
 
 use serde_json::{Value, json};
 
-use super::{AgentOptions, Answer, Failure, Opening, Press, Tool, ToolSpec, Use, Why, acts, reads, signs};
+use super::{
+  AgentOptions, Answer, Failure, Opening, Press, Tool, ToolSpec, Use, Why, acts, reads,
+  secrecy::{Secrecy, Writes},
+  signs,
+};
 use crate::{Opened, Pending, Reply, Settled, WebPage, tell};
 
 const TICK: Duration = Duration::from_millis(100);
@@ -145,6 +149,21 @@ impl Desk {
   /// The same for an app that does otherwise for one failure than for another: its kind, whether anything was done by
   /// then, and the words of [`call`](Self::call).
   pub async fn run(&self, name: &str, args: Value) -> Result<Answer, Failure> {
+    let named = self.tools().into_iter().find(|spec| spec.name == name);
+    let (tool, before) = (named.map(|spec| spec.tool), self.secrecy());
+    let said = self.runs(name, args.clone()).await;
+    let secrecy = before.and(self.secrecy());
+    secrecy.agent_did(tool, &args, &said);
+    secrecy.hide(tool, said)
+  }
+
+  fn secrecy(&self) -> Secrecy {
+    let pages = self.pages().into_iter().map(|(_, page)| page);
+    Secrecy::new(self.0.options.hides_secrets, pages)
+  }
+
+  /// Its answer is not cleaned of secrets yet.
+  async fn runs(&self, name: &str, args: Value) -> Result<Answer, Failure> {
     let tool = self.tools().into_iter().find(|spec| spec.name == name);
     let tool = tool.ok_or_else(|| format!("there is no tool {name}"))?.tool;
     match tool {
@@ -290,12 +309,14 @@ impl Desk {
     if matches!(tool, Tool::Read | Tool::Look | Tool::Wait) && page.stands_still().await == Ok(true) {
       return Ok(Answer::Json(json!({ "waits_for": waits_for(page) })));
     }
+    let own = Secrecy::new(self.0.options.hides_secrets, [page.clone()]);
+    let secrecy = own.and(self.secrecy());
     let said = match tool {
-      Tool::Look => return reads::look(page, args).await,
-      Tool::Read => reads::read(page, args, options.longest).await,
-      Tool::Log => reads::log(page, args, options.reads_wait.then_some(options.rest)),
+      Tool::Look => return reads::look(page, args, &secrecy).await,
+      Tool::Read => reads::read(page, args, options.longest, &secrecy).await,
+      Tool::Log => reads::log(page, args, options.reads_wait.then_some(options.rest), &secrecy).await,
       Tool::Frames => reads::frames(page),
-      Tool::Wait => reads::wait(page, args, options.settle).await,
+      Tool::Wait => reads::wait(page, args, options.settle, &secrecy).await,
       Tool::Ask => self.ask(page, args).await,
       Tool::Cookies => signs::cookies(page, args)
         .await
@@ -347,8 +368,11 @@ impl Desk {
     };
     // Where a dialog comes of a press, the press is over only once it is answered.
     let held = stands_still(&page, options.settle.limit);
+    let writes = Writes::begin(&page, tool, &args).await;
     let done = first(acts::does(tool, &page, &args), held).await.transpose()?;
     let settled = watched.settled(options.settle).await;
+    // Before a person is waited for: what they write is not the agent's.
+    drop(writes);
     self.leaves(&page).await;
     let mut said = self.came_of(number, &page, settled, done).map_err(Failure::begun)?;
     let opened: Vec<_> = self.pages().into_iter().filter(|(number, _)| *number > last).collect();

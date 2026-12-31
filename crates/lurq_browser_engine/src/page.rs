@@ -15,6 +15,7 @@ use crate::{
   input::Input,
   kept,
   pending::{Promise, pending},
+  secrets::{Held, Secrets},
   settling::{Sent, settled},
   sys::{Bell, Host, Hosted, Plan, Spoken, Thread, Way, close, turns},
 };
@@ -62,6 +63,7 @@ pub(crate) struct Opened {
   pub(crate) bell: Arc<Bell>,
   pub(crate) state: Arc<Mutex<State>>,
   pub(crate) journal: Journal,
+  pub(crate) secrets: Secrets,
   /// Of `StaysAwake`.
   pub(crate) held: Arc<AtomicUsize>,
   pub(crate) spoken: Arc<Spoken>,
@@ -317,6 +319,24 @@ impl Page {
 
   pub fn journal(&self) -> &Journal {
     &self.0.journal
+  }
+
+  /// What was written in its fields for passwords and codes, for what tells an agent of the page to leave it out.
+  #[doc(hidden)]
+  pub fn secrets(&self) -> &Secrets {
+    &self.0.secrets
+  }
+
+  /// Has its documents say what these fields hold now. For a picture: of the whole page, or of what is in view.
+  #[doc(hidden)]
+  pub fn held(&self, whole: Option<bool>) -> Pending<Held> {
+    self.ask(move |page, answer| page.held(whole, answer))
+  }
+
+  /// What an agent is about to write is its own. `None` once it is written.
+  #[doc(hidden)]
+  pub fn agent_writes(&self, text: Option<String>) -> Pending<()> {
+    self.ask(move |page, answer| page.agent_writes(text, answer))
   }
 
   /// A domain sends events once it is enabled (`Network.enable`), and again after `PageEvent::Ready`.
