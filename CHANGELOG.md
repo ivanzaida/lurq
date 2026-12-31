@@ -17,6 +17,7 @@ Fixed:
 
 - **An agent is told no card's number and no CVC that a person typed**, as it is told no password: of fields whose `autocomplete` is `cc-number` or `cc-csc`. The number is found in one, and in groups with spaces or dashes (#528).
 - **A page a person took over stays theirs after an agent's `ask_person` that nobody saw.** Unless `AgentOptions::reads_wait` was set, it was the agent's again.
+- **A text whose first and last line have letters of different sizes or fonts is as high as its lines.** With smaller letters in the last line, as under an object alone there (`Text::object`), a rich text was too low and its last line was cut off at the bottom; with smaller ones in the first there was empty room below. The same went for a text, plain or rich, that begins or ends with an empty line, and for a plain one whose lines are drawn by different fonts (#542).
 
 ## 0.91.0 — 2026-12-31
 

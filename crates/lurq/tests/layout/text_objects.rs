@@ -135,6 +135,24 @@ fn an_object_wraps_with_the_words_and_is_no_wider_than_the_paragraph() {
   );
 }
 
+/// Issue #542: the placeholder has letters of 1 px in a line as high as that of the words.
+#[test]
+fn an_object_alone_in_the_last_line_is_in_the_paragraphs_height() {
+  let small = TextStyle {
+    font_size: 1.0,
+    line_height: LINE,
+    ..style()
+  };
+  let text = Text::rich([RichTextSpan::new("aa\n", style()), RichTextSpan::object(small)])
+    .object(Rect::new(30.0, LINE).background(RED));
+  let mut scene = Scene::new(text, 400.0);
+  let height = scene.size().height;
+  assert!((height - 2.0 * LINE).abs() < 0.01, "two lines: {height}");
+  let object = scene.the_box(RED);
+  close(object.y, LINE, "at the top of the second line");
+  close(object.y + object.height, height, "down to the paragraph's bottom");
+}
+
 #[test]
 fn objects_are_given_in_the_order_of_the_text_and_a_span_left_without_one_is_text() {
   let spans = [
