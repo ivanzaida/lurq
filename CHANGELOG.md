@@ -6,6 +6,10 @@ Added:
 
 - **`WebPage::stay_awake()` holds a page of `lurq_browser` awake that nobody sees**, for as long as the app keeps what it gives (`StaysAwake`). A hidden page draws nothing, so `Page.captureScreenshot` by `page.cdp` never answered in a tab behind another, which `cdp` says now (#527).
 
+Fixed:
+
+- **A row of a `VirtualizedList` that is `overflow_visible()` is drawn whole**, as in a plain `Column`: a badge at its corner or a line to the next row was cut at the row's edge. It takes the pointer there too, and is cut at the edges of the list. Any other row is cut at its own edges as before (#537).
+
 ## 0.90.2 — 2026-12-31
 
 Changed:
