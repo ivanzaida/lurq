@@ -39,6 +39,8 @@ mod scaler;
 mod shaped_texts;
 mod span_boxes;
 mod text_cache;
+#[cfg(test)]
+mod text_height_tests;
 mod vertical_align;
 use cap_height::GlyphFace;
 use direction::ShapeMarked;
@@ -2404,33 +2406,19 @@ impl GlyphEngine {
   fn shape_and_measure(&mut self, text: &str, style: &TextStyle, max_width: f32, wrap: bool) -> Size {
     #[cfg(feature = "perf_profile")]
     let profile_start = Instant::now();
-    let metrics = text_metrics(style.font_size, style.line_height);
     let buffer = self.full_text_buffer(text, style, max_width, wrap);
 
-    let mut width = 0.0_f32;
-    let mut first_line_y = 0.0_f32;
-    let mut last_line_y = 0.0_f32;
-    let mut has_runs = false;
-    for run in buffer.layout_runs() {
-      width = width.max(run.line_w);
-      if !has_runs {
-        first_line_y = run.line_y;
-        has_runs = true;
-      }
-      last_line_y = run.line_y;
+    let mut size = measure_buffer(&buffer);
+    if size.height > 0.0 {
+      size.height -= line_box_trim(style);
     }
-    let height = if has_runs {
-      last_line_y - first_line_y + metrics.line_height - line_box_trim(style)
-    } else {
-      0.0
-    };
 
     self.retain_plain_buffer(buffer);
     #[cfg(feature = "perf_profile")]
     {
       self.profile.shape_text += profile_start.elapsed();
     }
-    Size::new(width, height)
+    size
   }
 
   fn take_plain_buffer(
@@ -2916,7 +2904,7 @@ impl GlyphEngine {
 
     #[cfg(feature = "perf_profile")]
     let phase_start = Instant::now();
-    let size = measure_buffer(&buffer, first.style.font_size * first.style.line_height);
+    let size = measure_buffer(&buffer);
     #[cfg(feature = "perf_profile")]
     {
       self.profile.rich_measure += phase_start.elapsed();
@@ -3641,28 +3629,12 @@ fn cluster_is_whitespace(line_text: &str, start: usize, end: usize) -> bool {
   }
 }
 
-#[cfg_attr(not(feature = "markdown"), allow(dead_code))]
-fn measure_buffer(buffer: &Buffer, fallback_line_height: f32) -> Size {
-  let mut width = 0.0_f32;
-  let mut first_line_y = 0.0_f32;
-  let mut last_line_y = 0.0_f32;
-  let mut last_line_height = fallback_line_height;
-  let mut has_runs = false;
-  for run in buffer.layout_runs() {
-    width = width.max(run.line_w);
-    if !has_runs {
-      first_line_y = run.line_y;
-      has_runs = true;
-    }
-    last_line_y = run.line_y;
-    last_line_height = run.line_height;
-  }
-  let height = if has_runs {
-    last_line_y - first_line_y + last_line_height
-  } else {
-    0.0
-  };
-  Size::new(width, height)
+/// The size of `buffer`'s lines, down to the bottom of the last; they are drawn from the top of the first, at 0.
+/// Baselines do not tell it: how deep one lies in its line depends on the font and its size.
+fn measure_buffer(buffer: &Buffer) -> Size {
+  buffer.layout_runs().fold(Size::default(), |size, run| {
+    Size::new(size.width.max(run.line_w), run.line_top + run.line_height)
+  })
 }
 
 /// The glyph commands of a text painted at whole pixels from (`origin_x`,

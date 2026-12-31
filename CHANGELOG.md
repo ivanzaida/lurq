@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- **A text whose first and last line have letters of different sizes or fonts is as high as its lines.** With smaller letters in the last line, as under an object alone there (`Text::object`), a rich text was too low and its last line was cut off at the bottom; with smaller ones in the first there was empty room below. The same went for a text, plain or rich, that begins or ends with an empty line, and for a plain one whose lines are drawn by different fonts (#542).
+
 ## 0.91.0 — 2026-12-31
 
 Added:
