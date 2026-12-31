@@ -76,9 +76,13 @@ pub(super) fn owes(view: &ICoreWebView2) -> bool {
 
 /// `whose` is the view it is `of`.
 pub(super) fn crashed(whose: usize) {
+  refuse(whose, &Error::Crashed);
+}
+
+pub(super) fn refuse(whose: usize, why: &Error) {
   let owed: Vec<_> = OWED.with_borrow(|all| {
     let owed = all.values().filter(|(view, _)| *view == whose);
     owed.filter_map(|(_, owed)| owed.upgrade()).collect()
   });
-  owed.iter().for_each(|owed| owed.refuse(Error::Crashed));
+  owed.iter().for_each(|owed| owed.refuse(why.clone()));
 }

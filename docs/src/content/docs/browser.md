@@ -179,6 +179,26 @@ async fn sign_in(browser: &Browser, token: &str) -> Result<(), Error> {
 }
 ```
 
+A temporary profile stays until the browser ends, with a process of its own, so that a page opened in it later finds its
+sign-ins. An app that is done with one says so:
+
+```rust
+use lurq_browser::{Browser, Error, PageOptions, Profile, WebPage};
+
+/// A page whose sign-ins are its own, and go with it.
+fn apart(browser: &Browser, address: &str) -> Result<WebPage, Error> {
+  let profile = Profile::temporary("agent");
+  let page = browser.open(address, PageOptions { profile: profile.clone(), ..Default::default() });
+  // It ends with the last page in it. The next one of the name has nothing of it.
+  browser.forget(&profile)?;
+  Ok(page)
+}
+```
+
+`forget` refuses a kept profile and touches nothing of it: `data.clear` does that. A page of a forgotten profile gets no
+window of its own by `Request::Window`, for a page opened now is of the new one: where sites sign in by a window, forget
+the profile once they are done.
+
 ## What happened in a page
 
 ```rust

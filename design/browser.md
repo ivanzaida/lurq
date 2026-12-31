@@ -258,6 +258,12 @@ bundle's identifier, as tests are, one from another no better than it must (see 
 - **A profile in use has a page open**, an empty one once the app's own are closed (`anchor`): with its last page WebView2
   forgets a temporary profile, and the session's cookies of a kept one. The browser ends after every page being made is
   made and closed, or its process would live on with the data. Each test fails where the browser keeps its folder after it.
+- **A forgotten profile is another than the next of its name** (`Browser::forget`, `Lives`). Of a name opened again at
+  once WebView2 gave the old sign-ins each time, and 50 ms later none (#536). So the next one has a name of its own there,
+  with a number. The old one ends with its last page: it is cleared, and its empty page closed. The number is taken again
+  twenty seconds later, for WebView2 leaves a folder of 1.4 MB for each name it was given. A kept profile is not
+  forgotten: with its empty page it would lose the session's sign-ins. On macOS WebKit's store is let go of, and there is
+  no more to it.
 - **A deferral is always completed** (`Later`): the page's scripts stand still until a window or a dialog is answered. What
   waits for it is let go of with the answer, with a page that was not made, and with the browser. **A page closed with its
   menu unanswered ends the whole process**, and so does one closed while the refusal is still under way: a turn of the

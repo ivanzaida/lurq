@@ -263,6 +263,22 @@ impl Drop for Loader {
   }
 }
 
+/// The kinds of all the processes the browser that has the folder began.
+pub fn processes(folder: &Folder) -> Vec<String> {
+  let name = folder.0.file_name().unwrap().to_str().unwrap();
+  let find = format!(
+    "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | \
+     Where-Object {{ $_.CommandLine -like '*{name}*' -and $_.CommandLine -match '--type=(\\S+)' }} | \
+     ForEach-Object {{ $matches[1] }}"
+  );
+  let said = std::process::Command::new("powershell")
+    .args(["-NoProfile", "-Command", &find])
+    .output()
+    .unwrap();
+  let said = String::from_utf8_lossy(&said.stdout).into_owned();
+  said.lines().map(|line| line.trim().to_owned()).collect()
+}
+
 fn browser_of(folder: &Folder) -> u32 {
   one_of(folder, &format!("$_.ParentProcessId -eq {}", std::process::id()))
 }

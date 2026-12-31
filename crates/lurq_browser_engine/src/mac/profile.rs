@@ -6,7 +6,7 @@ use objc2::{AllocAnyThread, rc::Retained};
 use objc2_foundation::{NSString, NSUUID};
 use objc2_web_kit::WKWebsiteDataStore;
 
-use super::{Host, Result, data, mtm};
+use super::{ASKED, HOSTS, Host, Result, data, mtm};
 use crate::Profile;
 
 const LONGEST: usize = 60;
@@ -48,6 +48,33 @@ pub(super) fn leave(host: Host) {
   for (_, store) in host.stores.iter().filter(|(profile, _)| profile.is_kept()) {
     if !Host::has(store) {
       data::end_session(store);
+    }
+  }
+}
+
+impl Host {
+  fn has_ended(engine: u64, profile: &Profile) -> bool {
+    HOSTS.with_borrow(|all| {
+      let mut plans = all.plans.values();
+      let has = plans.any(|plan| plan.of.engine == engine && plan.of.options.profile == *profile);
+      !has && all.hosts.get(&engine).is_some_and(|host| host.lives.is_over(profile))
+    })
+  }
+
+  /// Whether the profile was forgotten, and no page has it.
+  pub(crate) fn is_over(profile: &Profile) -> bool {
+    Self::has_ended(ASKED.get(), profile)
+  }
+
+  /// Ends a profile that was forgotten, unless a page has it still.
+  pub(crate) fn let_go(profile: Profile) {
+    Self::ends(ASKED.get(), &profile);
+  }
+
+  /// What a temporary store holds is gone with it.
+  pub(super) fn ends(engine: u64, profile: &Profile) {
+    if Self::has_ended(engine, profile) {
+      drop(Self::with(engine, |host| host.stores.remove(profile)));
     }
   }
 }

@@ -5,7 +5,7 @@ use std::fmt;
 pub enum Error {
   /// The machine has no browser to use, or it did not start.
   NoBrowser(String),
-  /// The page or the browser ended.
+  /// The page or the browser ended, or the profile was forgotten.
   Gone,
   /// The page's process ended before it answered, and may be there again soon: `Life`.
   Crashed,

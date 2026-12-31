@@ -1,6 +1,7 @@
 use std::{
-  collections::BTreeMap,
+  collections::{BTreeMap, HashMap},
   fmt,
+  sync::Mutex,
   time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -9,7 +10,7 @@ use serde_json::{Value, json};
 use crate::{
   Engine, Error, Pending, Site,
   pending::{Promise, pending},
-  sys::data,
+  sys::{Host, data},
 };
 
 /// Whose cookies, storage and cache a page has. How many there are, and what each is for, is the app's.
@@ -17,6 +18,8 @@ use crate::{
 pub struct Profile {
   name: String,
   kept: bool,
+  /// How many temporary ones of the name were forgotten before it. The app knows of none.
+  life: u64,
 }
 
 impl Profile {
@@ -25,14 +28,16 @@ impl Profile {
     Self {
       name: name.into(),
       kept: true,
+      life: 0,
     }
   }
 
-  /// Never on the disk, and gone when the browser ends.
+  /// Never on the disk, and gone when the browser ends, or once it is forgotten: `Engine::forget`.
   pub fn temporary(name: impl Into<String>) -> Self {
     Self {
       name: name.into(),
       kept: false,
+      life: 0,
     }
   }
 
@@ -48,6 +53,51 @@ impl Profile {
 impl Default for Profile {
   fn default() -> Self {
     Self::temporary("default")
+  }
+}
+
+/// Which of the temporary profiles of a name has it now, by their numbers. In no list, it is the first.
+#[derive(Default)]
+pub(crate) struct Lives(Mutex<HashMap<String, u64>>);
+
+impl Lives {
+  pub(crate) fn now(&self, profile: &Profile) -> Profile {
+    let life = self.0.lock().unwrap().get(&profile.name).copied();
+    Profile {
+      life: life.filter(|_| !profile.kept).unwrap_or_default(),
+      ..profile.clone()
+    }
+  }
+
+  /// Gives the one that had the name.
+  fn end(&self, profile: &Profile) -> Profile {
+    let over = self.now(profile);
+    self.0.lock().unwrap().insert(over.name.clone(), over.life + 1);
+    over
+  }
+
+  pub(crate) fn is_over(&self, profile: &Profile) -> bool {
+    self.now(profile) != *profile
+  }
+}
+
+impl Engine {
+  /// Ends a temporary profile: all that it held goes, and what the browser kept open for it. Its name is free at once:
+  /// what is opened with it from here on is in another profile, which has nothing of this one.
+  ///
+  /// Pages of it that are open go on in it, and it ends with the last of them. A page made for a window that one of
+  /// them asks for (`Opens::In`) would be of the new profile, and is not taken. `ProfileData` that was asked for
+  /// before is of the old one: with no page of it open it answers `Error::Gone`.
+  ///
+  /// A kept profile is refused, and nothing of it is touched: `ProfileData::clear` removes what it has.
+  pub fn forget(&self, profile: &Profile) -> Result<(), Error> {
+    if profile.kept {
+      let why = format!("{:?} is kept, and only a temporary profile is forgotten", profile.name);
+      return Err(Error::Wrong(why));
+    }
+    let over = self.0.lives.end(profile);
+    self.started(move || Host::let_go(over));
+    Ok(())
   }
 }
 
@@ -127,7 +177,10 @@ impl ProfileData {
   fn ask<T: Send + 'static>(&self, ask: impl FnOnce(&Profile, Promise<T>) + Send + 'static) -> Pending<T> {
     let (promise, answer) = pending();
     let profile = self.profile.clone();
-    self.engine.started(move || ask(&profile, promise));
+    self.engine.started(move || match Host::is_over(&profile) {
+      true => promise.keep(Err(Error::Gone)),
+      false => ask(&profile, promise),
+    });
     answer
   }
 
@@ -331,6 +384,19 @@ pub(crate) fn at(seconds: f64) -> Option<SystemTime> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn a_forgotten_profile_is_none_that_has_its_name() {
+    let (lives, one) = (Lives::default(), Profile::temporary("one"));
+    let first = lives.now(&one);
+    assert!(first == one && !lives.is_over(&first));
+    assert_eq!(lives.end(&one), first);
+    let second = lives.now(&one);
+    assert!(second != first && lives.is_over(&first) && !lives.is_over(&second));
+    for other in [Profile::kept("one"), Profile::temporary("other")] {
+      assert_eq!(lives.now(&other), other);
+    }
+  }
 
   #[test]
   fn a_snapshot_is_read_as_it_was_written_and_says_no_secret() {

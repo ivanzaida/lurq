@@ -45,6 +45,19 @@ impl Browser {
     self.0.data(profile)
   }
 
+  /// Ends a temporary profile: all that it held goes, and what the browser kept open for it. Its name is free at once:
+  /// what is opened with it from here on is in another profile, which has nothing of this one.
+  ///
+  /// Pages of it that are open go on in it, and it ends with the last of them. So for one that lasts as long as its
+  /// page, forget it once the page is opened. A page made for a window that one of them asks for (`Request::Window`)
+  /// would be of the new profile, and is not taken. `ProfileData` that was asked for before is of the old one, as a
+  /// page's own is: with no page of it open it answers `Error::Gone`.
+  ///
+  /// A kept profile is refused, and nothing of it is touched: `ProfileData::clear` removes what it has.
+  pub fn forget(&self, profile: &Profile) -> Result<(), Error> {
+    self.0.forget(profile)
+  }
+
   pub fn open(&self, address: &str, options: PageOptions) -> WebPage {
     self.page(address, options, |engine, options, sink, hears| {
       engine.open(address, options, sink, hears)

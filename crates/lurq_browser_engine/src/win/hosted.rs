@@ -60,8 +60,15 @@ pub(crate) struct Hosted {
 }
 
 pub(crate) fn close(id: u64) {
-  HOST.with_borrow_mut(|host| host.as_mut()?.plans.remove(&id));
-  leave(id, || {});
+  let plan = HOST.with_borrow_mut(|host| host.as_mut()?.plans.remove(&id));
+  // One let go of while it was made is closed once more as it is there.
+  let plan = plan.or_else(|| Some(Rc::clone(&Host::page(id)?.plan)));
+  let profile = plan.map(|plan| plan.of.options.profile.clone());
+  leave(id, || {
+    if let Some(profile) = profile {
+      Host::let_go(profile);
+    }
+  });
 }
 
 /// Closes the view the page is in, if any, and goes on. One that is closing already goes on by itself.
