@@ -302,7 +302,7 @@ impl Rules {
   pub fn requests(&self, opens: impl Fn(&str) -> Opens + Send + Sync + 'static) -> OnRequest {
     let (rules, opens) = (self.clone(), Arc::new(opens));
     Arc::new(move |request| match request {
-      Request::Navigate { address, reply } => rules.question(&address, Right::Navigate, reply),
+      Request::Navigate { address, reply, .. } => rules.question(&address, Right::Navigate, reply),
       Request::Window { address, reply, .. } => {
         let (opens, there) = (Arc::clone(&opens), address.clone());
         let reply = Reply::new(move |allowed: Option<()>| match allowed {

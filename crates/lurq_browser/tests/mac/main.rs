@@ -70,6 +70,7 @@ fn main() {
       an_agent_sends_no_form_again_before_its_answer_came,
       another_document_has_not_asked_to_be_closed,
       a_page_an_agent_closed_stays_so,
+      an_agents_press_counts_as_a_persons,
     ],
   ]);
 }

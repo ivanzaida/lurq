@@ -288,3 +288,32 @@ pub fn a_page_an_agent_closed_stays_so() {
   assert!(within(10_000, || page.title().get_untracked() == "Next"));
   assert!(page.close_wanted().get_untracked());
 }
+
+#[cfg_attr(windows, test)]
+pub fn an_agents_press_counts_as_a_persons() {
+  static PAGES: [(&str, &str); 1] = [("/", "<title>First</title><a href=/pressed>Press</a>")];
+  let (_folder, browser) = browser("loads-press");
+  let site = site_with(&PAGES);
+  let (told, heard) = mpsc::channel();
+  let options = PageOptions {
+    on_request: Arc::new(move |request| {
+      if let Request::Navigate { address, by_person, .. } = &request {
+        told.send((address.clone(), *by_person)).unwrap();
+      }
+      Some(request)
+    }),
+    ..Default::default()
+  };
+  let page = browser.open(&format!("{site}else"), options);
+  let desk = Desk::new(AgentOptions::default());
+  desk.put(&page);
+  call(&desk, "wait", json!({}));
+  heard.try_iter().for_each(drop);
+  call(&desk, "go", json!({ "address": site }));
+  assert_eq!(heard.try_iter().collect::<Vec<_>>(), [(site.clone(), false)]);
+  let read = call(&desk, "read", json!({}))["text"].as_str().unwrap().to_owned();
+  let link = read.lines().find(|line| line.contains("\"Press\"")).unwrap();
+  let number = link.split_once('[').unwrap().1.split_once(']').unwrap().0;
+  call(&desk, "click", json!({ "node": number.parse::<u64>().unwrap() }));
+  assert_eq!(heard.try_iter().collect::<Vec<_>>(), [(format!("{site}pressed"), true)]);
+}

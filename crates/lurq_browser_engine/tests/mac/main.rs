@@ -129,6 +129,7 @@ fn main() {
     ],
     requests: [
       a_navigation_is_refused_at_once_or_allowed_later,
+      a_page_says_whether_a_person_sends_it_elsewhere,
       a_permission_is_the_apps_each_time,
       a_download_goes_where_the_app_says_or_nowhere,
       a_window_a_page_asks_for_is_the_apps_to_open,

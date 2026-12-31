@@ -93,6 +93,10 @@ A request may be answered at once, or later from any thread. One that is let go 
 `page.close_wanted()` is of the document whose script called `close()`: an app that sends the page elsewhere in place of
 closing it finds the signal `false` again, and hears of the next `close()`. What an agent closed stays closed.
 
+`Request::Navigate` is asked before the page goes elsewhere, at each redirect too. Its `by_person` tells a link and a form
+that a person pressed from a page that goes by itself: by a timer, by a refresh. A redirect has what the page had as it
+set out, and an agent's press counts as a person's. The app's own `go` is asked about as well, and says `true` on Windows.
+
 ## Permissions
 
 `Rules` remember what was decided for a site: for once, for this run, or always. What they do not know is asked over the

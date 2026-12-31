@@ -145,6 +145,10 @@ A request may be answered at once, or later from any thread. One that is let go 
 `page.close_wanted()` is of the document whose script called `close()`: an app that sends the page elsewhere in place of
 closing it finds the signal `false` again, and hears of the next `close()`. What an agent closed stays closed.
 
+`Request::Navigate` is asked before the page goes elsewhere, at each redirect too. Its `by_person` tells a link and a form
+that a person pressed from a page that goes by itself: by a timer, by a refresh. A redirect has what the page had as it
+set out, and an agent's press counts as a person's. The app's own `go` is asked about as well, and says `true` on Windows.
+
 ## Permissions
 
 `Rules` remember what was decided for a site: for once, for this run, or always. What they do not know is asked over the
@@ -364,6 +368,8 @@ these are what it may notice:
   page is told no.
 - **A script that never ends** cannot be ended alone. `stop`, `go` and `reload` make the page anew, without its history.
 - **A page asks to be left** (`beforeunload`) and is not heard: it is left.
+- **Who sends a page elsewhere** (`Request::Navigate`, `by_person`) is known by the last press or key: all that the page
+  does in the five seconds after it is the person's, a refresh and a redirect too. The app's own `go` alone is not.
 - **Why a page crashed** is not told (`Cause::Unknown`).
 - **The journal** is written by scripts in the page: it has its console, its errors, and the requests of its documents,
   scripts and pictures, those of other sites' frames too, and nothing of its workers. How a request ended is known of its

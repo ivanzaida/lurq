@@ -281,6 +281,11 @@ bundle's identifier, as tests are, one from another no better than it must (see 
 - **A person's press is a press.** WebView2 takes no script's word for one (`userGesture` of the DevTools protocol): a
   window by a person, the full screen. A test presses with `Page::input`, again until something comes of it: a page just
   begun takes a moment to be led the pointer.
+- **What the app sends a page to, WebView2 takes for a person's doing** (`IsUserInitiated`). So where the engine sends it
+  on for what the page asked itself, a way allowed later or a window let go in the page, it keeps whose doing that was
+  (`Sent` in `win/requests.rs`), and the redirects have it by the navigation's number. Of back, forward and `reload`
+  WebView2 repeats what it said as the page first came there, `history.back()` of a script among them. On macOS the last
+  press tells (`Hand::is_pressed`).
 - **The person's cursor is never moved.** `SendPointerInput` of WebView2 takes the system's cursor to where the finger is:
   the tests of touch pulled Ivan's mouse to (100, 100) while he worked (2026-12-24). Fingers and a pen go through the
   DevTools protocol, which does not, and the test of them fails where the cursor follows.
