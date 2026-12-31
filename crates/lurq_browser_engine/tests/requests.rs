@@ -14,8 +14,8 @@ use std::{
 };
 
 use common::{
-  Folder, Nowhere, RIGHT, answering, eval, kill_browser, loaded, may_be_asked, open_with, press_with, site, site_with,
-  start, within,
+  Folder, Nowhere, RIGHT, answering, eval, kill_browser, loaded, may_be_asked, open_with, press_until, press_with,
+  site, site_with, start, within,
 };
 use lurq_browser_engine::{Button, Opens, Page, PageOptions, Request};
 use serde_json::json;
@@ -26,8 +26,8 @@ pub fn a_navigation_is_refused_at_once_or_allowed_later() {
   let engine = start(&folder);
   let (asked, heard) = mpsc::channel();
   let options = answering(move |request| match request {
-    Request::Navigate { address, reply } if address.contains("refused") => drop(reply),
-    Request::Navigate { address, reply } if address.contains("later") => drop(asked.send((address, reply))),
+    Request::Navigate { address, reply, .. } if address.contains("refused") => drop(reply),
+    Request::Navigate { address, reply, .. } if address.contains("later") => drop(asked.send((address, reply))),
     other => other.by_default(),
   });
   let (page, events) = open_with(&engine, &site, options);
@@ -44,6 +44,76 @@ pub fn a_navigation_is_refused_at_once_or_allowed_later() {
   reply.allow();
   assert!(within(15000, || eval(&page, "location.href") == address));
   assert!(heard.try_recv().is_err(), "asked again for what was allowed");
+}
+
+#[cfg_attr(windows, test)]
+pub fn a_page_says_whether_a_person_sends_it_elsewhere() {
+  static PAGES: [(&str, &str); 5] = [
+    (
+      "/timer",
+      "<script>setTimeout(() => location = '/to-timed', 100)</script>",
+    ),
+    ("/refresh", "<meta http-equiv=refresh content='0;url=/refreshed'>"),
+    ("/opens", "<script>setTimeout(() => open('/here'), 100)</script>"),
+    (
+      "/link",
+      "<body style=margin:0><a href=/to-pressed style=display:block;width:300px;height:200px>go</a>",
+    ),
+    (
+      "/form",
+      "<body style=margin:0><form method=post action=/sent><button style=width:300px;height:200px>go</button></form>",
+    ),
+  ];
+  let (folder, site) = (Folder::new("by-person"), site_with(&PAGES));
+  let engine = start(&folder);
+  let (told, heard) = mpsc::channel();
+  let of = site.clone();
+  let options = answering(move |request| match request {
+    Request::Navigate {
+      address,
+      by_person,
+      reply,
+    } => {
+      let path = address.replace(&of, "/");
+      // Allowed later, the page is sent there by the engine, and it is the page's own doing still.
+      if path == "/to-timed" {
+        std::thread::spawn(move || {
+          std::thread::sleep(Duration::from_millis(100));
+          reply.allow();
+        });
+      } else {
+        reply.allow();
+      }
+      let _ = told.send((path, by_person));
+    }
+    other => other.by_default(),
+  });
+  let soon = |path: &str, limit: Duration| {
+    let mut asked = std::iter::from_fn(|| heard.recv_timeout(limit).ok());
+    asked.find_map(|(of, by_person)| (of == path).then_some(by_person))
+  };
+  let asked = |path: &str| soon(path, common::STARTS).unwrap_or_else(|| panic!("{path} was not asked"));
+  // No one has pressed anything yet, which macOS goes by.
+  let (page, _events) = open_with(&engine, &format!("{site}timer"), options);
+  assert_eq!(asked("/timer"), cfg!(windows), "the app's own");
+  assert!(!asked("/to-timed"), "a timer");
+  assert!(!asked("/timed"), "its redirect");
+  page.go(&format!("{site}refresh"));
+  assert!(!asked("/refreshed"), "a refresh");
+  page.reload();
+  assert!(!asked("/refreshed"), "what it said as it first came");
+  page.go(&format!("{site}opens"));
+  assert!(!asked("/here"), "a window that a script opened, let go here");
+
+  // A page just begun takes a moment to be led the pointer.
+  let pressed = |path: &str| press_until(&page, (50, 50), || soon(path, Duration::from_secs(1)));
+  page.go(&format!("{site}link"));
+  asked("/link");
+  assert!(pressed("/to-pressed"), "a link");
+  assert!(asked("/pressed"), "its redirect");
+  page.go(&format!("{site}form"));
+  asked("/form");
+  assert!(pressed("/sent"), "a form");
 }
 
 #[cfg_attr(windows, test)]

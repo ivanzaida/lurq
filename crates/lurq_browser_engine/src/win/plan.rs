@@ -60,6 +60,8 @@ pub(crate) enum Way {
   Back,
   Forward,
   Again,
+  /// As `Again`, but a form that led to the page is not sent: its address alone is asked for.
+  Unsent,
 }
 
 type Heard = (String, Rc<dyn Fn(Value)>);

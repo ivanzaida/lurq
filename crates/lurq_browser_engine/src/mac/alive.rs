@@ -314,7 +314,7 @@ impl Hosted {
     let goes = unsafe {
       match &way {
         Way::To(address) => self.go(address),
-        Way::Again => match self.view.backForwardList().currentItem() {
+        Way::Again | Way::Unsent => match self.view.backForwardList().currentItem() {
           Some(now)
             if self
               .plan

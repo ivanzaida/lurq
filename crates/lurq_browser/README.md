@@ -90,6 +90,13 @@ fn options(browser: Browser, show: Arc<dyn Fn(WebPage) + Send + Sync>) -> PageOp
 
 A request may be answered at once, or later from any thread. One that is let go of is refused.
 
+`page.close_wanted()` is of the document whose script called `close()`: an app that sends the page elsewhere in place of
+closing it finds the signal `false` again, and hears of the next `close()`. What an agent closed stays closed.
+
+`Request::Navigate` is asked before the page goes elsewhere, at each redirect too. Its `by_person` tells a link and a form
+that a person pressed from a page that goes by itself: by a timer, by a refresh. A redirect has what the page had as it
+set out, and an agent's press counts as a person's. The app's own `go` is asked about as well, and says `true` on Windows.
+
 ## Permissions
 
 `Rules` remember what was decided for a site: for once, for this run, or always. What they do not know is asked over the
@@ -185,6 +192,9 @@ Where the whole browser falls, it is started again and each page is loaded where
 crashed is answered with `Error::Crashed`, and what is asked after waits until the page is back. Where the browser does
 nothing for ten seconds as it brings a page back, the page is made anew, without its history, as often as `revive` says;
 then it is `Life::Crashed`. A server has five minutes to answer. `reload`, `go` and `stop` need not wait for any of it.
+
+A page that came back from a crash sends no form: what a form led to is asked for by its address alone. `page.reload()`
+of the app's own is as the browser's button and asks nobody: on Windows it sends the form again, on macOS it does not.
 
 Unless told, a page that nobody sees is hidden, as a tab in the back is, and does not sleep. One that no view ever
 showed goes on as if it were seen, for an agent to work in. On Windows `page.memory()` is what its processes take.
@@ -311,6 +321,8 @@ async fn click(desk: &Desk, node: u64) -> Result<Answer, String> {
 - **It is told no password and no code that it did not write itself**: what a person types into such a field is `•••` in all
   that it reads, wherever the page shows it, and there is no picture while it can be seen. `AgentOptions::hides_secrets`
   turns it off; what it does not cover is in the [guide](https://ivanzaida.github.io/lurq/browser/#what-it-lacks).
+- **It sends no form twice by loading a page again.** The page a form led to is asked for by its address alone, and the
+  site may show another one there than it showed after the form, or none.
 
 An agent has no scripts, cookies, storage or DevTools protocol (which Windows alone has) unless it is given them (`Tool::Script`, `Tool::Cookies`,
 `Tool::Storage`, `Tool::Cdp`, of the scope `agent::FULL`): each reads the profile's sign-ins. `AgentOptions::by(&rules, ask)`

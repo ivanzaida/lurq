@@ -14,6 +14,9 @@ mod driven;
 #[path = "../../../lurq_browser_engine/tests/mac/harness.rs"]
 mod harness;
 #[cfg(target_os = "macos")]
+#[path = "../loads.rs"]
+mod loads;
+#[cfg(target_os = "macos")]
 #[path = "../over.rs"]
 mod over;
 #[cfg(target_os = "macos")]
@@ -96,6 +99,13 @@ fn main() {
       a_document_written_anew_has_secrets_too,
       an_app_may_hide_nothing,
       a_value_the_page_brought_is_secret_too,
+    ],
+    loads: [
+      an_agent_that_loads_a_page_again_sends_no_form,
+      an_agent_sends_no_form_again_before_its_answer_came,
+      another_document_has_not_asked_to_be_closed,
+      a_page_an_agent_closed_stays_so,
+      an_agents_press_counts_as_a_persons,
     ],
   ]);
 }

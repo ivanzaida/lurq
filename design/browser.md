@@ -308,6 +308,10 @@ bundle's identifier, as tests are, one from another no better than it must (see 
   150%, where the two differ.
 - **A drag is told one event at a time.** The browser looks for what is under each apart, so a drop sent at once may come
   before what it drops has entered, and nothing is dropped.
+- **Only the app's own `reload` sends a form again**, and that on Windows. For an agent (`Way::Unsent`) and after a crash
+  the address is asked for. That a document came of a form is known by the `Content-Type` of the request that brought it
+  (`Alive::is_of_a_form`), and not by the browser's history: of a form that was sent again that says `reload`. Gone back
+  to, WebView2 shows what it kept of it, or a page of its own that asks whether to send the form.
 - **`WebView` takes a key only with the focus in it** (`KeyboardEvent::focus_within`): lurq tells every element of every
   key. What is shown over the page is beside it in the tree and not in it, or its keys and presses would
   go on to the page.
@@ -315,6 +319,11 @@ bundle's identifier, as tests are, one from another no better than it must (see 
 - **A person's press is a press.** WebView2 takes no script's word for one (`userGesture` of the DevTools protocol): a
   window by a person, the full screen. A test presses with `Page::input`, again until something comes of it: a page just
   begun takes a moment to be led the pointer.
+- **What the app sends a page to, WebView2 takes for a person's doing** (`IsUserInitiated`). So where the engine sends it
+  on for what the page asked itself, a way allowed later or a window let go in the page, it keeps whose doing that was
+  (`Sent` in `win/requests.rs`), and the redirects have it by the navigation's number. Of back, forward and `reload`
+  WebView2 repeats what it said as the page first came there, `history.back()` of a script among them. On macOS the last
+  press tells (`Hand::is_pressed`).
 - **The person's cursor is never moved.** `SendPointerInput` of WebView2 takes the system's cursor to where the finger is:
   the tests of touch pulled Ivan's mouse to (100, 100) while he worked (2026-12-24). Fingers and a pen go through the
   DevTools protocol, which does not, and the test of them fails where the cursor follows.
@@ -341,6 +350,8 @@ bundle's identifier, as tests are, one from another no better than it must (see 
   to crash a page.
 - **`engine` does not depend on lurq.** The two meet at `FrameSink`.
 - **State of a page is in `Signal::new`**, owned by no component, so only what reads it renders. Compare before `set`.
+  What a document said of itself is taken back with the next one (`PageEvent::Document`): that it wants to be closed. It
+  comes once for each document of the page, before its scripts, and for none of its frames or of the places in it.
 - **A file is 600 lines at most.** One that outgrows it is split by what its parts do.
 - **Few comments.** Only what the code cannot say: why, a quirk of WebView2 or Windows, a limit the caller must know.
   One short line. Never a comment that repeats a name.
@@ -410,7 +421,8 @@ bundle's identifier, as tests are, one from another no better than it must (see 
   and for how long.
 - A page that plays does not sleep, nor do two that know of each other by a window. `freeze` and `resume` are not told.
 - The image itself is not copied from the menu, only its address. Fields of a month and of a week are of text.
-- What a form gave is asked for anew, by its address alone, as the page is reloaded or gone back to.
+- What a form gave is asked for anew, by its address alone, as the page is reloaded or gone back to. From a place in it
+  (`#there`) that is not tried: WebKit may only go to the place, and load nothing.
 - `open()` gives a page a window that then closes, where the app refuses it later and not at once.
 - **Two programs with one bundle's identifier, or with none, are one to the system's capture** (`replayd`): it tells one
   the windows of the other, or gives it no frame. Of a test repeated beside another such program 4 of 33 had no frame for

@@ -6,14 +6,14 @@ use std::{
   time::{Duration, Instant},
 };
 
-use serde_json::{Value, json};
+use serde_json::json;
 use webview2_com::{
   ContentLoadingEventHandler, GetProcessExtendedInfosCompletedHandler, Microsoft::Web::WebView2::Win32::*,
   NavigationCompletedEventHandler, NavigationStartingEventHandler, TrySuspendCompletedHandler,
 };
 use windows::{
   Win32::UI::Input::KeyboardAndMouse::SetFocus,
-  core::{HSTRING, Interface, Result},
+  core::{HSTRING, Interface, Result, w},
 };
 
 use super::{
@@ -41,6 +41,10 @@ pub(crate) struct Alive {
   loading: Cell<bool>,
   /// The load that ended with what loads for every page.
   cut: Cell<Option<u64>>,
+  /// The last load that sent a form, and whether the document the page is at came of one: loaded again as it was, it
+  /// sends the form again.
+  sends: Cell<Option<u64>>,
+  is_of_a_form: Cell<bool>,
   hidden: Cell<bool>,
   asleep: Cell<bool>,
   /// When something was last asked of it.
@@ -56,6 +60,8 @@ impl Default for Alive {
       stuck: Cell::default(),
       loading: Cell::default(),
       cut: Cell::default(),
+      sends: Cell::default(),
+      is_of_a_form: Cell::default(),
       hidden: Cell::default(),
       asleep: Cell::default(),
       used: Cell::new(Instant::now()),
@@ -64,20 +70,11 @@ impl Default for Alive {
   }
 }
 
-/// Whether a form led to the document the page is at. A place in it, `#there`, is an entry of its own that says `link`,
-/// and the browser keeps the form with that one too.
-fn is_of_a_form(history: &Value) -> bool {
-  let document = |entry: &Value| {
-    let address = entry["url"].as_str().unwrap_or_default();
-    address.split('#').next().unwrap_or_default().to_owned()
-  };
-  let now = history["currentIndex"].as_u64().unwrap_or_default() as usize;
-  let entries = history["entries"].as_array().and_then(|all| all.get(..=now));
-  let mut back = entries.unwrap_or_default().iter().rev().peekable();
-  let at = back.peek().map(|entry| document(entry));
-  back
-    .take_while(|entry| at.as_ref() == Some(&document(entry)))
-    .any(|entry| entry["transitionType"] == "form_submit")
+/// The browser's history does not tell: it says `reload` of a form that was sent again.
+fn sends_a_form(going: &ICoreWebView2NavigationStartingEventArgs) -> Result<bool> {
+  let mut sends = Default::default();
+  unsafe { going.RequestHeaders()?.Contains(w!("Content-Type"), &mut sends)? };
+  Ok(sends.as_bool())
 }
 
 impl Hosted {
@@ -103,6 +100,9 @@ impl Hosted {
             page.coming.begins(load);
             page.alive.loading.set(true);
             *page.plan.going.borrow_mut() = text(|out| going.Uri(out));
+            if sends_a_form(&going)? {
+              page.alive.sends.set(Some(load));
+            }
           }
           Ok(())
         })),
@@ -110,8 +110,11 @@ impl Hosted {
       )?;
       let page = Rc::downgrade(self);
       self.view.add_ContentLoading(
-        &ContentLoadingEventHandler::create(Box::new(move |_, _| {
-          if let Some(page) = page.upgrade() {
+        &ContentLoadingEventHandler::create(Box::new(move |_, came| {
+          if let (Some(page), Some(came)) = (page.upgrade(), came) {
+            let mut load = 0;
+            came.NavigationId(&mut load)?;
+            page.alive.is_of_a_form.set(page.alive.sends.get() == Some(load));
             page.arrive();
           }
           Ok(())
@@ -265,6 +268,20 @@ impl Hosted {
     end_script(self.id, held);
   }
 
+  /// The address of what a form led to, where the page loaded again would send that form again.
+  fn form(&self) -> Option<String> {
+    match self.plan.at.borrow().clone() {
+      // The first load of a window is begun again, and is not there yet.
+      None => self
+        .plan
+        .going
+        .borrow()
+        .clone()
+        .filter(|_| self.alive.sends.get().is_some()),
+      at => at.filter(|_| self.alive.is_of_a_form.get()),
+    }
+  }
+
   /// Whether it goes anywhere.
   pub(crate) fn act(&self, way: Way) -> bool {
     // Until its dialog is answered a page goes nowhere.
@@ -276,6 +293,14 @@ impl Hosted {
     unsafe {
       match way {
         Way::To(address) => self.view.Navigate(&HSTRING::from(address)),
+        Way::Unsent => match self.form() {
+          // To a place in the document that is there nothing is loaded.
+          Some(address) => {
+            let whole = address.split('#').next().unwrap_or_default();
+            self.view.Navigate(&HSTRING::from(whole))
+          }
+          None => self.view.Reload(),
+        },
         Way::Again => self.view.Reload(),
         Way::Back => match self.view.CanGoBack(&mut can) {
           Ok(()) if can.as_bool() => self.view.GoBack(),
@@ -291,26 +316,12 @@ impl Hosted {
   }
 
   /// Comes back in its own view.
-  pub(super) fn come(self: &Rc<Self>, way: Way) {
+  pub(super) fn come(&self, way: Way) {
     self.coming.hear(&self.view, self.plan.of.options.journal.network);
-    let Way::Again = way else { return self.comes(way) };
-    let (page, watched) = (Rc::downgrade(self), self.plan.watched.get());
-    self.cdp("Page.getNavigationHistory", &json!({}), move |said| {
-      // It may have been told to go elsewhere meanwhile, or to stop.
-      let is_awaited = |page: &Rc<Self>| page.plan.watched.get() == watched && page.plan.comes_back();
-      let Some(page) = page.upgrade().filter(is_awaited) else {
-        return;
-      };
-      let address = page.plan.at.borrow().clone();
-      page.comes(match address {
-        // Loaded again as it was, a form would be sent again.
-        Some(address) if is_of_a_form(&said.unwrap_or_default()) => Way::To(address),
-        _ => Way::Again,
-      });
-    });
-  }
-
-  fn comes(&self, way: Way) {
+    let way = match (way, self.form()) {
+      (Way::Again | Way::Unsent, Some(address)) => Way::To(address),
+      (way, _) => way,
+    };
     if let Way::To(address) = &way {
       *self.plan.going.borrow_mut() = Some(address.clone());
     }

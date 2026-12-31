@@ -78,7 +78,11 @@ async fn go(page: &WebPage, address: &str) -> Result<(), Failure> {
   match address {
     "back" => page.back(),
     "forward" => page.forward(),
-    "reload" => page.reload(),
+    // The app's own `reload` sends a form again, and an agent would order twice.
+    "reload" => {
+      page.0.over.clear();
+      page.0.page.reload_unsent();
+    }
     address => {
       // One that hangs or fell answers nothing, and one with a dialog open may open the next.
       let is_held = page.stands_still().await == Ok(true);
