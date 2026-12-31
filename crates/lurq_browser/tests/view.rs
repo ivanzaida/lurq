@@ -189,6 +189,7 @@ pub fn the_menu_files_and_fingers_reach_the_page() {
     f.menu_is_open() && focused.is_some() && focused != page
   });
   f.eval("said.length = 0; addEventListener('keydown', e => said.push(e.key))");
+  let touched = f.page.touched().get_untracked();
   f.tree.key_down("Enter".into(), "Enter".into(), false, false, false);
   f.tree.key_up("Enter".into(), "Enter".into(), false, false, false);
   f.until("all is selected", |f| {
@@ -196,6 +197,10 @@ pub fn the_menu_files_and_fingers_reach_the_page() {
   });
   assert!(!f.menu_is_open());
   assert_eq!(f.eval("said.length"), 0, "the menu's key went to the page too");
+  assert!(
+    f.page.touched().get_untracked() > touched,
+    "what is chosen there is not counted"
+  );
 
   f.press(100.0, 65.0, MouseButton::Right);
   f.until("it is open again", |f| f.menu_is_open());

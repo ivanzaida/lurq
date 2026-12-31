@@ -48,7 +48,7 @@ impl Keys {
       self.place.clone(),
     );
     let pressed = self.place.clone();
-    Column::new()
+    let over = Column::new()
       .absolute(0.0, 0.0, full, full)
       .align_items(Alignment::Center)
       .justify(Justify::Center)
@@ -75,8 +75,8 @@ impl Keys {
           escape();
         }
       })
-      .child(dialog)
-      .into()
+      .child(dialog);
+    self.place.is_of_the_page(over).into()
   }
 }
 

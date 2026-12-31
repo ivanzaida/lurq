@@ -10,12 +10,12 @@ use lurq::{
   components::{Column, Popup, Row},
   core::{Date, ElementRef, Signal, Time, Weekday, YearMonth},
   layout::Alignment,
-  node::{Element, color::Color},
+  node::{Element, HitTestBehavior, color::Color},
   ui::{Button, ButtonVariant, Calendar, ColorPicker, Length, MonthPicker, Popover, TimePicker, current_locale},
 };
 use lurq_browser_engine::{PickerFor, PickerKind};
 
-use super::{Asked, Open, What, layer};
+use super::{Asked, Open, Place, What, layer};
 
 pub(super) struct OpenPicker {
   open: Signal<bool>,
@@ -112,6 +112,7 @@ impl Component for OpenPicker {
       return Row::new();
     };
     let give = Give {
+      place: open.place.clone(),
       asked: Arc::clone(&open.asked),
       close: Arc::new(open.closer()),
     };
@@ -127,7 +128,7 @@ impl Component for OpenPicker {
       PickerKind::Date | PickerKind::Week | PickerKind::DateTime => self.days(ctx, of, &give),
       PickerKind::Month => self.months(ctx, of, &give),
       PickerKind::Time => self.hours(ctx, of, &give),
-      PickerKind::Color => self.colors(of, dismiss),
+      PickerKind::Color => self.colors(&open.place, of, dismiss),
     };
     layer().child(field).child(panel)
   }
@@ -135,6 +136,7 @@ impl Component for OpenPicker {
 
 #[derive(Clone)]
 struct Give {
+  place: Place,
   asked: Arc<Asked<What>>,
   close: Arc<dyn Fn() + Send + Sync>,
 }
@@ -154,26 +156,28 @@ impl Give {
 }
 
 impl OpenPicker {
-  fn popup(&self, dismiss: impl Fn() + Send + Sync + 'static, panel: impl Into<Element>) -> Popup {
+  fn popup(&self, give: &Give, panel: impl Into<Element>) -> Popup {
+    let panel = give.place.is_of_the_page(Column::new().child(panel));
     Popup::new(self.field.clone(), panel)
       .open(self.open.clone())
       .placement(Placement::BottomStart)
       .takes_focus(self.takes_focus)
+      .hit_test(HitTestBehavior::Auto)
       .tab_after_anchor(true)
       // The first press beside it is the window's.
       .outside_press(OutsidePress::PassThrough)
-      .on_dismiss(dismiss)
+      .on_dismiss(give.closes())
   }
 
   /// For what draws no panel of its own.
-  fn popover(&self, dismiss: impl Fn() + Send + Sync + 'static, content: impl Into<Element>) -> Popover {
+  fn popover(&self, place: &Place, dismiss: impl Fn() + Send + Sync + 'static, content: impl Into<Element>) -> Popover {
     Popover::new(self.open.clone(), self.field.clone())
       .width(Length::Auto)
       .placement(Placement::BottomStart)
       .keeps_focus(!self.takes_focus)
       .outside_press(OutsidePress::PassThrough)
       .on_dismiss(dismiss)
-      .child(content)
+      .child(place.is_of_the_page(Column::new().child(content)))
   }
 
   fn clear(&self, of: &PickerFor, give: &Give) -> Option<Element> {
@@ -236,7 +240,7 @@ impl OpenPicker {
           .on_click(move |_: MouseEvent| now.value(write(today))),
       );
     }
-    self.popup(give.closes(), days.footer(foot).mount(ctx)).into()
+    self.popup(give, days.footer(foot).mount(ctx)).into()
   }
 
   fn months(&self, ctx: &mut Ctx, of: &PickerFor, give: &Give) -> Element {
@@ -257,7 +261,7 @@ impl OpenPicker {
       .spacing(SpacingSize::Sm)
       .child(months.mount(ctx))
       .with_children(self.clear(of, give));
-    self.popup(give.closes(), panel).into()
+    self.popup(give, panel).into()
   }
 
   fn clock(&self, of: &PickerFor) -> TimePicker<Option<Time>> {
@@ -295,16 +299,16 @@ impl OpenPicker {
       .spacing(SpacingSize::Sm)
       .child(clock.mount(ctx))
       .child(foot);
-    self.popover(give.closes(), content).into()
+    self.popover(&give.place, give.closes(), content).into()
   }
 
-  fn colors(&self, of: &PickerFor, dismiss: impl Fn() + Send + Sync + 'static) -> Element {
+  fn colors(&self, place: &Place, of: &PickerFor, dismiss: impl Fn() + Send + Sync + 'static) -> Element {
     let suggested = of.suggested.iter().filter_map(|color| Color::parse(color));
     let picker = ColorPicker::new(self.color.clone())
       .alpha(false)
       .bare(true)
       .swatches(suggested);
-    self.popover(dismiss, picker).into()
+    self.popover(place, dismiss, picker).into()
   }
 }
 

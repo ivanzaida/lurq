@@ -100,8 +100,8 @@ lasts until the page is [made anew](#a-page-that-crashed-hangs-or-is-not-seen).
 
 `WebView` draws it with lurq's own components, in the app's theme and language (`lurq::core::Locale`): the menu of the
 right button, the list of a `<select>`, the pickers of dates, times and colors, `alert` and its kin, a site's sign-in, a bad
-certificate, a question for the camera or a download. Nothing has to be asked for. A page that no view shows is refused at
-once, for nobody could answer it.
+certificate, a question for the camera, a download, or a form that would be sent again. Nothing has to be asked for. A page
+that no view shows is refused at once, for nobody could answer it.
 
 All of it is over the page and not over the window, so the rest of the app goes on. It takes the keyboard only from the
 page: while a person writes elsewhere, a dialog waits for a press or for Tab, and nothing typed goes to the site. The
@@ -266,8 +266,10 @@ crashed is answered with `Error::Crashed`, and what is asked after waits until t
 nothing for ten seconds as it brings a page back, the page is made anew, without its history, as often as `revive` says;
 then it is `Life::Crashed`. A server has five minutes to answer. `reload`, `go` and `stop` need not wait for any of it.
 
-A page that came back from a crash sends no form: what a form led to is asked for by its address alone. `page.reload()`
-of the app's own is as the browser's button and asks nobody: on Windows it sends the form again, on macOS it does not.
+A page that came back from a crash sends no form: what a form led to is asked for by its address alone. `page.reload()` of
+the app's own, and the menu's, ask the person first whether to send it again, as Edge and Chrome do, and unless they say so
+the page stays as it is. An app that answers itself takes `Request::Resend`; where it does not and no view shows the page,
+nothing is loaded.
 
 After a crash a page comes back in its own view, and what `page.cdp` turned on there is on still: a domain, a binding, a
 script for new documents. A page made anew has none of it. `page.made()` is a signal that counts how often the page was
@@ -401,20 +403,24 @@ async fn click(desk: &Desk, node: u64) -> Result<Answer, String> {
   `page.take_over()`, `page.give_back()` and the signal `page.at_work()` are the same for a button of the app's.
   `WebView::shows_agent(false)` leaves it all to the app, and `AgentOptions::before_press` tells it where a cursor of its
   own is to go.
+- **A page taken over is never the agent's again by itself.** An agent that wants to go on there waits as long as `patience`
+  says, and the person is asked over the page: "Allow" gives it back, and "Block" keeps it, with no more questions until it
+  is given back or taken over anew. For an app that shows this elsewhere, `page.agent_wants()` is a signal that it waits,
+  and `page.refuse_agent()` the second answer.
 - **A person may have the page to themselves.** Reading goes on while they are in it, unless `AgentOptions::reads_wait` is
   set: then every read waits as the acts do, the answer of an act and `list` say of the page only that it waits for the
   person, and what it logged in their time is left out of `log` for good (`withheld` counts it). An agent that has scripts
   may still have one of its own look at the page meanwhile and ask it later.
 - **An app asks the same.** `page.is_persons(Duration::from_secs(2))` is whether a person took the page over or was in it
   so shortly ago, and the signal `page.touched()` grows with each thing they do there: a press, a key, the wheel, a finger,
-  a drag, text of an input method. Nothing an agent does counts.
+  a drag, text of an input method, in what lurq draws over the page for it too. Nothing an agent does counts.
 - **What is the person's to do, the agent asks of them**: to sign in, to decide. Its words are shown over the page with
   "Done". The dialogs of a page's scripts it answers itself; what a site wants to be allowed it does not.
 - **It works in pages nobody sees**: they are kept awake while it does.
-- **It is told no password and no code that it did not write itself.** What a person types into such a field, or the page
-  or the browser fills in, is `•••` in all that the agent reads, wherever the page shows it: beside a button "Show
-  password", in its text, its log, its address, on the next page too. `wait` does not tell whether a guess is right, and
-  `look` gives no picture while it can be seen in it. What the agent wrote it still reads.
+- **It is told no password, no code and no card's number that it did not write itself.** What a person types into such a
+  field, or the page or the browser fills in, is `•••` in all that the agent reads, wherever the page shows it: beside a
+  button "Show password", in its text, its log, its address, on the next page too. `wait` does not tell whether a guess is
+  right, and `look` gives no picture while it can be seen in it. What the agent wrote it still reads.
   `AgentOptions::hides_secrets` turns it off, and [what it does not cover](#what-it-lacks) is below.
 - **It sends no form twice by loading a page again.** The page a form led to is asked for by its address alone, and the
   site may show another one there than it showed after the form, or none.
@@ -434,7 +440,7 @@ desk has more than one.
 | `list`, `open`, `close` | The pages of the desk; another one, where the app lets it; an end to one it opened. |
 | `go` | Loads an address, or goes `back`, `forward` or `reload`. |
 | `read` | The page as text, in its order: each thing as `[number] role "name" = "value" (states)`. The number is what the other tools take. |
-| `look` | A picture of what is in view, or of the whole page. Refused while a password or a code that is not the agent's can be seen in it. |
+| `look` | A picture of what is in view, or of the whole page. Refused while a password, a code or a card's number that is not the agent's can be seen in it. |
 | `click` | Presses a thing, or a point of that picture: how a frame of another site is reached. |
 | `type`, `key`, `scroll`, `choose` | Writes in a field, presses a key, scrolls, chooses in a `<select>`. |
 | `wait` | Until the page says something, no longer says it, or is at an address. |
@@ -482,8 +488,9 @@ these are what it may notice:
 - What is dragged out of a page to another program goes nowhere.
 - On Windows an agent does not read a frame of another site. It presses there by the picture, and types.
 - A field is known for a password by its type (`password`), its `autocomplete` (`current-password`, `new-password`,
-  `one-time-code`), or by the dots the page draws in it. What is typed elsewhere an agent reads: into a field for a code
-  that does not say so, one in a closed shadow tree, or a page that takes the keys itself.
+  `one-time-code`, and of a card `cc-number` and `cc-csc`), or by the dots the page draws in it. What is typed elsewhere an
+  agent reads: into a field for a code or a card that does not say so, one in a closed shadow tree, or a page that takes
+  the keys itself.
 - A password that a page changes before it shows it is not found: in base64, hashed, with spaces put in, in parts, on a
   canvas. One of fewer than four characters is hidden in its own field alone, and where a page repeats each letter as it
   is typed the first three are read. It is remembered until its page is closed, and not longer: a page that opened a

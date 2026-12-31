@@ -4,6 +4,7 @@
 
 #[path = "../../lurq_browser_engine/tests/common/mod.rs"]
 mod common;
+mod stage;
 
 use std::{
   io::{Read, Write},
@@ -16,7 +17,7 @@ use std::{
   },
   task::{Context, Poll, Wake, Waker},
   thread::Thread,
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 use common::{Folder, site_with, within};
@@ -26,13 +27,15 @@ use lurq::{
     component::{Component, DevtoolsInspectable},
     ctx::Ctx,
   },
+  core::Signal,
   node::Element,
 };
 use lurq_browser::{
-  Browser, EngineOptions, PageOptions, Request, WebPage,
+  Browser, EngineOptions, PageOptions, Request, WebPage, WebView,
   agent::{AgentOptions, Answer, Desk, Tool},
 };
 use serde_json::{Value, json};
+use stage::Stage;
 
 struct Unparks(Thread);
 
@@ -111,7 +114,17 @@ pub fn an_agent_that_loads_a_page_again_sends_no_form() {
     tools: Tool::ALL.to_vec(),
     ..Default::default()
   });
-  let page = browser.open(&site, PageOptions::default());
+  let options = PageOptions {
+    on_request: Arc::new(|request| match request {
+      Request::Resend { reply, .. } => {
+        reply.allow();
+        None
+      }
+      other => Some(other),
+    }),
+    ..Default::default()
+  };
+  let page = browser.open(&site, options);
   desk.put(&page);
   let sends = || {
     call(&desk, "go", json!({ "address": site }));
@@ -135,17 +148,95 @@ pub fn an_agent_that_loads_a_page_again_sends_no_form() {
     sends();
     page.eval("location.hash = 'there'").wait().unwrap();
     assert_eq!(reloads(), by_address(), "from a place in it");
-
-    // The app loads it again, and the browser forgets that a form led to it.
-    sends();
-    page.eval("document.title = 'old'").wait().unwrap();
-    assert!(within(5000, || page.title().get_untracked() == "old"));
-    page.reload();
-    assert!(within(10_000, || page.title().get_untracked() == "Order"));
-    call(&desk, "wait", json!({}));
-    assert_eq!(std::mem::take(&mut *asked.lock().unwrap()), ["POST"], "the app's own");
-    assert_eq!(reloads(), by_address(), "after the app's");
   }
+
+  // The app loads it again, and the browser forgets that a form led to it.
+  sends();
+  page.eval("document.title = 'old'").wait().unwrap();
+  assert!(within(5000, || page.title().get_untracked() == "old"));
+  page.reload();
+  assert!(within(10_000, || page.title().get_untracked() == "Order"));
+  call(&desk, "wait", json!({}));
+  assert_eq!(std::mem::take(&mut *asked.lock().unwrap()), ["POST"], "the app's own");
+  assert_eq!(reloads(), by_address(), "after the app's");
+}
+
+#[derive(Clone)]
+struct Shown(WebPage, Signal<bool>);
+
+impl PartialEq for Shown {
+  fn eq(&self, other: &Self) -> bool {
+    self.0 == other.0
+  }
+}
+
+impl DevtoolsInspectable for Shown {}
+
+struct Shows;
+
+impl Component for Shows {
+  type Props = Shown;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Shown(page, is_there) = ctx.props::<Shown>().clone();
+    let view = is_there.get().then(|| Element::from(WebView::new(&page)));
+    lurq::components::Row::new().size(1280.0, 760.0).with_children(view)
+  }
+}
+
+#[cfg_attr(windows, test)]
+pub fn a_person_is_asked_whether_a_form_is_sent_again() {
+  const ASKS: &str = "Send the form again?";
+  let (_folder, browser) = browser("loads-again");
+  let (site, asked) = shop();
+  let took = || std::mem::take(&mut *asked.lock().unwrap());
+  let page = browser.open(&site, PageOptions::default());
+  let is_there = Signal::new(true);
+  let (mut app, mut tree) = (App::new(), Tree::new());
+  tree.mount_root::<Shows>(&mut app, Shown(page.clone(), is_there.clone()));
+  let mut stage = Stage::new(app, tree);
+  let is_at = |stage: &mut Stage, title: &str| {
+    let from = Instant::now();
+    while page.title().get_untracked() != title || page.loading().get_untracked() {
+      assert!(from.elapsed() < common::STARTS, "{title}");
+      stage.pass();
+      std::thread::sleep(Duration::from_millis(20));
+    }
+  };
+  let ages = |stage: &mut Stage| {
+    page.eval("document.title = 'old'").wait().unwrap();
+    is_at(stage, "old");
+  };
+  is_at(&mut stage, "Shop");
+  page.eval("document.forms[0].submit()").wait().unwrap();
+  is_at(&mut stage, "Order");
+  assert_eq!(took(), ["POST"]);
+
+  ages(&mut stage);
+  page.reload();
+  stage.until("it asks", |stage| stage.says(ASKS));
+  stage.press_what_says("Cancel");
+  stage.until("it is gone", |stage| stage.says(ASKS).is_none().then_some(()));
+  is_at(&mut stage, "old");
+  assert_eq!(took(), [""; 0], "sent though it was refused");
+
+  page.reload();
+  stage.press_what_says("Send again");
+  is_at(&mut stage, "Order");
+  assert_eq!(took(), ["POST"]);
+
+  // Nobody can be asked.
+  ages(&mut stage);
+  is_there.set(false);
+  stage.pass();
+  page.reload();
+  std::thread::sleep(Duration::from_millis(700));
+  is_at(&mut stage, "old");
+  assert_eq!(took(), [""; 0], "sent with nobody asked");
 }
 
 /// The browser begins the first load of a window again, with the form it was opened by.

@@ -1,8 +1,8 @@
-// Runs in a world of its own in every document, from its start: which fields are for a password or a code, or were once,
-// what they hold, and whether an agent wrote it.
+// Runs in a world of its own in every document, from its start: which fields are for a password, a code or a card, or
+// were once, what they hold, and whether an agent wrote it.
 (() => {
   if (globalThis.lurqHeld) return;
-  const CODES = ['current-password', 'new-password', 'one-time-code'];
+  const CODES = ['current-password', 'new-password', 'one-time-code', 'cc-number', 'cc-csc'];
   // As `SHORT` of `secrets.rs`. The boxes of a code hold less each, and all of them are one secret.
   const SHORT = 4;
   const id = `${performance.timeOrigin} ${Math.random()}`;

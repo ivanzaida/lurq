@@ -5,9 +5,9 @@ use lurq::{
     component::Component,
     ctx::{CollisionStrategy, Ctx, OutsidePress, Placement},
   },
-  components::{Popup, SelectOption},
+  components::{Column, Popup, SelectOption},
   core::{ElementRef, Signal},
-  node::Element,
+  node::{Element, HitTestBehavior},
   ui::{Listbox, ListboxPart},
 };
 use lurq_browser_engine::ListItem;
@@ -53,17 +53,19 @@ impl Component for OpenList {
         close();
       })
       .style(ListboxPart::Root, |root| root.min_width(width).max_height(HIGHEST));
-    let list = match items.len() > MANY {
+    let list: Element = match items.len() > MANY {
       true => list
         .style(ListboxPart::Root, |root| root.width(width.max(160.0)).height(HIGHEST))
         .mount(ctx),
       false => list.into(),
     };
+    let list = open.place.is_of_the_page(Column::new().child(list));
     let popup = Popup::new(self.field.clone(), list)
       .open(self.open.clone())
       .placement(Placement::BottomStart)
       .collision(CollisionStrategy::FlipThenClamp)
       .takes_focus(self.takes_focus)
+      .hit_test(HitTestBehavior::Auto)
       .tab_after_anchor(true)
       .outside_press(OutsidePress::PassThrough)
       .on_dismiss(open.closer());
@@ -110,11 +112,13 @@ impl Component for OpenSuggestions {
         close();
       })
       .style(ListboxPart::Root, |root| root.min_width(width).max_height(HIGHEST));
+    let list = open.place.is_of_the_page(Column::new().child(list));
     let popup = Popup::new(self.field.clone(), list)
       .open(self.open.clone())
       .placement(Placement::BottomStart)
       .collision(CollisionStrategy::FlipThenClamp)
       .outside_press(OutsidePress::PassThrough)
+      .hit_test(HitTestBehavior::Auto)
       .switch_on_anchor_press(false)
       .on_dismiss(open.closer());
     layer().child(open.field(*at, &self.field)).child(popup)

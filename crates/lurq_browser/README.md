@@ -47,8 +47,8 @@ What comes later is a `Pending`: a future, which may also be waited for (`wait`)
 
 `WebView` draws it with lurq's own components, in the app's theme and language (`lurq::core::Locale`): the menu of the
 right button, the list of a `<select>`, the pickers of dates, times and colors, `alert` and its kin, a site's sign-in, a bad
-certificate, a question for the camera or a download. Nothing has to be asked for. A page that no view shows is refused at
-once, for nobody could answer it.
+certificate, a question for the camera, a download, or a form that would be sent again. Nothing has to be asked for. A page
+that no view shows is refused at once, for nobody could answer it.
 
 All of it is over the page and not over the window, so the rest of the app goes on. It takes the keyboard only from the
 page: while a person writes elsewhere, a dialog waits for a press or for Tab, and nothing typed goes to the site. The
@@ -213,8 +213,10 @@ crashed is answered with `Error::Crashed`, and what is asked after waits until t
 nothing for ten seconds as it brings a page back, the page is made anew, without its history, as often as `revive` says;
 then it is `Life::Crashed`. A server has five minutes to answer. `reload`, `go` and `stop` need not wait for any of it.
 
-A page that came back from a crash sends no form: what a form led to is asked for by its address alone. `page.reload()`
-of the app's own is as the browser's button and asks nobody: on Windows it sends the form again, on macOS it does not.
+A page that came back from a crash sends no form: what a form led to is asked for by its address alone. `page.reload()` of
+the app's own, and the menu's, ask the person first whether to send it again, as Edge and Chrome do, and unless they say so
+the page stays as it is. An app that answers itself takes `Request::Resend`; where it does not and no view shows the page,
+nothing is loaded.
 
 After a crash a page comes back in its own view, and what `page.cdp` turned on there is on still: a domain, a binding, a
 script for new documents. A page made anew has none of it. `page.made()` is a signal that counts how often the page was
@@ -350,19 +352,24 @@ async fn click(desk: &Desk, node: u64) -> Result<Answer, String> {
   `page.take_over()`, `page.give_back()` and the signal `page.at_work()` are the same for a button of the app's.
   `WebView::shows_agent(false)` leaves it all to the app, and `AgentOptions::before_press` tells it where a cursor of its
   own is to go.
+- **A page taken over is never the agent's again by itself.** An agent that wants to go on there waits as long as `patience`
+  says, and the person is asked over the page: "Allow" gives it back, and "Block" keeps it, with no more questions until it
+  is given back or taken over anew. For an app that shows this elsewhere, `page.agent_wants()` is a signal that it waits,
+  and `page.refuse_agent()` the second answer.
 - **A person may have the page to themselves.** Reading goes on while they are in it, unless `AgentOptions::reads_wait` is
   set: then every read waits as the acts do, the answer of an act and `list` say of the page only that it waits for the
   person, and what it logged in their time is left out of `log` for good (`withheld` counts it). An agent that has scripts
   may still have one of its own look at the page meanwhile and ask it later.
 - **An app asks the same.** `page.is_persons(Duration::from_secs(2))` is whether a person took the page over or was in it
   so shortly ago, and the signal `page.touched()` grows with each thing they do there: a press, a key, the wheel, a finger,
-  a drag, text of an input method. Nothing an agent does counts.
+  a drag, text of an input method, in what lurq draws over the page for it too. Nothing an agent does counts.
 - **What is the person's to do, the agent asks of them**: to sign in, to decide. Its words are shown over the page with
   "Done". The dialogs of a page's scripts it answers itself; what a site wants to be allowed it does not.
 - **It works in pages nobody sees**: they are kept awake while it does.
-- **It is told no password and no code that it did not write itself**: what a person types into such a field is `•••` in all
-  that it reads, wherever the page shows it, and there is no picture while it can be seen. `AgentOptions::hides_secrets`
-  turns it off; what it does not cover is in the [guide](https://ivanzaida.github.io/lurq/browser/#what-it-lacks).
+- **It is told no password, no code and no card's number that it did not write itself**: what a person types into such a
+  field is `•••` in all that it reads, wherever the page shows it, and there is no picture while it can be seen.
+  `AgentOptions::hides_secrets` turns it off; what it does not cover is in the
+  [guide](https://ivanzaida.github.io/lurq/browser/#what-it-lacks).
 - **It sends no form twice by loading a page again.** The page a form led to is asked for by its address alone, and the
   site may show another one there than it showed after the form, or none.
 
