@@ -100,7 +100,11 @@
       addEventListener(kind, comes, { capture: true, passive: true });
     }
     addEventListener('input', written, true);
-    for (const kind of ['submit', 'pagehide']) addEventListener(kind, look, true);
+    addEventListener('submit', look, true);
+    // As it leaves. Chromium has a page that hears `pagehide`, and is closed as it goes elsewhere, keep the browser from
+    // ending: about one time in six on a busy machine. An older WebKit has nothing else.
+    if (globalThis.navigation) navigation.addEventListener('navigate', look);
+    else addEventListener('pagehide', look, true);
   };
   const observer = new MutationObserver(all => {
     listen();
