@@ -74,6 +74,9 @@ pub fn a_page_left_for_a_script_that_never_ends_is_made_anew() {
   let folder = Folder::new("made");
   let browser = start(&folder);
   let page = browser.open(&site(), PageOptions::default());
+  // Before it is there the script would hold the empty document, which is not known to hang.
+  let is_there = || !page.loading().get_untracked();
+  assert!(within(common::STARTS.as_millis() as u64, is_there));
   assert_eq!(says(&page, "1"), (json!(1), 1));
   says(&page, "setTimeout(() => { while (true) {} }, 0)");
   std::thread::sleep(std::time::Duration::from_millis(300));
