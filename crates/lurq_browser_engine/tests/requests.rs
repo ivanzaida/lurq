@@ -107,12 +107,16 @@ pub fn a_page_says_whether_a_person_sends_it_elsewhere() {
 
   // A page just begun takes a moment to be led the pointer.
   let pressed = |path: &str| press_until(&page, (50, 50), || soon(path, Duration::from_secs(1)));
-  page.go(&format!("{site}link"));
-  asked("/link");
+  // A press before the next page is there is one in the last, whose link leads elsewhere.
+  let goes = |path: &str| {
+    page.go(&format!("{site}{path}"));
+    let is_there = || eval(&page, "location.pathname + document.readyState") == format!("/{path}complete");
+    assert!(within(15_000, is_there), "{path}");
+  };
+  goes("link");
   assert!(pressed("/to-pressed"), "a link");
   assert!(asked("/pressed"), "its redirect");
-  page.go(&format!("{site}form"));
-  asked("/form");
+  goes("form");
   assert!(pressed("/sent"), "a form");
 }
 
