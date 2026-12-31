@@ -318,10 +318,16 @@ fn serve(tree: &mut lurq::app::Tree, desk: &lurq_browser::agent::Desk) {
 - **What is the person's to do, the agent asks of them**: to sign in, to decide. Its words are shown over the page with
   "Done". The dialogs of a page's scripts it answers itself; what a site wants to be allowed it does not.
 - **It works in pages nobody sees**: they are kept awake while it does.
+- **It is told no password and no code that it did not write itself.** What a person types into such a field, or the page
+  or the browser fills in, is `•••` in all that the agent reads, wherever the page shows it: beside a button "Show
+  password", in its text, its log, its address, on the next page too. `wait` does not tell whether a guess is right, and
+  `look` gives no picture while it can be seen in it. What the agent wrote it still reads.
+  `AgentOptions::hides_secrets` turns it off, and [what it does not cover](#what-it-lacks) is below.
 
 An agent has no scripts, cookies, storage or DevTools protocol unless it is given them (`Tool::Script`, `Tool::Cookies`,
 `Tool::Storage`, `Tool::Cdp`, of the scope `agent::FULL`): each reads the profile's sign-ins. `AgentOptions::by(&rules, ask)`
 has the same `Rules` decide for it, and `page.ask(question)` puts to the person what they do not know.
+A password that is hidden from the other tools is read by these.
 
 ### The tools
 
@@ -333,7 +339,7 @@ desk has more than one.
 | `list`, `open`, `close` | The pages of the desk; another one, where the app lets it; an end to one it opened. |
 | `go` | Loads an address, or goes `back`, `forward` or `reload`. |
 | `read` | The page as text, in its order: each thing as `[number] role "name" = "value" (states)`. The number is what the other tools take. |
-| `look` | A picture of what is in view, or of the whole page. |
+| `look` | A picture of what is in view, or of the whole page. Refused while a password or a code that is not the agent's can be seen in it. |
 | `click` | Presses a thing, or a point of that picture: how a frame of another site is reached. |
 | `type`, `key`, `scroll`, `choose` | Writes in a field, presses a key, scrolls, chooses in a `<select>`. |
 | `wait` | Until the page says something, no longer says it, or is at an address. |
@@ -378,6 +384,13 @@ these are what it may notice:
 - `print()`, `showOpenFilePicker` and a client's certificate open windows of the system's.
 - What is dragged out of a page to another program goes nowhere.
 - On Windows an agent does not read a frame of another site. It presses there by the picture, and types.
+- A field is known for a password by its type (`password`), its `autocomplete` (`current-password`, `new-password`,
+  `one-time-code`), or by the dots the page draws in it. What is typed elsewhere an agent reads: into a field for a code
+  that does not say so, one in a closed shadow tree, or a page that takes the keys itself.
+- A password that a page changes before it shows it is not found: in base64, hashed, with spaces put in, in parts, on a
+  canvas. One of fewer than four characters is hidden in its own field alone, and where a page repeats each letter as it
+  is typed the first three are read. It is remembered until its page is closed, and not longer: a page that opened a
+  window for a sign-in may show what was typed there once the window is gone.
 
 [design/browser.md](https://github.com/ivanzaida/lurq/blob/master/design/browser.md) has the rest.
 

@@ -77,6 +77,7 @@ What is said below of WebView2 is of Windows; how the same is done on macOS is u
 
 A temporary profile. No permission, no download. No scripts, cookies or storage for an agent. No journal, for it holds
 what a page says. No DevTools port. A cookie's value and a snapshot are never in a `Debug`.
+An agent is told no password and no code that it did not write itself (`AgentOptions::hides_secrets`).
 
 ### What a page opens
 
@@ -109,6 +110,32 @@ what a page says. No DevTools port. A cookie's value and a snapshot are never in
 - **The desk keeps open only the pages the agent opened**, until it closes them or the app takes them. The app's own are
   held weakly.
 - A page read is its accessibility tree, in the order of the page (`agent/outline.rs`), and that of its frames.
+
+### What an agent is not told
+
+- **A field is secret once it was one**: of the type `password`, with an `autocomplete` of a password or a one-time code,
+  or drawn as dots by the page. `js/secrets.js` sees it in each document from its start, in our own world, and tells what
+  is written there as it is written. `Secrets` (`secrets.rs`) keeps it with the page and as long as the page: the next
+  document, or the site a sign-in leads to, may show it still. It is in no `Debug`, no error and no log of ours.
+- **What no event told of, the page wrote**, and so did the browser that fills a field in: the fields are looked at again
+  before each answer, and as a document is left. That is a secret too.
+- **Whose a value is goes by what came.** The script is told what the agent is about to write, and only that, come as
+  text into an empty field, over all of it or after the agent's own, is the agent's. All else is a person's, what an
+  undo or a paste by the agent's keys brings back too. A page that writes the agent's "493027" as "493-027" leaves it
+  the agent's.
+- **All that a desk answers is cleaned** (`agent/secrecy.rs`), but for the tools of `FULL`: the tree before it is drawn as
+  text and cut, the text that `wait` looks in, each entry of the journal, and every address, title, dialog and error. It
+  is found in capitals, encoded for an address (three times over) or for JSON, and with each letter in an element of its
+  own. The journal itself is the app's, and keeps what it heard.
+- **A value of fewer than four characters is hidden in its own field alone**, and looked for nowhere: a page is full of
+  them. The boxes of a code, a digit in each, are one value.
+- **What a value was on its way**, letter by letter, is hidden from the fourth letter on where it stands alone, in its own
+  document and in the journal of that time, and not after: dots in the word "hunting" would tell of "hunter2".
+- **A picture is refused while a secret can be seen in it**: a field that holds one, dots or not, for Edge has an eye there
+  that leaves no trace in the document; or a text that says it. It is asked before the picture and after it. What only
+  covers a field is not known, nor that a frame is out of view, so there it is refused in vain.
+- **What the agent wrote it reads as it wrote it**, wherever it stands: dots in its own list of guesses would say which is
+  right.
 
 ### What reads the screen
 
@@ -194,7 +221,8 @@ failed in it up to 0.88.0 is found and mended (the decision of that day on a pag
 
 - `crates/lurq_browser_engine`: the browser with no lurq in it. What an app sees: `page.rs`, `data.rs`, `journal.rs`,
   `request.rs`, `rules.rs`, `pending.rs`, `site.rs`, `input.rs`. What both systems do alike: `settling.rs` (when an act is
-  over), `kept.rs` (what the app is asked, by its number), `patience.rs`, and the scripts of `js/`. What does it on Windows: `win/mod.rs` (its thread),
+  over), `kept.rs` (what the app is asked, by its number), `patience.rs`, `secrets.rs` (passwords and codes, for no agent
+  to be told), and the scripts of `js/`. What does it on Windows: `win/mod.rs` (its thread),
   `win/hosted.rs` (a page there), `win/hand.rs` (the pointer, fingers, a pen, what is dragged), `win/seat.rs` (where the
   page is on the screen), `win/plan.rs` (what a page is made again of), `win/alive.rs` (it falls, hides, sleeps),
   `win/coming.rs` (it comes back, or is seen not to; for how long it is waited for is in `patience.rs`), `win/asked.rs`
@@ -209,6 +237,7 @@ failed in it up to 0.88.0 is found and mended (the decision of that day on a pag
   asks).
 - `crates/lurq_browser`: `Browser`, `WebPage`, the `WebView` component, `over/` (what is drawn over it), `hands.rs` (who works
   in a page), `agent/` (`desk.rs` its pages and calls, `tools.rs` what it is told of them, `acts.rs`, `reads.rs`, `signs.rs`,
+  `secrecy.rs` (what it is not told),
   `tree.js` and `mac.rs`, `win.rs` for what each system does of it, and `mcp.rs` with the feature `mcp`), `sink/` (where a
   page is shown, and its frames for lurq). `examples/browser.rs` is a small browser.
 
@@ -333,6 +362,13 @@ bundle's identifier, as tests are, one from another no better than it must (see 
 - An agent does not read a frame of another site on Windows: it has a session of its own. It presses there by the picture (`x`, `y`)
   and types where the caret is.
 - An agent drags nothing, and gives a page no file.
+- What an agent is not told has these holes. A field in a closed shadow tree is not seen. A code's field that says nothing
+  of itself is a field as any other, and so is each box of a code but the one that says it. A page that takes the keys
+  itself and has no field tells of none. A secret that a page changes is not found: in base64, hashed, turned round, with
+  spaces put in, in parts, or drawn on a canvas. Of what a page repeats as it is typed the first three letters are read.
+  A secret is forgotten with its page, so what is typed in a window that then closes is not hidden in the page that
+  opened it. An agent that writes the right guess itself, or sends a page to a list of guesses, may see that it was right.
+  A value is not wiped from the memory once it is let go of.
 - Windows 10 was never tried. The capture of a visual is there since its version 1903.
 
 ### On macOS
