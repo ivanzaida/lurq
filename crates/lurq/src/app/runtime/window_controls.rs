@@ -16,10 +16,7 @@
 use super::Tree;
 use crate::{
   app::window::controls::{Bounds, WindowControlRegion, WindowControlRegions},
-  layout::{
-    layout_kind::{LayoutKind, Overflow},
-    layout_result::LayoutResult,
-  },
+  layout::{layout_kind::LayoutKind, layout_result::LayoutResult},
   node::{HitTestBehavior, Node, WindowControl, window_controls_in_use},
 };
 
@@ -89,10 +86,10 @@ fn takes_no_pointer(node: &Node, layout: &LayoutResult) -> bool {
 
 /// What clips the children of a node at `bounds` that is itself clipped by `clip`.
 fn children_clip(node: &Node, bounds: Bounds, clip: Bounds) -> Bounds {
-  if node.overflow == Overflow::Visible {
-    clip
-  } else {
+  if node.clips_overflow() {
     clip.intersect(bounds)
+  } else {
+    clip
   }
 }
 
@@ -199,7 +196,7 @@ fn boxes(node: &Node, layout: &LayoutResult, x: f32, y: f32, clip: Bounds, withi
   if node.hit_test_behavior() == HitTestBehavior::Auto && !seen.is_empty() {
     out.push(seen);
     // What it holds inside its own box adds nothing; what it lets out of its box may.
-    if node.overflow != Overflow::Visible {
+    if node.clips_overflow() {
       return;
     }
   }

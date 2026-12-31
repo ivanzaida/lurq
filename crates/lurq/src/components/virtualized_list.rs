@@ -11,7 +11,7 @@ use crate::{
     layout_kind::{FrameConstraints, ScrollState},
     scrollbar::ScrollBarStyle,
   },
-  node::{Element, EventHandler, IntoScrollEventHandler, dimension::Dimension},
+  node::{Element, EventHandler, IntoScrollEventHandler, SyntheticNodeRole, dimension::Dimension},
 };
 
 mod changes;
@@ -99,6 +99,15 @@ struct VirtualizedListOptions {
 /// than their estimate) or rows come and go above it, the first row in view
 /// stays where it is on screen: the offset moves with the content above it. A
 /// list at its end stays at its end instead.
+///
+/// # What a row draws past its edges
+///
+/// A row is cut at its own edges, its shadow too, unless its root is
+/// `overflow_visible()`: then a badge, a shadow or a line to the next row
+/// that reaches out of it is drawn, and pressed, as in a plain [`Column`],
+/// and cut at the edges of the list only. Nothing is drawn of a row the list
+/// has not built, so what a row out of the view draws into it is seen as long
+/// as it reaches no farther than [`overscan_px`](Self::overscan_px).
 ///
 /// # Row state
 ///
@@ -1027,7 +1036,12 @@ where
     drop(runtime);
 
     let debug_tint = debug_overlay_enabled().then(|| debug_build_tint(build_seq));
-    let mut column = Column::new().spacing(0.0).align_items(Alignment::Start);
+    // Each row is cut at its own edges where it is to be, and all of them at the list's: the column, which may be
+    // narrower than the list and end before it, cuts nothing.
+    let mut column = Column::new()
+      .spacing(0.0)
+      .align_items(Alignment::Start)
+      .overflow_visible();
     column.update_node(|node| {
       node.rare.selected_rows = Some(Arc::new(selection::ListSelection {
         runtime: self.runtime.clone(),
@@ -1056,6 +1070,7 @@ where
         .key(key.as_str())
         .ref_element(row_ref)
         .child(row);
+      wrapper.update_node(|node| node.set_synthetic_role(SyntheticNodeRole::ListRow));
       if let Some(tint) = debug_tint {
         wrapper = wrapper.background(tint);
       }

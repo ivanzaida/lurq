@@ -18,8 +18,7 @@ use crate::{
   layout::{
     Alignment, Constraints, Offset, Size, StackAlignment,
     layout_kind::{
-      FlexWrap, FrameConstraints, Justify, LayoutKind, Overflow, Position, ScrollAxis, ScrollDirection, ScrollState,
-      ShrinkLimit,
+      FlexWrap, FrameConstraints, Justify, LayoutKind, Position, ScrollAxis, ScrollDirection, ScrollState, ShrinkLimit,
     },
     layout_result::{ChildLayout, LayoutResult, Reach, SubtreeHolds},
     quad::{ClipRect, Quad, QuadContent},
@@ -1211,7 +1210,7 @@ impl LayoutEngine {
       }
 
       let (child_clip, child_cull_clip, child_culling_enabled) =
-        if node.overflow == Overflow::Hidden && inherited_transform.is_axis_aligned() {
+        if node.clips_overflow() && inherited_transform.is_axis_aligned() {
           let overflow_clip = intersect_clip(
             clip,
             ClipRect::rect(abs_x, abs_y, result.size.width, result.size.height).transformed(inherited_transform),
@@ -2449,7 +2448,7 @@ impl LayoutEngine {
           ClipRect::default()
         };
         (child_clip, child_cull_clip, *culling)
-      } else if node.overflow == Overflow::Hidden && hidden_overflow_creates_clip(has_visual, transform) {
+      } else if node.clips_overflow() && hidden_overflow_creates_clip(has_visual, transform) {
         let bounds = ClipRect::rounded_rect(
           abs_x,
           abs_y,
@@ -3262,7 +3261,7 @@ impl LayoutEngine {
       return Reach::UNKNOWN;
     }
     let own = Reach::of_box(result.size.width, result.size.height, self.base_paint_outset(node));
-    if node.overflow == Overflow::Hidden || matches!(node.layout_kind(), LayoutKind::ScrollModifier { .. }) {
+    if node.clips_overflow() || matches!(node.layout_kind(), LayoutKind::ScrollModifier { .. }) {
       return own;
     }
     let mut reach = own;
@@ -5854,7 +5853,7 @@ fn clipped_subtree_is_hidden(
   }
   // A subtree that does not clip what is in it is hidden where all it may paint is: with room for what draws past
   // the boxes the layout knows (a focus ring, a mark's padding, a glyph that leans out of its line).
-  if node.overflow == Overflow::Visible || border_can_paint_outside(node) {
+  if !node.clips_overflow() || border_can_paint_outside(node) {
     let reach = result.reach;
     return reach.known
       && !rect_intersects_clip(
@@ -6016,7 +6015,7 @@ fn children_clip(node: &Node, rect: ElementRect) -> ClipRect {
     LayoutKind::ScrollModifier { state, .. } => {
       (state.viewport_left(), state.viewport_width(), state.viewport_height())
     }
-    _ if node.overflow == Overflow::Hidden => (0.0, rect.width, rect.height),
+    _ if node.clips_overflow() => (0.0, rect.width, rect.height),
     _ => return ClipRect::default(),
   };
   ClipRect::rect(rect.x + left, rect.y, width, height)

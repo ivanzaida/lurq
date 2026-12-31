@@ -1,10 +1,6 @@
 use crate::{
   app::theme::ThemeRadii,
-  layout::{
-    layout_kind::{LayoutKind, Overflow},
-    layout_result::LayoutResult,
-    quad::ClipRect,
-  },
+  layout::{layout_kind::LayoutKind, layout_result::LayoutResult, quad::ClipRect},
   node::{HitTestBehavior, node::Node, transform::Transform2D},
 };
 
@@ -179,11 +175,8 @@ fn hit_test_tree_with_transform<'a>(
     ..rect
   };
   let inside = contains_point(result, &rect, local_x, local_y);
-  let can_have_visible_children = if node.overflow == Overflow::Visible {
-    true
-  } else {
-    inside && in_rounded_clip(node, &rect, local_x, local_y, radii)
-  };
+  let can_have_visible_children =
+    !node.clips_overflow() || (inside && in_rounded_clip(node, &rect, local_x, local_y, radii));
 
   if can_have_visible_children {
     // What sticks is painted over its siblings, the last of them on top, so it is hit before them.
