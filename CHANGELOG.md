@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.91.0 — 2026-12-31
 
 Added:
 
@@ -14,6 +14,7 @@ Added:
 Changed:
 
 - **`Request::Navigate` of `lurq_browser` says whether a person asked for it** (`by_person`), as `Request::Window` does: a pressed link and a sent form, and not a timer or a refresh. A redirect has what the page had as it set out, and an agent's press counts as a person's. A `match` that names all its fields needs the new one, or `..` (#533).
+- **`AgentOptions` has three new fields** (`reads_wait`, `before_press`, `hides_secrets`): one that is written with every field and no `..Default::default()` needs them.
 
 Fixed:
 
