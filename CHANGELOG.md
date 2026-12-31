@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Added:
+
+- **`WebPage::stay_awake()` holds a page of `lurq_browser` awake that nobody sees**, for as long as the app keeps what it gives (`StaysAwake`). A hidden page draws nothing, so `Page.captureScreenshot` by `page.cdp` never answered in a tab behind another, which `cdp` says now (#527).
+
 ## 0.90.2 — 2026-12-31
 
 Changed:

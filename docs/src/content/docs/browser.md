@@ -93,7 +93,7 @@ let title = page.eval("document.title").await?;
 ```
 
 On Windows `page.cdp(method, params)` calls any method of the Chrome DevTools Protocol, and `page.on_cdp(event, ..)`
-hears its events.
+hears its events. What waits for a frame of a [hidden page](#one-that-nobody-sees) does not answer.
 
 ## What a page opens
 
@@ -240,6 +240,21 @@ then it is `Life::Crashed`. A server has five minutes to answer. `reload`, `go` 
 
 Unless told, a page that nobody sees is hidden, as a tab in the back is, and does not sleep. One that no view ever
 showed goes on as if it were seen, for an agent to work in. On Windows `page.memory()` is what its processes take.
+
+### One that nobody sees
+
+A hidden page draws nothing, so what waits for a frame of it does not answer: `Page.captureScreenshot` by `page.cdp`, for
+one. `page.stay_awake()` holds it awake, and open, until what it gives is dropped:
+
+```rust
+use lurq_browser::{Error, WebPage};
+use serde_json::{Value, json};
+
+async fn picture(page: &WebPage) -> Result<Value, Error> {
+  let _awake = page.stay_awake();
+  page.cdp("Page.captureScreenshot", json!({ "format": "png" })).await
+}
+```
 
 ## What reads the screen
 

@@ -64,23 +64,31 @@ fn is(stage: &mut Stage, page: &WebPage, state: &str, what: &str) {
   });
 }
 
-#[cfg_attr(windows, test)]
-pub fn a_page_knows_whether_it_is_seen() {
-  let folder = Folder::new("seen");
-  let browser = Browser::start(EngineOptions {
+fn browser(folder: &Folder) -> Browser {
+  Browser::start(EngineOptions {
     folder: folder.0.clone(),
     ..Default::default()
   })
-  .unwrap();
-  let open = || browser.open("data:text/html,one", PageOptions::default());
-  let (page, other) = (open(), open());
+  .unwrap()
+}
+
+fn stage_of(page: &WebPage) -> (Stage, Shown) {
   let shown = Shown {
     page: Signal::new(Some(page.clone())),
     scrolled: ScrollState::new(),
   };
   let (mut app, mut tree) = (App::new(), Tree::new());
   tree.mount_root::<Root>(&mut app, shown.clone());
-  let mut stage = Stage::new(app, tree);
+  (Stage::new(app, tree), shown)
+}
+
+#[cfg_attr(windows, test)]
+pub fn a_page_knows_whether_it_is_seen() {
+  let folder = Folder::new("seen");
+  let browser = browser(&folder);
+  let open = || browser.open("data:text/html,one", PageOptions::default());
+  let (page, other) = (open(), open());
+  let (mut stage, shown) = stage_of(&page);
   let size = |page: &WebPage| page.eval("[innerWidth, innerHeight]").wait().unwrap();
   is(&mut stage, &page, "visible", "shown");
   assert!(common::within(3000, || size(&page) == json!([1000, 600])));
@@ -103,4 +111,36 @@ pub fn a_page_knows_whether_it_is_seen() {
   assert!(common::within(3000, || size(&other) == json!([1000, 600])));
   shown.page.set(None);
   is(&mut stage, &other, "hidden", "no view shows it");
+}
+
+#[cfg_attr(windows, test)]
+pub fn a_page_nobody_sees_is_held_awake() {
+  let folder = Folder::new("held");
+  let browser = browser(&folder);
+  let page = browser.open("data:text/html,one", PageOptions::default());
+  let (mut stage, shown) = stage_of(&page);
+  is(&mut stage, &page, "visible", "shown");
+  shown.page.set(None);
+  is(&mut stage, &page, "hidden", "no view shows it");
+
+  let (awake, longer) = (page.stay_awake(), page.stay_awake());
+  is(&mut stage, &page, "visible", "held awake");
+  // WebKit has no such protocol.
+  #[cfg(windows)]
+  {
+    let shot = page
+      .cdp("Page.captureScreenshot", json!({ "format": "png" }))
+      .wait()
+      .unwrap();
+    let png = shot["data"].as_str().unwrap();
+    assert!(png.starts_with("iVBORw0KGgo"), "{}", &png[..40.min(png.len())]);
+  }
+  drop(awake);
+  for _ in 0..25 {
+    stage.pass();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+  }
+  is(&mut stage, &page, "visible", "one still holds it");
+  drop(longer);
+  is(&mut stage, &page, "hidden", "nothing holds it");
 }
