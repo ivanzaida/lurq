@@ -278,6 +278,11 @@ pub fn a_page_that_hangs_on_a_press_is_told_of_and_gives_way_once_left() {
   while heard.recv_timeout(Duration::from_secs(20)).unwrap() != PageEvent::Life(Life::Stuck) {}
   page.go(&format!("{site}else"));
   assert!(within(5000, || eval(&page, "location.pathname") == "/else"));
+  // It was made anew, and says so before its document.
+  let mut came = heard
+    .try_iter()
+    .filter(|event| matches!(event, PageEvent::Ready | PageEvent::Document));
+  assert_eq!(came.next(), Some(PageEvent::Ready));
   let is_last = || priority(process).is_none_or(|priority| priority < 10);
   assert!(within(5000, is_last), "it goes before others: {:?}", priority(process));
 }

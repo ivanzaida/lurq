@@ -205,6 +205,18 @@ impl WebPage {
     &self.0.said.life
   }
 
+  /// How many times the page was made: 1 once it is there, and one more each time it was made anew, in another view. So
+  /// it is where the whole browser fell, a load that was to bring the page back was lost, one that could not be made is
+  /// tried again, a page takes the window another opens (on macOS), or a script held it (there too). A page that
+  /// crashed and came back in its own view has the number it had.
+  ///
+  /// It has grown before the page goes anywhere in the new view, and so before any script of its document. What was
+  /// asked while the page came back is answered there too: an answer that goes by what [`cdp`](Self::cdp) turned on
+  /// holds where the number is still the same after it.
+  pub fn made(&self) -> &Signal<u64> {
+    &self.0.said.made
+  }
+
   /// What the processes that show the page take, in bytes. Pages of one site may be in one process, which is then of
   /// each. Refused on macOS, which does not tell it.
   pub fn memory(&self) -> Pending<u64> {
@@ -220,6 +232,11 @@ impl WebPage {
   ///
   /// A hidden page draws nothing, so what waits for a frame of it (`Page.captureScreenshot`) does not answer until it
   /// is seen, or held awake: [`stay_awake`](Self::stay_awake).
+  ///
+  /// What it turns on (a domain, a binding, a script for new documents) lasts as long as the view the page is in: other
+  /// documents leave it, and a crash the page comes back from in that view. A page made anew has none of it, and
+  /// [`made`](Self::made) says so: it is to be asked for again. That is done once the document is there, and its first
+  /// scripts may be before it: `PageOptions::start_scripts` run before them in every view.
   pub fn cdp(&self, method: &str, params: serde_json::Value) -> Pending<serde_json::Value> {
     self.0.page.cdp(method, params)
   }
@@ -250,6 +267,8 @@ impl WebPage {
     self.0.page.change_storage(area, changes)
   }
 
+  /// Hears an event of the DevTools protocol, in every view the page is made in. A domain sends events once it is
+  /// enabled (`Network.enable`), and again after [`made`](Self::made) grew. On macOS nothing is heard.
   pub fn on_cdp(&self, event: &str, told: impl Fn(serde_json::Value) + Send + 'static) {
     self.0.page.on_cdp(event, told);
   }
@@ -323,6 +342,7 @@ struct Said {
   back: Signal<bool>,
   forward: Signal<bool>,
   life: Signal<Life>,
+  made: Signal<u64>,
   /// An `IDC_*` number.
   cursor: Signal<u32>,
   close_wanted: Signal<bool>,
@@ -349,6 +369,7 @@ impl Said {
       back: Signal::new(false),
       forward: Signal::new(false),
       life: Signal::new(Life::Awake),
+      made: Signal::new(0),
       cursor: Signal::new(view::ARROW),
       close_wanted: Signal::new(false),
       full_screen: Signal::new(false),
@@ -368,6 +389,7 @@ impl Said {
         }
         tell(&self.loading, loading);
       }
+      PageEvent::Ready => self.made.update(|made| *made += 1),
       PageEvent::Document => self.over.begin(),
       PageEvent::History { back, forward } => {
         tell(&self.back, back);

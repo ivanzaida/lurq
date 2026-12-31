@@ -165,6 +165,7 @@ unsafe extern "system" {
 /// shown in one never is.
 pub struct Standstill {
   is_over: Arc<AtomicBool>,
+  count: Arc<AtomicU32>,
   watch: Option<std::thread::JoinHandle<Vec<isize>>>,
   still: Vec<isize>,
 }
@@ -175,16 +176,18 @@ impl Standstill {
     let browser = browser_of(folder);
     let mut seen = children(browser);
     let is_over = Arc::new(AtomicBool::new(false));
-    let ends = Arc::clone(&is_over);
+    let count = Arc::new(AtomicU32::new(0));
+    let (ends, counts) = (Arc::clone(&is_over), Arc::clone(&count));
     let watch = std::thread::spawn(move || {
       let mut still = Vec::new();
       while !ends.load(Ordering::Relaxed) && still.len() < most {
         for process in children(browser) {
           if !seen.contains(&process) && still.len() < most {
             seen.push(process);
-            if let Ok(process) = unsafe { OpenProcess(PROCESS_SUSPEND_RESUME, false, process) } {
+            if let Ok(process) = unsafe { OpenProcess(PROCESS_SUSPEND_RESUME | PROCESS_TERMINATE, false, process) } {
               unsafe { NtSuspendProcess(process) };
               still.push(process.0 as isize);
+              counts.fetch_add(1, Ordering::Relaxed);
             }
           }
         }
@@ -194,6 +197,7 @@ impl Standstill {
     });
     Self {
       is_over,
+      count,
       watch: Some(watch),
       still: Vec::new(),
     }
@@ -204,6 +208,19 @@ impl Standstill {
     self.is_over.store(true, Ordering::Relaxed);
     if let Some(watch) = self.watch.take() {
       self.still = watch.join().unwrap();
+    }
+  }
+
+  /// Whether so many stand still by now.
+  pub fn has(&self, count: u32) -> bool {
+    self.count.load(Ordering::Relaxed) >= count
+  }
+
+  /// Ends those that stand still.
+  pub fn end(&mut self) {
+    self.no_more();
+    for process in &self.still {
+      let _ = unsafe { TerminateProcess(HANDLE(*process as _), 1) };
     }
   }
 }

@@ -11,6 +11,9 @@ mod agent;
 #[path = "../../../lurq_browser_engine/tests/mac/harness.rs"]
 mod harness;
 #[cfg(target_os = "macos")]
+#[path = "../made.rs"]
+mod made;
+#[cfg(target_os = "macos")]
 #[path = "../over.rs"]
 mod over;
 #[cfg(target_os = "macos")]
@@ -62,6 +65,8 @@ fn main() {
       a_person_comes_first,
       an_agent_works_in_a_page_nobody_sees,
     ],
+    // The page that was left works on until the program ends.
+    made: [a_page_left_for_a_script_that_never_ends_is_made_anew],
   ]);
 }
 

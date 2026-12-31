@@ -198,7 +198,6 @@ impl Plan {
   }
 
   fn is_there(&self, hosted: &Rc<Hosted>) {
-    self.say(PageEvent::Ready);
     self.is_seen_again();
     hosted.look();
   }
@@ -211,6 +210,8 @@ impl Plan {
     self.stage().show(true);
     self.stage().has_focus(true);
     HOSTS.with_borrow_mut(|all| all.pages.insert(self.of.id, Rc::clone(&hosted)));
+    // Told before it goes anywhere: who relies on something of the view before knows it in time.
+    self.say(PageEvent::Ready);
     hosted
   }
 

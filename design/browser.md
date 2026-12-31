@@ -63,6 +63,10 @@ What is said below of WebView2 is of Windows; how the same is done on macOS is u
 - **A page that comes back is looked after until it is there** (`win/coming.rs`), for nothing is told of a load that is
   lost. Ten seconds in which it waits for the browser alone end it, and it is tried again in a new view: a `Reload` in
   the same one goes on with the process that does not answer. A server that was asked is waited for and not asked twice.
+- **What the protocol turned on goes with the view**, so a page says each view it is made in (`PageEvent::Ready`, counted
+  by `WebPage::made`), before it goes anywhere there. What the app asks as it is told is done with the document, and once
+  in three tries the document's first scripts were before it: they are for `start_scripts` (#532).
+- A page whose process ends before it went anywhere is made anew: loaded again in its view, it was at `about:blank`.
 - **A load ends with the process that loads for every page**, which WebView2 tells of (`Fall::Cut`): a page that was
   coming back is loaded again at once, in its own view, and counts as one more fall for `Revive`. Any other stays where
   it was. WebView2 never says that a load of a `data:` address ended so, until it is stopped.

@@ -186,6 +186,28 @@ crashed is answered with `Error::Crashed`, and what is asked after waits until t
 nothing for ten seconds as it brings a page back, the page is made anew, without its history, as often as `revive` says;
 then it is `Life::Crashed`. A server has five minutes to answer. `reload`, `go` and `stop` need not wait for any of it.
 
+After a crash a page comes back in its own view, and what `page.cdp` turned on there is on still: a domain, a binding, a
+script for new documents. A page made anew has none of it. `page.made()` is a signal that counts how often the page was
+made, and has grown before the new document begins, so an app knows then to ask for it again:
+
+```rust,no_run
+use lurq_browser::{Error, WebPage};
+use serde_json::json;
+
+/// Has a script of the app's in each document. `made` is what `page.made()` was as this was last done.
+async fn stays(page: &WebPage, made: &mut u64) -> Result<(), Error> {
+  let now = page.made().get_untracked();
+  if now != *made {
+    let script = json!({ "source": "globalThis.isHere = true", "runImmediately": true });
+    page.cdp("Page.addScriptToEvaluateOnNewDocument", script).await?;
+    *made = now;
+  }
+  Ok(())
+}
+```
+
+What the page's own first scripts are to find belongs in `PageOptions::start_scripts`: they run before them in every view.
+
 Unless told, a page that nobody sees is hidden, as a tab in the back is, and does not sleep. One that no view ever
 showed goes on as if it were seen, for an agent to work in. On Windows `page.memory()` is what its processes take.
 
