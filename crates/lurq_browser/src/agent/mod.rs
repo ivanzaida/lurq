@@ -75,6 +75,10 @@ pub struct AgentOptions {
   pub rest: Duration,
   /// An act waits no longer for a person who is in the page, and is then refused.
   pub patience: Duration,
+  /// Reading waits for a person too, by the same `rest` and `patience`: while a page is theirs an agent is told
+  /// nothing of it, not its address either, and what it logged meanwhile is not told after. Unless told, only acts
+  /// wait.
+  pub reads_wait: bool,
   /// The characters of a page read at once; the rest is read by its parts.
   pub longest: usize,
 }
@@ -107,6 +111,7 @@ impl Default for AgentOptions {
       settle: Settle::default(),
       rest: Duration::from_secs(2),
       patience: Duration::from_secs(30),
+      reads_wait: false,
       longest: 30_000,
     }
   }

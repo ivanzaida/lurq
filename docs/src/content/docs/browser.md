@@ -315,6 +315,10 @@ fn serve(tree: &mut lurq::app::Tree, desk: &lurq_browser::agent::Desk) {
   is told that they were there. The page's view says that an agent works in it, with a button to take it over;
   `page.take_over()`, `page.give_back()` and the signal `page.at_work()` are the same for a button of the app's.
   `WebView::shows_agent(false)` leaves it all to the app.
+- **A person may have the page to themselves.** Reading goes on while they are in it, unless `AgentOptions::reads_wait` is
+  set: then every read waits as the acts do, the answer of an act and `list` say of the page only that it waits for the
+  person, and what it logged in their time is left out of `log` for good (`withheld` counts it). An agent that has scripts
+  may still have one of its own look at the page meanwhile and ask it later.
 - **An app asks the same.** `page.is_persons(Duration::from_secs(2))` is whether a person took the page over or was in it
   so shortly ago, and the signal `page.touched()` grows with each thing they do there: a press, a key, the wheel, a finger,
   a drag, text of an input method. Nothing an agent does counts.

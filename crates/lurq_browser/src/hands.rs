@@ -1,9 +1,9 @@
 use std::{
   sync::{
     Arc, Mutex,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
   },
-  time::{Duration, Instant},
+  time::{Duration, Instant, SystemTime},
 };
 
 use lurq::{
@@ -12,7 +12,7 @@ use lurq::{
 };
 use lurq_browser_engine::StaysAwake;
 
-use crate::{WebPage, tell};
+use crate::{WebPage, tell, times::Times};
 
 /// How long an agent is said to be at work after an act of it: it thinks between two.
 const LINGERS: Duration = Duration::from_secs(8);
@@ -41,6 +41,9 @@ pub(crate) struct Hands {
   /// When a person last did something in the page, and how often they did.
   last: Mutex<Option<Instant>>,
   touched: Signal<u64>,
+  /// They took it over, whatever an agent asked since.
+  is_taken: AtomicBool,
+  times: Mutex<Times>,
   /// What was already told to the agent of them.
   told: AtomicU64,
   acts: AtomicU64,
@@ -54,6 +57,8 @@ impl Hands {
       at_work: Signal::new(AtWork::NoAgent),
       last: Mutex::default(),
       touched: Signal::new(0),
+      is_taken: AtomicBool::new(false),
+      times: Mutex::default(),
       told: AtomicU64::new(0),
       acts: AtomicU64::new(0),
       awake: Mutex::default(),
@@ -61,6 +66,7 @@ impl Hands {
   }
 
   pub fn person_is_in(&self) {
+    self.times.lock().unwrap().touch(SystemTime::now());
     *self.last.lock().unwrap() = Some(Instant::now());
     self.touched.update(|touched| *touched += 1);
   }
@@ -71,15 +77,45 @@ impl Hands {
     self.at_work.with_untracked(holds) || self.last.lock().unwrap().is_some_and(|last| last.elapsed() < rest)
   }
 
-  /// The person may take the page over at the same moment.
-  pub fn turn(&self, from: AtWork, to: AtWork) {
+  /// The page is a person's until it is let go of: `Person`, or `Asks`.
+  pub fn hold(&self, by: AtWork) {
+    self.times.lock().unwrap().hold(SystemTime::now());
+    tell(&self.at_work, by);
+  }
+
+  fn let_go(&self) {
+    tell(&self.at_work, AtWork::NoAgent);
+    self.times.lock().unwrap().let_go(SystemTime::now());
+  }
+
+  /// Nobody saw what an agent asked. What they had taken over stays theirs with `stays`.
+  pub fn ends_asking(&self, asked: AtWork, stays: bool) {
+    if stays && self.is_taken.load(Ordering::Relaxed) {
+      self.turn(asked, AtWork::Person);
+    } else if self.turn(asked, AtWork::NoAgent) {
+      self.is_taken.store(false, Ordering::Relaxed);
+      self.times.lock().unwrap().let_go(SystemTime::now());
+    }
+  }
+
+  /// Whether it was a person's at one of these moments.
+  pub fn was_theirs(&self, at: &[SystemTime], rest: Duration) -> bool {
+    let times = self.times.lock().unwrap();
+    at.iter().any(|at| times.has(*at, rest))
+  }
+
+  /// Whether it was so. The person may take the page over at the same moment.
+  pub fn turn(&self, from: AtWork, to: AtWork) -> bool {
+    let mut is_turned = false;
     if self.at_work.with_untracked(|at| *at == from) {
       self.at_work.update(|at| {
         if *at == from {
           *at = to;
+          is_turned = true;
         }
       });
     }
+    is_turned
   }
 
   /// Whether a person was in the page since this was last asked.
@@ -108,15 +144,18 @@ impl WebPage {
     self.0.hands.is_persons(rest)
   }
 
-  /// The person takes the page over: an agent's acts wait until it is given back.
+  /// The person takes the page over: an agent's acts wait until it is given back, and its reads where
+  /// `AgentOptions::reads_wait` says so.
   pub fn take_over(&self) {
-    tell(self.at_work(), AtWork::Person);
+    self.0.hands.is_taken.store(true, Ordering::Relaxed);
+    self.0.hands.hold(AtWork::Person);
     self.tells_of_the_focus();
   }
 
   /// The page is the agent's to go on in, or what it asked is done.
   pub fn give_back(&self) {
-    tell(self.at_work(), AtWork::NoAgent);
+    self.0.hands.is_taken.store(false, Ordering::Relaxed);
+    self.0.hands.let_go();
     self.tells_of_the_focus();
   }
 

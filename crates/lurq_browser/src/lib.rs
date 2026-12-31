@@ -9,6 +9,7 @@ mod hands;
 mod life;
 mod over;
 mod sink;
+mod times;
 mod view;
 
 use std::sync::{Arc, Mutex};

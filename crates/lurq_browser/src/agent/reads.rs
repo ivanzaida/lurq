@@ -147,10 +147,18 @@ fn line(entry: &Entry) -> String {
   format!("[{}] {said}", entry.number)
 }
 
-pub(super) fn log(page: &WebPage, args: &Value) -> Result<Value, String> {
+/// What is of a person's time is left out where `rest` says how long that is after they did something.
+pub(super) fn log(page: &WebPage, args: &Value, rest: Option<Duration>) -> Result<Value, String> {
   let read = page.journal().since(args["since"].as_u64().unwrap_or_default());
-  let lines: Vec<_> = read.entries.iter().map(line).collect();
-  Ok(json!({ "log": lines.join("\n"), "missed": read.missed, "mark": page.journal().mark() }))
+  // Of a request, and of what is told late, when it began counts too.
+  let began = |entry: &Entry| page.journal().began(entry.number).unwrap_or(entry.time);
+  let is_told = |entry: &&Entry| rest.is_none_or(|rest| !page.0.hands.was_theirs(&[entry.time, began(entry)], rest));
+  let lines: Vec<_> = read.entries.iter().filter(is_told).map(line).collect();
+  let mut said = json!({ "log": lines.join("\n"), "missed": read.missed, "mark": page.journal().mark() });
+  if lines.len() < read.entries.len() {
+    said["withheld"] = json!(read.entries.len() - lines.len());
+  }
+  Ok(said)
 }
 
 pub(super) fn frames(page: &WebPage) -> Result<Value, String> {

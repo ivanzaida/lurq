@@ -9,7 +9,7 @@ use super::{
   reads::{eval, in_time, node_of},
   sys::{self, run_on},
 };
-use crate::{AtWork, Life, WebPage, tell};
+use crate::{AtWork, Life, WebPage};
 
 const LOOKS: Duration = Duration::from_millis(200);
 
@@ -169,22 +169,23 @@ fn answer(page: &WebPage, args: &Value) -> Result<(), String> {
   }
 }
 
-/// Clients end a call that takes a minute, so it is called again to go on waiting.
-pub(super) async fn ask_person(page: &WebPage, args: &Value) -> Result<Value, String> {
+/// Clients end a call that takes a minute, so it is called again to go on waiting. A page they took over stays theirs
+/// with `stays`, where nobody saw what was asked.
+pub(super) async fn ask_person(page: &WebPage, args: &Value, stays: bool) -> Result<Value, String> {
   let text = args["text"]
     .as_str()
     .filter(|text| !text.trim().is_empty())
     .ok_or("`text` is needed")?;
   let limit = Duration::from_secs(args["seconds"].as_u64().unwrap_or(45).min(600));
   let asks = AtWork::Asks(text.to_owned());
-  tell(page.at_work(), asks.clone());
+  page.0.hands.hold(asks.clone());
   let from = Instant::now();
   while page.at_work().with_untracked(|at| *at == asks) {
     if from.elapsed() >= limit {
       if page.0.sink.is_in_a_view() {
         return Ok(json!({ "done": false, "next": "call it again to go on waiting" }));
       }
-      page.0.hands.turn(asks, AtWork::NoAgent);
+      page.0.hands.ends_asking(asks, stays);
       return Err("nobody sees this page now".into());
     }
     page.after(LOOKS).await.map_err(|error| error.to_string())?;

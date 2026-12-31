@@ -67,6 +67,8 @@ fn main() {
     ],
     person: [
       an_app_knows_that_a_person_is_in_a_page,
+      a_page_taken_over_is_read_by_nobody,
+      what_a_page_logged_while_it_was_a_persons_is_kept_from_an_agent,
     ],
   ]);
 }

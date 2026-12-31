@@ -4,11 +4,15 @@
 
 mod desk;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use desk::{Shop, call, calls, node, options, stage::Stage};
+use desk::{Shop, call, calls, common::within, node, options, stage::Stage};
 use lurq::app::events::{DraggedPaths, ImeEvent, MouseButton, ScrollPhase, TouchPhase};
-use serde_json::json;
+use lurq_browser::{
+  AtWork,
+  agent::{AgentOptions, Desk},
+};
+use serde_json::{Value, json};
 
 const LONG: Duration = Duration::from_secs(3600);
 
@@ -120,4 +124,137 @@ pub fn an_app_knows_that_a_person_is_in_a_page() {
   page.give_back();
   assert!(!page.is_persons(Duration::ZERO));
   assert!(call(&desk, "list", json!({})).is_ok());
+}
+
+const BUSY: &str = "a person is working in this page. Go on in another, or try again later";
+const REST: Duration = Duration::from_millis(1200);
+
+/// An agent whose reads wait too.
+fn discreet(patience: Duration) -> AgentOptions {
+  AgentOptions {
+    reads_wait: true,
+    rest: REST,
+    patience,
+    ..options()
+  }
+}
+
+#[cfg_attr(windows, test)]
+pub fn a_page_taken_over_is_read_by_nobody() {
+  let shop = Shop::new("person-reads");
+  let page = &shop.page;
+  let (hasty, patient) = (
+    shop.desk(discreet(Duration::from_millis(200))),
+    shop.desk(discreet(Duration::from_secs(20))),
+  );
+  let open = shop.desk(options());
+  assert!(call(&hasty, "read", json!({})).is_ok());
+
+  page.take_over();
+  page.go(&format!("{}private", shop.site));
+  assert!(within(10_000, || page.title().get_untracked() == "Letters of Ann"));
+  let reads = [
+    ("read", json!({})),
+    ("look", json!({})),
+    ("wait", json!({})),
+    ("wait", json!({ "text": "Dear" })),
+    ("log", json!({})),
+    ("frames", json!({})),
+    ("cookies", json!({})),
+    ("storage", json!({})),
+  ];
+  for (tool, args) in reads.clone() {
+    assert_eq!(call(&hasty, tool, args), Err(BUSY.to_owned()), "{tool}");
+  }
+  let hidden = json!({ "pages": [{ "page": 1, "waits_for": "the person" }] });
+  assert_eq!(call(&hasty, "list", json!({})), Ok(hidden));
+  // It is still theirs after the agent asked for something that nobody saw.
+  let asked = call(&hasty, "ask_person", json!({ "text": "Sign in", "seconds": 1 })).unwrap_err();
+  assert!(asked.contains("nobody"), "{asked}");
+  assert_eq!(page.at_work().get_untracked(), AtWork::Person);
+  assert!(call(&hasty, "read", json!({})).is_err());
+  // Without the option all is as it was.
+  for (tool, args) in reads {
+    let said = call(&open, tool, args);
+    assert!(said.is_ok(), "{tool}: {said:?}");
+  }
+  let list = call(&open, "list", json!({})).unwrap();
+  assert_eq!(list["pages"][0]["title"], "Letters of Ann");
+
+  let read = calls(&patient, "read", json!({}));
+  std::thread::sleep(Duration::from_millis(500));
+  assert!(read.is_waiting());
+  page.give_back();
+  let read = read.wait(Duration::from_secs(10)).unwrap();
+  assert!(read["text"].as_str().unwrap().contains("Dear Ann"), "{read}");
+
+  // What had begun before they took it over says nothing of it either.
+  let wait = calls(&patient, "wait", json!({ "text": "signed in", "seconds": 40 }));
+  let script = "new Promise(is => setTimeout(() => is(document.title), 1000))";
+  let act = calls(&hasty, "eval", json!({ "script": script }));
+  std::thread::sleep(Duration::from_millis(400));
+  page.take_over();
+  shop.eval("document.body.append('signed in')");
+  let done = act.wait(Duration::from_secs(20)).unwrap();
+  assert_eq!((&done["page"], &done["waits_for"]), (&json!(1), &json!("the person")));
+  for kept in ["value", "title", "address"] {
+    assert!(done[kept].is_null(), "{done}");
+  }
+  assert!(wait.is_waiting());
+  page.give_back();
+  assert_eq!(wait.wait(Duration::from_secs(10)).unwrap()["is_so"], true);
+}
+
+#[cfg_attr(windows, test)]
+pub fn what_a_page_logged_while_it_was_a_persons_is_kept_from_an_agent() {
+  let shop = Shop::new("person-log");
+  let page = &shop.page;
+  let (desk, open) = (shop.desk(discreet(Duration::from_secs(20))), shop.desk(options()));
+  let logged = |desk: &Desk| call(desk, "log", json!({})).unwrap();
+  let says = |said: &Value, what: &str| said["log"].as_str().unwrap().contains(what);
+  shop.eval("console.log('early')");
+  page.take_over();
+  shop.eval("console.log('a letter'); fetch('/after-900'); 1");
+  let heard = |what: &str| within(10_000, || says(&logged(&open), what));
+  assert!(heard("a letter"));
+  page.give_back();
+  shop.eval("console.log('later')");
+  // It ended once the page was the agent's again, and is of the person's time.
+  assert!(heard("/after-900 → 200") && heard("later"));
+  let said = logged(&desk);
+  assert!(says(&said, "early") && says(&said, "later"), "{said}");
+  assert!(!says(&said, "a letter") && !says(&said, "after-900"), "{said}");
+  // The icon of the site may be asked for meanwhile too.
+  assert!(said["withheld"].as_u64() >= Some(2), "{said}");
+  assert!(logged(&open)["withheld"].is_null());
+
+  let (mut stage, _shown) = shop.stage();
+  let mark = page.journal().mark();
+  stage.press(700.0, 300.0, MouseButton::Left);
+  let pressed = Instant::now();
+  shop.eval("console.log('by their press')");
+  assert!(heard("by their press"));
+  for tool in ["log", "read", "look", "frames"] {
+    let (said, at) = calls(&desk, tool, json!({ "since": mark })).came(&mut stage);
+    let said = said.unwrap();
+    assert!(at - pressed >= REST, "{tool}: {:?}", at - pressed);
+    assert!(tool != "log" || !says(&said, "by their press"), "{said}");
+  }
+  shop.eval("console.log('by the agent')");
+  assert!(heard("by the agent") && says(&logged(&desk), "by the agent"));
+
+  // While they do what it asked of them, it is told nothing of the page.
+  let sign_in = |seconds: u64| calls(&desk, "ask_person", json!({ "text": "Sign in", "seconds": seconds }));
+  let asked = sign_in(1).came(&mut stage).0.unwrap();
+  assert!(
+    asked["done"] == false && !asked["next"].is_null() && asked["title"].is_null(),
+    "{asked}"
+  );
+  let asked = sign_in(30);
+  shop.eval("console.log('a password')");
+  assert!(heard("a password"));
+  page.give_back();
+  let asked = asked.came(&mut stage).0.unwrap();
+  assert_eq!((&asked["done"], &asked["title"]), (&json!(true), &json!("Shop")));
+  assert!(!says(&logged(&desk), "a password"));
 }

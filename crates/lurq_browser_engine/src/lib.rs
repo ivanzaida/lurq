@@ -6,6 +6,7 @@
 use std::os::windows::io::OwnedHandle;
 use std::sync::Arc;
 
+mod console;
 mod data;
 mod error;
 mod fields;
