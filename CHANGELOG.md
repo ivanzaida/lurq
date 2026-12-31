@@ -5,6 +5,7 @@
 Changed:
 
 - **`WindowHandle::info()` tells the window as it is at the call.** A handler, a timer or an `on_frame` callback that kept the handle was told the size of when it was made. The fields read through the handle (`window.scale_factor`, `window.logical_width()`) stay those of that moment, as a render draws them (#523).
+- **A `VirtualizedList` whose rows are replaced in their places or added at the end does work for these rows alone**, as a chat being written or a log does: about 0.2 ms and not 7 for a list of 20,000 rows, 0.5 ms and not 40 for one of 100,000. Each change made a key for every row, and looked every height up by it (#522).
 
 Fixed:
 
