@@ -6,6 +6,7 @@
 use std::os::windows::io::OwnedHandle;
 use std::sync::Arc;
 
+mod console;
 mod data;
 mod error;
 mod fields;
@@ -20,6 +21,7 @@ mod patience;
 mod pending;
 mod request;
 mod rules;
+mod secrets;
 mod settle;
 mod settling;
 mod site;
@@ -40,6 +42,8 @@ pub use request::{
   SignIn, Suggestion,
 };
 pub use rules::{Lasts, Otherwise, Question, Right, Rule, Rules, Sites};
+#[doc(hidden)]
+pub use secrets::{Held, Secrets};
 use serde_json::Value;
 pub use settle::{Settle, Settled};
 pub use site::Site;
@@ -164,8 +168,10 @@ pub struct EngineOptions {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum PageEvent {
-  /// It takes what it is asked: once it is made, and again where it was made anew: its browser fell, or a load that was
-  /// to bring it back was lost.
+  /// It takes what it is asked: once it is made, and again each time it was made anew, in another view: its browser
+  /// fell, a load that was to bring it back was lost, or on macOS a script held it or it took the window another page
+  /// opened. Told before it goes anywhere there, and so before the scripts of its document. One that comes back in its
+  /// own view does not say it.
   Ready,
   Life(Life),
   Address(String),

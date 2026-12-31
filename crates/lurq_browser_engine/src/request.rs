@@ -230,7 +230,18 @@ pub struct PickerFor {
 pub enum Request {
   /// Also asked at a redirect, and not for what an `iframe` loads. Answered later, the page is loaded anew, without a
   /// form's fields.
-  Navigate { address: String, reply: Reply<()> },
+  Navigate {
+    address: String,
+    /// A person's press or key asked for it, not the page by itself: a link, a form, and what a script does within
+    /// five seconds of one. An agent's press counts as a person's, and so does a script of the app's own (`eval`). A
+    /// redirect has what the page had as it set out.
+    ///
+    /// It says little of the rest. On Windows the app's own `go` is `true`, an agent's to an address `false`; back and
+    /// forward, whoever asks for them, and `reload` have what the page had as it first came there. On macOS all of it,
+    /// a redirect too, goes by whether there was a press in the five seconds before.
+    by_person: bool,
+    reply: Reply<()>,
+  },
   Window {
     address: String,
     /// In CSS pixels, where the page says it.

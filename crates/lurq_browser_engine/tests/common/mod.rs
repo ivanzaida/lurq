@@ -80,6 +80,14 @@ pub fn site_with(pages: &'static [(&'static str, &'static str)]) -> String {
           );
           return;
         }
+        // "/to-there" leads on to "/there".
+        if let Some(there) = path.strip_prefix("/to-") {
+          let _ = write!(
+            stream,
+            "HTTP/1.1 302 Found\r\nLocation: /{there}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+          );
+          return;
+        }
         // "/after-700" answers so many milliseconds late.
         if let Some(late) = path.strip_prefix("/after-").and_then(|late| late.parse().ok()) {
           std::thread::sleep(Duration::from_millis(late));

@@ -10,7 +10,9 @@ use std::{
 };
 
 use common::{Folder, cookies, eval, open_with, site, start};
-use lurq_browser_engine::{Data, Engine, Page, PageOptions, Profile};
+#[cfg(windows)]
+use common::{Nowhere, crash, kill_browser, processes, within};
+use lurq_browser_engine::{Data, Engine, Error, Page, PageOptions, Profile};
 use serde_json::{Value, json};
 
 fn open(engine: &Engine, profile: &Profile, address: &str) -> Page {
@@ -108,6 +110,134 @@ pub fn a_temporary_profile_is_shared_while_it_lasts_and_leaves_nothing() {
   drop(engine);
   std::thread::sleep(Duration::from_secs(1));
   assert_eq!(files_with(&folder.0, &["MARKER-LOCAL"]), Vec::<PathBuf>::new());
+}
+
+#[cfg_attr(windows, test)]
+pub fn a_forgotten_profile_has_nothing_left_in_its_name() {
+  let (folder, site) = (Folder::new("forgotten"), site());
+  let engine = start(&folder);
+  let agent = Profile::temporary("agent");
+  // At once, as the browser still closes it, and with no page left in the whole browser.
+  for wait in [0, 0, 0, 0, 1500] {
+    sign_in(&engine, &agent, &site);
+    engine.forget(&agent).unwrap();
+    std::thread::sleep(Duration::from_millis(wait));
+    assert_eq!(kept(&open(&engine, &agent, &site)), nothing());
+    engine.forget(&agent).unwrap();
+  }
+}
+
+#[cfg_attr(windows, test)]
+pub fn a_page_keeps_the_profile_it_is_in_after_that_was_forgotten() {
+  let (folder, site) = (Folder::new("parted"), site());
+  let engine = start(&folder);
+  let agent = Profile::temporary("agent");
+  let old = open(&engine, &agent, &format!("{site}in"));
+  eval(
+    &old,
+    "localStorage.setItem('kept', 'old'); sessionStorage.setItem('kept', 'yes')",
+  );
+  let signed_in = json!({ "cookies": ["lasts", "session"], "local": "old", "tab": "yes" });
+  let names = |data: &lurq_browser_engine::ProfileData| data.cookies(None).wait().map(|cookies| cookies.len());
+  let data = engine.data(&agent);
+  engine.forget(&agent).unwrap();
+
+  let new = open(&engine, &agent, &site);
+  assert_eq!((kept(&new), kept(&old)), (nothing(), signed_in.clone()));
+  assert_eq!((names(&data), names(&engine.data(&agent))), (Ok(2), Ok(0)));
+  eval(&new, "localStorage.setItem('kept', 'new')");
+  let beside = open(&engine, &agent, &site);
+  assert_eq!(eval(&beside, "localStorage.getItem('kept')"), "new");
+  assert_eq!(kept(&old), signed_in);
+
+  drop(old);
+  assert_eq!(names(&data), Err(Error::Gone));
+  assert_eq!(eval(&new, "localStorage.getItem('kept')"), "new");
+}
+
+#[cfg_attr(windows, test)]
+pub fn a_kept_profile_is_not_forgotten() {
+  let (folder, site) = (Folder::new("unforgotten"), site());
+  let engine = start(&folder);
+  let work = Profile::kept("work");
+  sign_in(&engine, &work, &site);
+  assert!(matches!(engine.forget(&work), Err(Error::Wrong(_))));
+  let all = json!({ "cookies": ["lasts", "session"], "local": "MARKER-LOCAL", "tab": null });
+  assert_eq!(kept(&open(&engine, &work, &site)), all);
+}
+
+#[cfg(windows)]
+#[test]
+fn forgotten_profiles_leave_no_process() {
+  let (folder, site) = (Folder::new("processes"), site());
+  let engine = start(&folder);
+  let first = open(&engine, &Profile::default(), &site);
+  // The browser begins and ends some of its own at first.
+  std::thread::sleep(Duration::from_secs(5));
+  let before = processes(&folder);
+  let is_as_before = || within(20_000, || processes(&folder).len() <= before.len());
+  let all = || (0..8).map(|number| Profile::temporary(format!("agent-{number}")));
+
+  for agent in all() {
+    drop(open(&engine, &agent, &format!("{site}in")));
+    engine.forget(&agent).unwrap();
+  }
+  assert!(is_as_before(), "{before:?} {:?}", processes(&folder));
+
+  // Forgotten with their pages open, and as they are made.
+  let pages: Vec<_> = all().map(|agent| (open(&engine, &agent, &site), agent)).collect();
+  for (_, agent) in &pages {
+    engine.forget(agent).unwrap();
+  }
+  crash(&pages[0].0);
+  assert_eq!(eval(&pages[0].0, "1"), 1);
+  drop(pages);
+  for agent in all() {
+    let options = PageOptions {
+      profile: agent.clone(),
+      ..Default::default()
+    };
+    drop(engine.open(&site, options, std::sync::Arc::new(Nowhere), |_| {}));
+    engine.forget(&agent).unwrap();
+  }
+  assert!(is_as_before(), "{before:?} {:?}", processes(&folder));
+
+  // One that the browser fell with goes on in it, and ends with its page.
+  let agent = Profile::temporary("agent");
+  let page = open(&engine, &agent, &site);
+  engine.forget(&agent).unwrap();
+  kill_browser(&folder);
+  // What is asked as the browser falls is answered so.
+  let is_there = |page: &Page| page.eval("1").wait() == Ok(json!(1));
+  assert!(within(10_000, || is_there(&page) && is_there(&first)));
+  drop(page);
+  assert!(is_as_before(), "{before:?} {:?}", processes(&folder));
+}
+
+/// WebView2 leaves a folder for each name a profile had, so an app that forgets one after another is not to have more
+/// and more of them.
+#[cfg(windows)]
+#[test]
+fn a_profile_takes_the_folder_of_one_that_is_gone() {
+  let (folder, site) = (Folder::new("folders"), site());
+  let engine = start(&folder);
+  let _first = open(&engine, &Profile::default(), &site);
+  let agent = Profile::temporary("agent");
+  let folders = || {
+    let all = std::fs::read_dir(folder.0.join("EBWebView")).unwrap().flatten();
+    all
+      .filter(|entry| entry.file_name().to_string_lossy().ends_with("-agent"))
+      .count()
+  };
+  for round in 0..2 {
+    for _ in 0..3 {
+      assert_eq!(kept(&open(&engine, &agent, &site)), nothing());
+      sign_in(&engine, &agent, &site);
+      engine.forget(&agent).unwrap();
+    }
+    assert_eq!(folders(), 3, "{round}");
+    std::thread::sleep(Duration::from_secs(if round == 0 { 24 } else { 0 }));
+  }
 }
 
 fn files_with(folder: &Path, texts: &[&str]) -> Vec<PathBuf> {

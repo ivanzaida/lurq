@@ -90,6 +90,13 @@ fn options(browser: Browser, show: Arc<dyn Fn(WebPage) + Send + Sync>) -> PageOp
 
 A request may be answered at once, or later from any thread. One that is let go of is refused.
 
+`page.close_wanted()` is of the document whose script called `close()`: an app that sends the page elsewhere in place of
+closing it finds the signal `false` again, and hears of the next `close()`. What an agent closed stays closed.
+
+`Request::Navigate` is asked before the page goes elsewhere, at each redirect too. Its `by_person` tells a link and a form
+that a person pressed from a page that goes by itself: by a timer, by a refresh. A redirect has what the page had as it
+set out, and an agent's press counts as a person's. The app's own `go` is asked about as well, and says `true` on Windows.
+
 ## Permissions
 
 `Rules` remember what was decided for a site: for once, for this run, or always. What they do not know is asked over the
@@ -125,6 +132,26 @@ async fn sign_in(browser: &Browser, token: &str) -> Result<(), Error> {
   data.clear(&[Data::Cache], None).await
 }
 ```
+
+A temporary profile stays until the browser ends, with a process of its own, so that a page opened in it later finds its
+sign-ins. An app that is done with one says so:
+
+```rust,no_run
+use lurq_browser::{Browser, Error, PageOptions, Profile, WebPage};
+
+/// A page whose sign-ins are its own, and go with it.
+fn apart(browser: &Browser, address: &str) -> Result<WebPage, Error> {
+  let profile = Profile::temporary("agent");
+  let page = browser.open(address, PageOptions { profile: profile.clone(), ..Default::default() });
+  // It ends with the last page in it. The next one of the name has nothing of it.
+  browser.forget(&profile)?;
+  Ok(page)
+}
+```
+
+`forget` refuses a kept profile and touches nothing of it: `data.clear` does that. A page of a forgotten profile gets no
+window of its own by `Request::Window`, for a page opened now is of the new one: where sites sign in by a window, forget
+the profile once they are done.
 
 ## What happened in a page
 
@@ -185,6 +212,31 @@ Where the whole browser falls, it is started again and each page is loaded where
 crashed is answered with `Error::Crashed`, and what is asked after waits until the page is back. Where the browser does
 nothing for ten seconds as it brings a page back, the page is made anew, without its history, as often as `revive` says;
 then it is `Life::Crashed`. A server has five minutes to answer. `reload`, `go` and `stop` need not wait for any of it.
+
+A page that came back from a crash sends no form: what a form led to is asked for by its address alone. `page.reload()`
+of the app's own is as the browser's button and asks nobody: on Windows it sends the form again, on macOS it does not.
+
+After a crash a page comes back in its own view, and what `page.cdp` turned on there is on still: a domain, a binding, a
+script for new documents. A page made anew has none of it. `page.made()` is a signal that counts how often the page was
+made, and has grown before the new document begins, so an app knows then to ask for it again:
+
+```rust,no_run
+use lurq_browser::{Error, WebPage};
+use serde_json::json;
+
+/// Has a script of the app's in each document. `made` is what `page.made()` was as this was last done.
+async fn stays(page: &WebPage, made: &mut u64) -> Result<(), Error> {
+  let now = page.made().get_untracked();
+  if now != *made {
+    let script = json!({ "source": "globalThis.isHere = true", "runImmediately": true });
+    page.cdp("Page.addScriptToEvaluateOnNewDocument", script).await?;
+    *made = now;
+  }
+  Ok(())
+}
+```
+
+What the page's own first scripts are to find belongs in `PageOptions::start_scripts`: they run before them in every view.
 
 Unless told, a page that nobody sees is hidden, as a tab in the back is, and does not sleep. One that no view ever
 showed goes on as if it were seen, for an agent to work in. On Windows `page.memory()` is what its processes take.
@@ -257,6 +309,38 @@ fn serve(tree: &mut lurq::app::Tree, desk: &lurq_browser::agent::Desk) {
 }
 ```
 
+An app that drives a desk by itself calls `desk.run(name, args)`: the same, and what went wrong is a `Failure` with a kind
+(`Why`), and with whether anything was done in the page by then. Its `Display` is the words of `call`. One that draws a
+cursor of its own is told of each press before it is done, and the press waits for it:
+
+```rust,no_run
+use std::sync::Arc;
+
+use lurq_browser::agent::{AgentOptions, Answer, Desk, Press, Why};
+use serde_json::json;
+
+fn options(moves: impl Fn((f32, f32), Box<dyn FnOnce() + Send>) + Send + Sync + 'static) -> AgentOptions {
+  AgentOptions {
+    before_press: Some(Arc::new(move |press: Press| {
+      let Press { page, at, reply } = press;
+      // Called once the cursor is there.
+      moves(page.in_window(at), Box::new(move || reply.allow()));
+    })),
+    ..Default::default()
+  }
+}
+
+async fn click(desk: &Desk, node: u64) -> Result<Answer, String> {
+  match desk.run("page_click", json!({ "node": node })).await {
+    // Nothing was done: it may be tried again once `page.is_persons(..)` is false.
+    Err(failure) if failure.why == Why::ByPerson => Err("later".into()),
+    // It broke off in the middle, and is not simply to be done again.
+    Err(failure) if failure.is_begun => Err(format!("look at the page first: {failure}")),
+    said => said.map_err(|failure| failure.to_string()),
+  }
+}
+```
+
 - **An act is answered once the page settled**: nothing loads, what the act asked of the network came, and the page
   stands still (`AgentOptions::settle`). The answer says where the page is now, which pages it opened, what it waits for,
   and that it is still busy where the limit came first. An app may do the same: `page.watch()`, then the act, then
@@ -264,10 +348,23 @@ fn serve(tree: &mut lurq::app::Tree, desk: &lurq_browser::agent::Desk) {
 - **A person comes first.** While they press and type in a page, the agent's acts there wait (`rest`, `patience`), and it
   is told that they were there. The page's view says that an agent works in it, with a button to take it over;
   `page.take_over()`, `page.give_back()` and the signal `page.at_work()` are the same for a button of the app's.
-  `WebView::shows_agent(false)` leaves it all to the app.
+  `WebView::shows_agent(false)` leaves it all to the app, and `AgentOptions::before_press` tells it where a cursor of its
+  own is to go.
+- **A person may have the page to themselves.** Reading goes on while they are in it, unless `AgentOptions::reads_wait` is
+  set: then every read waits as the acts do, the answer of an act and `list` say of the page only that it waits for the
+  person, and what it logged in their time is left out of `log` for good (`withheld` counts it). An agent that has scripts
+  may still have one of its own look at the page meanwhile and ask it later.
+- **An app asks the same.** `page.is_persons(Duration::from_secs(2))` is whether a person took the page over or was in it
+  so shortly ago, and the signal `page.touched()` grows with each thing they do there: a press, a key, the wheel, a finger,
+  a drag, text of an input method. Nothing an agent does counts.
 - **What is the person's to do, the agent asks of them**: to sign in, to decide. Its words are shown over the page with
   "Done". The dialogs of a page's scripts it answers itself; what a site wants to be allowed it does not.
 - **It works in pages nobody sees**: they are kept awake while it does.
+- **It is told no password and no code that it did not write itself**: what a person types into such a field is `•••` in all
+  that it reads, wherever the page shows it, and there is no picture while it can be seen. `AgentOptions::hides_secrets`
+  turns it off; what it does not cover is in the [guide](https://ivanzaida.github.io/lurq/browser/#what-it-lacks).
+- **It sends no form twice by loading a page again.** The page a form led to is asked for by its address alone, and the
+  site may show another one there than it showed after the form, or none.
 
 An agent has no scripts, cookies, storage or DevTools protocol (which Windows alone has) unless it is given them (`Tool::Script`, `Tool::Cookies`,
 `Tool::Storage`, `Tool::Cdp`, of the scope `agent::FULL`): each reads the profile's sign-ins. `AgentOptions::by(&rules, ask)`

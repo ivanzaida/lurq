@@ -29,11 +29,11 @@ use super::{
   profile::{close_later, controller},
   requests,
   seat::Seat,
-  sessions,
+  secrets, sessions,
   spoken::Spoken,
   wants,
 };
-use crate::{Crash, Error, FrameSink, Journal, Life, PageEvent, PageOptions, Unseen, page::State};
+use crate::{Crash, Error, FrameSink, Journal, Life, PageEvent, PageOptions, Secrets, Unseen, page::State};
 
 /// As it comes from the thread that opened the page.
 pub(super) struct Making {
@@ -44,6 +44,7 @@ pub(super) struct Making {
   pub(super) on_event: OnEvent,
   pub(super) state: Arc<Mutex<State>>,
   pub(super) journal: Journal,
+  pub(super) secrets: Secrets,
   pub(super) held: Arc<AtomicUsize>,
   pub(super) spoken: Arc<Spoken>,
 }
@@ -59,6 +60,8 @@ pub(crate) enum Way {
   Back,
   Forward,
   Again,
+  /// As `Again`, but a form that led to the page is not sent: its address alone is asked for.
+  Unsent,
 }
 
 type Heard = (String, Rc<dyn Fn(Value)>);
@@ -282,18 +285,23 @@ impl Plan {
       true => Vec::new(),
       false => fields::hand_over(id, view, &options.on_request)?,
     };
+    let secrets = secrets::watch(view, &hosted.sessions, &self.of.secrets)?;
     if self.comes_back() {
       hosted.coming.hear(view, self.of.journal.options().network);
     }
     let calls = journal::keep(view, &self.of.journal)?
       .into_iter()
       .chain(wants)
+      .chain(secrets)
       .chain(fields)
       .collect();
     sessions::speak(view, calls, &ready)
   }
 
   fn open(&self, hosted: &Rc<Hosted>) {
+    hosted.coming.went.set(true);
+    // Told before it goes anywhere: who asked something of the view before knows it in time.
+    self.say(PageEvent::Ready);
     let address = self.at.borrow().clone();
     // One that comes back is there with its document, and not before.
     let comes = self.fell.get().filter(|_| address.is_some() && self.comes_back());
@@ -305,7 +313,6 @@ impl Plan {
       hosted.go(&address);
     }
     if comes.is_some() || self.is_open(hosted) {
-      self.say(PageEvent::Ready);
       hosted.look();
     }
   }

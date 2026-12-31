@@ -71,6 +71,9 @@ impl Hosted {
       }
       "full" => self.plan.say(PageEvent::FullScreen(given == true)),
       "clip" => self.reads(frame, given.clone()),
+      "secret" => {
+        self.plan.of.secrets.hear(given);
+      }
       "cdp" => self.keeps(of, given),
       _ => {}
     }

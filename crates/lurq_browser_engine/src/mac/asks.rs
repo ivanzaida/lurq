@@ -148,7 +148,11 @@ pub(super) fn goes(page: &Rc<Hosted>, goes: Goes) {
     }
   };
   if let Ok(reply) = awaited(id, answered) {
-    asker(&page.plan.of.options.on_request)(Request::Navigate { address, reply });
+    asker(&page.plan.of.options.on_request)(Request::Navigate {
+      address,
+      by_person: page.hand.is_pressed(),
+      reply,
+    });
   }
 }
 

@@ -5,6 +5,21 @@
 Added:
 
 - **`WebPage::stay_awake()` holds a page of `lurq_browser` awake that nobody sees**, for as long as the app keeps what it gives (`StaysAwake`). A hidden page draws nothing, so `Page.captureScreenshot` by `page.cdp` never answered in a tab behind another, which `cdp` says now (#527).
+- **`WebPage::touched()` and `WebPage::is_persons(rest)` tell an app that a person is in a page**: a signal that grows with each press, key, turn of the wheel, finger, drag and text of an input method, and whether the page is theirs now. Nothing an agent does counts. An agent's acts now wait for files dragged over a page and for a drag by a held button too (#534).
+- **`AgentOptions::reads_wait` has an agent's reads wait for a person as its acts do.** While a page is taken over, or a person was just in it, the agent is told nothing of it, and what the page logged meanwhile is not told after. Off unless set (#529).
+- **`Desk::run` says why a tool failed as a kind** (`Failure`, `Why`: a person is in the page, the app did not allow it, the page does not answer), and whether anything was done by then. Its words are those of `Desk::call`. **`AgentOptions::before_press`** gives an app the point of a click, which waits until the app's own cursor is there (#535).
+- **`WebPage::made()` tells a page that came back in its own view from one that was made anew.** It counts how often the page was made, and has grown before the new document begins. What an app had turned on by `page.cdp` is gone then, and is to be asked for again; `cdp` says now what of it lasts, and until when. A page whose process ended before it went anywhere no longer comes back at `about:blank` (#532).
+- **`Browser::forget(&profile)` ends a temporary profile before the browser ends**, and with it the process that was kept for it. Pages of it that are open keep it until the last is closed, and one opened by the same name has nothing of it, at once after too. A kept profile is refused and stays as it is (#536).
+
+Changed:
+
+- **`Request::Navigate` of `lurq_browser` says whether a person asked for it** (`by_person`), as `Request::Window` does: a pressed link and a sent form, and not a timer or a refresh. A redirect has what the page had as it set out, and an agent's press counts as a person's. A `match` that names all its fields needs the new one, or `..` (#533).
+
+Fixed:
+
+- **An agent is no longer given the password or the one-time code that a person typed into a page of `lurq_browser`.** Once the page showed it, by a button "Show password", in its text, its log or its address, `page_read` said it, `page_wait` told whether a guess was right, and `page_look` pictured it. It is `•••` in all that the agent is told now, on the next page too, and there is no picture while it can be seen. What the agent wrote itself it still reads; `AgentOptions::hides_secrets` turns it off, and the guide says what it does not cover (#528).
+- **An agent that loads a page again no longer sends its form a second time.** `page_go` with `reload` asks for the address alone where a form led to the page. Neither does a page that crashed after it was loaded again. `WebPage::reload` of the app's own still sends the form on Windows, and says so (#530).
+- **`WebPage::close_wanted` is `false` again once another document has come**, so the next `close()` is heard. What an agent closed stays closed (#531).
 
 Fixed:
 
