@@ -17,7 +17,7 @@ use super::{
 };
 use crate::{OnRequest, Request, fields, kept::asker};
 
-const WORLD: &str = "lurq";
+pub(super) const WORLD: &str = "lurq";
 const ASK: &str = "lurqAsk";
 
 /// Of each session but the page's own: that of the page around it, and its frame.

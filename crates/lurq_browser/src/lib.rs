@@ -9,9 +9,13 @@ mod hands;
 mod life;
 mod over;
 mod sink;
+mod times;
 mod view;
 
-use std::sync::{Arc, Mutex};
+use std::sync::{
+  Arc, Mutex,
+  atomic::{AtomicBool, Ordering},
+};
 
 pub use hands::AtWork;
 use hands::Hands;
@@ -43,6 +47,19 @@ impl Browser {
   /// What a profile has, with no page of it open.
   pub fn data(&self, profile: &Profile) -> ProfileData {
     self.0.data(profile)
+  }
+
+  /// Ends a temporary profile: all that it held goes, and what the browser kept open for it. Its name is free at once:
+  /// what is opened with it from here on is in another profile, which has nothing of this one.
+  ///
+  /// Pages of it that are open go on in it, and it ends with the last of them. So for one that lasts as long as its
+  /// page, forget it once the page is opened. A page made for a window that one of them asks for (`Request::Window`)
+  /// would be of the new profile, and is not taken. `ProfileData` that was asked for before is of the old one, as a
+  /// page's own is: with no page of it open it answers `Error::Gone`.
+  ///
+  /// A kept profile is refused, and nothing of it is touched: `ProfileData::clear` removes what it has.
+  pub fn forget(&self, profile: &Profile) -> Result<(), Error> {
+    self.0.forget(profile)
   }
 
   pub fn open(&self, address: &str, options: PageOptions) -> WebPage {
@@ -146,7 +163,11 @@ impl WebPage {
     self.0.page.forward();
   }
 
-  /// Brings a page that crashed back.
+  /// Loads the page again, and brings one that crashed back.
+  ///
+  /// Where a form led to the page, Windows sends the form again with no word to anyone, so what was ordered by it is
+  /// ordered twice: an app that would not have that asks the person first. macOS asks for the address alone, as both
+  /// do for a page that crashed, and for an agent's `page_go`.
   pub fn reload(&self) {
     self.0.over.clear();
     self.0.page.reload();
@@ -178,7 +199,7 @@ impl WebPage {
   }
 
   /// A script closed its window, as a sign-in does once it is done, or an agent the page it opened: whoever shows the
-  /// page lets it go.
+  /// page lets it go. What a script said is of its document alone: with another one it is `false` again.
   pub fn close_wanted(&self) -> &Signal<bool> {
     &self.0.said.close_wanted
   }
@@ -205,6 +226,18 @@ impl WebPage {
     &self.0.said.life
   }
 
+  /// How many times the page was made: 1 once it is there, and one more each time it was made anew, in another view. So
+  /// it is where the whole browser fell, a load that was to bring the page back was lost, one that could not be made is
+  /// tried again, a page takes the window another opens (on macOS), or a script held it (there too). A page that
+  /// crashed and came back in its own view has the number it had.
+  ///
+  /// It has grown before the page goes anywhere in the new view, and so before any script of its document. What was
+  /// asked while the page came back is answered there too: an answer that goes by what [`cdp`](Self::cdp) turned on
+  /// holds where the number is still the same after it.
+  pub fn made(&self) -> &Signal<u64> {
+    &self.0.said.made
+  }
+
   /// What the processes that show the page take, in bytes. Pages of one site may be in one process, which is then of
   /// each. Refused on macOS, which does not tell it.
   pub fn memory(&self) -> Pending<u64> {
@@ -220,6 +253,11 @@ impl WebPage {
   ///
   /// A hidden page draws nothing, so what waits for a frame of it (`Page.captureScreenshot`) does not answer until it
   /// is seen, or held awake: [`stay_awake`](Self::stay_awake).
+  ///
+  /// What it turns on (a domain, a binding, a script for new documents) lasts as long as the view the page is in: other
+  /// documents leave it, and a crash the page comes back from in that view. A page made anew has none of it, and
+  /// [`made`](Self::made) says so: it is to be asked for again. That is done once the document is there, and its first
+  /// scripts may be before it: `PageOptions::start_scripts` run before them in every view.
   pub fn cdp(&self, method: &str, params: serde_json::Value) -> Pending<serde_json::Value> {
     self.0.page.cdp(method, params)
   }
@@ -250,6 +288,8 @@ impl WebPage {
     self.0.page.change_storage(area, changes)
   }
 
+  /// Hears an event of the DevTools protocol, in every view the page is made in. A domain sends events once it is
+  /// enabled (`Network.enable`), and again after [`made`](Self::made) grew. On macOS nothing is heard.
   pub fn on_cdp(&self, event: &str, told: impl Fn(serde_json::Value) + Send + 'static) {
     self.0.page.on_cdp(event, told);
   }
@@ -323,9 +363,12 @@ struct Said {
   back: Signal<bool>,
   forward: Signal<bool>,
   life: Signal<Life>,
+  made: Signal<u64>,
   /// An `IDC_*` number.
   cursor: Signal<u32>,
   close_wanted: Signal<bool>,
+  /// An agent is done with it, whatever document is in it.
+  is_done: Arc<AtomicBool>,
   full_screen: Signal<bool>,
   zoom: Signal<f64>,
   /// How often Tab left the page, and whether it was with Shift the last time.
@@ -349,8 +392,10 @@ impl Said {
       back: Signal::new(false),
       forward: Signal::new(false),
       life: Signal::new(Life::Awake),
+      made: Signal::new(0),
       cursor: Signal::new(view::ARROW),
       close_wanted: Signal::new(false),
+      is_done: Arc::default(),
       full_screen: Signal::new(false),
       zoom: Signal::new(zoom),
       leaves: Signal::new((0, false)),
@@ -368,7 +413,11 @@ impl Said {
         }
         tell(&self.loading, loading);
       }
-      PageEvent::Document => self.over.begin(),
+      PageEvent::Ready => self.made.update(|made| *made += 1),
+      PageEvent::Document => {
+        self.over.begin();
+        self.is_open_again();
+      }
       PageEvent::History { back, forward } => {
         tell(&self.back, back);
         tell(&self.forward, forward);
@@ -388,6 +437,17 @@ impl Said {
         tell(&self.life, life);
       }
       _ => {}
+    }
+  }
+
+  fn is_open_again(&self) {
+    let is_done = || self.is_done.load(Ordering::SeqCst);
+    if !is_done() {
+      tell(&self.close_wanted, false);
+      // The agent closed it from another thread meanwhile.
+      if is_done() {
+        tell(&self.close_wanted, true);
+      }
     }
   }
 }

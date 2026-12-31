@@ -18,6 +18,7 @@ mod processes;
 mod profile;
 mod requests;
 mod seat;
+mod secrets;
 mod sessions;
 mod shown;
 mod spoken;
@@ -72,7 +73,9 @@ use windows::{
 };
 
 use crate::{
-  EngineOptions, Error, FrameSink, Journal, Page, PageEvent, PageOptions, Profile, ProfileData, kept,
+  EngineOptions, Error, FrameSink, Journal, Page, PageEvent, PageOptions, Profile, ProfileData,
+  data::Lives,
+  kept,
   page::{Opened, State},
   pending::ON_THE_BROWSERS_THREAD,
 };
@@ -112,6 +115,8 @@ pub(crate) struct Host {
   /// Those that have a view: one whose browser fell has none until it is made again.
   pages: HashMap<u64, Rc<Hosted>>,
   anchors: HashMap<Profile, ICoreWebView2Controller>,
+  lives: Arc<Lives>,
+  slots: profile::Slots,
   /// Whether the pages awake will be counted.
   crowded: bool,
 }
@@ -156,12 +161,13 @@ impl Host {
 }
 
 #[derive(Clone)]
-pub struct Engine(Arc<Thread>);
+pub struct Engine(pub(crate) Arc<Thread>);
 
 pub(crate) struct Thread {
   queue: DispatcherQueue,
   joined: Mutex<Option<JoinHandle<()>>>,
   pages: AtomicU64,
+  pub(crate) lives: Arc<Lives>,
 }
 
 impl Thread {
@@ -217,9 +223,11 @@ fn close_all() {
 impl Engine {
   pub fn start(options: EngineOptions) -> std::result::Result<Self, Error> {
     let (ready, started) = mpsc::channel();
+    let lives = Arc::new(Lives::default());
+    let given = Arc::clone(&lives);
     let thread = std::thread::Builder::new()
       .name("browser".into())
-      .spawn(move || run(options, &ready))
+      .spawn(move || run(options, given, &ready))
       .map_err(|error| Error::NoBrowser(error.to_string()))?;
     let queue = started
       .recv()
@@ -229,6 +237,7 @@ impl Engine {
       queue,
       joined: Mutex::new(Some(thread)),
       pages: AtomicU64::new(0),
+      lives,
     })))
   }
 
@@ -253,7 +262,14 @@ impl Engine {
     self.make(None, options, sink, Arc::new(on_event))
   }
 
-  fn make(&self, address: Option<String>, options: PageOptions, sink: Arc<dyn FrameSink>, on_event: OnEvent) -> Page {
+  fn make(
+    &self,
+    address: Option<String>,
+    mut options: PageOptions,
+    sink: Arc<dyn FrameSink>,
+    on_event: OnEvent,
+  ) -> Page {
+    options.profile = self.0.lives.now(&options.profile);
     let id = self.0.pages.fetch_add(1, Ordering::Relaxed);
     let bell = Arc::new(Bell::default());
     let page = Page(Arc::new(Opened {
@@ -262,6 +278,7 @@ impl Engine {
       bell: Arc::clone(&bell),
       state: Arc::new(Mutex::new(State::Opening(Vec::new()))),
       journal: Journal::new(options.journal.clone()),
+      secrets: Default::default(),
       held: Arc::default(),
       spoken: Arc::default(),
     }));
@@ -272,6 +289,7 @@ impl Engine {
       bell,
       on_event,
       journal: page.0.journal.clone(),
+      secrets: page.0.secrets.clone(),
       state: Arc::clone(&page.0.state),
       held: Arc::clone(&page.0.held),
       spoken: Arc::clone(&page.0.spoken),
@@ -288,7 +306,7 @@ impl Engine {
   pub fn data(&self, profile: &Profile) -> ProfileData {
     ProfileData {
       engine: self.clone(),
-      profile: profile.clone(),
+      profile: self.0.lives.now(profile),
     }
   }
 
@@ -298,11 +316,11 @@ impl Engine {
   }
 }
 
-fn run(options: EngineOptions, ready: &mpsc::Sender<Result<DispatcherQueue>>) {
+fn run(options: EngineOptions, lives: Arc<Lives>, ready: &mpsc::Sender<Result<DispatcherQueue>>) {
   ON_THE_BROWSERS_THREAD.set(true);
   // Held for as long as the loop runs: a page still being made as the browser ends is closed, and the loop ended, by
   // it.
-  let _queue = match start(options).and_then(|controller| Ok((controller.DispatcherQueue()?, controller))) {
+  let _queue = match start(options, lives).and_then(|controller| Ok((controller.DispatcherQueue()?, controller))) {
     Ok((queue, controller)) => {
       let _ = ready.send(Ok(queue));
       controller
@@ -322,7 +340,7 @@ fn run(options: EngineOptions, ready: &mpsc::Sender<Result<DispatcherQueue>>) {
   }
 }
 
-fn start(options: EngineOptions) -> Result<DispatcherQueueController> {
+fn start(options: EngineOptions, lives: Arc<Lives>) -> Result<DispatcherQueueController> {
   unsafe {
     CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
     // Otherwise WebView2 multiplies the page's scale by the monitor's.
@@ -357,6 +375,8 @@ fn start(options: EngineOptions) -> Result<DispatcherQueueController> {
       plans: HashMap::new(),
       pages: HashMap::new(),
       anchors: HashMap::new(),
+      lives,
+      slots: HashMap::new(),
       crowded: false,
     }));
     // Not on the app's thread, which waits for this one to be there, nor on this one, which is to take work.

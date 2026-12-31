@@ -14,7 +14,7 @@ use objc2_web_kit::{WKContentWorld, WKErrorCode, WKFrameInfo, WKMediaPlaybackSta
 use serde_json::{Value, json};
 
 use super::{mtm, plan::Making};
-use crate::{CdpResult, Error, fields};
+use crate::{CdpResult, Error, fields, secrets};
 
 const OWN: &str = include_str!("../js/own.js");
 const PAGE: &str = include_str!("../js/page.js");
@@ -59,7 +59,7 @@ pub(super) fn scripts(of: &Making) -> (Vec<String>, Vec<String>) {
     "background": (options.background != [255; 3]).then(|| format!("rgb({red} {green} {blue})")),
   });
   let given = |script: &str| format!("((TOKEN, WANTS) => {{\n{script}\n}})({}, {wants})", json!(of.secret));
-  let (mut own, mut pages) = (vec![given(OWN)], vec![given(PAGE)]);
+  let (mut own, mut pages) = (vec![given(OWN), secrets::WATCHES.into()], vec![given(PAGE)]);
   if !options.system_pickers {
     own.push(fields::TAKES.into());
     pages.push(fields::SHOWS.into());

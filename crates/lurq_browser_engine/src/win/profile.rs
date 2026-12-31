@@ -1,6 +1,8 @@
 use std::{
   any::Any,
   cell::{Cell, RefCell},
+  collections::HashMap,
+  time::Duration,
 };
 
 use webview2_com::{CreateCoreWebView2CompositionControllerCompletedHandler, Microsoft::Web::WebView2::Win32::*};
@@ -11,15 +13,37 @@ use windows::{
 };
 
 use super::{
-  HOST, asked,
+  HOST, Host, asked, data,
   fall::{self, Fall},
   turns,
 };
-use crate::{Crash, Part, Profile};
+use crate::{Crash, Data, Part, Profile, pending::pending};
+
+/// The browser has let go of a profile long before, though it has much to do.
+const GONE: Duration = Duration::from_secs(20);
+
+/// The number WebView2 has a temporary profile by, beside its name.
+pub(super) type Slots = HashMap<Profile, usize>;
+
+/// WebView2 leaves a folder on the disk for each name there was, so that of a profile that is gone is taken again.
+fn slot(slots: &mut Slots, profile: &Profile) -> usize {
+  let of_the_name = slots.iter().filter(|(of, _)| of.name() == profile.name());
+  let taken: Vec<_> = of_the_name.map(|(_, slot)| *slot).collect();
+  let free = (0..=taken.len()).find(|slot| !taken.contains(slot));
+  *slots.entry(profile.clone()).or_insert(free.unwrap_or_default())
+}
 
 fn options(environment: &ICoreWebView2Environment10, profile: &Profile) -> Result<ICoreWebView2ControllerOptions> {
+  let slot = HOST.with_borrow_mut(|host| {
+    let slots = &mut host.as_mut().filter(|_| !profile.is_kept())?.slots;
+    Some(slot(slots, profile))
+  });
   // One name is one profile, whichever kind it was first.
-  let kind = if profile.is_kept() { "k" } else { "t" };
+  let kind = match slot {
+    None => "k".to_owned(),
+    Some(0) => "t".to_owned(),
+    Some(slot) => format!("t{slot}"),
+  };
   unsafe {
     let options = environment.CreateCoreWebView2ControllerOptions()?;
     options.SetProfileName(&HSTRING::from(format!("{kind}-{}", profile.name())))?;
@@ -127,8 +151,9 @@ pub(super) fn anchor(profile: &Profile, then: impl FnOnce() + 'static) {
         })
       });
       let spare = HOST.with_borrow_mut(|host| match host {
-        Some(host) => host.anchors.insert(of, controller),
-        None => Some(controller),
+        // Of two made at once the first stays: it may be asked something by now.
+        Some(host) if !host.anchors.contains_key(&of) => host.anchors.insert(of, controller),
+        _ => Some(controller),
       });
       if let Some(spare) = spare {
         close_later(spare, ());
@@ -136,6 +161,43 @@ pub(super) fn anchor(profile: &Profile, then: impl FnOnce() + 'static) {
     }
     then();
   });
+}
+
+impl Host {
+  /// Whether the profile was forgotten, and no page has it.
+  pub(crate) fn is_over(profile: &Profile) -> bool {
+    HOST.with_borrow(|host| {
+      host.as_ref().is_some_and(|host| {
+        let has = host.plans.values().any(|plan| plan.of.options.profile == *profile);
+        !has && host.lives.is_over(profile)
+      })
+    })
+  }
+
+  /// Ends a profile that was forgotten, unless a page has it still.
+  pub(crate) fn let_go(profile: Profile) {
+    let was_made = HOST.with_borrow(|host| host.as_ref().is_some_and(|host| host.slots.contains_key(&profile)));
+    if !was_made || !Self::is_over(&profile) {
+      return;
+    }
+    let (told, cleared) = pending();
+    // Opened again as its last page closes, WebView2 has it as it was.
+    data::clear(&profile, &[Data::All], None, told);
+    cleared.then(move |said| {
+      let anchor = HOST.with_borrow_mut(|host| host.as_mut()?.anchors.remove(&profile));
+      if let Some(anchor) = anchor {
+        if let Ok(view) = unsafe { anchor.CoreWebView2() } {
+          asked::refuse(asked::of(&view), &crate::Error::Gone);
+        }
+        close_later(anchor, ());
+      }
+      if said.is_ok() {
+        turns::after(GONE, move || {
+          HOST.with_borrow_mut(|host| host.as_mut()?.slots.remove(&profile));
+        });
+      }
+    });
+  }
 }
 
 thread_local! {
@@ -176,5 +238,19 @@ fn quit_when_none_is_made() {
       Ok(())
     });
     let _ = DispatcherQueue::GetForCurrentThread().and_then(|queue| queue.TryEnqueue(&quit));
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn a_profile_takes_the_place_of_one_that_is_gone() {
+    let [one, two, three] = ["agent", "other", "third"].map(Profile::temporary);
+    let mut slots = Slots::new();
+    assert_eq!([&one, &two, &one].map(|of| slot(&mut slots, of)), [0, 0, 0]);
+    slots.remove(&one);
+    assert_eq!([&three, &one].map(|of| slot(&mut slots, of)), [0, 0]);
   }
 }

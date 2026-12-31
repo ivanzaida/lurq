@@ -63,6 +63,10 @@ What is said below of WebView2 is of Windows; how the same is done on macOS is u
 - **A page that comes back is looked after until it is there** (`win/coming.rs`), for nothing is told of a load that is
   lost. Ten seconds in which it waits for the browser alone end it, and it is tried again in a new view: a `Reload` in
   the same one goes on with the process that does not answer. A server that was asked is waited for and not asked twice.
+- **What the protocol turned on goes with the view**, so a page says each view it is made in (`PageEvent::Ready`, counted
+  by `WebPage::made`), before it goes anywhere there. What the app asks as it is told is done with the document, and once
+  in three tries the document's first scripts were before it: they are for `start_scripts` (#532).
+- A page whose process ends before it went anywhere is made anew: loaded again in its view, it was at `about:blank`.
 - **A load ends with the process that loads for every page**, which WebView2 tells of (`Fall::Cut`): a page that was
   coming back is loaded again at once, in its own view, and counts as one more fall for `Revive`. Any other stays where
   it was. WebView2 never says that a load of a `data:` address ended so, until it is stopped.
@@ -77,6 +81,7 @@ What is said below of WebView2 is of Windows; how the same is done on macOS is u
 
 A temporary profile. No permission, no download. No scripts, cookies or storage for an agent. No journal, for it holds
 what a page says. No DevTools port. A cookie's value and a snapshot are never in a `Debug`.
+An agent is told no password and no code that it did not write itself (`AgentOptions::hides_secrets`).
 
 ### What a page opens
 
@@ -103,12 +108,47 @@ what a page says. No DevTools port. A cookie's value and a snapshot are never in
 - What holds the page ends the wait: a dialog, a script that never ends. No act waits for what cannot come, and none is
   owed an answer for ever.
 - **A person's hand is known by the view**, which their presses, keys and fingers go through; the agent's go through the
-  DevTools protocol. So the agent needs to be told nothing, and neither do they.
+  DevTools protocol. So the agent needs to be told nothing, and neither do they. `WebPage::touched` and `is_persons` tell
+  the app the same. A pointer that only passes over the page is no hand in it; one that holds a button is.
+- **What went wrong is a kind besides the words** (`agent/failure.rs`). Only what does something knows whether it did: it
+  marks its failure as begun there, and not the call around it.
+- **A press may wait for the app** (`AgentOptions::before_press`), for a cursor of its own. The node is looked for again
+  after, and the person too: where either moved the app is asked anew, so nothing is pressed that the cursor is not on.
+- **Reads wait only where the app says so** (`AgentOptions::reads_wait`). A read is then of a time when the page was
+  nobody's from its beginning to its end: one that a person comes into is thrown away and done again. `times.rs` keeps
+  when the page was theirs, for the log: an entry is theirs that was written or began then, by the browser's own clock
+  (`Journal::began`), for it is heard a moment later and a request is written once it ended.
 - `AtWork` is who works in the page. The agent never takes it from a person: it turns only what is nobody's
   (`Hands::turn`).
 - **The desk keeps open only the pages the agent opened**, until it closes them or the app takes them. The app's own are
   held weakly.
 - A page read is its accessibility tree, in the order of the page (`agent/outline.rs`), and that of its frames.
+
+### What an agent is not told
+
+- **A field is secret once it was one**: of the type `password`, with an `autocomplete` of a password or a one-time code,
+  or drawn as dots by the page. `js/secrets.js` sees it in each document from its start, in our own world, and tells what
+  is written there as it is written. `Secrets` (`secrets.rs`) keeps it with the page and as long as the page: the next
+  document, or the site a sign-in leads to, may show it still. It is in no `Debug`, no error and no log of ours.
+- **What no event told of, the page wrote**, and so did the browser that fills a field in: the fields are looked at again
+  before each answer, and as a document is left. That is a secret too.
+- **Whose a value is goes by what came.** The script is told what the agent is about to write, and only that, come as
+  text into an empty field, over all of it or after the agent's own, is the agent's. All else is a person's, what an
+  undo or a paste by the agent's keys brings back too. A page that writes the agent's "493027" as "493-027" leaves it
+  the agent's.
+- **All that a desk answers is cleaned** (`agent/secrecy.rs`), but for the tools of `FULL`: the tree before it is drawn as
+  text and cut, the text that `wait` looks in, each entry of the journal, and every address, title, dialog and error. It
+  is found in capitals, encoded for an address (three times over) or for JSON, and with each letter in an element of its
+  own. The journal itself is the app's, and keeps what it heard.
+- **A value of fewer than four characters is hidden in its own field alone**, and looked for nowhere: a page is full of
+  them. The boxes of a code, a digit in each, are one value.
+- **What a value was on its way**, letter by letter, is hidden from the fourth letter on where it stands alone, in its own
+  document and in the journal of that time, and not after: dots in the word "hunting" would tell of "hunter2".
+- **A picture is refused while a secret can be seen in it**: a field that holds one, dots or not, for Edge has an eye there
+  that leaves no trace in the document; or a text that says it. It is asked before the picture and after it. What only
+  covers a field is not known, nor that a frame is out of view, so there it is refused in vain.
+- **What the agent wrote it reads as it wrote it**, wherever it stands: dots in its own list of guesses would say which is
+  right.
 
 ### What reads the screen
 
@@ -194,7 +234,8 @@ failed in it up to 0.88.0 is found and mended (the decision of that day on a pag
 
 - `crates/lurq_browser_engine`: the browser with no lurq in it. What an app sees: `page.rs`, `data.rs`, `journal.rs`,
   `request.rs`, `rules.rs`, `pending.rs`, `site.rs`, `input.rs`. What both systems do alike: `settling.rs` (when an act is
-  over), `kept.rs` (what the app is asked, by its number), `patience.rs`, and the scripts of `js/`. What does it on Windows: `win/mod.rs` (its thread),
+  over), `kept.rs` (what the app is asked, by its number), `patience.rs`, `secrets.rs` (passwords and codes, for no agent
+  to be told), and the scripts of `js/`. What does it on Windows: `win/mod.rs` (its thread),
   `win/hosted.rs` (a page there), `win/hand.rs` (the pointer, fingers, a pen, what is dragged), `win/seat.rs` (where the
   page is on the screen), `win/plan.rs` (what a page is made again of), `win/alive.rs` (it falls, hides, sleeps),
   `win/coming.rs` (it comes back, or is seen not to; for how long it is waited for is in `patience.rs`), `win/asked.rs`
@@ -208,8 +249,9 @@ failed in it up to 0.88.0 is found and mended (the decision of that day on a pag
   `mac/trust.rs` (sign-ins, certificates), `mac/makes.rs` (a page made for another), `mac/agent.rs` (what only an agent
   asks).
 - `crates/lurq_browser`: `Browser`, `WebPage`, the `WebView` component, `over/` (what is drawn over it), `hands.rs` (who works
-  in a page), `agent/` (`desk.rs` its pages and calls, `tools.rs` what it is told of them, `acts.rs`, `reads.rs`, `signs.rs`,
-  `tree.js` and `mac.rs`, `win.rs` for what each system does of it, and `mcp.rs` with the feature `mcp`), `sink/` (where a
+  in a page), `times.rs` (when it was a person's), `agent/` (`desk.rs` its pages and calls, `tools.rs` what it is told of
+  them, `acts.rs`, `reads.rs`, `signs.rs`, `secrecy.rs` (what it is not told), `failure.rs`, `tree.js` and `mac.rs`,
+  `win.rs` for what each system does of it, and `mcp.rs` with the feature `mcp`), `sink/` (where a
   page is shown, and its frames for lurq). `examples/browser.rs` is a small browser.
 
 ## Commands
@@ -254,6 +296,12 @@ bundle's identifier, as tests are, one from another no better than it must (see 
 - **A profile in use has a page open**, an empty one once the app's own are closed (`anchor`): with its last page WebView2
   forgets a temporary profile, and the session's cookies of a kept one. The browser ends after every page being made is
   made and closed, or its process would live on with the data. Each test fails where the browser keeps its folder after it.
+- **A forgotten profile is another than the next of its name** (`Browser::forget`, `Lives`). Of a name opened again at
+  once WebView2 gave the old sign-ins each time, and 50 ms later none (#536). So the next one has a name of its own there,
+  with a number. The old one ends with its last page: it is cleared, and its empty page closed. The number is taken again
+  twenty seconds later, for WebView2 leaves a folder of 1.4 MB for each name it was given. A kept profile is not
+  forgotten: with its empty page it would lose the session's sign-ins. On macOS WebKit's store is let go of, and there is
+  no more to it.
 - **A deferral is always completed** (`Later`): the page's scripts stand still until a window or a dialog is answered. What
   waits for it is let go of with the answer, with a page that was not made, and with the browser. **A page closed with its
   menu unanswered ends the whole process**, and so does one closed while the refusal is still under way: a turn of the
@@ -270,6 +318,10 @@ bundle's identifier, as tests are, one from another no better than it must (see 
   150%, where the two differ.
 - **A drag is told one event at a time.** The browser looks for what is under each apart, so a drop sent at once may come
   before what it drops has entered, and nothing is dropped.
+- **Only the app's own `reload` sends a form again**, and that on Windows. For an agent (`Way::Unsent`) and after a crash
+  the address is asked for. That a document came of a form is known by the `Content-Type` of the request that brought it
+  (`Alive::is_of_a_form`), and not by the browser's history: of a form that was sent again that says `reload`. Gone back
+  to, WebView2 shows what it kept of it, or a page of its own that asks whether to send the form.
 - **`WebView` takes a key only with the focus in it** (`KeyboardEvent::focus_within`): lurq tells every element of every
   key. What is shown over the page is beside it in the tree and not in it, or its keys and presses would
   go on to the page.
@@ -277,6 +329,11 @@ bundle's identifier, as tests are, one from another no better than it must (see 
 - **A person's press is a press.** WebView2 takes no script's word for one (`userGesture` of the DevTools protocol): a
   window by a person, the full screen. A test presses with `Page::input`, again until something comes of it: a page just
   begun takes a moment to be led the pointer.
+- **What the app sends a page to, WebView2 takes for a person's doing** (`IsUserInitiated`). So where the engine sends it
+  on for what the page asked itself, a way allowed later or a window let go in the page, it keeps whose doing that was
+  (`Sent` in `win/requests.rs`), and the redirects have it by the navigation's number. Of back, forward and `reload`
+  WebView2 repeats what it said as the page first came there, `history.back()` of a script among them. On macOS the last
+  press tells (`Hand::is_pressed`).
 - **The person's cursor is never moved.** `SendPointerInput` of WebView2 takes the system's cursor to where the finger is:
   the tests of touch pulled Ivan's mouse to (100, 100) while he worked (2026-12-24). Fingers and a pen go through the
   DevTools protocol, which does not, and the test of them fails where the cursor follows.
@@ -303,6 +360,8 @@ bundle's identifier, as tests are, one from another no better than it must (see 
   to crash a page.
 - **`engine` does not depend on lurq.** The two meet at `FrameSink`.
 - **State of a page is in `Signal::new`**, owned by no component, so only what reads it renders. Compare before `set`.
+  What a document said of itself is taken back with the next one (`PageEvent::Document`): that it wants to be closed. It
+  comes once for each document of the page, before its scripts, and for none of its frames or of the places in it.
 - **A file is 600 lines at most.** One that outgrows it is split by what its parts do.
 - **Few comments.** Only what the code cannot say: why, a quirk of WebView2 or Windows, a limit the caller must know.
   One short line. Never a comment that repeats a name.
@@ -319,6 +378,8 @@ bundle's identifier, as tests are, one from another no better than it must (see 
 - A pen that hovers is told as a mouse, and its tilt is not told at all.
 - An input method is tried through lurq's own events and not with one of the system's by hand.
 - What is dragged out of a page to another program goes nowhere: a drag stays in the page.
+- A person is not known to be in a page by what they do in what lurq draws over it (a list, a picker, a dialog), nor by
+  what a screen reader does there for them: neither goes through the view.
 - `showOpenFilePicker`, `print()` and a client's certificate still open windows of the system's: WebView2 and the DevTools
   protocol have no way to take them, or none is used yet.
 - That an address of another app is opened once allowed (`ShellExecuteW`) is held by no test, for it would open one.
@@ -333,6 +394,13 @@ bundle's identifier, as tests are, one from another no better than it must (see 
 - An agent does not read a frame of another site on Windows: it has a session of its own. It presses there by the picture (`x`, `y`)
   and types where the caret is.
 - An agent drags nothing, and gives a page no file.
+- What an agent is not told has these holes. A field in a closed shadow tree is not seen. A code's field that says nothing
+  of itself is a field as any other, and so is each box of a code but the one that says it. A page that takes the keys
+  itself and has no field tells of none. A secret that a page changes is not found: in base64, hashed, turned round, with
+  spaces put in, in parts, or drawn on a canvas. Of what a page repeats as it is typed the first three letters are read.
+  A secret is forgotten with its page, so what is typed in a window that then closes is not hidden in the page that
+  opened it. An agent that writes the right guess itself, or sends a page to a list of guesses, may see that it was right.
+  A value is not wiped from the memory once it is let go of.
 - Windows 10 was never tried. The capture of a visual is there since its version 1903.
 
 ### On macOS
@@ -363,7 +431,8 @@ bundle's identifier, as tests are, one from another no better than it must (see 
   and for how long.
 - A page that plays does not sleep, nor do two that know of each other by a window. `freeze` and `resume` are not told.
 - The image itself is not copied from the menu, only its address. Fields of a month and of a week are of text.
-- What a form gave is asked for anew, by its address alone, as the page is reloaded or gone back to.
+- What a form gave is asked for anew, by its address alone, as the page is reloaded or gone back to. From a place in it
+  (`#there`) that is not tried: WebKit may only go to the place, and load nothing.
 - `open()` gives a page a window that then closes, where the app refuses it later and not at once.
 - **Two programs with one bundle's identifier, or with none, are one to the system's capture** (`replayd`): it tells one
   the windows of the other, or gives it no frame. Of a test repeated beside another such program 4 of 33 had no frame for
@@ -373,4 +442,6 @@ bundle's identifier, as tests are, one from another no better than it must (see 
 - A page in a window that is wholly covered is one nobody sees, and its last picture stays meanwhile.
 - A page was found by AppKit's own accessibility, and not yet heard with VoiceOver, nor read by a tool of another program.
 - An input method was tried through lurq's own events, and not with one of the system's by hand.
+- What a page logs is told with no time of the page's own, but for requests: a line that comes the very moment a person
+  gives the page back may count as written after.
 - The system's own lists and pickers (`PageOptions::system_pickers`) were not looked at.

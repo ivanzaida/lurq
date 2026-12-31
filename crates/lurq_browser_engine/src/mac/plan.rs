@@ -25,7 +25,7 @@ use super::{
   turns,
 };
 use crate::{
-  Crash, Error, FrameSink, Journal, Life, PageEvent, PageOptions, Unseen,
+  Crash, Error, FrameSink, Journal, Life, PageEvent, PageOptions, Secrets, Unseen,
   page::{Asked, State},
   pending::Promise,
 };
@@ -44,6 +44,7 @@ pub(super) struct Making {
   pub(super) on_event: OnEvent,
   pub(super) state: Arc<Mutex<State>>,
   pub(super) journal: Journal,
+  pub(super) secrets: Secrets,
   /// The name by which the two worlds of its documents tell each other, which no page knows.
   pub(super) secret: String,
   pub(super) held: Arc<AtomicUsize>,
@@ -55,6 +56,8 @@ pub(crate) enum Way {
   Back,
   Forward,
   Again,
+  /// As `Again` on macOS, where no form is sent twice.
+  Unsent,
 }
 
 /// The page's size in physical pixels, and its scale.
@@ -198,7 +201,6 @@ impl Plan {
   }
 
   fn is_there(&self, hosted: &Rc<Hosted>) {
-    self.say(PageEvent::Ready);
     self.is_seen_again();
     hosted.look();
   }
@@ -211,6 +213,8 @@ impl Plan {
     self.stage().show(true);
     self.stage().has_focus(true);
     HOSTS.with_borrow_mut(|all| all.pages.insert(self.of.id, Rc::clone(&hosted)));
+    // Told before it goes anywhere: who relies on something of the view before knows it in time.
+    self.say(PageEvent::Ready);
     hosted
   }
 

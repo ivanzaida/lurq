@@ -188,13 +188,14 @@ impl Component for WebViewHost {
     );
     let into = Arc::clone(&shown);
     let composer = TextComposer::new(&area, move |event| {
-      into.lock().unwrap().0.hands.person_is_in();
+      let page = into.lock().unwrap().clone();
+      page.0.hands.person_is_in();
       let input = match event {
         ImeEvent::Preedit { text, .. } => Input::Composition(text),
         ImeEvent::Commit(text) => Input::Text(text),
         _ => return,
       };
-      into.lock().unwrap().0.page.input(input);
+      page.0.page.input(input);
     });
     let (of, view) = (Arc::clone(&shown), ViewId::new());
     let in_view = area.observe_visibility(VisibilityOptions::new(), move |seen| {
@@ -430,6 +431,8 @@ impl To {
     let mut hand = self.hand.lock().unwrap();
     if let Some(button) = hand.held.take() {
       hand.at = Some(at);
+      drop(hand);
+      self.page.0.hands.person_is_in();
       self.send(at, None, modifiers, Mouse::Up { button });
       self.follow_caret();
     }
@@ -489,6 +492,10 @@ impl To {
   }
 
   fn drag(&self, point: (f32, f32), what: Dragged) {
+    // What is taken away again does nothing there.
+    if what != Dragged::Leave {
+      self.page.0.hands.person_is_in();
+    }
     let (x, y) = self.point(point);
     self.page.0.page.input(Input::Drag { x, y, what });
   }
@@ -503,7 +510,13 @@ impl To {
       self.page.0.page.look();
     }
     if hand.at.replace(at) != Some(at) {
-      self.send(at, hand.held, modifiers, Mouse::Move);
+      let held = hand.held;
+      drop(hand);
+      // A pointer that only passes is over the page and not in it.
+      if held.is_some() {
+        self.page.0.hands.person_is_in();
+      }
+      self.send(at, held, modifiers, Mouse::Move);
     }
   }
 

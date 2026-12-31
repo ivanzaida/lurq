@@ -18,7 +18,7 @@ use std::{
 
 use common::{Folder, crash, eval, open_with, site, start, within};
 #[cfg(windows)]
-use common::{Loader, Standstill, TEXT, loaded};
+use common::{Loader, Nowhere, Standstill, TEXT, loaded};
 #[cfg(windows)]
 use lurq_browser_engine::{Engine, EngineOptions, Page, Revive};
 use lurq_browser_engine::{Error, Life, PageEvent, PageOptions};
@@ -98,6 +98,68 @@ fn a_page_whose_load_is_lost_comes_in_a_new_view() {
   drop(still);
   crash(&page);
   assert_eq!(eval(&page, "location.pathname"), "/second");
+}
+
+/// What was asked of the view by the protocol went with it, and after an ordinary fall it is there still.
+#[cfg(windows)]
+#[test]
+fn a_page_that_comes_in_a_new_view_says_so_before_its_document() {
+  const HERE: &str = "globalThis.isHere ?? null";
+  let folder = Folder::new("told-anew");
+  let engine = unready(&folder);
+  let (page, heard) = open_with(&engine, &site(), revived(9));
+  let (tells, told) = mpsc::channel();
+  page.on_cdp("Runtime.bindingCalled", move |said| {
+    drop(tells.send(said["payload"].clone()));
+  });
+  for (method, params) in [
+    ("Runtime.enable", json!({})),
+    ("Runtime.addBinding", json!({ "name": "tells" })),
+    (
+      "Page.addScriptToEvaluateOnNewDocument",
+      json!({ "source": "globalThis.isHere = true; tells('new')" }),
+    ),
+  ] {
+    page.cdp(method, params).wait().unwrap();
+  }
+  // Those of the two that came, in their order.
+  let came = |heard: &Heard| {
+    let events = heard.try_iter();
+    events
+      .filter(|event| matches!(event, PageEvent::Ready | PageEvent::Document))
+      .collect::<Vec<_>>()
+  };
+  came(&heard);
+  crash(&page);
+  assert_eq!(eval(&page, HERE), true);
+  assert_eq!(came(&heard), [PageEvent::Document]);
+  assert_eq!(told.recv_timeout(Duration::from_secs(5)), Ok(json!("new")));
+
+  let _still = lose(&page, &heard, &folder, 1, || crash(&page));
+  assert_eq!(eval(&page, HERE), json!(null));
+  assert_eq!(came(&heard), [PageEvent::Ready, PageEvent::Document]);
+}
+
+/// The process of a page being made ends before the page went anywhere, so there is nothing to load again in its view.
+#[cfg(windows)]
+#[test]
+fn a_page_that_falls_as_it_is_made_is_made_anew() {
+  let folder = Folder::new("unmade");
+  let engine = unready(&folder);
+  let site = site();
+  let (_first, _heard) = open_with(&engine, &site, PageOptions::default());
+  let mut still = Standstill::of(&folder, 1);
+  let (told, heard) = mpsc::channel();
+  let page = engine.open(
+    &format!("{site}second"),
+    PageOptions::default(),
+    Arc::new(Nowhere),
+    move |event| drop(told.send(event)),
+  );
+  assert!(within(10_000, || still.has(1)));
+  still.end();
+  assert_eq!(eval(&page, "location.pathname"), "/second");
+  assert_eq!(heard.try_iter().filter(|event| *event == PageEvent::Ready).count(), 1);
 }
 
 #[cfg(windows)]

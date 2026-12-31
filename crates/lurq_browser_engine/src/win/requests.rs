@@ -1,5 +1,5 @@
 use std::{
-  cell::RefCell,
+  cell::{Cell, RefCell},
   path::PathBuf,
   rc::Rc,
   sync::{Arc, Mutex},
@@ -38,6 +38,23 @@ fn permission(kind: COREWEBVIEW2_PERMISSION_KIND) -> Permission {
   }
 }
 
+/// Where the page is sent for what it asked itself, once the app has answered: WebView2 takes all that an app sends it
+/// to for a person's doing.
+struct Sent {
+  address: String,
+  by_person: bool,
+  /// The app was asked of this very way, and is not asked again.
+  is_allowed: bool,
+}
+
+type Sends = Rc<RefCell<Option<Sent>>>;
+
+fn send(page: &ICoreWebView2, sends: &Sends, sent: Sent) {
+  let there = HSTRING::from(&sent.address);
+  *sends.borrow_mut() = Some(sent);
+  let _ = unsafe { page.Navigate(&there) };
+}
+
 pub(super) fn ask(
   id: u64,
   view: &ICoreWebView2,
@@ -45,8 +62,9 @@ pub(super) fn ask(
   on_request: &OnRequest,
   on_event: &OnEvent,
 ) -> Result<()> {
-  navigations(id, view, on_request, on_event)?;
-  windows(id, view, profile, on_request)?;
+  let sends = Sends::default();
+  navigations(id, view, on_request, on_event, &sends)?;
+  windows(id, view, profile, on_request, &sends)?;
   permissions(id, view, on_request)?;
   downloads(id, view, on_request)
 }
@@ -62,8 +80,8 @@ fn size(wanted: &ICoreWebView2NewWindowRequestedEventArgs) -> Option<(u32, u32)>
   has.as_bool().then_some((width, height))
 }
 
-fn windows(id: u64, view: &ICoreWebView2, profile: &Profile, on_request: &OnRequest) -> Result<()> {
-  let (on, page, profile) = (asker(on_request), view.clone(), profile.clone());
+fn windows(id: u64, view: &ICoreWebView2, profile: &Profile, on_request: &OnRequest, sends: &Sends) -> Result<()> {
+  let (on, page, profile, sends) = (asker(on_request), view.clone(), profile.clone(), Rc::clone(sends));
   let handler = NewWindowRequestedEventHandler::create(Box::new(move |_, wanted| {
     let Some(wanted) = wanted else { return Ok(()) };
     let mut by_person = Default::default();
@@ -71,13 +89,17 @@ fn windows(id: u64, view: &ICoreWebView2, profile: &Profile, on_request: &OnRequ
       // Else WebView2 opens a window of its own where the answer gives none.
       wanted.SetHandled(true)?;
       wanted.IsUserInitiated(&mut by_person)?;
+      let by_person = by_person.as_bool();
       let address = text(|out| wanted.Uri(out)).unwrap_or_default();
-      let (page, there, profile, size) = (page.clone(), HSTRING::from(&address), profile.clone(), size(&wanted));
+      let (page, sends, profile, size) = (page.clone(), Rc::clone(&sends), profile.clone(), size(&wanted));
+      let here = Sent {
+        address: address.clone(),
+        by_person,
+        is_allowed: false,
+      };
       let later = Later(wanted.GetDeferral()?);
       let reply = awaited(id, move |opens: Option<Opens>| match opens {
-        Some(Opens::Here) => {
-          let _ = page.Navigate(&there);
-        }
+        Some(Opens::Here) => send(&page, &sends, here),
         Some(Opens::In(new)) => {
           // Held for the new page to be made: let go of with it where it is not.
           if let Ok(kept) = Kept::new(id, (wanted, later)) {
@@ -95,7 +117,7 @@ fn windows(id: u64, view: &ICoreWebView2, profile: &Profile, on_request: &OnRequ
       on(Request::Window {
         address,
         size,
-        by_person: by_person.as_bool(),
+        by_person,
         reply,
       });
     }
@@ -171,17 +193,31 @@ fn downloads(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<()
 }
 
 /// WebView2 cannot hold a navigation, so one not answered at once is canceled, and begun again when it is allowed.
-fn navigations(id: u64, view: &ICoreWebView2, on_request: &OnRequest, on_event: &OnEvent) -> Result<()> {
-  let (on, say, page) = (asker(on_request), Arc::clone(on_event), view.clone());
-  let allowed: Rc<RefCell<Option<String>>> = Rc::default();
+fn navigations(id: u64, view: &ICoreWebView2, on_request: &OnRequest, on_event: &OnEvent, sends: &Sends) -> Result<()> {
+  let (on, say, page, sends) = (asker(on_request), Arc::clone(on_event), view.clone(), Rc::clone(sends));
+  // The number of the last load the page was sent on, and whose doing it was: its redirects have the same number.
+  let sent_on = Cell::new(None);
   let mut token = 0;
   let handler = NavigationStartingEventHandler::create(Box::new(move |_, going| {
     let Some(going) = going else { return Ok(()) };
     say(PageEvent::Loading(true));
     let address = unsafe { text(|out| going.Uri(out)) }.unwrap_or_default();
-    if allowed.borrow_mut().take_if(|allowed| *allowed == address).is_some() {
-      return Ok(());
+    let (mut load, mut by_person) = Default::default();
+    unsafe {
+      going.NavigationId(&mut load)?;
+      going.IsUserInitiated(&mut by_person)?;
     }
+    let sent = sends.borrow_mut().take_if(|sent| sent.address == address);
+    if let Some(sent) = sent {
+      sent_on.set(Some((load, sent.by_person)));
+      if sent.is_allowed {
+        return Ok(());
+      }
+    }
+    let by_person = match sent_on.get() {
+      Some((of, by_person)) if of == load => by_person,
+      _ => by_person.as_bool(),
+    };
     #[derive(PartialEq)]
     enum Said {
       Nothing,
@@ -190,11 +226,15 @@ fn navigations(id: u64, view: &ICoreWebView2, on_request: &OnRequest, on_event: 
       Late,
     }
     let said = Arc::new(Mutex::new(Said::Nothing));
-    let (told, allowed, page, again) = (Arc::clone(&said), Rc::clone(&allowed), page.clone(), address.clone());
+    let (told, sends, page) = (Arc::clone(&said), Rc::clone(&sends), page.clone());
+    let again = Sent {
+      address: address.clone(),
+      by_person,
+      is_allowed: true,
+    };
     let later = awaited(id, move |answer: Option<()>| {
       if answer.is_some() {
-        *allowed.borrow_mut() = Some(again.clone());
-        let _ = unsafe { page.Navigate(&HSTRING::from(&again)) };
+        send(&page, &sends, again);
       }
     })?;
     let reply = Reply::new(move |answer: Option<()>| {
@@ -208,7 +248,11 @@ fn navigations(id: u64, view: &ICoreWebView2, on_request: &OnRequest, on_event: 
         *said = if answer.is_some() { Said::Yes } else { Said::No };
       }
     });
-    on(Request::Navigate { address, reply });
+    on(Request::Navigate {
+      address,
+      by_person,
+      reply,
+    });
     let mut said = said.lock().unwrap();
     match *said {
       Said::Yes => Ok(()),

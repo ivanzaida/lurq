@@ -15,6 +15,7 @@ use crate::{
   input::Input,
   kept,
   pending::{Promise, pending},
+  secrets::{Held, Secrets},
   settling::{Sent, settled},
   sys::{Bell, Host, Hosted, Plan, Spoken, Thread, Way, close, turns},
 };
@@ -62,6 +63,7 @@ pub(crate) struct Opened {
   pub(crate) bell: Arc<Bell>,
   pub(crate) state: Arc<Mutex<State>>,
   pub(crate) journal: Journal,
+  pub(crate) secrets: Secrets,
   /// Of `StaysAwake`.
   pub(crate) held: Arc<AtomicUsize>,
   pub(crate) spoken: Arc<Spoken>,
@@ -153,9 +155,19 @@ impl Page {
     self.act(Way::Forward);
   }
 
-  /// Brings a page that crashed back.
+  /// Loads the page again, and brings one that crashed back.
+  ///
+  /// Where a form led to the page, Windows sends the form again with no word to anyone, so what was ordered by it is
+  /// ordered twice: an app that would not have that asks the person first. macOS asks for the address alone, as both
+  /// do for a page that crashed.
   pub fn reload(&self) {
     self.act(Way::Again);
+  }
+
+  /// As `reload`, but never sends a form again: for an agent.
+  #[doc(hidden)]
+  pub fn reload_unsent(&self) {
+    self.act(Way::Unsent);
   }
 
   /// Stops what loads, and a script that never ends.
@@ -257,6 +269,11 @@ impl Page {
   ///
   /// A hidden page draws nothing, so what waits for a frame of it (`Page.captureScreenshot`) does not answer until it
   /// is seen, or held awake: `stay_awake`.
+  ///
+  /// What it turns on (a domain, a binding, a script for new documents) lasts as long as the view the page is in: other
+  /// documents leave it, and a crash the page comes back from in that view. A page made anew has none of it, and says
+  /// `PageEvent::Ready` again before it goes anywhere. What is asked then is done once the document is there, and its
+  /// first scripts may be before it: `PageOptions::start_scripts` run before them in every view.
   pub fn cdp(&self, method: &str, params: Value) -> Pending<Value> {
     let method = method.to_owned();
     self.ask(move |page, answer| page.answer_app(&method, &params, answer))
@@ -317,6 +334,24 @@ impl Page {
 
   pub fn journal(&self) -> &Journal {
     &self.0.journal
+  }
+
+  /// What was written in its fields for passwords and codes, for what tells an agent of the page to leave it out.
+  #[doc(hidden)]
+  pub fn secrets(&self) -> &Secrets {
+    &self.0.secrets
+  }
+
+  /// Has its documents say what these fields hold now. For a picture: of the whole page, or of what is in view.
+  #[doc(hidden)]
+  pub fn held(&self, whole: Option<bool>) -> Pending<Held> {
+    self.ask(move |page, answer| page.held(whole, answer))
+  }
+
+  /// What an agent is about to write is its own. `None` once it is written.
+  #[doc(hidden)]
+  pub fn agent_writes(&self, text: Option<String>) -> Pending<()> {
+    self.ask(move |page, answer| page.agent_writes(text, answer))
   }
 
   /// A domain sends events once it is enabled (`Network.enable`), and again after `PageEvent::Ready`.
