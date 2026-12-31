@@ -257,6 +257,38 @@ fn serve(tree: &mut lurq::app::Tree, desk: &lurq_browser::agent::Desk) {
 }
 ```
 
+An app that drives a desk by itself calls `desk.run(name, args)`: the same, and what went wrong is a `Failure` with a kind
+(`Why`), and with whether anything was done in the page by then. Its `Display` is the words of `call`. One that draws a
+cursor of its own is told of each press before it is done, and the press waits for it:
+
+```rust,no_run
+use std::sync::Arc;
+
+use lurq_browser::agent::{AgentOptions, Answer, Desk, Press, Why};
+use serde_json::json;
+
+fn options(moves: impl Fn((f32, f32), Box<dyn FnOnce() + Send>) + Send + Sync + 'static) -> AgentOptions {
+  AgentOptions {
+    before_press: Some(Arc::new(move |press: Press| {
+      let Press { page, at, reply } = press;
+      // Called once the cursor is there.
+      moves(page.in_window(at), Box::new(move || reply.allow()));
+    })),
+    ..Default::default()
+  }
+}
+
+async fn click(desk: &Desk, node: u64) -> Result<Answer, String> {
+  match desk.run("page_click", json!({ "node": node })).await {
+    // Nothing was done: it may be tried again once `page.is_persons(..)` is false.
+    Err(failure) if failure.why == Why::ByPerson => Err("later".into()),
+    // It broke off in the middle, and is not simply to be done again.
+    Err(failure) if failure.is_begun => Err(format!("look at the page first: {failure}")),
+    said => said.map_err(|failure| failure.to_string()),
+  }
+}
+```
+
 - **An act is answered once the page settled**: nothing loads, what the act asked of the network came, and the page
   stands still (`AgentOptions::settle`). The answer says where the page is now, which pages it opened, what it waits for,
   and that it is still busy where the limit came first. An app may do the same: `page.watch()`, then the act, then
@@ -264,7 +296,15 @@ fn serve(tree: &mut lurq::app::Tree, desk: &lurq_browser::agent::Desk) {
 - **A person comes first.** While they press and type in a page, the agent's acts there wait (`rest`, `patience`), and it
   is told that they were there. The page's view says that an agent works in it, with a button to take it over;
   `page.take_over()`, `page.give_back()` and the signal `page.at_work()` are the same for a button of the app's.
-  `WebView::shows_agent(false)` leaves it all to the app.
+  `WebView::shows_agent(false)` leaves it all to the app, and `AgentOptions::before_press` tells it where a cursor of its
+  own is to go.
+- **A person may have the page to themselves.** Reading goes on while they are in it, unless `AgentOptions::reads_wait` is
+  set: then every read waits as the acts do, the answer of an act and `list` say of the page only that it waits for the
+  person, and what it logged in their time is left out of `log` for good (`withheld` counts it). An agent that has scripts
+  may still have one of its own look at the page meanwhile and ask it later.
+- **An app asks the same.** `page.is_persons(Duration::from_secs(2))` is whether a person took the page over or was in it
+  so shortly ago, and the signal `page.touched()` grows with each thing they do there: a press, a key, the wheel, a finger,
+  a drag, text of an input method. Nothing an agent does counts.
 - **What is the person's to do, the agent asks of them**: to sign in, to decide. Its words are shown over the page with
   "Done". The dialogs of a page's scripts it answers itself; what a site wants to be allowed it does not.
 - **It works in pages nobody sees**: they are kept awake while it does.

@@ -3,17 +3,18 @@
 use serde_json::{Value, json};
 
 use super::{
+  Failure,
   outline::Frames,
   reads::{eval, in_time},
 };
 use crate::WebPage;
 
-async fn ask(page: &WebPage, method: &str, params: Value) -> Result<Value, String> {
+async fn ask(page: &WebPage, method: &str, params: Value) -> Result<Value, Failure> {
   in_time(page, page.cdp(method, params)).await
 }
 
-/// Calls a function on a node, and says what it returned.
-pub(super) async fn run_on(page: &WebPage, node: u64, function: &str, with: Value) -> Result<Value, String> {
+/// Calls a function on a node, and says what it returned. Once it was called it may have done something.
+pub(super) async fn run_on(page: &WebPage, node: u64, function: &str, with: Value) -> Result<Value, Failure> {
   let found = ask(page, "DOM.resolveNode", json!({ "backendNodeId": node })).await?;
   let with: Vec<_> = with
     .as_array()
@@ -27,9 +28,10 @@ pub(super) async fn run_on(page: &WebPage, node: u64, function: &str, with: Valu
     "arguments": with,
     "returnByValue": true,
   });
-  let mut said = ask(page, "Runtime.callFunctionOn", call).await?;
+  let called = ask(page, "Runtime.callFunctionOn", call).await;
+  let mut said = called.map_err(Failure::begun)?;
   match said["exceptionDetails"]["exception"]["description"].as_str() {
-    Some(thrown) => Err(thrown.to_owned()),
+    Some(thrown) => Err(Failure::from(thrown).begun()),
     None => Ok(said["result"]["value"].take()),
   }
 }
@@ -43,7 +45,7 @@ fn frames_of(tree: &Value) -> Vec<Value> {
 }
 
 /// What the page says of itself, and each frame in it.
-pub(super) async fn trees(page: &WebPage) -> Result<(Value, Frames), String> {
+pub(super) async fn trees(page: &WebPage) -> Result<(Value, Frames), Failure> {
   let tree = ask(page, "Page.getFrameTree", json!({})).await?;
   let mut frames = Frames::new();
   for frame in frames_of(&tree["frameTree"]).into_iter().skip(1) {
@@ -61,7 +63,7 @@ pub(super) async fn trees(page: &WebPage) -> Result<(Value, Frames), String> {
 }
 
 /// A JPEG of what is in view, or of the whole page, no taller than so.
-pub(super) async fn picture(page: &WebPage, whole: Option<f64>) -> Result<Vec<u8>, String> {
+pub(super) async fn picture(page: &WebPage, whole: Option<f64>) -> Result<Vec<u8>, Failure> {
   let said = ask(page, "Page.getLayoutMetrics", json!({})).await?;
   let of = &said[if whole.is_some() {
     "cssContentSize"
@@ -79,7 +81,7 @@ pub(super) async fn picture(page: &WebPage, whole: Option<f64>) -> Result<Vec<u8
   let shot = json!({ "format": "jpeg", "quality": 80, "clip": clip, "captureBeyondViewport": whole.is_some() });
   let said = ask(page, "Page.captureScreenshot", shot).await?;
   let data = said["data"].as_str().and_then(from_base64);
-  data.ok_or_else(|| "the page gave no picture".to_owned())
+  data.ok_or_else(|| "the page gave no picture".into())
 }
 
 fn from_base64(text: &str) -> Option<Vec<u8>> {
@@ -104,7 +106,7 @@ fn from_base64(text: &str) -> Option<Vec<u8>> {
 }
 
 /// The middle of a node, brought into view.
-pub(super) async fn middle(page: &WebPage, node: u64) -> Result<(f64, f64), String> {
+pub(super) async fn middle(page: &WebPage, node: u64) -> Result<(f64, f64), Failure> {
   let of = json!({ "backendNodeId": node });
   ask(page, "DOM.scrollIntoViewIfNeeded", of.clone()).await?;
   let quads = ask(page, "DOM.getContentQuads", of).await?;
@@ -114,7 +116,7 @@ pub(super) async fn middle(page: &WebPage, node: u64) -> Result<(f64, f64), Stri
   Ok((middle(0), middle(1)))
 }
 
-pub(super) async fn press(page: &WebPage, (x, y): (f64, f64), twice: bool) -> Result<(), String> {
+pub(super) async fn press(page: &WebPage, (x, y): (f64, f64), twice: bool) -> Result<(), Failure> {
   let mouse = |kind: &str, count: u32| {
     let (button, buttons) = match kind {
       "mouseMoved" => ("none", 0),
@@ -125,44 +127,53 @@ pub(super) async fn press(page: &WebPage, (x, y): (f64, f64), twice: bool) -> Re
   };
   ask(page, "Input.dispatchMouseEvent", mouse("mouseMoved", 0)).await?;
   for count in 1..=if twice { 2 } else { 1 } {
-    ask(page, "Input.dispatchMouseEvent", mouse("mousePressed", count)).await?;
-    ask(page, "Input.dispatchMouseEvent", mouse("mouseReleased", count)).await?;
+    for kind in ["mousePressed", "mouseReleased"] {
+      let told = ask(page, "Input.dispatchMouseEvent", mouse(kind, count)).await;
+      told.map_err(Failure::begun)?;
+    }
   }
   Ok(())
 }
 
 /// By so many pixels, right and down.
-pub(super) async fn wheel(page: &WebPage, (x, y): (f64, f64), (right, down): (f64, f64)) -> Result<(), String> {
+pub(super) async fn wheel(page: &WebPage, (x, y): (f64, f64), (right, down): (f64, f64)) -> Result<(), Failure> {
   let wheel = json!({ "type": "mouseWheel", "x": x, "y": y, "deltaX": right, "deltaY": down });
-  ask(page, "Input.dispatchMouseEvent", wheel).await.map(drop)
+  let told = ask(page, "Input.dispatchMouseEvent", wheel).await;
+  told.map(drop).map_err(Failure::begun)
 }
 
-pub(super) async fn middle_of_view(page: &WebPage) -> Result<(f64, f64), String> {
+pub(super) async fn middle_of_view(page: &WebPage) -> Result<(f64, f64), Failure> {
   let said = ask(page, "Page.getLayoutMetrics", json!({})).await?;
   let side = |name: &str| said["cssVisualViewport"][name].as_f64().unwrap_or_default() / 2.0;
   Ok((side("clientWidth"), side("clientHeight")))
 }
 
 /// Gives a field the focus, with all it holds chosen.
-pub(super) async fn select_all(page: &WebPage, node: u64) -> Result<(), String> {
+pub(super) async fn select_all(page: &WebPage, node: u64) -> Result<(), Failure> {
   ask(page, "DOM.focus", json!({ "backendNodeId": node })).await?;
   let select = json!({ "type": "keyDown", "commands": ["selectAll"] });
-  ask(page, "Input.dispatchKeyEvent", select).await.map(drop)
+  let told = ask(page, "Input.dispatchKeyEvent", select).await;
+  told.map(drop).map_err(Failure::begun)
 }
 
-pub(super) async fn insert(page: &WebPage, text: &str) -> Result<(), String> {
-  ask(page, "Input.insertText", json!({ "text": text })).await.map(drop)
+pub(super) async fn insert(page: &WebPage, text: &str) -> Result<(), Failure> {
+  let told = ask(page, "Input.insertText", json!({ "text": text })).await;
+  told.map(drop).map_err(Failure::begun)
 }
 
 /// The page answers after it took the keys it was given.
-pub(super) async fn took(page: &WebPage) -> Result<(), String> {
-  ask(page, "Page.getNavigationHistory", json!({})).await.map(drop)
+pub(super) async fn took(page: &WebPage) -> Result<(), Failure> {
+  let told = ask(page, "Page.getNavigationHistory", json!({})).await;
+  told.map(drop).map_err(Failure::begun)
 }
 
 /// An error says why it did not load.
-pub(super) async fn load(page: &WebPage, address: &str) -> Result<(), String> {
-  let said = ask(page, "Page.navigate", json!({ "url": address })).await?;
-  said["errorText"].as_str().map_or(Ok(()), |error| Err(error.to_owned()))
+pub(super) async fn load(page: &WebPage, address: &str) -> Result<(), Failure> {
+  let said = ask(page, "Page.navigate", json!({ "url": address })).await;
+  match said.map_err(Failure::begun)?["errorText"].as_str() {
+    Some(error) => Err(Failure::from(error).begun()),
+    None => Ok(()),
+  }
 }
 
 #[cfg(test)]

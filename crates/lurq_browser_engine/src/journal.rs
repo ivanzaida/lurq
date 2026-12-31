@@ -6,7 +6,7 @@ use std::{
 
 use serde_json::Value;
 
-use crate::Crash;
+use crate::{Crash, console::console};
 
 /// Requests that never ended are forgotten past this many.
 const UNDER_WAY: usize = 2000;
@@ -134,6 +134,7 @@ struct Sent {
   address: String,
   kind: String,
   from: f64,
+  began: SystemTime,
   status: Option<u16>,
   from_cache: bool,
 }
@@ -144,6 +145,8 @@ type Hears = Arc<dyn Fn(&Entry) + Send + Sync>;
 struct Written {
   last: u64,
   entries: VecDeque<Entry>,
+  /// Of each entry, when what it tells of began.
+  began: VecDeque<SystemTime>,
   sent: HashMap<(String, String), Sent>,
   hear: Vec<(u64, Hears)>,
   heard: u64,
@@ -198,6 +201,15 @@ impl Journal {
     }
   }
 
+  /// When what an entry tells of began, by the browser's own clock: an entry is written a moment after, and a request's
+  /// once it ended.
+  #[doc(hidden)]
+  pub fn began(&self, number: u64) -> Option<SystemTime> {
+    let written = self.0.written.lock().unwrap();
+    let first = written.last + 1 - written.entries.len() as u64;
+    written.began.get(number.checked_sub(first)? as usize).copied()
+  }
+
   /// `hears` runs on the browser's thread and must not block.
   pub fn listen(&self, hears: impl Fn(&Entry) + Send + Sync + 'static) -> Listening {
     let mut written = self.0.written.lock().unwrap();
@@ -212,7 +224,9 @@ impl Journal {
   }
 
   pub fn clear(&self) {
-    self.0.written.lock().unwrap().entries.clear();
+    let mut written = self.0.written.lock().unwrap();
+    written.entries.clear();
+    written.began.clear();
   }
 
   fn cut(&self, mut text: String) -> String {
@@ -224,6 +238,10 @@ impl Journal {
   }
 
   pub(crate) fn write(&self, what: What) {
+    self.write_of(None, what);
+  }
+
+  fn write_of(&self, began: Option<SystemTime>, what: What) {
     let (entry, hear) = {
       let mut written = self.0.written.lock().unwrap();
       written.last += 1;
@@ -233,8 +251,10 @@ impl Journal {
         what,
       };
       written.entries.push_back(entry.clone());
+      written.began.push_back(began.unwrap_or(entry.time));
       while written.entries.len() > self.0.options.keeps {
         written.entries.pop_front();
+        written.began.pop_front();
       }
       let hear: Vec<_> = written.hear.iter().map(|(_, hears)| Arc::clone(hears)).collect();
       (entry, hear)
@@ -246,37 +266,47 @@ impl Journal {
   pub(crate) fn hear(&self, event: &str, session: &str, said: &Value) {
     let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
     let key = (session.to_owned(), text(&said["requestId"]));
+    let in_ms = |value: &Value| moment(value.as_f64().map(|ms| ms / 1000.0));
     match event {
-      "Runtime.consoleAPICalled" => self.write(What::Console {
-        level: match said["type"].as_str() {
-          Some("error" | "assert") => Level::Error,
-          Some("warning") => Level::Warning,
-          Some("debug") => Level::Debug,
-          _ => Level::Info,
+      "Runtime.consoleAPICalled" => self.write_of(
+        in_ms(&said["timestamp"]),
+        What::Console {
+          level: match said["type"].as_str() {
+            Some("error" | "assert") => Level::Error,
+            Some("warning") => Level::Warning,
+            Some("debug") => Level::Debug,
+            _ => Level::Info,
+          },
+          text: self.cut(console(said["args"].as_array().map_or(&[], Vec::as_slice))),
+          at: place(&said["stackTrace"]["callFrames"][0]),
         },
-        text: self.cut(console(said["args"].as_array().map_or(&[], Vec::as_slice))),
-        at: place(&said["stackTrace"]["callFrames"][0]),
-      }),
+      ),
       "Runtime.exceptionThrown" => {
         let thrown = &said["exceptionDetails"];
         let what = thrown["exception"]["description"].as_str().or(thrown["text"].as_str());
-        self.write(What::Error {
-          text: self.cut(what.unwrap_or_default().to_owned()),
-          at: place(thrown),
-        });
+        self.write_of(
+          in_ms(&said["timestamp"]),
+          What::Error {
+            text: self.cut(what.unwrap_or_default().to_owned()),
+            at: place(thrown),
+          },
+        );
       }
       "Log.entryAdded" => {
         let entry = &said["entry"];
-        self.write(What::Notice {
-          level: match entry["level"].as_str() {
-            Some("error") => Level::Error,
-            Some("warning") => Level::Warning,
-            Some("verbose") => Level::Debug,
-            _ => Level::Info,
+        self.write_of(
+          in_ms(&entry["timestamp"]),
+          What::Notice {
+            level: match entry["level"].as_str() {
+              Some("error") => Level::Error,
+              Some("warning") => Level::Warning,
+              Some("verbose") => Level::Debug,
+              _ => Level::Info,
+            },
+            text: self.cut(text(&entry["text"])),
+            address: entry["url"].as_str().map(|address| self.cut(address.to_owned())),
           },
-          text: self.cut(text(&entry["text"])),
-          address: entry["url"].as_str().map(|address| self.cut(address.to_owned())),
-        });
+        );
       }
       "Network.requestWillBeSent" => {
         let from = said["timestamp"].as_f64().unwrap_or_default();
@@ -293,6 +323,7 @@ impl Journal {
           address: self.cut(text(&said["request"]["url"])),
           kind: text(&said["type"]),
           from,
+          began: moment(said["wallTime"].as_f64().or(Some(from))).unwrap_or_else(SystemTime::now),
           status: None,
           from_cache: false,
         };
@@ -338,15 +369,24 @@ impl Journal {
     let sent = self.0.written.lock().unwrap().sent.remove(key);
     if let Some(sent) = sent {
       let end = end(&sent);
-      self.write(What::Request {
-        took: Duration::try_from_secs_f64(at - sent.from).unwrap_or_default(),
-        method: sent.method,
-        address: sent.address,
-        kind: sent.kind,
-        end,
-      });
+      self.write_of(
+        Some(sent.began),
+        What::Request {
+          took: Duration::try_from_secs_f64(at - sent.from).unwrap_or_default(),
+          method: sent.method,
+          address: sent.address,
+          kind: sent.kind,
+          end,
+        },
+      );
     }
   }
+}
+
+/// From seconds since 1970. WebKit's scripts tell a request's so, and the DevTools protocol since the machine began.
+fn moment(seconds: Option<f64>) -> Option<SystemTime> {
+  let since = Duration::try_from_secs_f64(seconds.filter(|seconds| *seconds > 1e9)?).ok()?;
+  SystemTime::UNIX_EPOCH.checked_add(since)
 }
 
 fn status(answer: &Value) -> u16 {
@@ -363,79 +403,6 @@ fn place(said: &Value) -> Option<At> {
     line: said["lineNumber"].as_u64()? + 1,
     column: said["columnNumber"].as_u64()? + 1,
   })
-}
-
-/// What was given to `console.log`, as DevTools shows it on one line.
-fn console(given: &[Value]) -> String {
-  let mut left = given.iter();
-  let mut text = String::new();
-  if given.len() > 1
-    && let Some(format) = given[0]["value"].as_str().filter(|format| format.contains('%'))
-  {
-    left.next();
-    let mut rest = format;
-    while let Some(at) = rest.find('%') {
-      text += &rest[..at];
-      let kind = rest[at + 1..].chars().next();
-      let taken = match kind {
-        Some('%') => Some("%".to_owned()),
-        Some('s' | 'd' | 'i' | 'f' | 'o' | 'O') => left.next().map(value),
-        Some('c') => left.next().map(|_| String::new()),
-        _ => None,
-      };
-      let after = at + 1 + if taken.is_some() { 1 } else { 0 };
-      text += taken.as_deref().unwrap_or("%");
-      rest = &rest[after..];
-    }
-    text += rest;
-  }
-  for given in left {
-    if !text.is_empty() {
-      text.push(' ');
-    }
-    text += &value(given);
-  }
-  text
-}
-
-fn value(given: &Value) -> String {
-  if let Some(text) = given["value"].as_str() {
-    return text.to_owned();
-  }
-  let preview = &given["preview"];
-  if let Some(properties) = preview["properties"].as_array()
-    && given["subtype"] != "error"
-  {
-    let array = preview["subtype"] == "array";
-    let mut parts: Vec<_> = properties
-      .iter()
-      .map(|property| {
-        let shown = property["value"].as_str().unwrap_or("…");
-        match array {
-          true => shown.to_owned(),
-          false => format!("{}: {shown}", property["name"].as_str().unwrap_or_default()),
-        }
-      })
-      .collect();
-    if preview["overflow"] == true {
-      parts.push("…".to_owned());
-    }
-    let parts = parts.join(", ");
-    return if array {
-      format!("[{parts}]")
-    } else {
-      format!("{{{parts}}}")
-    };
-  }
-  match (given["description"].as_str(), &given["value"]) {
-    (Some(description), _) => description.to_owned(),
-    (None, Value::Null) => given["type"]
-      .as_str()
-      .filter(|kind| *kind == "undefined")
-      .unwrap_or("null")
-      .to_owned(),
-    (None, value) => value.to_string(),
-  }
 }
 
 #[cfg(test)]
@@ -469,7 +436,9 @@ mod tests {
       (journal.since(2).missed, journal.since(5), journal.since(99)),
       (0, Entries::default(), Entries::default())
     );
+    assert_eq!((journal.began(2), journal.began(3).is_some()), (None, true));
     journal.clear();
+    assert_eq!(journal.began(5), None);
     assert_eq!(
       (journal.mark(), journal.since(3)),
       (
@@ -538,6 +507,7 @@ mod tests {
     hear("requestWillBeSent", "", sent("http://a/", 1.0));
     hear("requestWillBeSent", "frame", sent("http://other/", 1.0));
     let mut next = sent("http://b/", 2.0);
+    next["wallTime"] = json!(1.7e9);
     next["redirectResponse"] = json!({ "status": 302 });
     hear("requestWillBeSent", "", next);
     hear(
@@ -569,6 +539,15 @@ mod tests {
         other => panic!("{other:?}"),
       })
       .collect();
+    let entries = journal.since(0).entries;
+    let told = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    assert_eq!(journal.began(2), Some(told));
+    assert!(
+      journal
+        .began(1)
+        .is_some_and(|began| began > told && began <= entries[0].time)
+    );
+    assert_eq!((journal.began(0), journal.began(4)), (None, None));
     let answered = |status, bytes| End::Answered {
       status,
       from_cache: false,
