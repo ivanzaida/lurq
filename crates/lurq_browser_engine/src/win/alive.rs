@@ -141,6 +141,7 @@ impl Hosted {
     if let Some(address) = self.plan.going.take() {
       *self.plan.at.borrow_mut() = Some(address);
     }
+    self.plan.of.secrets.is_left(self.plan.of.journal.mark());
     self.plan.say(PageEvent::Document);
     let was_stuck = self.alive.stuck.replace(false);
     if self.alive.fallen.take().is_some() {

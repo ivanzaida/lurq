@@ -25,7 +25,7 @@ use super::{
   turns,
 };
 use crate::{
-  Crash, Error, FrameSink, Journal, Life, PageEvent, PageOptions, Unseen,
+  Crash, Error, FrameSink, Journal, Life, PageEvent, PageOptions, Secrets, Unseen,
   page::{Asked, State},
   pending::Promise,
 };
@@ -44,6 +44,7 @@ pub(super) struct Making {
   pub(super) on_event: OnEvent,
   pub(super) state: Arc<Mutex<State>>,
   pub(super) journal: Journal,
+  pub(super) secrets: Secrets,
   /// The name by which the two worlds of its documents tell each other, which no page knows.
   pub(super) secret: String,
   pub(super) held: Arc<AtomicUsize>,

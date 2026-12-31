@@ -18,6 +18,7 @@ mod menu;
 mod plan;
 mod pressed;
 mod profile;
+mod secrets;
 mod spoken;
 mod stage;
 mod traffic;
@@ -213,6 +214,7 @@ impl Engine {
       bell: Arc::clone(&bell),
       state: Arc::new(Mutex::new(State::Opening(Vec::new()))),
       journal: Journal::new(options.journal.clone()),
+      secrets: Default::default(),
       held: Arc::default(),
       spoken: Arc::default(),
     }));
@@ -224,6 +226,7 @@ impl Engine {
       bell,
       on_event,
       journal: page.0.journal.clone(),
+      secrets: page.0.secrets.clone(),
       state: Arc::clone(&page.0.state),
       secret: format!("lurq{}", NSUUID::new().UUIDString()),
       held: Arc::clone(&page.0.held),
