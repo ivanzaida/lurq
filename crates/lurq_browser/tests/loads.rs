@@ -9,15 +9,27 @@ use std::{
   io::{Read, Write},
   net::TcpListener,
   pin::pin,
-  sync::{Arc, Mutex, mpsc},
+  sync::{
+    Arc, Mutex,
+    atomic::{AtomicUsize, Ordering},
+    mpsc,
+  },
   task::{Context, Poll, Wake, Waker},
   thread::Thread,
   time::Duration,
 };
 
-use common::{Folder, within};
+use common::{Folder, site_with, within};
+use lurq::{
+  app::{
+    App, Tree,
+    component::{Component, DevtoolsInspectable},
+    ctx::Ctx,
+  },
+  node::Element,
+};
 use lurq_browser::{
-  Browser, EngineOptions, PageOptions, Request,
+  Browser, EngineOptions, PageOptions, Request, WebPage,
   agent::{AgentOptions, Answer, Desk, Tool},
 };
 use serde_json::{Value, json};
@@ -167,4 +179,112 @@ pub fn an_agent_sends_no_form_again_before_its_answer_came() {
   call(&desk, "go", json!({ "page": number, "address": "reload" }));
   let posts = asked.lock().unwrap().iter().filter(|method| *method == "POST").count();
   assert_eq!(posts, 1);
+}
+
+static ENDS: [(&str, &str); 3] = [
+  ("/", "<title>First</title><iframe src=/within></iframe>"),
+  ("/within", "within"),
+  ("/next", "<title>Next</title>"),
+];
+
+fn closes(page: &WebPage) {
+  page.eval("close(); 1").wait().unwrap();
+  assert!(within(3000, || page.close_wanted().get_untracked()));
+}
+
+/// Counts how often a page wants to be closed, as an app hears of it.
+#[derive(Clone)]
+struct Follows(WebPage, Arc<AtomicUsize>);
+
+impl PartialEq for Follows {
+  fn eq(&self, other: &Self) -> bool {
+    self.0 == other.0
+  }
+}
+
+impl DevtoolsInspectable for Follows {}
+
+struct Follower;
+
+impl Component for Follower {
+  type Props = Follows;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let Follows(page, heard) = ctx.props::<Follows>().clone();
+    ctx.watch(page.close_wanted(), move |wanted| {
+      heard.fetch_add(usize::from(*wanted), Ordering::Relaxed);
+    });
+    Self
+  }
+
+  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
+    lurq::components::Row::new()
+  }
+}
+
+#[cfg_attr(windows, test)]
+pub fn another_document_has_not_asked_to_be_closed() {
+  let (_folder, browser) = browser("loads-close");
+  let site = site_with(&ENDS);
+  // A script may close a window that one opened, however far it went since. Of others only one that went nowhere.
+  let (opens, (gives, windows)) = (browser.clone(), mpsc::channel());
+  let options = PageOptions {
+    on_request: Arc::new(move |request| match request {
+      Request::Window { reply, .. } => {
+        let window = opens.blank(PageOptions::default());
+        reply.give((&window).into());
+        gives.send(window).unwrap();
+        None
+      }
+      other => Some(other),
+    }),
+    ..Default::default()
+  };
+  let opener = browser.open(&site, options);
+  assert!(within(60_000, || opener.title().get_untracked() == "First"));
+  opener.eval("open('/'); 1").wait().unwrap();
+  let page = windows.recv_timeout(Duration::from_secs(15)).unwrap();
+  assert!(within(60_000, || page.title().get_untracked() == "First"));
+  assert!(within(10_000, || !page.loading().get_untracked()));
+  let heard = Arc::new(AtomicUsize::new(0));
+  let (mut app, mut tree) = (App::new(), Tree::new());
+  tree.mount_root::<Follower>(&mut app, Follows(page.clone(), Arc::clone(&heard)));
+  closes(&page);
+
+  // It is the same document still, whatever goes on in it.
+  let within_it = "location.hash = 'there'; history.pushState(null, '', '/pushed'); \
+                   new Promise(is => { const frame = document.querySelector('iframe'); frame.onload = is; \
+                   frame.src = '/within?again' }).then(() => 1)";
+  page.eval(within_it).wait().unwrap();
+  std::thread::sleep(Duration::from_millis(300));
+  assert!(
+    page.close_wanted().get_untracked(),
+    "it was forgotten within the document"
+  );
+
+  page.go(&format!("{site}next"));
+  assert!(within(10_000, || page.title().get_untracked() == "Next"));
+  assert!(!page.close_wanted().get_untracked());
+  closes(&page);
+  assert_eq!(heard.load(Ordering::Relaxed), 2);
+}
+
+/// Whoever shows it may be told a while after, and the page loads on meanwhile.
+#[cfg_attr(windows, test)]
+pub fn a_page_an_agent_closed_stays_so() {
+  let (_folder, browser) = browser("loads-closed");
+  let desk = Desk::new(AgentOptions {
+    opens: Some(Arc::new(move |wanted| {
+      wanted.reply.give(browser.open(&wanted.address, PageOptions::default()));
+    })),
+    ..Default::default()
+  });
+  let site = site_with(&ENDS);
+  let opened = call(&desk, "open", json!({ "address": site }));
+  let page = desk.pages().remove(0).1;
+  call(&desk, "close", json!({ "page": opened["page"] }));
+  assert!(page.close_wanted().get_untracked());
+  page.go(&format!("{site}next"));
+  assert!(within(10_000, || page.title().get_untracked() == "Next"));
+  assert!(page.close_wanted().get_untracked());
 }

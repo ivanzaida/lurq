@@ -68,6 +68,8 @@ fn main() {
     loads: [
       an_agent_that_loads_a_page_again_sends_no_form,
       an_agent_sends_no_form_again_before_its_answer_came,
+      another_document_has_not_asked_to_be_closed,
+      a_page_an_agent_closed_stays_so,
     ],
   ]);
 }

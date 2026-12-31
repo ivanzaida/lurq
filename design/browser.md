@@ -307,6 +307,8 @@ bundle's identifier, as tests are, one from another no better than it must (see 
   to crash a page.
 - **`engine` does not depend on lurq.** The two meet at `FrameSink`.
 - **State of a page is in `Signal::new`**, owned by no component, so only what reads it renders. Compare before `set`.
+  What a document said of itself is taken back with the next one (`PageEvent::Document`): that it wants to be closed. It
+  comes once for each document of the page, before its scripts, and for none of its frames or of the places in it.
 - **A file is 600 lines at most.** One that outgrows it is split by what its parts do.
 - **Few comments.** Only what the code cannot say: why, a quirk of WebView2 or Windows, a limit the caller must know.
   One short line. Never a comment that repeats a name.

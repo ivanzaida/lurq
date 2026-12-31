@@ -142,6 +142,9 @@ fn options(browser: Browser, show: Arc<dyn Fn(WebPage) + Send + Sync>) -> PageOp
 
 A request may be answered at once, or later from any thread. One that is let go of is refused.
 
+`page.close_wanted()` is of the document whose script called `close()`: an app that sends the page elsewhere in place of
+closing it finds the signal `false` again, and hears of the next `close()`. What an agent closed stays closed.
+
 ## Permissions
 
 `Rules` remember what was decided for a site: for once, for this run, or always. What they do not know is asked over the

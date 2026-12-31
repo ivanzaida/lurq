@@ -220,6 +220,7 @@ impl Desk {
       Some(Held::Agents(page)) => {
         drop(pages);
         self.0.leave(&page);
+        page.0.said.is_done.store(true, std::sync::atomic::Ordering::SeqCst);
         tell(page.close_wanted(), true);
         Ok(Answer::Json(json!({ "closed": number })))
       }

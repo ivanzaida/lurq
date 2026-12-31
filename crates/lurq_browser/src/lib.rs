@@ -11,7 +11,10 @@ mod over;
 mod sink;
 mod view;
 
-use std::sync::{Arc, Mutex};
+use std::sync::{
+  Arc, Mutex,
+  atomic::{AtomicBool, Ordering},
+};
 
 pub use hands::AtWork;
 use hands::Hands;
@@ -182,7 +185,7 @@ impl WebPage {
   }
 
   /// A script closed its window, as a sign-in does once it is done, or an agent the page it opened: whoever shows the
-  /// page lets it go.
+  /// page lets it go. What a script said is of its document alone: with another one it is `false` again.
   pub fn close_wanted(&self) -> &Signal<bool> {
     &self.0.said.close_wanted
   }
@@ -330,6 +333,8 @@ struct Said {
   /// An `IDC_*` number.
   cursor: Signal<u32>,
   close_wanted: Signal<bool>,
+  /// An agent is done with it, whatever document is in it.
+  is_done: Arc<AtomicBool>,
   full_screen: Signal<bool>,
   zoom: Signal<f64>,
   /// How often Tab left the page, and whether it was with Shift the last time.
@@ -355,6 +360,7 @@ impl Said {
       life: Signal::new(Life::Awake),
       cursor: Signal::new(view::ARROW),
       close_wanted: Signal::new(false),
+      is_done: Arc::default(),
       full_screen: Signal::new(false),
       zoom: Signal::new(zoom),
       leaves: Signal::new((0, false)),
@@ -372,7 +378,10 @@ impl Said {
         }
         tell(&self.loading, loading);
       }
-      PageEvent::Document => self.over.begin(),
+      PageEvent::Document => {
+        self.over.begin();
+        self.is_open_again();
+      }
       PageEvent::History { back, forward } => {
         tell(&self.back, back);
         tell(&self.forward, forward);
@@ -392,6 +401,17 @@ impl Said {
         tell(&self.life, life);
       }
       _ => {}
+    }
+  }
+
+  fn is_open_again(&self) {
+    let is_done = || self.is_done.load(Ordering::SeqCst);
+    if !is_done() {
+      tell(&self.close_wanted, false);
+      // The agent closed it from another thread meanwhile.
+      if is_done() {
+        tell(&self.close_wanted, true);
+      }
     }
   }
 }
