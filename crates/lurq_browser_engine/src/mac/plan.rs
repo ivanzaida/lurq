@@ -55,6 +55,8 @@ pub(crate) enum Way {
   Back,
   Forward,
   Again,
+  /// As `Again` on macOS, where no form is sent twice.
+  Unsent,
 }
 
 /// The page's size in physical pixels, and its scale.

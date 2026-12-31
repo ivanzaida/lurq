@@ -153,9 +153,19 @@ impl Page {
     self.act(Way::Forward);
   }
 
-  /// Brings a page that crashed back.
+  /// Loads the page again, and brings one that crashed back.
+  ///
+  /// Where a form led to the page, Windows sends the form again with no word to anyone, so what was ordered by it is
+  /// ordered twice: an app that would not have that asks the person first. macOS asks for the address alone, as both
+  /// do for a page that crashed.
   pub fn reload(&self) {
     self.act(Way::Again);
+  }
+
+  /// As `reload`, but never sends a form again: for an agent.
+  #[doc(hidden)]
+  pub fn reload_unsent(&self) {
+    self.act(Way::Unsent);
   }
 
   /// Stops what loads, and a script that never ends.

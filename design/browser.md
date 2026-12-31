@@ -270,6 +270,10 @@ bundle's identifier, as tests are, one from another no better than it must (see 
   150%, where the two differ.
 - **A drag is told one event at a time.** The browser looks for what is under each apart, so a drop sent at once may come
   before what it drops has entered, and nothing is dropped.
+- **Only the app's own `reload` sends a form again**, and that on Windows. For an agent (`Way::Unsent`) and after a crash
+  the address is asked for. That a document came of a form is known by the `Content-Type` of the request that brought it
+  (`Alive::is_of_a_form`), and not by the browser's history: of a form that was sent again that says `reload`. Gone back
+  to, WebView2 shows what it kept of it, or a page of its own that asks whether to send the form.
 - **`WebView` takes a key only with the focus in it** (`KeyboardEvent::focus_within`): lurq tells every element of every
   key. What is shown over the page is beside it in the tree and not in it, or its keys and presses would
   go on to the page.
@@ -363,7 +367,8 @@ bundle's identifier, as tests are, one from another no better than it must (see 
   and for how long.
 - A page that plays does not sleep, nor do two that know of each other by a window. `freeze` and `resume` are not told.
 - The image itself is not copied from the menu, only its address. Fields of a month and of a week are of text.
-- What a form gave is asked for anew, by its address alone, as the page is reloaded or gone back to.
+- What a form gave is asked for anew, by its address alone, as the page is reloaded or gone back to. From a place in it
+  (`#there`) that is not tried: WebKit may only go to the place, and load nothing.
 - `open()` gives a page a window that then closes, where the app refuses it later and not at once.
 - **Two programs with one bundle's identifier, or with none, are one to the system's capture** (`replayd`): it tells one
   the windows of the other, or gives it no frame. Of a test repeated beside another such program 4 of 33 had no frame for

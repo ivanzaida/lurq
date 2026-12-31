@@ -114,6 +114,24 @@ pub fn a_form_is_not_sent_again_from_a_place_in_the_page_it_led_to() {
   }
 }
 
+/// Of what was loaded again the browser no longer says that a form led to it.
+#[cfg_attr(windows, test)]
+pub fn a_form_is_not_sent_again_by_a_crash_after_the_page_was_loaded_again() {
+  static PAGES: [(&str, &str); 1] = [("/form", "<form method=post action=/method><button>send</button></form>")];
+  let folder = Folder::new("form-again");
+  let engine = start(&folder);
+  let (page, heard) = open_with(&engine, &format!("{}form", site_with(&PAGES)), PageOptions::default());
+  eval(&page, "document.forms[0].submit()");
+  assert!(within(5000, || eval(&page, "document.body?.innerText ?? null") == "POST"));
+  loaded(&heard);
+  page.reload();
+  loaded(&heard);
+  // As `Page::reload` says of each system.
+  assert_eq!(eval(&page, TEXT), if cfg!(windows) { "POST" } else { "GET" });
+  crash(&page);
+  assert_eq!(eval(&page, TEXT), "GET");
+}
+
 #[cfg_attr(windows, test)]
 pub fn a_page_that_crashes_too_often_waits_for_the_app() {
   let folder = Folder::new("often");

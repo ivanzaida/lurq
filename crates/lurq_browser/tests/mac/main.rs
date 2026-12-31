@@ -11,6 +11,9 @@ mod agent;
 #[path = "../../../lurq_browser_engine/tests/mac/harness.rs"]
 mod harness;
 #[cfg(target_os = "macos")]
+#[path = "../loads.rs"]
+mod loads;
+#[cfg(target_os = "macos")]
 #[path = "../over.rs"]
 mod over;
 #[cfg(target_os = "macos")]
@@ -61,6 +64,10 @@ fn main() {
       the_app_says_what_an_agent_may,
       a_person_comes_first,
       an_agent_works_in_a_page_nobody_sees,
+    ],
+    loads: [
+      an_agent_that_loads_a_page_again_sends_no_form,
+      an_agent_sends_no_form_again_before_its_answer_came,
     ],
   ]);
 }

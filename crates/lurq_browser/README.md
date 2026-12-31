@@ -186,6 +186,9 @@ crashed is answered with `Error::Crashed`, and what is asked after waits until t
 nothing for ten seconds as it brings a page back, the page is made anew, without its history, as often as `revive` says;
 then it is `Life::Crashed`. A server has five minutes to answer. `reload`, `go` and `stop` need not wait for any of it.
 
+A page that came back from a crash sends no form: what a form led to is asked for by its address alone. `page.reload()`
+of the app's own is as the browser's button and asks nobody: on Windows it sends the form again, on macOS it does not.
+
 Unless told, a page that nobody sees is hidden, as a tab in the back is, and does not sleep. One that no view ever
 showed goes on as if it were seen, for an agent to work in. On Windows `page.memory()` is what its processes take.
 
@@ -268,6 +271,8 @@ fn serve(tree: &mut lurq::app::Tree, desk: &lurq_browser::agent::Desk) {
 - **What is the person's to do, the agent asks of them**: to sign in, to decide. Its words are shown over the page with
   "Done". The dialogs of a page's scripts it answers itself; what a site wants to be allowed it does not.
 - **It works in pages nobody sees**: they are kept awake while it does.
+- **It sends no form twice by loading a page again.** The page a form led to is asked for by its address alone, and the
+  site may show another one there than it showed after the form, or none.
 
 An agent has no scripts, cookies, storage or DevTools protocol (which Windows alone has) unless it is given them (`Tool::Script`, `Tool::Cookies`,
 `Tool::Storage`, `Tool::Cdp`, of the scope `agent::FULL`): each reads the profile's sign-ins. `AgentOptions::by(&rules, ask)`

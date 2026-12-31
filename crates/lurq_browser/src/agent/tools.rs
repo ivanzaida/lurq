@@ -128,7 +128,8 @@ impl Tool {
       Self::Open => "Open another browser page at an address. Give the number it answers with to the other tools.",
       Self::Close => "Close a browser page you opened.",
       Self::Go => {
-        "Load an address in a browser page, or go `back`, `forward` or `reload` in place of one, and wait until it settled."
+        "Load an address in a browser page, or go `back`, `forward` or `reload` in place of one, and wait until it settled. \
+         `reload` never sends a form again: what a form led to is asked for by its address alone."
       }
       Self::Read => {
         "Read a browser page: its text, and each thing in it as `[number] role \"name\" = \"value\" (states)`, with what is \

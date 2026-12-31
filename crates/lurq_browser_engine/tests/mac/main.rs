@@ -93,6 +93,7 @@ fn main() {
       a_page_that_crashed_is_loaded_again_and_answers_what_it_owed,
       a_form_is_not_sent_again_by_a_crash,
       a_form_is_not_sent_again_from_a_place_in_the_page_it_led_to,
+      a_form_is_not_sent_again_by_a_crash_after_the_page_was_loaded_again,
       a_page_that_crashes_too_often_waits_for_the_app,
       what_a_crashed_page_may_not_load_leaves_it_so,
       pages_outlive_the_browser,
