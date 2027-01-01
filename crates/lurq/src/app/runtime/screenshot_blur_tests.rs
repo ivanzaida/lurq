@@ -92,6 +92,7 @@ fn a_backdrop_blur_softens_the_capture_inside_its_rounded_box_only() {
     sigma: 2.0,
     opacity: 1.0,
     glass: None,
+    pictures: None,
     reach: 0.0,
     spread: 0.0,
     group: None,
@@ -115,6 +116,7 @@ fn a_backdrop_blur_softens_the_capture_inside_its_rounded_box_only() {
     &BackdropCmd {
       opacity: 0.5,
       glass: None,
+      pictures: None,
       reach: 0.0,
       spread: 0.0,
       ..backdrop

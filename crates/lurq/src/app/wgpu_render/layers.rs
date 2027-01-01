@@ -22,7 +22,9 @@ use super::vertex::QuadVertex;
 use crate::layout::{
   backdrop::BackdropRegion,
   backdrop_reuse::{BackdropCache, BackdropInputs, BackdropUse, LayerBlurInputs},
-  glass::{GlassCmd, GlassPass},
+  glass::GlassCmd,
+  glass_pass::GlassPass,
+  glass_pictures::{GlassPlan, GlassSource},
   opacity_layer::{BlurPlan, LayerBlur, LayerBlurPass, LayerCmd, LayerComposite, LayerPlan, LayerStep, TargetSpace},
   render_list::RenderList,
 };
@@ -93,13 +95,41 @@ pub(super) struct BlurSlots {
 #[derive(Clone, Copy)]
 pub(super) struct BackdropSlots {
   region: BackdropRegion,
-  plan: BlurPlan,
+  plan: BackdropPlan,
   blurred: usize,
   /// `None` when the kept blur is put back as it is.
   work: Option<BackdropWork>,
   /// For a blur that is put back from another's (see `followed_by`): which of the frame's such blurs it is.
   /// The texture's own uniforms are the leader's, so each of these has uniforms of its own.
   follower: Option<usize>,
+}
+
+/// How a backdrop is blurred: at once, or into the two pictures of a glass.
+#[derive(Clone, Copy)]
+enum BackdropPlan {
+  Blur(BlurPlan),
+  Glass(GlassPlan),
+}
+
+impl BackdropPlan {
+  fn new(blur: &LayerBlur) -> Self {
+    match &blur.glass {
+      Some(pictures) => Self::Glass(GlassPlan::new(blur, pictures)),
+      None => Self::Blur(BlurPlan::new(blur)),
+    }
+  }
+
+  /// The size of its textures, whether it takes one for a horizontal pass,
+  /// and whether one for a reduced copy before it.
+  fn textures(&self) -> ([u32; 2], bool, bool) {
+    match self {
+      Self::Blur(plan) => (plan.size, true, plan.reduction > 1),
+      Self::Glass(plan) => {
+        let (blurred, reduced) = plan.between();
+        (plan.size, blurred, reduced)
+      }
+    }
+  }
 }
 
 /// The uniforms of a backdrop put back from the blur of another, and the bind group that reads the other's
@@ -113,13 +143,25 @@ struct FollowerBind {
   bind_group: wgpu::BindGroup,
 }
 
+impl FollowerBind {
+  /// Puts `bytes` in the buffer, unless it holds them already.
+  fn write(&mut self, queue: &wgpu::Queue, bytes: &[u8]) {
+    if self.uniforms.as_slice() != bytes {
+      queue.write_buffer(&self.uniform, 0, bytes);
+      self.uniforms.clear();
+      self.uniforms.extend_from_slice(bytes);
+    }
+  }
+}
+
 /// The textures a backdrop blur paints on its way to the finished one.
 #[derive(Clone, Copy)]
 struct BackdropWork {
   blur: LayerBlur,
   copied: usize,
   reduced: Option<usize>,
-  horizontal: usize,
+  /// `None` for a glass whose pictures need none (see [`GlassPlan::between`]).
+  horizontal: Option<usize>,
 }
 
 impl BackdropSlots {
@@ -163,6 +205,9 @@ struct LayerSlot {
   uniforms: std::cell::RefCell<Vec<u8>>,
   bind_group: wgpu::BindGroup,
   blur_bind_group: wgpu::BindGroup,
+  /// Uniforms for a second draw that reads the texture in the same frame:
+  /// the one for the haze of a glass (see [`GlassPlan`]).
+  second: std::cell::RefCell<Option<FollowerBind>>,
   width: u32,
   height: u32,
   in_use: bool,
@@ -362,20 +407,28 @@ impl LayerCompositor {
       "fs_backdrop_add",
       wgpu::BlendState { color: add, alpha: add },
     );
+    // A glass lays its shadow as black over the target, which so keeps its alpha; see the head of `glass.wgsl`.
     let glass_erase_pipeline = pipeline_of(
       &glass_shader,
       "lurq_glass_erase_pipeline",
       "fs_glass_erase",
       wgpu::BlendState {
         color: erase,
-        alpha: erase,
+        alpha: wgpu::BlendComponent::OVER,
       },
     );
     let glass_add_pipeline = pipeline_of(
       &glass_shader,
       "lurq_glass_add_pipeline",
       "fs_glass_add",
-      wgpu::BlendState { color: add, alpha: add },
+      wgpu::BlendState {
+        color: add,
+        alpha: wgpu::BlendComponent {
+          src_factor: wgpu::BlendFactor::One,
+          dst_factor: wgpu::BlendFactor::One,
+          operation: wgpu::BlendOperation::ReverseSubtract,
+        },
+      },
     );
     // Bilinear, so one tap reads two texels of a Gaussian or four of a box;
     // past the texture's edge it repeats the edge, which a pass never shows
@@ -551,6 +604,7 @@ impl LayerCompositor {
       uniforms: Default::default(),
       bind_group,
       blur_bind_group,
+      second: Default::default(),
       width,
       height,
       in_use: false,
@@ -724,7 +778,8 @@ impl LayerCompositor {
         slots.push(None);
         continue;
       };
-      let plan = BlurPlan::new(&blur);
+      let plan = BackdropPlan::new(&blur);
+      let ([width, height], horizontal, reduced) = plan.textures();
       let kept = match used {
         BackdropUse::Reuse { texture } | BackdropUse::Refresh { texture } => {
           self.slots.iter().position(|slot| slot.id == *texture)
@@ -736,12 +791,12 @@ impl LayerCompositor {
         _ => Some(BackdropWork {
           blur,
           copied: self.acquire(device, blur.width, blur.height),
-          reduced: (plan.reduction > 1).then(|| self.acquire(device, plan.size[0], plan.size[1])),
-          horizontal: self.acquire(device, plan.size[0], plan.size[1]),
+          reduced: reduced.then(|| self.acquire(device, width, height)),
+          horizontal: horizontal.then(|| self.acquire(device, width, height)),
         }),
       };
       let blurred = kept.unwrap_or_else(|| {
-        let slot = self.acquire_to_keep(device, plan.size[0], plan.size[1]);
+        let slot = self.acquire_to_keep(device, width, height);
         let (id, bytes) = (self.slots[slot].id, self.slots[slot].bytes());
         if matches!(used, BackdropUse::Blur { keep: true }) && self.backdrops.keep(inputs, index, id, bytes) {
           self.slots[slot].kept = true;
@@ -802,6 +857,7 @@ impl LayerCompositor {
   #[allow(clippy::too_many_arguments)]
   pub(super) fn prepare_backdrop(
     &self,
+    device: &wgpu::Device,
     queue: &wgpu::Queue,
     encoder: &mut wgpu::CommandEncoder,
     vertices: &wgpu::Buffer,
@@ -837,23 +893,109 @@ impl LayerCompositor {
         depth_or_array_layers: 1,
       },
     );
-    let passes = BlurSlots {
-      blur,
-      plan: slots.plan,
-      reduced: work.reduced,
-      horizontal: work.horizontal,
-      blurred: slots.blurred,
-      runs: true,
+    match (&slots.plan, work.horizontal) {
+      (BackdropPlan::Blur(plan), Some(horizontal)) => {
+        let passes = BlurSlots {
+          blur,
+          plan: *plan,
+          reduced: work.reduced,
+          horizontal,
+          blurred: slots.blurred,
+          runs: true,
+        };
+        self.prepare_blur(queue, encoder, vertices, indices, work.copied, &passes)
+      }
+      (BackdropPlan::Blur(_), None) => 0,
+      (BackdropPlan::Glass(plan), _) => {
+        self.prepare_pictures(device, queue, encoder, vertices, indices, plan, &work, slots.blurred)
+      }
+    }
+  }
+
+  /// Makes the two pictures of a glass out of the copied backdrop, in the
+  /// texture `finished`: the passes of a blur, each drawing for both. Returns
+  /// the number of passes it ran.
+  #[allow(clippy::too_many_arguments)]
+  fn prepare_pictures(
+    &self,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    encoder: &mut wgpu::CommandEncoder,
+    vertices: &wgpu::Buffer,
+    indices: &wgpu::Buffer,
+    plan: &GlassPlan,
+    work: &BackdropWork,
+    finished: usize,
+  ) -> usize {
+    let copied = self.size(work.copied);
+    let mut passes = 0;
+    let mut run = |target: usize, draws: Vec<(usize, usize, LayerBlurPass)>| {
+      let mut pass = self.begin_blur_pass(encoder, vertices, indices, target, plan.size);
+      for (reader, source, uniforms) in draws {
+        self.draw_picture(device, queue, &mut pass, source, reader, &uniforms);
+      }
+      passes += 1;
     };
-    self.prepare_blur(queue, encoder, vertices, indices, work.copied, &passes)
+    let mut before = work.copied;
+    if let Some(reduced) = work.reduced {
+      let draws = plan.reduce(&work.blur, copied, self.size(reduced));
+      run(
+        reduced,
+        draws
+          .into_iter()
+          .map(|(reader, pass)| (reader, work.copied, pass))
+          .collect(),
+      );
+      before = reduced;
+    }
+    let of = |before: usize| {
+      move |(reader, source, pass)| {
+        let source = match source {
+          GlassSource::Copied => work.copied,
+          GlassSource::Before => before,
+        };
+        (reader, source, pass)
+      }
+    };
+    if let Some(horizontal) = work.horizontal {
+      let draws = plan.horizontal(copied, self.size(before), self.size(horizontal));
+      run(horizontal, draws.into_iter().map(of(before)).collect());
+      before = horizontal;
+    }
+    let draws = plan.finish(&work.blur, copied, self.size(before), self.size(finished));
+    run(finished, draws.into_iter().map(of(before)).collect());
+    passes
+  }
+
+  /// Draws one of a glass's pictures: `reader` tells the two draws of a pass
+  /// apart, which may read one texture, each with uniforms of its own.
+  fn draw_picture(
+    &self,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pass: &mut wgpu::RenderPass<'_>,
+    source: usize,
+    reader: usize,
+    uniforms: &LayerBlurPass,
+  ) {
+    let slot = &self.slots[source];
+    if reader == 0 {
+      self.draw_blur(queue, pass, source, uniforms);
+      return;
+    }
+    let mut second = slot.second.borrow_mut();
+    let bind = second.get_or_insert_with(|| self.follower_bind(device, slot));
+    bind.write(queue, bytemuck::bytes_of(uniforms));
+    pass.set_pipeline(&self.blur_pipeline);
+    pass.set_bind_group(0, &bind.bind_group, &[]);
+    pass.draw_indexed(0..QuadVertex::INDICES.len() as u32, 0, 0..1);
   }
 
   /// Puts a blurred backdrop back into the pass painting `parent`, inside
   /// the node's box: what [`Self::prepare_backdrop`] left in `slots`, or
   /// what an earlier frame's did.
   ///
-  /// With a `glass` it is put back as that glass, over the glass's shapes;
-  /// `rim` is then the width of the light on its rim, in pixels.
+  /// With a `glass` it is put back as that glass, over the glass's shapes.
   pub(super) fn composite_backdrop(
     &self,
     device: &wgpu::Device,
@@ -862,21 +1004,27 @@ impl LayerCompositor {
     slots: &BackdropSlots,
     parent: &TargetSpace,
     glass: Option<&GlassCmd>,
-    rim: f32,
   ) {
     let blurred = slots.blurred;
-    let uniforms = LayerBlurPass::backdrop(&slots.region, &slots.plan, parent, self.size(blurred));
     let slot = &self.slots[blurred];
-    let glass_uniforms = glass.map(|glass| GlassPass::new(glass, &uniforms, parent.origin, rim));
-    let (bytes, pipelines) = match &glass_uniforms {
-      Some(uniforms) => (
-        bytemuck::bytes_of(uniforms),
-        [&self.glass_erase_pipeline, &self.glass_add_pipeline],
-      ),
-      None => (
-        bytemuck::bytes_of(&uniforms),
-        [&self.backdrop_erase_pipeline, &self.backdrop_add_pipeline],
-      ),
+    let (as_glass, as_blur);
+    let (bytes, pipelines) = match (&slots.plan, glass) {
+      (BackdropPlan::Glass(plan), Some(glass)) => {
+        as_glass = GlassPass::new(glass, &slots.region.layer, plan, parent, self.size(blurred));
+        (
+          bytemuck::bytes_of(&as_glass),
+          [&self.glass_erase_pipeline, &self.glass_add_pipeline],
+        )
+      }
+      (BackdropPlan::Blur(plan), _) => {
+        as_blur = LayerBlurPass::backdrop(&slots.region, plan, parent, self.size(blurred));
+        (
+          bytemuck::bytes_of(&as_blur),
+          [&self.backdrop_erase_pipeline, &self.backdrop_add_pipeline],
+        )
+      }
+      // The pictures of a glass are of no use without it.
+      (BackdropPlan::Glass(_), None) => return,
     };
     match slots.follower {
       None => {
@@ -892,11 +1040,7 @@ impl LayerCompositor {
         if bind.texture != slot.id {
           *bind = self.follower_bind(device, slot);
         }
-        if bind.uniforms.as_slice() != bytes {
-          queue.write_buffer(&bind.uniform, 0, bytes);
-          bind.uniforms.clear();
-          bind.uniforms.extend_from_slice(bytes);
-        }
+        bind.write(queue, bytes);
         pass.set_bind_group(0, &bind.bind_group, &[]);
       }
     }
@@ -1008,6 +1152,19 @@ impl LayerCompositor {
     uniforms: &LayerBlurPass,
     size: [u32; 2],
   ) {
+    let mut pass = self.begin_blur_pass(encoder, vertices, indices, target, size);
+    self.draw_blur(queue, &mut pass, source, uniforms);
+  }
+
+  /// A pass into the `size` texels at the corner of `target`, cleared.
+  fn begin_blur_pass<'a>(
+    &self,
+    encoder: &'a mut wgpu::CommandEncoder,
+    vertices: &wgpu::Buffer,
+    indices: &wgpu::Buffer,
+    target: usize,
+    size: [u32; 2],
+  ) -> wgpu::RenderPass<'a> {
     let [width, height] = self.size(target);
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
       label: Some("lurq_layer_blur_pass"),
@@ -1025,7 +1182,7 @@ impl LayerCompositor {
     pass.set_scissor_rect(0, 0, size[0].min(width), size[1].min(height));
     pass.set_vertex_buffer(0, vertices.slice(..));
     pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint16);
-    self.draw_blur(queue, &mut pass, source, uniforms);
+    pass
   }
 
   /// Draws a blurred `layer` into the pass painting `parent`: what

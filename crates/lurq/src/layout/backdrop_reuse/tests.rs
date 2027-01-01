@@ -4,6 +4,7 @@ use super::*;
 use crate::{
   layout::{
     backdrop::BackdropCmd,
+    glass_pictures::GlassPictures,
     opacity_layer::LayerBounds,
     render_list::{GlyphAtlas, RenderGradient, RenderGradientStop},
   },
@@ -68,6 +69,7 @@ fn glass(order: usize, [x, y, width, height]: [f32; 4], sigma: f32) -> BackdropC
     sigma,
     opacity: 1.0,
     glass: None,
+    pictures: None,
     reach: 0.0,
     spread: 0.0,
     group: None,
@@ -144,7 +146,7 @@ impl Scene {
     let mut plan = LayerPlan::default();
     plan.build(draws.len(), |index| draws[index].0, &list.layers, &list.backdrops);
     let mut regions = Vec::new();
-    backdrop_regions(list, &plan, window, &mut regions);
+    backdrop_regions(list, &plan, window, true, &mut regions);
     let mut inputs = BackdropInputs::default();
     inputs.describe(list, &plan, draws.len(), |index| draws[index].1, &regions, window);
     let mut layer_blurs = LayerBlurInputs::default();
@@ -911,6 +913,7 @@ fn blurred_layer() -> RenderList {
   blurred.blur = Some(LayerBlur {
     sigma: 12.0,
     coarse: false,
+    glass: None,
     x: -36,
     y: -36,
     width: 332,
@@ -1030,7 +1033,7 @@ fn grouped(list: &RenderList) -> (Vec<Option<usize>>, Vec<Option<BackdropRegion>
   let mut plan = LayerPlan::default();
   plan.build(draws.len(), |index| draws[index], &list.layers, &list.backdrops);
   let mut regions = Vec::new();
-  backdrop_regions(list, &plan, WINDOW, &mut regions);
+  backdrop_regions(list, &plan, WINDOW, true, &mut regions);
   let follows = group_backdrops(list, &plan, &mut regions);
   (follows, regions)
 }
@@ -1081,4 +1084,25 @@ fn glass_of_another_group_or_radius_or_of_none_is_blurred_on_its_own() {
   ));
   assert_eq!(follows, vec![None; 4]);
   assert_eq!(regions[0], BackdropRegion::new(&first, [0, 0], WINDOW));
+}
+
+#[test]
+fn glasses_of_one_group_share_their_pictures_only_where_these_are_the_same() {
+  let of = |order: usize, y: f32, near: f32| {
+    let mut glass = in_group(glass(order, [100.0, y, 40.0, 40.0], 11.0), 7);
+    glass.pictures = Some(GlassPictures {
+      near,
+      halved: true,
+      haze: 33.0,
+    });
+    glass
+  };
+  // A small glass, one as small, and a larger one, which is blurred more; the blur of an engine that draws no glass
+  // is the same for all three.
+  let (small, another, larger) = (of(1, 40.0, 0.0), of(2, 110.0, 0.0), of(3, 180.0, 3.0));
+  let (follows, _) = grouped(&list(
+    vec![rect(0, [0.0, 0.0, 400.0, 300.0])],
+    vec![small, another, larger],
+  ));
+  assert_eq!(follows, vec![None, Some(0), None]);
 }

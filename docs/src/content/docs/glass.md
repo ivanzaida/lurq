@@ -9,8 +9,11 @@ description: An element that is a piece of glass over what is painted behind it,
 
 - **bent** along the element's edge, as through a lens: the middle shows what is behind it where it is, and the edge
   pulls it in from further inside, the more the nearer the edge;
-- **blurred**, saturated, brightened and **tinted**;
-- lit along the **rim**, with a **shadow** under the glass.
+- seen twice: once nearly sharp, and once so **blurred** that only its colours are left, the **haze**, laid over the
+  first;
+- held between a black and a white of the glass's own, saturated and **tinted**, so that words on it can be read;
+- lit on the edges that face up and down, the **rim**, with a thin dark line beside the others and a **shadow** under
+  the glass.
 
 The element then paints itself over the glass. It wants no fill of its own.
 
@@ -25,41 +28,106 @@ Row::new()
   .child(Text::new("Glass"))
 ```
 
-Glass is drawn by lurq's own renderer on every platform, not by a view of the system. The lens and the three materials
-have the numbers measured on the system's Liquid Glass in an iOS 26 simulator, with test patterns passed behind it.
+Glass is drawn by lurq's own renderer on every platform, not by a view of the system. It looks as macOS 27's own glass
+does, on every platform: its numbers were read from a glass of the system's and checked against pictures of it.
 
 ## The Materials
 
 | Material | For | What it does |
 |---|---|---|
-| `Glass::regular()` | Buttons, bars, menus | Blurs what is behind it enough for words on it to be read over anything, and [follows it](#it-follows-what-is-behind-it) |
-| `Glass::panel()` | A sheet, a sidebar, a large surface | Whiter, brings out the colours behind it; light or dark by the theme, not by what is behind it |
+| `Glass::regular()` | Buttons, bars, menus, panels | Holds what is behind it where words on it can be read over anything; [light or dark](#light-or-dark) |
+| `Glass::panel()` | A sheet, a sidebar | The regular glass, light or dark by the theme on a phone too, where a small regular glass goes by what is behind it |
 | `Glass::clear()` | Over a picture or a video | Leaves what is behind it nearly sharp; gives no colour to what is on it |
 
 Every number of a material can be changed from there:
 
 | Builder | Default (regular) | What it is |
 |---|---|---|
-| `bend(f32)` | 45 | How far inside itself the very edge shows the backdrop from. 0 bends nothing |
-| `bezel(f32)` | 19.5 | The width of the curved edge; the glass is flat inside it |
-| `blur(f32)` | 10.5 | The blur of what is behind, as [`backdrop_blur`](../blur/#frosted-glass)'s radius |
-| `saturation(f32)`, `brightness(f32)` | 1.25, 0.1 | What is done to the colours behind before the tint |
-| `tint(Color)` | white, half | The colour of the glass, laid over what is behind by its alpha |
-| `rim(f32)` | 0.68 | The light along the rim |
-| `shadow(GlassShadow)` | 32 wide, 8 down, 0.12 | The shadow under the glass; `GlassShadow::NONE` for none |
+| `level(GlassLevel)` | `System` | How much shows through: [as the person set it](#as-much-through-as-the-person-set), or `Fixed(0.0..=1.0)` |
+| `bend(f32)` | 60 | How far inside itself the very edge shows the backdrop from. 0 bends nothing |
+| `bezel(f32)` | 20 | The width of the curved edge; the glass is flat inside it |
+| `outside(f32)` | 0.6 | How much of what lies just outside the glass shows in its outermost pixel |
+| `blur(f32)` | a near blur and a haze | One blur in place of the two, as [`backdrop_blur`](../blur/#frosted-glass)'s radius |
+| `saturation(f32)`, `brightness(f32)` | 1.2, 0 | What is done to the colours behind before the tint |
+| `tint(Color)` | white, a fifth | The colour of the glass, laid over what is behind by its alpha |
+| `rim(f32)` | 0.24 | The light on the edges that face up and down |
+| `shadow(GlassShadow)` | by its size | The shadow under the glass; `GlassShadow::NONE` for none |
 | `dispersion(f32)` | 0 | How far apart red and blue are bent: colours the edges of what the lens shows |
 | `ink(Option<Color>)` | black | The colour of what is on the glass |
-| `over_dark(Option<GlassLook>)` | a dark glass | The look over a dark backdrop; `None` for one look over anything |
-| `follows(GlassFollows)` | `Backdrop` | What decides between the two looks |
+| `over_dark(Option<GlassLook>)` | a dark glass | The dark look; `None` for one look over anything |
+| `follows(GlassFollows)` | `System` | What decides between the two looks |
 | `interactive(bool)` | false | [Answers a press](#it-answers-a-press) |
 | `amount(f32)` | 1 | How much of the material is there |
 
-Lengths are logical pixels.
+Lengths are logical pixels. What has no builder is a field: `haze`, `tone`, `outline`, `fit` and `large`.
 
-## It Follows What Is Behind It
+### Small and Large
 
-A regular glass has two looks. Over something light it is a light glass, and over something dark a dark one; when
-what is behind it changes (a list scrolls under a bar) it turns from one to the other in a quarter of a second.
+A regular glass is another one when it is large. A button's is almost sharp, has a small lens and casts next to no
+shadow; from 64 to 160 pixels of its shorter side it turns into a panel's, which blurs more, dims what is light behind
+it in the dark look and lies on a deep soft shadow (`GlassLarge`). Set `large: None` for a glass that is the same at any
+size.
+
+The lens of a material is at most a part of the glass's shorter side (`GlassFit`): for the regular one half of it is
+the bend and a quarter the bezel, so that a glass 48 high bends by 24. A `bend` or a `bezel` an app gives is as it is at
+any size.
+
+## As Much Through as the Person Set
+
+iOS and macOS let a person say how much shows through glass: the **Liquid Glass** setting. lurq's glass follows it by
+default, from 0, the clearest, through 0.5, where the system puts it, to 1, the most tinted:
+
+| | Clearest | The system's default | Most tinted |
+|---|---|---|---|
+| The haze over the picture | none | half | all of it |
+| How far what is darker than the haze is lifted to it (in the dark look, what is lighter brought down) | two thirds | nine tenths | nine tenths |
+| The white veil (light look) | none | a fifth | half |
+| The dark veil (dark look) | none | none | half |
+| `Glass::clear()` | sharp | a faint blur | all haze, still without a veil |
+
+The lens, the light, the shadow and the size of things do not change with it.
+
+```rust
+use lurq::node::{Glass, GlassLevel};
+
+Glass::regular()                                // as the person set it
+Glass::regular().level(GlassLevel::Fixed(0.5))  // as the system's default, whatever the person set
+Glass::regular().blur(8.0)                      // the app's own blur, and the person's tint
+```
+
+- **A number an app gives is the app's.** A `blur` and a `tint` of its own do not follow the setting; what the app left
+  does. `app.theme().set_glass_level(..)` says it for all of the app's glass, lurq's own components' too.
+- **Reduce Transparency and Increase Contrast come first.** [lurq's own components](#lurqs-own-components) have no glass
+  then, whatever the level. An app that builds its own glass asks `ctx.window().system` for them.
+- **When a change is taken.** On macOS at once, while the app runs. On iOS as the app comes back from the settings.
+- **Where nothing is told** the level is 0.5: on Windows, Linux, Android and the web, on macOS before 27 and on iOS
+  before 26, and where the system keeps no value. iOS 26 has two choices and no slider: "Tinted" is 1 and "Clear" is its
+  default look.
+- `ctx.window().system.glass_level` is what the system told, if it did.
+
+Apple has **no public API** for this setting. lurq reads the key the system keeps it under in the person's defaults
+(`NSGlassTintAmount` on macOS, `UIViewGlassTintAmount` and `UIViewGlassLegibilitySetting` of `com.apple.UIKit` on iOS),
+which Apple does not document and may rename with any release; the glass then looks as at 0.5. No private function or
+class is called for it. The App Store's guidelines ask for public APIs alone (2.5.1), and say nothing of such a key. An
+app that will not lean on one sets its own level, once, and lurq reads nothing:
+
+```rust
+app.theme().set_glass_level(GlassLevel::Fixed(0.5));
+```
+
+## Light or Dark
+
+A regular glass has two looks, a light glass with dark words and a dark one with light words. `GlassFollows` says what
+decides:
+
+| | |
+|---|---|
+| `System` (the default) | The theme. On iOS and Android a glass up to 64 pixels high, a button or a bar, goes by what is behind it, as the system's does there |
+| `Backdrop` | What is behind it, at any size and on any platform |
+| `Appearance` | The theme alone; `Glass::panel()` is so |
+
+By what is behind it, it is a light glass over something light and a dark one over something dark; when that changes (a
+list scrolls under a bar) it turns from one to the other in a quarter of a second.
 
 What is on the glass turns with it: a `Text` that names no colour, and everything else that takes the inherited
 [`foreground`](../styling-events/), is drawn in the glass's `ink`, black on the light glass and white on the dark one.
@@ -78,8 +146,7 @@ Row::new()
   all but a very light one, as the system's is. A theme is dark when its page (`PaletteColor::Background`) is.
 - How light the backdrop is is told from what is painted behind the glass: fills, gradients and pictures whose
   pixels are in memory. Words are not counted, nor a video's frames; a glass over a video keeps the look it had.
-- `Glass::panel()` follows the theme alone (`GlassFollows::Appearance`). A glass with a `tint` of its own, and
-  `Glass::clear()`, follow nothing.
+- A glass with a `tint` of its own, and `Glass::clear()`, have one look and follow nothing.
 
 ## Shapes That Flow Together
 
@@ -126,10 +193,10 @@ if shown {
 
 ## The Light
 
-The rim is lit the same all the way round by default. `Tree::set_glass_light([x, y])` says where the light is: a
-vector across the window toward the light, as long as the light is off to that side (up to 1). On a phone lurq's shell
-sets it from the way the device is held, so the light stays above the person as the device is tilted; the sensor is
-read only while there is glass on screen.
+The light comes from straight above by default: it lies on the edges that face up and down, and on neither side.
+`Tree::set_glass_light([x, y])` says where the light is: a vector across the window toward the light, as long as the
+light is off to that side (up to 1). On a phone lurq's shell sets it from the way the device is held, so the light stays
+above the person as the device is tilted; the sensor is read only while there is glass on screen.
 
 ## lurq's Own Components
 
@@ -137,7 +204,7 @@ On a phone these are of glass, unless the person asked the system to reduce tran
 
 | Component | With glass |
 |---|---|
-| [`TabBar::floating()`](../routing/) | The bar and the round place beside it are one glass that follows what scrolls under it. The mark of the chosen tab slides from place to place; under a finger dragged along the bar it is a lens of clear glass, and the tab it is let go over is chosen |
+| [`TabBar::floating()`](../routing/) | The bar and the round place beside it are one glass, which goes by what scrolls under it on a phone. The mark of the chosen tab slides from place to place; under a finger dragged along the bar it is a lens of clear glass, and the tab it is let go over is chosen |
 | `NavigationBar` | No fill of its own: what scrolls under it fades into the page. A screen's toolbar is a bar of glass that floats over the screen, and the list of the screens to go back to is of glass |
 | `Sheet` | The sheet is of `Glass::panel()` |
 
@@ -150,9 +217,9 @@ A glass is a backdrop blur with one more pass, and is kept from frame to frame a
 painted behind it changes, the blurred copy is not made again. A press, a light that moves and a turn to the other
 look repaint the glass without blurring anew.
 
-Nearly all a glass costs is the blur under it, so its backdrop is blurred on a copy reduced once more than a backdrop
-blur's of the same width. On an iPhone 17 a bar of tabs, the buttons of a navigation bar and a sheet of glass over a
-page that scrolls keep 120 frames a second, and so do four full screens of glass on one another.
+Nearly all a glass costs is what is made of the picture behind it: the sharp one of half the screen's pixels, and the
+haze from a copy reduced so far that it costs next to nothing. A large glass, which is not sharp, costs more than its
+size alone would say.
 
 Glasses that stand apart and near each other, a row of round buttons, are cheaper in one backdrop group (see
 [Glass Side By Side](../blur/#glass-side-by-side)): the first of them blurs what is behind them all, and each is put
@@ -165,10 +232,12 @@ Row::new()
     .backdrop_group("toolbar")
 ```
 
-Twelve bars of glass over a scrolling page took 5.0 ms of a Mac's GPU a frame each on its own, and 3.7 ms in one
-group. The group's blur is of the rectangle that holds them all: glasses far apart (a button at the top and a bar at
-the bottom) blur everything between them, and are better left on their own. A glass of a group does not show the ones
-before it behind it. `mobile_demo` measures all of this in the app (`LURQ_GLASS_PROBE=1`, its `probe` feature).
+On a Mac with an M4, over a page that scrolls and takes 2.4 ms of the GPU a frame by itself, one bar of glass adds half
+a millisecond, eight bars each on its own 2.1 ms, and the same eight in one group 1.3 ms. Twelve on their own lost one
+frame in ten at 120 a second; in one group they lost none. The group's blur is of the rectangle that holds them all:
+glasses far apart (a button at the top and a bar at the bottom) blur everything between them, and are better left on
+their own. A glass of a group does not show the ones before it behind it. `mobile_demo` measures all of this in the app
+(`LURQ_GLASS_PROBE=1`, its `probe` feature).
 
 - The `wgpu` renderer (Metal, Vulkan, Direct3D 12 through wgpu, WebGPU and WebGL) draws glass.
 - lurq's own `dx12` renderer and DevTools' software capture do not have the pass yet: they draw a glass as its blur

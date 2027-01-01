@@ -320,6 +320,7 @@ mod tests {
       sigma: 4.0,
       opacity: 1.0,
       glass: Some(0),
+      pictures: Some(glass.pictures),
       reach: glass.reach(),
       spread: glass.spread(),
     };
@@ -358,7 +359,11 @@ mod tests {
   fn a_transparent_window_alone_is_not_known_and_what_covers_it_is() {
     let (mut list, backdrop, glass) = scene(Vec::new());
     list.clear_color = Color::new(0, 0, 0, 0);
-    assert_eq!(backdrop_lightness(&list, &backdrop, &glass), None, "the desktop is not black");
+    assert_eq!(
+      backdrop_lightness(&list, &backdrop, &glass),
+      None,
+      "the desktop is not black"
+    );
     list.rects = vec![rect(1, [0.0, 0.0, 300.0, 300.0], Color::new(255, 255, 255, 255))];
     let covered = backdrop_lightness(&list, &backdrop, &glass).unwrap();
     assert!((covered - 1.0).abs() < 1e-4, "{covered}");

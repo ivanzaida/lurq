@@ -129,15 +129,20 @@ app runs. Not checked on a device, and bold text, reduced motion and reduced tra
 - **Increase Contrast** makes the bars solid and their lines and unchosen tabs stand out; **Button Shapes**
   underlines the way back. Nothing else in lurq acts on them, nor on **Differentiate Without Color** and
   **On/Off Labels**, which are only told.
-- **The Liquid Glass setting** (clear or tinted) is not followed. No API tells it. UIKit keeps it in its own
-  defaults (`UIViewGlassTintAmount` in `com.apple.UIKit`), which an app can read and which was seen to change
-  with the setting on an iPhone 17, but the name is in no documentation and lurq does not lean on it.
-- **Glass** is lurq's own (`docs/src/content/docs/glass.md`), with the lens, the tints, the blur, the rim and
-  the thresholds measured on the system's in an iOS 26.5 simulator (a step passed behind the glass, greys and
-  colours under it). What is not the system's:
-  - the tone curves are a tint, a brightness and a saturation fitted to the measurements, within a few
-    steps of 255 for greys and further for strong colours; the system's own curve is not known;
-  - the shadow is one soft shadow fitted to a small glass; the system's is lighter under a large one;
+- **The Liquid Glass setting** is followed by lurq's glass, from a place no documentation names: no API tells it,
+  and UIKit keeps it in its own defaults (`com.apple.UIKit`): `UIViewGlassTintAmount`, 0 to 1, and on iOS 26
+  `UIViewGlassLegibilitySetting`, its choice of two. Should Apple rename them, glass looks as at the system's
+  default. The slider's key was seen to change with the setting on an iPhone 17; an app on lurq was not yet tried
+  on one. A change is taken when the app comes back from the settings.
+- **Glass** is lurq's own (`docs/src/content/docs/glass.md`) and looks as **macOS 27's**, on a phone too: its numbers
+  were read from a glass of the system's there and checked against pictures of it (`design/decisions.md`,
+  2027-01-01). The thresholds at which a small one turns dark are an iOS 26.5 simulator's. What is not the
+  system's:
+  - iOS 26.5's own glass is whiter than macOS 27's; iOS 27's was not at hand to look at;
+  - the system's corners are continuous ones, lurq's are round: the lens alone turns as the system's does;
+  - a large dark glass of the system's takes a little light from what is bright around it, and a clear one is
+    sharper toward its edge than in its middle;
+  - the line beside a dark glass is fainter than the system's over white;
   - a glass flows into another only inside a container, with one distance for all of it; the system's
     morph between two glasses with the same id (`glassEffectID`) is an element's own transition here;
   - the rim's light leans with the device by gravity alone, set by eye, and not checked on a device; the
