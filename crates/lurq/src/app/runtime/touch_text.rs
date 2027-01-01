@@ -10,7 +10,7 @@
 //! - **The menu.** A selection a finger made (a double tap selects a word, a triple tap a line) opens the menu of
 //!   editing commands over it: Cut, Copy, Paste, Select all ([`EditMenuRequest`](crate::app::window::EditMenuRequest)).
 
-use super::Tree;
+use super::{Tree, ime::CaretAt};
 use crate::{
   app::events::{EditCommand, TouchPhase},
   layout::{
@@ -46,12 +46,11 @@ pub(super) struct TouchText {
   loupe: Option<(f32, f32)>,
 }
 
-/// The focused input's selection as handles see it: where each end's caret is (its top-left corner, in logical
-/// pixels), the height of a line, and the box of the input.
+/// The focused input's selection as handles see it: where each end's caret is, in logical pixels, and the box of the
+/// input.
 struct Ends {
-  start: (f32, f32),
-  end: (f32, f32),
-  line: f32,
+  start: CaretAt,
+  end: CaretAt,
   bounds: (f32, f32, f32, f32),
 }
 
@@ -69,17 +68,10 @@ impl Tree {
       return None;
     }
     let geometry = snapshot.geometry?;
-    let at = |index: usize| {
-      geometry
-        .carets
-        .iter()
-        .find(|(caret, ..)| *caret == index)
-        .map(|(_, x, y)| (*x, *y))
-    };
+    let at = |index: usize| geometry.places().find(|place| place.index == index);
     Some(Ends {
       start: at(snapshot.selection.start)?,
       end: at(snapshot.selection.end)?,
-      line: geometry.line_height,
       bounds: geometry.bounds,
     })
   }
@@ -88,16 +80,7 @@ impl Tree {
   /// or the nearest line.
   fn caret_near(&self, x: f32, y: f32) -> Option<usize> {
     let geometry = self.text_input_snapshot()?.geometry?;
-    let line = geometry.line_height.max(1.0);
-    let cost = |(_, cx, cy): &(usize, f32, f32)| {
-      let lines = ((y - (cy + line / 2.0)) / line).abs().round();
-      lines * 100_000.0 + (x - cx).abs()
-    };
-    geometry
-      .carets
-      .iter()
-      .min_by(|a, b| cost(a).total_cmp(&cost(b)))
-      .map(|(index, ..)| *index)
+    Some(geometry.nearest(x, y)?.index)
   }
 
   /// A finger's event, in logical pixels, where it is the handles': it landed on one, and drags it. `true` when it
@@ -112,19 +95,19 @@ impl Tree {
         let Some(ends) = self.selection_ends() else {
           return false;
         };
-        let takes = |caret: (f32, f32), knob_y: f32| {
-          let on_stem = (x - caret.0).abs() <= HANDLE_REACH / 2.0 && y >= caret.1 && y <= caret.1 + ends.line;
-          on_stem || (x - caret.0).hypot(y - knob_y) <= HANDLE_REACH
+        let takes = |caret: CaretAt, knob_y: f32| {
+          let on_stem = (x - caret.x).abs() <= HANDLE_REACH / 2.0 && y >= caret.y && y <= caret.y + caret.height;
+          on_stem || (x - caret.x).hypot(y - knob_y) <= HANDLE_REACH
         };
-        let end = if takes(ends.end, ends.end.1 + ends.line + KNOB_RADIUS) {
+        let end = if takes(ends.end, ends.end.y + ends.end.height + KNOB_RADIUS) {
           End::End
-        } else if takes(ends.start, ends.start.1 - KNOB_RADIUS) {
+        } else if takes(ends.start, ends.start.y - KNOB_RADIUS) {
           End::Start
         } else {
           return false;
         };
         let caret = if end == End::Start { ends.start } else { ends.end };
-        self.touch_text.dragging = Some((id, end, caret.1 + ends.line / 2.0 - y));
+        self.touch_text.dragging = Some((id, end, caret.y + caret.height / 2.0 - y));
         self.close_edit_menu();
         self.needs_redraw = true;
         true
@@ -223,13 +206,13 @@ impl Tree {
     let Some(ends) = self.selection_ends() else {
       return;
     };
-    let x = if (ends.start.1 - ends.end.1).abs() < 1.0 {
-      (ends.start.0 + ends.end.0) / 2.0
+    let x = if (ends.start.y - ends.end.y).abs() < 1.0 {
+      (ends.start.x + ends.end.x) / 2.0
     } else {
       ends.bounds.0 + ends.bounds.2 / 2.0
     };
     self.open_edit_menu(
-      (x, ends.start.1 - KNOB_RADIUS * 2.0),
+      (x, ends.start.y - KNOB_RADIUS * 2.0),
       vec![
         EditCommand::Cut,
         EditCommand::Copy,
@@ -259,25 +242,27 @@ impl Tree {
       && let Some(ends) = self.selection_ends()
     {
       let (bx, by, bw, bh) = ends.bounds;
-      let inside = |(x, y): (f32, f32)| x >= bx - 1.0 && x <= bx + bw + 1.0 && y >= by - ends.line && y <= by + bh;
+      let inside = |caret: CaretAt| {
+        caret.x >= bx - 1.0 && caret.x <= bx + bw + 1.0 && caret.y >= by - caret.height && caret.y <= by + bh
+      };
       for (caret, end) in [(ends.start, End::Start), (ends.end, End::End)] {
         if !inside(caret) {
           continue;
         }
         rects.push(rounded(
-          (caret.0 + STEM_WIDTH / 2.0, caret.1 + ends.line / 2.0),
-          (STEM_WIDTH, ends.line),
+          (caret.x + STEM_WIDTH / 2.0, caret.y + caret.height / 2.0),
+          (STEM_WIDTH, caret.height),
           0.0,
           primary,
           order,
           scale,
         ));
         let knob_y = match end {
-          End::Start => caret.1 - KNOB_RADIUS,
-          End::End => caret.1 + ends.line + KNOB_RADIUS,
+          End::Start => caret.y - KNOB_RADIUS,
+          End::End => caret.y + caret.height + KNOB_RADIUS,
         };
         rects.push(rounded(
-          (caret.0 + STEM_WIDTH / 2.0, knob_y),
+          (caret.x + STEM_WIDTH / 2.0, knob_y),
           (KNOB_RADIUS * 2.0, KNOB_RADIUS * 2.0),
           KNOB_RADIUS,
           primary,

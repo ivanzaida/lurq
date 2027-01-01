@@ -39,7 +39,7 @@ mod android;
 #[cfg(target_os = "android")]
 mod android_text;
 mod cursor;
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 mod editor_change;
 #[cfg(any(target_os = "android", test))]
 mod editor_sync;

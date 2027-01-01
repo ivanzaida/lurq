@@ -41,11 +41,11 @@ impl LayoutEngine {
     let row_of = |index: usize| {
       table
         .iter()
-        .filter(|(at, ..)| *at == index)
-        .map(|(_, _, y)| *y)
+        .filter(|place| place.index == index)
+        .map(|place| place.y)
         .reduce(f32::max)
     };
-    let end = table.iter().map(|(_, _, y)| *y).reduce(f32::max).unwrap_or(0.0) + line_height;
+    let end = table.iter().map(|place| place.y).reduce(f32::max).unwrap_or(0.0) + line_height;
     let palette = self.palette.borrow();
     let resolve = |color: &crate::node::TextColor| color.resolve(&palette);
     let number_color = gutter

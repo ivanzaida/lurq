@@ -59,8 +59,9 @@ built, dropped). When a decision is replaced, the old entry stays and says what 
      Whether the text system does could not be tried.
   9. **While text is composed** every key but Tab and Escape is the text system's: the arrows choose a candidate and
      Enter confirms it.
-- **What it costs.** A letter typed into an input is no key press to a handler any more, as on the screen's keyboard:
-  the Markdown shortcuts of `RichTextEditor` ("# ", "**"), which listen for keys, do nothing on iOS now with either.
+- **What it costs.** A letter typed into an input is no key press to a handler any more, as on the screen's keyboard.
+  The Markdown shortcuts of `RichTextEditor` ("# ", "**") listened for keys and did nothing with either; they listen
+  to `on_input` now, which hears both.
 - **Not decided.** Outside an input a key still comes by what it says without Shift ("a" with `shift` set), where a
   desktop says "A": a shortcut on "?" comes as "/".
 - **State.** Built on `fix/ios-attached-keyboard-546` (`winit_shell/hardware_keys.rs`), checked in the simulator with

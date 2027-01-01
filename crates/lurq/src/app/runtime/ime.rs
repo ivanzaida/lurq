@@ -88,7 +88,124 @@ pub struct TextInputGeometry {
   /// Every place a caret can be: its byte in the text and the top-left corner of a caret there. A long text
   /// gives its first few thousand.
   pub carets: Vec<(usize, f32, f32)>,
+  /// How high a caret is at each of `carets`: as the text of its row, which in a document is higher in a heading.
+  pub heights: Vec<f32>,
+  /// How high the text is in the row the caret is in.
   pub line_height: f32,
+}
+
+/// A place a caret can be: its byte in the text, its top-left corner, and how high it is there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CaretAt {
+  pub(crate) index: usize,
+  pub(crate) x: f32,
+  pub(crate) y: f32,
+  pub(crate) height: f32,
+}
+
+impl CaretAt {
+  /// How far a point is above the caret or under it; nothing beside it.
+  fn away(&self, y: f32) -> f32 {
+    (self.y - y).max(y - self.y - self.height).max(0.0)
+  }
+
+  /// Whether both are in one row, or in rows side by side as those of a table's cells are, whose types may differ.
+  fn beside(&self, other: &Self) -> bool {
+    let shared = (self.y + self.height).min(other.y + other.height) - self.y.max(other.y);
+    shared > self.height.min(other.height) * 0.5
+  }
+}
+
+impl TextInputGeometry {
+  pub(crate) fn places(&self) -> impl DoubleEndedIterator<Item = CaretAt> {
+    self.carets.iter().enumerate().map(|(at, &(index, x, y))| CaretAt {
+      index,
+      x,
+      y,
+      height: self.heights.get(at).copied().unwrap_or(self.line_height),
+    })
+  }
+
+  /// The place nearest to a point: in the row the point is level with, or the nearest to it, the nearest across.
+  pub(crate) fn nearest(&self, x: f32, y: f32) -> Option<CaretAt> {
+    let middle = |place: &CaretAt| (place.y + place.height / 2.0 - y).abs();
+    let level = self
+      .places()
+      .min_by(|a, b| (a.away(y).total_cmp(&b.away(y))).then_with(|| middle(a).total_cmp(&middle(b))))?;
+    self.nearest_in_row(&level, x)
+  }
+
+  /// The place nearest to `x` in the row of `row`, and in the rows beside it.
+  fn nearest_in_row(&self, row: &CaretAt, x: f32) -> Option<CaretAt> {
+    self
+      .places()
+      .filter(|place| place.beside(row))
+      .min_by(|a, b| (a.x - x).abs().total_cmp(&(b.x - x).abs()))
+  }
+}
+
+/// What a platform that draws the caret and the selection itself asks.
+#[cfg(any(target_os = "ios", test))]
+impl TextInputGeometry {
+  /// Where a caret at the byte is: there, or at the last place before it.
+  pub(crate) fn place(&self, byte: usize) -> CaretAt {
+    self
+      .places()
+      .rev()
+      .find(|place| place.index <= byte)
+      .or_else(|| self.places().next())
+      .unwrap_or(CaretAt {
+        index: 0,
+        x: self.bounds.0,
+        y: self.bounds.1,
+        height: self.line_height,
+      })
+  }
+
+  /// The place so many rows under the one of the byte, or over it, as near across as there is. The first and the
+  /// last row are the end of the way.
+  pub(crate) fn rows_away(&self, byte: usize, rows: isize) -> Option<CaretAt> {
+    let from = self.place(byte);
+    let mut at = from;
+    for _ in 0..rows.unsigned_abs() {
+      let next = if rows > 0 {
+        self
+          .places()
+          .filter(|place| place.y > at.y && !place.beside(&at))
+          .min_by(|a, b| a.y.total_cmp(&b.y))
+      } else {
+        self
+          .places()
+          .filter(|place| place.y < at.y && !place.beside(&at))
+          .max_by(|a, b| a.y.total_cmp(&b.y))
+      };
+      match next {
+        Some(next) => at = next,
+        None => break,
+      }
+    }
+    self.nearest_in_row(&at, from.x)
+  }
+
+  /// What a range of bytes covers, for each row it is in: its left, its top, its width and its height.
+  pub(crate) fn rows(&self, range: std::ops::Range<usize>) -> Vec<(f32, f32, f32, f32)> {
+    let mut rows: Vec<(f32, f32, f32, f32)> = Vec::new();
+    for place in self
+      .places()
+      .filter(|place| (range.start..=range.end).contains(&place.index))
+    {
+      match rows.iter_mut().find(|(_, top, ..)| (*top - place.y).abs() < 0.5) {
+        Some((left, _, width, height)) => {
+          let right = (*left + *width).max(place.x);
+          *left = left.min(place.x);
+          *width = right - *left;
+          *height = height.max(place.height);
+        }
+        None => rows.push((place.x, place.y, 0.0, place.height)),
+      }
+    }
+    rows
+  }
 }
 
 /// How many caret places a snapshot carries.
@@ -131,20 +248,35 @@ impl Tree {
       selection,
       composition,
       caret: self.layout_engine.ime_cursor_area(),
-      geometry: self.layout_engine.text_input_frame().map(|frame| TextInputGeometry {
-        bounds: frame.bounds,
-        carets: state
+      geometry: self.layout_engine.text_input_frame().map(|frame| {
+        let (carets, heights) = state
           .caret_table(SNAPSHOT_CARETS)
           .into_iter()
-          .map(|(index, x, y)| (index, frame.text_origin.0 + x, frame.text_origin.1 + y))
-          .collect(),
-        line_height: frame.line_height,
+          .map(|place| {
+            let (top, height) = place.band;
+            let (x, y) = (frame.text_origin.0 + place.x, frame.text_origin.1 + place.y + top);
+            ((place.index, x, y), height.max(1.0))
+          })
+          .unzip();
+        TextInputGeometry {
+          bounds: frame.bounds,
+          carets,
+          heights,
+          line_height: frame.line_height,
+        }
       }),
     })
   }
 
+  /// [`Self::text_input_snapshot`] once what the edits so far changed has been built.
+  #[cfg(target_os = "ios")]
+  pub(crate) fn settled_text_input(&mut self) -> Option<TextInputSnapshot> {
+    self.rebuild_if_dirty();
+    self.text_input_snapshot()
+  }
+
   /// Which text input has the focus, by the value it binds, and whether it has several lines.
-  #[cfg(target_os = "android")]
+  #[cfg(any(target_os = "android", target_os = "ios"))]
   pub(crate) fn text_input_identity(&self) -> Option<(usize, bool)> {
     let state = self.focused_text_input_state()?;
     Some((state.value_signal_id(), state.is_multiline()))
@@ -519,5 +651,93 @@ impl Tree {
     event.text_input_focused = true;
     event.composing = true;
     event
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  /// Two rows of body text, 16 high and 28 apart, a heading under them 32 high, and a table's row of two cells, the
+  /// second of a smaller type.
+  fn geometry() -> TextInputGeometry {
+    let places = [
+      (0, 10.0, 100.0, 16.0),
+      (1, 20.0, 100.0, 16.0),
+      (2, 30.0, 100.0, 16.0),
+      (3, 10.0, 128.0, 16.0),
+      (4, 20.0, 128.0, 16.0),
+      (5, 10.0, 156.0, 32.0),
+      (6, 40.0, 156.0, 32.0),
+      (7, 10.0, 200.0, 16.0),
+      (8, 20.0, 200.0, 16.0),
+      (9, 110.0, 202.0, 12.0),
+      (10, 120.0, 202.0, 12.0),
+    ];
+    TextInputGeometry {
+      bounds: (0.0, 90.0, 300.0, 140.0),
+      carets: places.iter().map(|&(index, x, y, _)| (index, x, y)).collect(),
+      heights: places.iter().map(|&(.., height)| height).collect(),
+      line_height: 16.0,
+    }
+  }
+
+  #[test]
+  fn a_point_is_the_nearest_rows_and_there_the_nearest_across() {
+    let geometry = geometry();
+    for (x, y, index) in [
+      (21.0, 108.0, 1),
+      (29.0, 131.0, 4),
+      // Between two rows it is the nearer one's, and a heading is as near as its own height says.
+      (29.0, 120.0, 2),
+      (29.0, 125.0, 4),
+      (29.0, 153.0, 6),
+      (12.0, 186.0, 5),
+      (29.0, 195.0, 8),
+      // Above the text and under it.
+      (29.0, 0.0, 2),
+      (12.0, 900.0, 7),
+      // The cells of a table's row are one row, though the type of one is smaller.
+      (112.0, 201.0, 9),
+      (12.0, 213.5, 7),
+      (118.0, 215.0, 10),
+    ] {
+      assert_eq!(geometry.nearest(x, y).unwrap().index, index, "({x}, {y})");
+    }
+  }
+
+  #[test]
+  fn up_and_down_go_by_rows_of_any_height() {
+    let geometry = geometry();
+    for (from, rows, to) in [
+      (1, 1, 4),
+      (1, 2, 5),
+      (2, 3, 8),
+      (6, -1, 4),
+      (10, -1, 6),
+      (1, -1, 1),
+      (7, 1, 7),
+      (4, 0, 4),
+    ] {
+      assert_eq!(
+        geometry.rows_away(from, rows).unwrap().index,
+        to,
+        "{rows} rows from {from}"
+      );
+    }
+  }
+
+  #[test]
+  fn a_range_is_a_rectangle_for_each_of_its_rows_as_high_as_the_row() {
+    assert_eq!(
+      geometry().rows(1..6),
+      vec![
+        (20.0, 100.0, 10.0, 16.0),
+        (10.0, 128.0, 10.0, 16.0),
+        (10.0, 156.0, 30.0, 32.0)
+      ]
+    );
+    assert_eq!(geometry().place(6).height, 32.0);
+    assert_eq!(geometry().place(99).index, 10, "past the end it is the last place");
   }
 }

@@ -31,7 +31,7 @@ use crate::{
   app::{
     component::Component,
     ctx::{Ctx, Placement},
-    events::{ClipboardImage, EditCommand, KeyboardEvent, MouseEvent, PasteEvent},
+    events::{ClipboardImage, EditCommand, KeyboardEvent, MouseEvent, PasteEvent, TextInputEvent},
     theme::{BorderSize, IconSize, OpacityLevel, PaletteColor, RadiusSize, ShadowStyle, Theme, TypographyStyle},
   },
   components::{
@@ -2602,7 +2602,7 @@ impl RichTextEditorView {
     };
     let clicked = self.on_link_click.clone();
     let (moved, pressed) = (kept.controller.clone(), kept.controller.clone());
-    let keys = self.keys();
+    let (keys, typed) = (self.keys(), self.typed());
     let input = input
       .on_styled_change(changed)
       .on_link_click(move |link: &LinkClick| {
@@ -2611,6 +2611,7 @@ impl RichTextEditorView {
         }
       })
       .on_key_down(move |event: KeyboardEvent| keys(&event))
+      .on_input(move |event: TextInputEvent| typed(&event))
       // The bar shows what the selection is: it is drawn again once a key or the pointer has moved the caret.
       .on_key_up(move |event: KeyboardEvent| {
         if event.focus_within {
@@ -2704,8 +2705,31 @@ impl RichTextEditorView {
     }
   }
 
-  /// What the keys do in the box, besides what they do in any text: the marks, the kinds of paragraphs, the
-  /// link, and the Markdown shortcuts.
+  /// The Markdown shortcuts, heard as text is about to be typed and not as a key goes down: a phone's keyboard, an
+  /// input method and a key that only readies the next (an accent's) give text with no key for it.
+  fn typed(&self) -> impl Fn(&TextInputEvent) + Send + Sync + 'static {
+    let kept = self.kept.clone();
+    let shortcuts = self.editable() && self.markdown_shortcuts;
+    move |event: &TextInputEvent| {
+      // An edit by the app, and those the shortcuts themselves make, come from no keyboard.
+      if !shortcuts || !event.keyboard.text_input_focused || event.default_prevented() {
+        return;
+      }
+      let handled = match event.keyboard.key.as_str() {
+        " " => block_shortcut(&kept),
+        key @ ("*" | "_" | "`" | "~") => mark_shortcut(&kept, key),
+        "]" => footnote_shortcut(&kept),
+        _ => false,
+      };
+      if handled {
+        event.prevent_default();
+        kept.controller.redraw();
+      }
+    }
+  }
+
+  /// What the keys do in the box, besides what they do in any text: the marks, the kinds of paragraphs and the
+  /// link. What is typed as Markdown is [`Self::typed`]'s, but for Enter.
   fn keys(&self) -> impl Fn(&KeyboardEvent) + Send + Sync + 'static {
     let kept = self.kept.clone();
     let (editable, shortcuts) = (self.editable(), self.markdown_shortcuts);
@@ -2739,9 +2763,6 @@ impl RichTextEditorView {
           "Enter" if !event.shift => enter_key(&kept, shortcuts),
           "Enter" => line_break_key(editor),
           "Tab" => tab_key(editor, event.shift),
-          " " if shortcuts => block_shortcut(&kept),
-          "*" | "_" | "`" | "~" if shortcuts => mark_shortcut(&kept, &event.key),
-          "]" if shortcuts => footnote_shortcut(&kept),
           _ => false,
         }
       };
@@ -3310,6 +3331,14 @@ fn caret_paragraph(input: &TextInputController) -> Option<(ParagraphKind, std::o
   Some((kind, range, selection.caret))
 }
 
+/// Whether a paragraph is the three hyphens of a divider. iOS makes a dash of two of them as the second is typed, and
+/// the third comes after the dash.
+fn ruled(kept: &Kept, range: &std::ops::Range<usize>) -> bool {
+  kept
+    .text
+    .with_untracked(|text| matches!(text.get(range.clone()), Some("---" | "—-" | "–-")))
+}
+
 /// Enter: in an empty item or quote it ends the list, at the end of a heading it starts a paragraph, and after
 /// three backticks it starts a block of code. Anywhere else it is the text input's own.
 fn enter_key(kept: &Kept, shortcuts: bool) -> bool {
@@ -3369,7 +3398,7 @@ fn enter_key(kept: &Kept, shortcuts: bool) -> bool {
       }
     }
     // Three hyphens alone in a paragraph are a divider, with a paragraph after it.
-    ParagraphKind::Body if shortcuts && kept.text.with_untracked(|text| text.get(range.clone()) == Some("---")) => {
+    ParagraphKind::Body if shortcuts && ruled(kept, &range) => {
       input.select(range.start, range.end).is_ok()
         && input.replace_selection("").unwrap_or(false)
         && input.insert_divider().unwrap_or(false)

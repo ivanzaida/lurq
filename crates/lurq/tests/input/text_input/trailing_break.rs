@@ -247,3 +247,23 @@ fn the_point_of_the_end_of_the_text_is_on_the_empty_row() {
     assert_eq!((before_layout.x, before_layout.y), (end.x, end.y));
   }
 }
+
+#[test]
+fn a_platform_is_told_of_the_empty_row_after_the_last_break() {
+  // A phone draws its own caret by what it is told: at the end of the text, where the input's is.
+  for (text, direction) in [
+    ("one\n", Direction::Ltr),
+    ("one\n\n", Direction::Ltr),
+    ("\n", Direction::Rtl),
+  ] {
+    let mut editor = Editor::new(text, TextAlign::Start, direction);
+    let (x, y) = editor.caret();
+    let geometry = editor.tree.text_input_snapshot().unwrap().geometry.unwrap();
+    let (index, told_x, told_y) = *geometry.carets.last().unwrap();
+    assert_eq!(index, text.len());
+    assert!(
+      (told_x - x).abs() < 0.01 && (told_y - y).abs() < 0.01,
+      "{text:?}: ({told_x}, {told_y}) for ({x}, {y})"
+    );
+  }
+}

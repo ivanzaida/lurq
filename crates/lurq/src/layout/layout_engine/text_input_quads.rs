@@ -23,6 +23,7 @@ pub(crate) struct TextInputFrame {
   pub(crate) bounds: (f32, f32, f32, f32),
   /// Where the input's text coordinates start: a caret at `(x, y)` in them is painted at this plus that.
   pub(crate) text_origin: (f32, f32),
+  /// How high the text is in the row the caret is in.
   pub(crate) line_height: f32,
 }
 
@@ -45,7 +46,8 @@ impl LayoutEngine {
     let padding = self.resolved_padding_for_size(node, result.size);
     let content_height = (result.size.height - padding.top - padding.bottom).max(0.0);
     let vertical_offset = padding.top + text_input_vertical_offset(state, content_height);
-    let (band_top, band_height) = state.text_band();
+    // The rows of a document are not alike: the caret's is as high as its paragraph's type.
+    let (band_top, band_height) = state.painted_band(state.caret_y());
     // Where the input is painted, which an ancestor's transform moves from where it is laid out: a sheet's
     // content is laid out at the window's top and moved down to where the sheet stands.
     let painted = |x: f32, y: f32| {
@@ -69,7 +71,7 @@ impl LayoutEngine {
     let corner = painted(abs_x, abs_y);
     self.text_input_frame.set(Some(TextInputFrame {
       bounds: (corner.0, corner.1, result.size.width, result.size.height),
-      text_origin: painted(abs_x + padding.left, abs_y + vertical_offset + band_top),
+      text_origin: painted(abs_x + padding.left, abs_y + vertical_offset),
       line_height: band_height.max(1.0),
     }));
 
@@ -88,8 +90,9 @@ impl LayoutEngine {
     if line <= 0.0 {
       return;
     }
-    let underline_top = band_top + band_height.min(content_height) - line;
     for range in ranges {
+      let (band_top, band_height) = state.painted_band(range.y);
+      let underline_top = band_top + band_height.min(content_height) - line;
       let x = abs_x + padding.left + range.x;
       let y = abs_y + vertical_offset + range.y + underline_top;
       let (x, y, quad_transform, transform_origin) = transformed_quad_frame(x, y, transform);
