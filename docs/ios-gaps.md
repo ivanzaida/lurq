@@ -157,3 +157,13 @@ app runs. Not checked on a device, and bold text, reduced motion and reduced tra
 - **Late frames.** While a finger drags content or an animation runs, 2 to 5 frames in a hundred come a
   refresh late on an iPhone 17; it was a third of them before the display link was left running between
   frames. Whether a desktop has late frames of its own was not looked into.
+
+## The simulator
+
+An app starts and draws in a simulator, tried with `crates/mobile_demo` in one of iOS 26.5 on an M4. wgpu 31.0.1
+ends the program there as it opens the graphics card, and lurq steps round it
+(`crates/lurq/src/app/wgpu_render/simulator.rs`) until it takes a wgpu that has gfx-rs/wgpu#11209.
+
+- **The card of a simulator is not a phone's.** It has no arrays of cube textures, no comparison samplers and no
+  base vertex, which lurq does not use and an app's own wgpu code may (`WgpuFrameExtension`). By lurq's step round
+  wgpu it also says it takes 9 storage and 12 uniform buffers in a stage and 8 vertex buffers, and no more.

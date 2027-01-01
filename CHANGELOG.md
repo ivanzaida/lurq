@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- **An app on lurq starts in the iOS simulator again.** It ended as its window asked for the graphics card ("-[MTLSimDevice newIndirectCommandBufferWithDescriptor:maxCommandCount:options:] ... not supported in the simulator"): wgpu 31.0.1 tries out there what the simulator's Metal does not have, and lurq keeps it from that until a wgpu with the fix is released (gfx-rs/wgpu#11209). In the simulator alone some limits of the card are lower for it, none below wgpu's defaults: an app that asks for more by `with_optional_device_limits` is given up to 9 storage and 12 uniform buffers in a stage and 8 vertex buffers. Devices and macOS are as they were.
+
 ## 0.92.0 — 2027-01-01
 
 Added:
