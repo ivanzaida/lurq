@@ -11,7 +11,11 @@ use std::{
   io::{Read, Write},
   net::TcpListener,
   path::PathBuf,
-  sync::{Arc, Mutex, mpsc},
+  sync::{
+    Arc, Mutex,
+    atomic::{AtomicUsize, Ordering},
+    mpsc,
+  },
   time::{Duration, Instant},
 };
 
@@ -51,8 +55,10 @@ pub fn site() -> String {
 pub fn site_with(pages: &'static [(&'static str, &'static str)]) -> String {
   let listener = TcpListener::bind("127.0.0.1:0").unwrap();
   let address = format!("http://{}/", listener.local_addr().unwrap());
+  let posts = Arc::new(AtomicUsize::new(0));
   std::thread::spawn(move || {
     for stream in listener.incoming().flatten() {
+      let posts = Arc::clone(&posts);
       std::thread::spawn(move || {
         let mut stream = stream;
         let mut asked = [0; 4096];
@@ -72,11 +78,21 @@ pub fn site_with(pages: &'static [(&'static str, &'static str)]) -> String {
           .to_owned();
         let method = asked.split(|byte| *byte == b' ').next().unwrap_or_default();
         let method = String::from_utf8_lossy(method);
-        if path == "/method" || path == "/own" && method == "GET" {
+        if method == "POST" {
+          posts.fetch_add(1, Ordering::Relaxed);
+        }
+        // "/posts" says how many forms were sent to the site.
+        let said = match &*path {
+          "/posts" => Some(posts.load(Ordering::Relaxed).to_string()),
+          "/method" => Some(method.to_string()),
+          "/own" if method == "GET" => Some(method.to_string()),
+          _ => None,
+        };
+        if let Some(said) = said {
           let _ = write!(
             stream,
-            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{method}",
-            method.len()
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{said}",
+            said.len()
           );
           return;
         }

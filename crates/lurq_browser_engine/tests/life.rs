@@ -145,6 +145,66 @@ pub fn a_form_is_not_sent_again_by_a_crash_after_the_page_was_loaded_again() {
   assert_eq!(eval(&page, TEXT), "GET");
 }
 
+/// A browser brings each frame of a page back from its history too, with the form that led to it.
+#[cfg_attr(windows, test)]
+pub fn a_form_sent_in_a_frame_is_not_sent_again() {
+  static PAGES: [(&str, &str); 2] = [
+    ("/shop", "<iframe src=/form></iframe>"),
+    ("/form", "<form method=post action='/method#in'>send</form>"),
+  ];
+  const WITHIN: &str = "frames[0]?.document.readyState === 'complete'
+    ? frames[0].document.body.innerText + frames[0].location.hash : ''";
+  // A page of the browser's own, which WebView2 may have there, lets nobody look into it.
+  const IS_ANEW: &str = "location.pathname === '/shop' && document.readyState === 'complete'
+    && (() => { try { return !frames[0].old } catch { return true } })()";
+  let folder = Folder::new("form-frame");
+  let engine = start(&folder);
+  let site = site_with(&PAGES);
+  let ways = ["crashed", "gone back to", "gone back in", "gone on in"];
+  for (before, way) in ways.into_iter().enumerate() {
+    let (page, heard) = open_with(&engine, &format!("{site}shop"), PageOptions::default());
+    let is_within = |text: &str| assert!(within(10_000, || eval(&page, WITHIN) == text), "{way}: {text}");
+    let goes = |there: &str| eval(&page, &format!("frames[0].location = '{there}'; 1"));
+    is_within("send");
+    let leads_to_itself = way == "gone on in";
+    if leads_to_itself {
+      goes("/method");
+      is_within("GET");
+      eval(&page, "frames[0].document.body.innerHTML += '<form method=post>'");
+    }
+    eval(&page, "frames[0].document.forms[0].submit()");
+    is_within(if leads_to_itself { "POST" } else { "POST#in" });
+    match way {
+      "crashed" => crash(&page),
+      "gone back to" => {
+        heard.try_iter().for_each(drop);
+        page.go(&format!("{site}next"));
+        loaded(&heard);
+        // Else the browser may have kept the page whole.
+        crash(&page);
+        assert_eq!(eval(&page, TEXT), "ok");
+        page.back();
+      }
+      "gone back in" => {
+        goes("/else");
+        is_within("ok");
+        eval(&page, "frames[0].old = true; history.back()");
+      }
+      _ => {
+        eval(&page, "history.back()");
+        is_within("GET");
+        eval(&page, "frames[0].old = true; history.forward()");
+      }
+    }
+    assert!(within(10_000, || eval(&page, IS_ANEW) == true), "{way}");
+    if cfg!(target_os = "macos") {
+      is_within(if leads_to_itself { "GET" } else { "GET#in" });
+    }
+    let posts = eval(&page, "fetch('/posts').then(said => said.text())");
+    assert_eq!(posts, (before + 1).to_string(), "{way}");
+  }
+}
+
 #[cfg_attr(windows, test)]
 pub fn a_page_that_crashes_too_often_waits_for_the_app() {
   let folder = Folder::new("often");
