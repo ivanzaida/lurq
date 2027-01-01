@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Added:
+
+- **`WebPage::last_touch()` tells an app what a person did in a page of `lurq_browser`**: `Touch::Press`, `Key`, `Wheel`, `Finger`, `Text` of an input method, `Drag`, or a `Choice` in the page's menu or the system's dialog for files. It is set before `WebPage::touched` grows, so who watches that reads the kind of each there. An app that gives the focus back after an agent's work can tell a press, which may have led it elsewhere, from a turn of the wheel, which does not (#564).
+
 Fixed:
 
 - **On macOS a form is no longer sent again unasked where the page's address names a place in it**, such as `/stays#in`. `WebPage::reload`, and "Reload" in a page's menu, sent it a second time with no `Request::Resend`, and so did an agent's `page_go` with `reload`, which is never to send a form. The app is asked now as it is without the `#`, and an agent is given the address alone, at its top (#561).

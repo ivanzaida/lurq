@@ -363,6 +363,8 @@ async fn click(desk: &Desk, node: u64) -> Result<Answer, String> {
 - **An app asks the same.** `page.is_persons(Duration::from_secs(2))` is whether a person took the page over or was in it
   so shortly ago, and the signal `page.touched()` grows with each thing they do there: a press, a key, the wheel, a finger,
   a drag, text of an input method, in what lurq draws over the page for it too. Nothing an agent does counts.
+  `page.last_touch()` says which of them it was (`Touch`), and is set first: where `touched` is watched, an app tells there
+  a press, after which the focus is the page's, from the wheel, which leads it nowhere.
 - **What is the person's to do, the agent asks of them**: to sign in, to decide. Its words are shown over the page with
   "Done". The dialogs of a page's scripts it answers itself; what a site wants to be allowed it does not.
 - **It works in pages nobody sees**: they are kept awake while it does.

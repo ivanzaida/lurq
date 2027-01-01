@@ -9,6 +9,7 @@ use lurq::{
 use lurq_browser_engine::Reply;
 
 use super::{Once, question::Open};
+use crate::Touch;
 
 /// The system's own dialog, as in the rest of the app.
 pub(super) struct Files {
@@ -48,7 +49,7 @@ impl Component for OpenFiles {
               files.iter().filter_map(|file| Some(file.path()?.to_owned())).collect()
             }
           };
-          page.0.hands.person_is_in();
+          page.0.hands.person_is_in(Touch::Choice);
           match chosen.is_empty() {
             true => reply.refuse(),
             false => reply.give(chosen),

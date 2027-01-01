@@ -23,7 +23,7 @@ use lurq::{
   components::{Column, Row},
   node::Element,
 };
-use lurq_browser::{Browser, EngineOptions, PageOptions, Request, WebPage, WebView};
+use lurq_browser::{Browser, EngineOptions, PageOptions, Request, Touch, WebPage, WebView};
 use serde_json::{Value, json};
 use stage::Away;
 
@@ -191,6 +191,10 @@ pub fn the_menu_files_and_fingers_reach_the_page() {
   f.eval("said.length = 0; addEventListener('keydown', e => said.push(e.key))");
   let touched = f.page.touched().get_untracked();
   f.tree.key_down("Enter".into(), "Enter".into(), false, false, false);
+  // The key let go may be the page's again.
+  f.until("it is chosen", |f| {
+    f.page.last_touch().get_untracked() == Some(Touch::Choice)
+  });
   f.tree.key_up("Enter".into(), "Enter".into(), false, false, false);
   f.until("all is selected", |f| {
     f.eval("[i.selectionStart, i.selectionEnd]") == json!([0, 4])

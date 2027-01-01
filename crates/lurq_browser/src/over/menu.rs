@@ -9,6 +9,7 @@ use lurq::{
 use lurq_browser_engine::{MenuItem, MenuKind};
 
 use super::{Open, What};
+use crate::Touch;
 
 pub(super) struct OpenMenu {
   open: Signal<bool>,
@@ -111,7 +112,7 @@ fn filled<'a>(
     if !matches!(item.kind, MenuKind::Submenu(_)) {
       let (page, asked, id) = (of.place.page.clone(), Arc::clone(&of.asked), item.id);
       row = row.on_select(move || {
-        page.0.hands.person_is_in();
+        page.0.hands.person_is_in(Touch::Choice);
         if let What::Menu { reply, .. } = &asked.what {
           reply.give(id);
         }
