@@ -35,6 +35,8 @@ mod planes_drawn;
 mod quad_tests;
 #[cfg(all(test, windows, feature = "raster"))]
 mod shared_frames_tests;
+#[cfg(all(target_os = "ios", target_abi = "sim"))]
+mod simulator;
 mod surface_proxy;
 mod vertex;
 #[cfg(all(feature = "raster", any(target_os = "macos", target_os = "ios")))]
@@ -718,7 +720,11 @@ fn new_instance_with(backends: WgpuBackends, flags: wgpu::InstanceFlags) -> wgpu
   {
     return instance.clone();
   }
-  let instance = wgpu::Instance::new(instance_descriptor(backends, flags));
+  let descriptor = instance_descriptor(backends, flags);
+  #[cfg(not(all(target_os = "ios", target_abi = "sim")))]
+  let instance = wgpu::Instance::new(descriptor);
+  #[cfg(all(target_os = "ios", target_abi = "sim"))]
+  let instance = simulator::instance(descriptor);
   instances.push((backends, flags, instance.clone()));
   instance
 }
