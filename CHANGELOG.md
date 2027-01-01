@@ -4,10 +4,8 @@
 
 Added:
 
-- **An agent that wants to go on in a page a person took over asks them, over the page: allow it or not.** It waited in silence, and the person had to know. "Block" keeps the page, with no more questions until it is given back or taken over anew. An app that shows this elsewhere has `WebPage::agent_wants()` and `WebPage::refuse_agent()`.
 - **Glass shows as much through as the person set for the system's**, on macOS 27 and on iOS 26 and later: the Liquid Glass setting, from the clearest to the most tinted. On a Mac a running app takes a change at once, on a phone as it comes back from the settings. An app that wants a level of its own says it for one glass, `Glass::level(GlassLevel::Fixed(0.5))`, or for all, `Theme::set_glass_level`; a blur or a tint it gives stays its own. `SystemSettings::glass_level` is what the system told. Apple has no public API for the setting: lurq reads the key the system keeps it under, and with a fixed level for all it does not.
 - **`GlassFollows::System`**, and `Glass::outside`.
-- **`Request::Resend`**: a page of `lurq_browser` that a form led to is to be loaded again, and the app may say whether the form is sent once more.
 
 Changed:
 
@@ -15,13 +13,26 @@ Changed:
 - **`Glass::regular()` is light or dark as the app is**, as the system's is. By what is behind it goes a glass up to 64 pixels high on a phone, and any that asks for it: `.follows(GlassFollows::Backdrop)`.
 - **`Glass::panel()` is the regular glass with `GlassFollows::Appearance`**, and no longer whiter than it.
 - **`Glass`, `GlassLook`, `GlassCmd`, `BackdropCmd` and `SystemSettings` have new fields**, and a glass's numbers are for its full size: a small one bends by half its height and has a lens a quarter of it wide at most, unless the app gave a `bend` or a `bezel`. One that is written with every field needs them.
+
+Fixed:
+
+- **The shadow of a glass (`Glass`) leaves an opaque window opaque.** It took from the alpha as it took from the colour, so a frame was see-through around a glass, 233 of 255 just under a small one, in a screenshot and in a window put over others. In a transparent window, and in a part that fades, the shadow is now black laid over what is there; where nothing was painted it was not seen at all.
+
+## 0.92.0 — 2027-01-01
+
+Added:
+
+- **An agent that wants to go on in a page a person took over asks them, over the page: allow it or not.** It waited in silence, and the person had to know. "Block" keeps the page, with no more questions until it is given back or taken over anew. An app that shows this elsewhere has `WebPage::agent_wants()` and `WebPage::refuse_agent()`.
+- **`Request::Resend`**: a page of `lurq_browser` that a form led to is to be loaded again, and the app may say whether the form is sent once more.
+
+Changed:
+
 - **`WebPage::reload`, and "Reload" in a page's menu, ask before they send a form again**, as Edge and Chrome do. On Windows the form was sent with no word to anyone, and an order was made twice; on macOS it was never sent. Unless a person or the app allows it the page stays as it is, and with no view that shows the page nothing is loaded (#530).
 - **What a person does in what lurq draws over a page counts as done in the page**: in its lists, calendars, menus and dialogs. `WebPage::touched` and `is_persons` tell of it, and an agent's acts wait for it (#534).
 - **`WebWords` has four new words** (`agent_wants`, `resend_title`, `resend_text`, `resend`): one that is written with every field needs them.
 
 Fixed:
 
-- **The shadow of a glass (`Glass`) leaves an opaque window opaque.** It took from the alpha as it took from the colour, so a frame was see-through around a glass, 233 of 255 just under a small one, in a screenshot and in a window put over others. In a transparent window, and in a part that fades, the shadow is now black laid over what is there; where nothing was painted it was not seen at all.
 - **An agent is told no card's number and no CVC that a person typed**, as it is told no password: of fields whose `autocomplete` is `cc-number` or `cc-csc`. The number is found in one, and in groups with spaces or dashes (#528).
 - **A page a person took over stays theirs after an agent's `ask_person` that nobody saw.** Unless `AgentOptions::reads_wait` was set, it was the agent's again.
 - **A text whose first and last line have letters of different sizes or fonts is as high as its lines.** With smaller letters in the last line, as under an object alone there (`Text::object`), a rich text was too low and its last line was cut off at the bottom; with smaller ones in the first there was empty room below. The same went for a text, plain or rich, that begins or ends with an empty line, and for a plain one whose lines are drawn by different fonts (#542).
