@@ -248,6 +248,7 @@ failed in it up to 0.88.0 is found and mended (the decision of that day on a pag
   to be told), and the scripts of `js/`. What does it on Windows: `win/mod.rs` (its thread),
   `win/hosted.rs` (a page there), `win/hand.rs` (the pointer, fingers, a pen, what is dragged), `win/seat.rs` (where the
   page is on the screen), `win/plan.rs` (what a page is made again of), `win/alive.rs` (it falls, hides, sleeps),
+  `win/form.rs` (whether a form led to it),
   `win/coming.rs` (it comes back, or is seen not to; for how long it is waited for is in `patience.rs`), `win/asked.rs`
   (what is owed an answer), `win/capture.rs` (its frames),
   `win/wants.rs` (dialogs, files, sign-ins, the menu), `win/fields.rs` (lists and pickers),
@@ -331,11 +332,17 @@ bundle's identifier, as tests are, one from another no better than it must (see 
 - **A form is sent again only by the app's own `reload` and the menu's, and once the app was asked** (`Request::Resend`).
   WebView2 asks nobody, so it is told nothing until then (`asks_to_send`); WebKit asks itself (`FormResubmitted`). For an
   agent (`Way::Unsent`) and after a crash the address is asked for. That a document came of a form is known on Windows by
-  the `Content-Type` of the request that brought it (`Alive::is_of_a_form`), and not by the browser's history: of a form
+  the `Content-Type` of the request that brought it (`win/form.rs`), and not by the browser's history: of a form
   that was sent again that says `reload`. Gone back to, WebView2 shows what it kept of it, or a page of its own that asks
   whether to send the form. Where the address names a place in the document that is there (`#there`), either browser may
   only go to the place, so without the form it is asked for without its `#` part. A page that crashed has no document,
   and keeps its place.
+- **Whether a form outlived a redirect, WebView2 tells only as the page is loaded again.** At a redirect
+  `NavigationStarting` has the load's number and the headers it set out with, the form's `Content-Type` among them, after
+  a 301, 302 or 303 too, where the document is asked for by GET. The headers of a reload are right. So a page whose form
+  was led on is told to reload, and where that would send the form the reload is canceled as it starts and the app is
+  asked (`sends_again`). `WebResourceResponseReceived` has the right method, but one added at the redirect came too late
+  for the answer.
 - **`WebView` takes a key only with the focus in it** (`KeyboardEvent::focus_within`): lurq tells every element of every
   key. What is shown over the page is beside it in the tree and not in it, or its keys and presses would
   go on to the page.

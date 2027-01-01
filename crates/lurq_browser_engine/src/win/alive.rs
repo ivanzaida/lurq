@@ -13,7 +13,7 @@ use webview2_com::{
 };
 use windows::{
   Win32::UI::Input::KeyboardAndMouse::SetFocus,
-  core::{HSTRING, Interface, Result, w},
+  core::{HSTRING, Interface, Result},
 };
 
 use super::{
@@ -21,13 +21,14 @@ use super::{
   asked::{self, Asked, owes},
   data::refused,
   fall::{self, Fall},
+  form::Form,
   hosted::{Hosted, text},
   plan::Way,
   processes::{memory, shows},
   profile::close_later,
   turns,
 };
-use crate::{Crash, Life, PageEvent, Part, Request, Unseen, What, kept, pending::Promise};
+use crate::{Crash, Life, PageEvent, Part, Unseen, What, kept, pending::Promise};
 
 /// A script that keeps the page from leaving it for longer is ended.
 const PATIENCE: Duration = Duration::from_millis(500);
@@ -41,12 +42,7 @@ pub(crate) struct Alive {
   loading: Cell<bool>,
   /// The load that ended with what loads for every page.
   cut: Cell<Option<u64>>,
-  /// The last load that sent a form, and whether the document the page is at came of one: loaded again as it was, it
-  /// sends the form again.
-  sends: Cell<Option<u64>>,
-  is_of_a_form: Cell<bool>,
-  /// The load that brought the document the page is at.
-  came_by: Cell<u64>,
+  pub(super) form: Form,
   hidden: Cell<bool>,
   asleep: Cell<bool>,
   /// When something was last asked of it.
@@ -62,22 +58,13 @@ impl Default for Alive {
       stuck: Cell::default(),
       loading: Cell::default(),
       cut: Cell::default(),
-      sends: Cell::default(),
-      is_of_a_form: Cell::default(),
-      came_by: Cell::default(),
+      form: Form::default(),
       hidden: Cell::default(),
       asleep: Cell::default(),
       used: Cell::new(Instant::now()),
       watched: Cell::default(),
     }
   }
-}
-
-/// The browser's history does not tell: it says `reload` of a form that was sent again.
-fn sends_a_form(going: &ICoreWebView2NavigationStartingEventArgs) -> Result<bool> {
-  let mut sends = Default::default();
-  unsafe { going.RequestHeaders()?.Contains(w!("Content-Type"), &mut sends)? };
-  Ok(sends.as_bool())
 }
 
 impl Hosted {
@@ -101,11 +88,11 @@ impl Hosted {
             let mut load = 0;
             going.NavigationId(&mut load)?;
             page.coming.begins(load);
+            if !page.may_send(load, &going)? {
+              return Ok(());
+            }
             page.alive.loading.set(true);
             *page.plan.going.borrow_mut() = text(|out| going.Uri(out));
-            if sends_a_form(&going)? {
-              page.alive.sends.set(Some(load));
-            }
           }
           Ok(())
         })),
@@ -117,8 +104,7 @@ impl Hosted {
           if let (Some(page), Some(came)) = (page.upgrade(), came) {
             let mut load = 0;
             came.NavigationId(&mut load)?;
-            page.alive.is_of_a_form.set(page.alive.sends.get() == Some(load));
-            page.alive.came_by.set(load);
+            page.alive.form.arrives(load);
             page.arrive();
           }
           Ok(())
@@ -272,41 +258,13 @@ impl Hosted {
     end_script(self.id, held);
   }
 
-  /// The address of what a form led to, where the page loaded again would send that form again.
-  pub(super) fn form(&self) -> Option<String> {
-    match self.plan.at.borrow().clone() {
-      // The first load of a window is begun again, and is not there yet.
-      None => self
-        .plan
-        .going
-        .borrow()
-        .clone()
-        .filter(|_| self.alive.sends.get().is_some()),
-      at => at.filter(|_| self.alive.is_of_a_form.get()),
-    }
-  }
-
-  /// WebView2 would send it with no word to anyone. Whether the app is asked.
-  fn asks_to_send(&self, address: String) -> bool {
-    let (id, came_by) = (self.id, self.alive.came_by.get());
-    let reply = kept::reply(id, move |allowed: Option<()>| {
-      let is_there = |page: &Rc<Self>| page.alive.came_by.get() == came_by && page.alive.fallen.get().is_none();
-      if let Some(page) = allowed.and_then(|()| Host::page(id)).filter(is_there) {
-        page.free();
-        let _ = unsafe { page.view.Reload() };
-      }
-    });
-    let Ok(reply) = reply else { return false };
-    kept::asker(&self.plan.of.options.on_request)(Request::Resend { address, reply });
-    true
-  }
-
   /// Whether it goes anywhere.
   pub(crate) fn act(&self, way: Way) -> bool {
     // Until its dialog is answered a page goes nowhere.
     kept::let_go(|of| of == self.id);
+    self.alive.form.asks.set(false);
     if let (Way::Again, Some(address)) = (&way, self.form()) {
-      return self.asks_to_send(address);
+      return self.sends_again(address);
     }
     if self.alive.fallen.get().is_none() {
       self.free();

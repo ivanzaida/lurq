@@ -87,14 +87,24 @@ pub fn a_page_that_crashed_is_loaded_again_and_answers_what_it_owed() {
 
 #[cfg_attr(windows, test)]
 pub fn a_form_is_not_sent_again_by_a_crash() {
-  static PAGES: [(&str, &str); 1] = [("/form", "<form method=post action=/method><button>send</button></form>")];
+  static PAGES: [(&str, &str); 2] = [
+    ("/form", "<form method=post action=/method><button>send</button></form>"),
+    (
+      "/form-led",
+      "<form method=post action=/307-method><button>send</button></form>",
+    ),
+  ];
   let folder = Folder::new("form");
   let engine = start(&folder);
-  let (page, _heard) = open_with(&engine, &format!("{}form", site_with(&PAGES)), PageOptions::default());
-  eval(&page, "document.forms[0].submit()");
-  assert!(within(5000, || eval(&page, "document.body?.innerText ?? null") == "POST"));
-  crash(&page);
-  assert_eq!(eval(&page, TEXT), "GET");
+  let site = site_with(&PAGES);
+  for form in ["form", "form-led"] {
+    let (page, _heard) = open_with(&engine, &format!("{site}{form}"), PageOptions::default());
+    eval(&page, "document.forms[0].submit()");
+    let is_sent = || eval(&page, "document.body?.innerText ?? null") == "POST";
+    assert!(within(5000, is_sent), "{form}");
+    crash(&page);
+    assert_eq!(eval(&page, TEXT), "GET", "{form}");
+  }
 }
 
 /// A place in the page is an entry of the history of its own, and has the form with it.

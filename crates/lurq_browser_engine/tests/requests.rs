@@ -122,7 +122,7 @@ pub fn a_page_says_whether_a_person_sends_it_elsewhere() {
 
 #[cfg_attr(windows, test)]
 pub fn a_form_is_sent_again_only_where_the_app_says_so() {
-  static PAGES: [(&str, &str); 4] = [
+  static PAGES: [(&str, &str); 6] = [
     ("/form", "<form method=post action=/method><button>send</button></form>"),
     (
       "/form-to-place",
@@ -130,11 +130,19 @@ pub fn a_form_is_sent_again_only_where_the_app_says_so() {
     ),
     (
       "/form-led",
-      "<form method=post action='/with-method%23in'><button>send</button></form>",
+      "<form method=post action='/307-method%23in'><button>send</button></form>",
     ),
     (
       "/form-left",
       "<form method=post action='/to-method%23in'><button>send</button></form>",
+    ),
+    (
+      "/form-seen",
+      "<form method=post action='/303-method%23in'><button>send</button></form>",
+    ),
+    (
+      "/form-own",
+      "<form method=post action=/own><button>send</button></form>",
     ),
   ];
   let (folder, site) = (Folder::new("resend"), site_with(&PAGES));
@@ -198,14 +206,30 @@ pub fn a_form_is_sent_again_only_where_the_app_says_so() {
     is_asked(form, "method#in");
   }
 
-  // Led on without the form, the page is not of it. On Windows it is asked there still, though none would be sent.
-  if cfg!(target_os = "macos") {
-    sends("form-left");
-    assert!(is_at("GET"));
-    assert_eq!(eval(&page, "location.href"), format!("{site}method#in"));
-    marks();
-    page.reload();
-    assert!(is_at("GET"), "what no form brought is not loaded again");
+  // Led on without the form, the page is not of it.
+  heard.try_iter().for_each(drop);
+  for (form, there) in [
+    ("form-left", "method#in"),
+    ("form-seen", "method#in"),
+    ("form-own", "own"),
+  ] {
+    for by_menu in [false, true] {
+      sends(form);
+      assert!(is_at("GET"), "{form}");
+      assert_eq!(eval(&page, "location.href"), format!("{site}{there}"), "{form}");
+      marks();
+      let is_loaded = if by_menu {
+        (0..8).any(|_| {
+          press_with(&page, (600, 400), Button::Right);
+          within(1000, || eval(&page, "document.body?.innerText ?? null") == "GET")
+        })
+      } else {
+        page.reload();
+        is_at("GET")
+      };
+      assert!(heard.try_recv().is_err(), "{form}: asked where the form is not sent");
+      assert!(is_loaded, "{form}: it is not loaded again");
+    }
   }
 
   // The form is of the page it led to alone.

@@ -72,7 +72,7 @@ fn call(desk: &Desk, tool: &str, args: Value) -> Value {
   }
 }
 
-/// A site with a form, and how it was asked for what the form gives, each time.
+/// A site with a form, and how it was asked for what the form gives, each time. "/moved" sends the form on there.
 fn shop() -> (String, Arc<Mutex<Vec<String>>>) {
   let listener = TcpListener::bind("127.0.0.1:0").unwrap();
   let address = format!("http://{}/", listener.local_addr().unwrap());
@@ -86,6 +86,13 @@ fn shop() -> (String, Arc<Mutex<Vec<String>>>) {
         let read = stream.read(&mut request).unwrap_or(0);
         let request = String::from_utf8_lossy(&request[..read]).into_owned();
         let method = request.split(' ').next().unwrap_or_default();
+        if request.contains(" /moved ") {
+          let _ = write!(
+            stream,
+            "HTTP/1.1 307 Temporary Redirect\r\nLocation: /order\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+          );
+          return;
+        }
         let body = if request.contains(" /order") {
           log.lock().unwrap().push(method.to_owned());
           if request.contains("?late") {
@@ -126,13 +133,15 @@ pub fn an_agent_that_loads_a_page_again_sends_no_form() {
   };
   let page = browser.open(&site, options);
   desk.put(&page);
-  let sends = || {
+  let sends_to = |action: &str| {
     call(&desk, "go", json!({ "address": site }));
-    page.eval("document.forms[0].submit()").wait().unwrap();
+    let sends = format!("document.forms[0].action = '{action}'; document.forms[0].submit()");
+    page.eval(&sends).wait().unwrap();
     assert!(within(10_000, || page.title().get_untracked() == "Order"));
     call(&desk, "wait", json!({}));
     assert_eq!(std::mem::take(&mut *asked.lock().unwrap()), ["POST"]);
   };
+  let sends = || sends_to("/order");
   let reloads = || {
     page.eval("document.body.innerText = 'old'; 1").wait().unwrap();
     call(&desk, "go", json!({ "address": "reload" }));
@@ -147,6 +156,9 @@ pub fn an_agent_that_loads_a_page_again_sends_no_form() {
   sends();
   page.eval("location.hash = 'there'").wait().unwrap();
   assert_eq!(reloads(), by_address(), "from a place in it");
+
+  sends_to("/moved");
+  assert_eq!(reloads(), by_address(), "led on with the form");
 
   // The app loads it again, and the browser forgets that a form led to it.
   sends();

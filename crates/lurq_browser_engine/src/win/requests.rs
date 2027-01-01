@@ -200,6 +200,12 @@ fn navigations(id: u64, view: &ICoreWebView2, on_request: &OnRequest, on_event: 
   let mut token = 0;
   let handler = NavigationStartingEventHandler::create(Box::new(move |_, going| {
     let Some(going) = going else { return Ok(()) };
+    // One that would send a form again is begun anew, once the app has allowed that.
+    let mut is_canceled = Default::default();
+    unsafe { going.Cancel(&mut is_canceled)? };
+    if is_canceled.as_bool() {
+      return Ok(());
+    }
     say(PageEvent::Loading(true));
     let address = unsafe { text(|out| going.Uri(out)) }.unwrap_or_default();
     let (mut load, mut by_person) = Default::default();

@@ -71,8 +71,8 @@ pub fn site_with(pages: &'static [(&'static str, &'static str)]) -> String {
           .unwrap_or_default()
           .to_owned();
         let method = asked.split(|byte| *byte == b' ').next().unwrap_or_default();
-        if path == "/method" {
-          let method = String::from_utf8_lossy(method);
+        let method = String::from_utf8_lossy(method);
+        if path == "/method" || path == "/own" && method == "GET" {
           let _ = write!(
             stream,
             "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{method}",
@@ -80,14 +80,18 @@ pub fn site_with(pages: &'static [(&'static str, &'static str)]) -> String {
           );
           return;
         }
-        // "/to-there" leads on to "/there", and "/with-there" with the form that was sent. "%23" is the "#" of a place.
-        let leads = [("/to-", "302 Found"), ("/with-", "307 Temporary Redirect")];
-        let led = leads.iter().find_map(|(by, how)| Some((path.strip_prefix(by)?, how)));
-        if let Some((there, how)) = led {
+        // "/to-there" leads on to "/there", and so does "/307-there" by that status. "%23" is the "#" of a place.
+        // "/own" leads from a form on to itself.
+        let led = match path.trim_start_matches('/').split_once('-') {
+          _ if path == "/own" => Some(("303", "own")),
+          Some(("to", there)) => Some(("302", there)),
+          led => led.filter(|(how, _)| ["301", "302", "303", "307", "308"].contains(how)),
+        };
+        if let Some((how, there)) = led {
           let there = there.replace("%23", "#");
           let _ = write!(
             stream,
-            "HTTP/1.1 {how}\r\nLocation: /{there}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            "HTTP/1.1 {how} Elsewhere\r\nLocation: /{there}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
           );
           return;
         }
