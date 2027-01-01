@@ -118,7 +118,10 @@ An agent is told no password, no code and no card's number that it did not write
   nobody's from its beginning to its end: one that a person comes into is thrown away and done again. `times.rs` keeps
   when the page was theirs, for the log: an entry is theirs that was written or began then, by the system's clock as the
   browser read it (`Journal::began`), for it is heard a moment later and a request is written once it ended. On macOS the
-  page's scripts tell it by `Date`, and not by `performance`, which goes apart from the system's clock (#554).
+  page's scripts tell it by `Date`, which has no parts of a millisecond: an entry is theirs if they had the page at any
+  moment from 2 ms before to 2 ms after (#554). `performance.now()` of WebKit stands still while the Mac sleeps, and
+  `timeOrigin` is reckoned anew at each reading and makes up for it. What `js/own.js` tells once it ended is reckoned
+  by `performance.now()` alone: a request during which the Mac slept seems to have begun later by that sleep.
 - `AtWork` is who works in the page. The agent never takes it from a person: it turns only what is nobody's
   (`Hands::turn`). Of one they took over it asks them (`Hands::want`), and a no holds until they give the page back or take
   it over anew: the calls after it are refused with no question.

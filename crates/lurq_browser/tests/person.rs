@@ -230,8 +230,8 @@ pub fn what_a_page_logged_while_it_was_a_persons_is_kept_from_an_agent() {
 
   let (mut stage, _shown) = shop.stage();
   let mark = page.journal().mark();
-  stage.press(700.0, 300.0, MouseButton::Left);
   let pressed = Instant::now();
+  stage.press(700.0, 300.0, MouseButton::Left);
   shop.eval("console.log('by their press')");
   assert!(heard("by their press"));
   for tool in ["log", "read", "look", "frames"] {
@@ -261,8 +261,8 @@ pub fn what_a_page_logged_while_it_was_a_persons_is_kept_from_an_agent() {
 
 const WANTS: &str = "The agent wants to go on in this page";
 
-/// On macOS the page itself says when a request began, and its `performance` goes apart from the system's clock. Here
-/// by an hour.
+/// On macOS the page itself says when a request began, and may have a clock of its own: here `performance` is an hour
+/// behind. What the page's script tells has it (`fetch`), and not what the browser's own tells (a picture).
 #[cfg_attr(windows, test)]
 pub fn a_page_whose_clock_is_behind_tells_an_agent_no_more() {
   let shop = Shop::new("person-clock");
@@ -276,6 +276,8 @@ pub fn a_page_whose_clock_is_behind_tells_an_agent_no_more() {
   shop.eval("Object.defineProperty(performance, 'timeOrigin', { value: performance.timeOrigin - 3600e3 }); 1");
   page.take_over();
   shop.eval("fetch('/after-900'); pictured = new Image(); pictured.src = '/after-901'; 1");
+  // A picture is asked for some milliseconds after it was given its address.
+  std::thread::sleep(Duration::from_millis(100));
   page.give_back();
   assert!(heard("/after-900") && heard("/after-901"));
   for theirs in ["after-900", "after-901"] {

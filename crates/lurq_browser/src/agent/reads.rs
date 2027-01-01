@@ -178,8 +178,9 @@ pub(super) async fn log(
     let began = began(entry);
     let is_rounded = cfg!(target_os = "macos") && matches!(entry.what, What::Request { .. });
     let off = if is_rounded { ROUNDED } else { Duration::ZERO };
-    let moments = [entry.time, began - off, began, began + off];
-    rest.is_none_or(|rest| !page.0.hands.was_theirs(&moments, rest))
+    // All that lies between: a person may have had the page for less than that.
+    let times = [(entry.time, entry.time), (began - off, began + off)];
+    rest.is_none_or(|rest| !page.0.hands.was_theirs(&times, rest))
   };
   let clean = |entry: &Entry| {
     let line = line(entry);
