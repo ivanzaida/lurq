@@ -1010,7 +1010,7 @@ impl MenuView {
     // menu that keeps it in the app's field leaves it there, and a press outside it goes on to what it was on.
     let keeps = self.keys.is_some();
     let mut popup = Popup::new(self.anchor.clone(), panel)
-      .tells_placement()
+      .tells_placement(&self.anchor)
       .open(self.open.clone())
       .placement(self.placement)
       .offset(x, y)

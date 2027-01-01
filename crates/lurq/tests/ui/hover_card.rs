@@ -9,16 +9,18 @@ use std::{
 };
 
 use lurq::{
+  animation::{AnimatableProperty, AnimatableValue, Animation, Keyframes, KeyframesId},
   app::{
     App,
     component::Component,
     ctx::{CollisionStrategy, Ctx},
     theme::{PaletteColor, ShadowStyle, Theme, ThemePalette},
   },
-  components::{Column, Placement, Row, Text},
+  components::{Column, Placement, Rect, Row, ScrollVertical, Stack, Text},
   core::Signal,
   layout::{
     Alignment,
+    layout_kind::ScrollState,
     quad::{Quad, QuadContent},
   },
   node::{BoxShadowValue, Element, color::Color},
@@ -670,4 +672,176 @@ fn what_is_mounted_in_the_element_stays_as_it_is_while_the_card_comes_and_goes()
       "the card went, in a row: {in_a_row}"
     );
   }
+}
+
+/// A card with an offset of 40 around a box with the id `inside`, which is 16 in from the panel's corner.
+fn boxed(placement: Placement, collision: CollisionStrategy) -> HoverCard {
+  HoverCard::new()
+    .child(Rect::new(40.0, 20.0).id("inside"))
+    .placement(placement)
+    .collision(collision)
+    .offset(40.0)
+    .force_open(Some(true))
+}
+
+/// Where the card's panel is in the last frame and the three after it.
+fn places(stage: &mut Stage) -> Vec<(f32, f32)> {
+  (0..4)
+    .map(|frame| {
+      if frame > 0 {
+        stage.frame();
+      }
+      let (x, y, ..) = stage.bounds("inside");
+      (x - 16.0, y - 16.0)
+    })
+    .collect()
+}
+
+/// Where the panel of a [`boxed`] card is in the first frames of a window of 400 by 300, open from the start on an
+/// element at `x`, `y` of `width` by `height`.
+fn first_places(
+  placement: Placement,
+  collision: CollisionStrategy,
+  (x, y, width, height): (f32, f32, f32, f32),
+) -> Vec<(f32, f32)> {
+  let mut stage = Stage::first_frame(400.0, 300.0, move |ctx| {
+    let element = boxed(placement, collision).mount(ctx, Column::new().size(width, height));
+    Stack::new()
+      .size(400.0, 300.0)
+      .child(Column::new().absolute(x, y, width, height).child(element))
+      .into()
+  });
+  places(&mut stage)
+}
+
+#[test]
+fn pushed_into_the_window_over_a_tall_element_that_is_scrolled_it_does_not_jump_by_its_offset() {
+  for (height, top) in [(5000.0, -4700.0), (700.0, -400.0), (5000.0, -2350.0), (5000.0, -100.0)] {
+    let (state, shown) = (ScrollState::new(), Signal::new(false));
+    let mut stage = {
+      let (state, shown) = (state.clone(), shown.clone());
+      Stage::first_frame(400.0, 300.0, move |ctx| {
+        let element = boxed(Placement::TopStart, CollisionStrategy::Clamp)
+          .force_open(Some(shown.get()))
+          .mount(ctx, Column::new().id("tall").width(200.0).height(height));
+        ScrollVertical::new(Column::new().child(element))
+          .with_scroll_state(state.clone())
+          .size(400.0, 300.0)
+          .into()
+      })
+    };
+    state.set_scroll(0.0, -top);
+    stage.frame();
+    assert_eq!(stage.bounds("tall").1, top);
+    shown.set(true);
+    stage.frame();
+    let tops: Vec<f32> = places(&mut stage).into_iter().map(|(_, y)| y).collect();
+    assert_eq!(tops, [0.0; 4], "{height} high, its top at {top}");
+  }
+}
+
+#[test]
+fn pushed_into_the_window_it_keeps_its_offset_toward_what_it_is_about_on_every_side() {
+  // The panel is 300 by 52. The element's middle is out of the window, away from the side the card is on.
+  let sides = [
+    (Placement::TopStart, (0.0, -4700.0, 200.0, 5000.0), (0.0, 0.0)),
+    (Placement::BottomStart, (0.0, 0.0, 200.0, 5000.0), (0.0, 248.0)),
+    (Placement::LeftStart, (-4600.0, 0.0, 5000.0, 200.0), (0.0, 0.0)),
+    (Placement::RightStart, (0.0, 0.0, 5000.0, 200.0), (100.0, 0.0)),
+  ];
+  assert_eq!(
+    sides.map(|(placement, element, _)| first_places(placement, CollisionStrategy::Clamp, element)),
+    sides.map(|(.., place)| vec![place; 4])
+  );
+}
+
+#[test]
+fn flipped_its_offset_is_on_its_other_edge_from_its_first_frame() {
+  for (placement, element, place) in [
+    (Placement::TopStart, (50.0, 10.0, 80.0, 30.0), (50.0, 80.0)),
+    (Placement::BottomStart, (50.0, 260.0, 80.0, 30.0), (50.0, 168.0)),
+    (Placement::LeftStart, (10.0, 50.0, 40.0, 30.0), (90.0, 50.0)),
+    (Placement::RightStart, (350.0, 50.0, 40.0, 30.0), (10.0, 50.0)),
+  ] {
+    assert_eq!(
+      first_places(placement, CollisionStrategy::FlipThenClamp, element),
+      [place; 4],
+      "{placement:?}"
+    );
+  }
+}
+
+#[test]
+fn it_goes_to_the_other_side_and_back_as_what_it_is_about_moves() {
+  let top = Signal::new(150.0_f32);
+  let mut stage = {
+    let top = top.clone();
+    Stage::first_frame(400.0, 300.0, move |ctx| {
+      let element =
+        boxed(Placement::TopStart, CollisionStrategy::FlipThenClamp).mount(ctx, Row::new().size(80.0, 30.0));
+      Column::new()
+        .size(400.0, 300.0)
+        .padding_top(top.get())
+        .child(element)
+        .into()
+    })
+  };
+  assert_eq!(places(&mut stage), [(0.0, 58.0); 4], "over it");
+  top.set(20.0);
+  stage.frame();
+  assert_eq!(places(&mut stage), [(0.0, 90.0); 4], "no room over it: under it");
+  top.set(150.0);
+  stage.frame();
+  assert_eq!(places(&mut stage), [(0.0, 58.0); 4], "over it again");
+}
+
+#[test]
+fn while_something_in_it_leaves_its_offset_is_on_the_side_it_is_on() {
+  const GOES: KeyframesId = KeyframesId::new(31);
+  let held = Signal::new(true);
+  let mut stage = {
+    let held = held.clone();
+    Stage::first_frame(400.0, 300.0, move |ctx| {
+      let mut content = Column::new()
+        .presence()
+        .child(Rect::new(40.0, 20.0).id("inside").key("stays"));
+      if held.get() {
+        content = content.child(
+          Rect::new(40.0, 60.0)
+            .key("leaves")
+            .exit_animation(Animation::new(GOES).duration_ms(200).linear()),
+        );
+      }
+      let card = HoverCard::new()
+        .child(content)
+        .placement(Placement::TopStart)
+        .offset(40.0)
+        .force_open(Some(true));
+      Column::new()
+        .size(400.0, 300.0)
+        .padding_top(100.0)
+        .child(card.mount(ctx, Row::new().size(80.0, 30.0)))
+        .into()
+    })
+  };
+  stage.tree.register_keyframes(
+    Keyframes::new(GOES)
+      .frame(0.0, |frame| {
+        frame.set(AnimatableProperty::Opacity, AnimatableValue::Float(1.0));
+      })
+      .frame(1.0, |frame| {
+        frame.set(AnimatableProperty::Opacity, AnimatableValue::Float(0.0));
+      }),
+  );
+  // The panel is 112 high with the two, which has no room over the element, and 52 with the one.
+  assert_eq!(places(&mut stage), [(0.0, 170.0); 4], "under it");
+  held.set(false);
+  stage.frame();
+  assert_eq!(
+    places(&mut stage),
+    [(0.0, 170.0); 4],
+    "as high as it was while one leaves"
+  );
+  stage.pass();
+  assert_eq!(places(&mut stage), [(0.0, 8.0); 4], "over it once that is gone");
 }

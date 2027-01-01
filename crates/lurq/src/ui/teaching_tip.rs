@@ -1052,6 +1052,7 @@ impl Component for TeachingTipHost {
     );
     let shown = TeachingTip::render_view(view).map_node(|node| node.ref_element(self.shown.clone()));
     let popup = Popup::new(tip.anchor.clone(), shown)
+      .tells_placement(&self.shown)
       .placement(tip.placement)
       .collision(tip.collision)
       .takes_focus(tip.takes_focus)

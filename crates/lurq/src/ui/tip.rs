@@ -63,15 +63,6 @@ fn vertical(side: TooltipSide) -> bool {
   matches!(side, TooltipSide::Top | TooltipSide::Bottom)
 }
 
-fn opposite(side: TooltipSide) -> TooltipSide {
-  match side {
-    TooltipSide::Top => TooltipSide::Bottom,
-    TooltipSide::Bottom => TooltipSide::Top,
-    TooltipSide::Left => TooltipSide::Right,
-    TooltipSide::Right => TooltipSide::Left,
-  }
-}
-
 /// Sets `signal` to `value` if it is not that already: a signal set tells
 /// what reads it even of the same value.
 pub(crate) fn put<T: crate::core::SignalValue + PartialEq + Clone + Send + Sync + 'static>(
@@ -94,13 +85,12 @@ pub(crate) fn holds_children(element: Element) -> Element {
 }
 
 /// What a panel of a mounted component learns from where the overlay put
-/// it, which the overlay does not say: whether it is on the other side of
-/// its anchor, where there was no room on its own, and how far along its
-/// edge the arrow is moved to point at the anchor's middle, where the panel
-/// was pushed along to stay in the window or lines up with an edge of it.
-#[derive(Clone)]
+/// it: the side of its anchor it is on, which the overlay tells the ref of
+/// what shows (`Overlay::tells_placement`), and how far along its edge the
+/// arrow is moved to point at the anchor's middle, where the panel was
+/// pushed along to stay in the window or lines up with an edge of it.
 pub(crate) struct Placed {
-  flipped: Signal<bool>,
+  shown: ElementRef,
   aim: Signal<f32>,
   placing: Arc<Mutex<Placing>>,
 }
@@ -113,27 +103,31 @@ struct Placing {
 }
 
 impl Placed {
-  /// What reads where the overlay puts `shown`, the root of what shows.
+  /// What reads where the overlay puts `shown`, the root of what shows,
+  /// which that overlay is to tell.
   pub(crate) fn new(ctx: &mut Ctx, shown: &ElementRef) -> Self {
-    let placed = Self {
-      flipped: ctx.signal(false),
-      aim: ctx.signal(0.0_f32),
-      placing: Arc::new(Mutex::new(Placing {
-        side: TooltipSide::Bottom,
-        anchor: ElementRef::new(),
-        along: 0.0,
-      })),
-    };
-    let reader = placed.clone();
-    shown.observe_rect(move |rect| reader.read(rect));
-    placed
+    let aim = ctx.signal(0.0_f32);
+    let placing = Arc::new(Mutex::new(Placing {
+      side: TooltipSide::Bottom,
+      anchor: ElementRef::new(),
+      along: 0.0,
+    }));
+    {
+      // Not `shown` too: it holds this observer, and would keep itself.
+      let (aim, placing) = (aim.clone(), placing.clone());
+      shown.observe_rect(move |rect| read_aim(&placing, rect, &aim));
+    }
+    Self {
+      shown: shown.clone(),
+      aim,
+      placing,
+    }
   }
 
   /// The side the panel is on: that of `placement`, or the other one. Read in
   /// a render, it renders again when the panel goes to the other side.
   pub(crate) fn side(&self, placement: Placement) -> TooltipSide {
-    let side = side_of(placement);
-    if self.flipped.get() { opposite(side) } else { side }
+    side_of(self.shown.placed().unwrap_or(placement))
   }
 
   /// How far along the panel's edge from its middle the arrow is moved.
@@ -149,32 +143,26 @@ impl Placed {
     placing.anchor = anchor.clone();
     placing.along = along;
   }
+}
 
-  fn read(&self, rect: ElementRect) {
-    // Read and let go before a signal is set: what the signal tells may read it too.
-    let (side, anchor, along) = {
-      let placing = self.placing.lock();
-      (placing.side, placing.anchor.clone(), placing.along)
-    };
-    let ((x, y), (anchor_x, anchor_y)) = (rect.center(), anchor.bounds().center());
-    let other = match side {
-      TooltipSide::Top => y > anchor_y,
-      TooltipSide::Bottom => y < anchor_y,
-      TooltipSide::Left => x > anchor_x,
-      TooltipSide::Right => x < anchor_x,
-    };
-    put(&self.flipped, other);
-    // The root is as long as the panel along the side's edge: its room is on the other axis.
-    let (off, length) = if vertical(side) {
-      (anchor_x - x, rect.width)
-    } else {
-      (anchor_y - y, rect.height)
-    };
-    let limit = (length / 2.0 - along).max(0.0);
-    let off = (off.clamp(-limit, limit) * 2.0).round() / 2.0;
-    if (self.aim.get_untracked() - off).abs() > 0.25 {
-      self.aim.set(off);
-    }
+/// Reads how far along the panel's edge its anchor's middle is from its own.
+fn read_aim(placing: &Mutex<Placing>, rect: ElementRect, aim: &Signal<f32>) {
+  // Read and let go before a signal is set: what the signal tells may read it too.
+  let (side, anchor, along) = {
+    let placing = placing.lock();
+    (placing.side, placing.anchor.clone(), placing.along)
+  };
+  let ((x, y), (anchor_x, anchor_y)) = (rect.center(), anchor.bounds().center());
+  // The root is as long as the panel along the side's edge: its room is on the other axis.
+  let (off, length) = if vertical(side) {
+    (anchor_x - x, rect.width)
+  } else {
+    (anchor_y - y, rect.height)
+  };
+  let limit = (length / 2.0 - along).max(0.0);
+  let off = (off.clamp(-limit, limit) * 2.0).round() / 2.0;
+  if (aim.get_untracked() - off).abs() > 0.25 {
+    aim.set(off);
   }
 }
 

@@ -283,8 +283,8 @@ pub(crate) struct OverlaySpec {
   /// The element it is placed by in place of its anchor, wholly or on the side it opens on: see
   /// [`Overlay::placed_by`] and [`Overlay::clear_of`].
   pub(crate) frame: Option<PlacingFrame>,
-  /// Whether its anchor is told where it was put, after it flipped: see [`Overlay::tells_placement`].
-  pub(crate) tells_placement: bool,
+  /// The ref that is told where it was put, after it flipped: see [`Overlay::tells_placement`].
+  pub(crate) tells_placement: Option<ElementRef>,
 }
 
 /// An element an overlay is placed by in place of its anchor, and how.
@@ -477,7 +477,7 @@ impl OverlaySpec {
       within: self.within.clone(),
       within_inset: self.within_inset,
       frame: self.frame.clone(),
-      tells_placement: self.tells_placement,
+      tells_placement: self.tells_placement.clone(),
     }
   }
 }
@@ -619,7 +619,7 @@ pub struct Overlay {
   within: Option<ElementRef>,
   within_inset: [f32; 4],
   frame: Option<PlacingFrame>,
-  tells_placement: bool,
+  tells_placement: Option<ElementRef>,
 }
 
 impl Overlay {
@@ -648,14 +648,15 @@ impl Overlay {
       within: None,
       within_inset: [0.0; 4],
       frame: None,
-      tells_placement: false,
+      tells_placement: None,
     }
   }
 
-  /// Tells its anchor where it was put, after it flipped (`ElementRef::placed`): what a component reads to give its
-  /// recipe the side its panel is on.
-  pub(crate) fn tells_placement(mut self) -> Self {
-    self.tells_placement = true;
+  /// Tells `element` where it was put, after it flipped (`ElementRef::placed`): what a component reads to give its
+  /// recipe the side its panel is on. A ref holds one answer, so what may be open beside another overlay on the same
+  /// anchor, as a tooltip is, tells the ref of its own root and not its anchor.
+  pub(crate) fn tells_placement(mut self, element: &ElementRef) -> Self {
+    self.tells_placement = Some(element.clone());
     self
   }
 

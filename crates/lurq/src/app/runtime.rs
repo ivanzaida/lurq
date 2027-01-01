@@ -9276,7 +9276,7 @@ impl Tree {
       &self.animation_engine,
     );
     let mut came_back = old_parts.claim(&mut overlays, &layers.origins, 0, &old_origins, &leaving_origins, &kept);
-    self.place_again_with_leaving_children(
+    self.settle_placings(
       &mut overlays,
       &layers.placings,
       viewport,
@@ -9351,7 +9351,7 @@ impl Tree {
         &leaving_origins,
         &kept,
       ));
-      self.place_again_with_leaving_children(
+      self.settle_placings(
         &mut nested_overlays,
         &layers.placings[first..],
         viewport,
@@ -9457,34 +9457,37 @@ impl Tree {
 
   /// Places again the overlays among `overlays` that took a leaving child over from the layer they
   /// continue: each was measured and put by its anchor before it had the child, which is in its flow.
-  fn place_again_with_leaving_children(
+  /// Then tells where each was put to the ref it names (`Overlay::tells_placement`), once in a layout.
+  fn settle_placings(
     &mut self,
     overlays: &mut [Node],
-    placings: &[Option<OverlayPlacing>],
+    placings: &[Option<PlacedOverlay>],
     viewport: Size,
     glyph_engine: &mut crate::app::glyph_engine::GlyphEngine,
     constraints: Constraints,
     theme_changed: bool,
   ) {
-    for (overlay, placing) in overlays.iter_mut().zip(placings) {
-      let Some(placing) = placing else {
+    for (overlay, built) in overlays.iter_mut().zip(placings) {
+      let Some(built) = built else {
         continue;
       };
-      if !overlay.holds_leaving_child() {
-        continue;
+      let mut placed = built.placed;
+      if overlay.holds_leaving_child() {
+        (*overlay, _, placed) = place_overlay(
+          std::mem::take(overlay),
+          built.placing,
+          viewport,
+          glyph_engine,
+          &self.layout_engine,
+          constraints,
+          theme_changed,
+          #[cfg(feature = "perf_profile")]
+          &mut self.profiling,
+        );
       }
-      let (placed, ..) = place_overlay(
-        std::mem::take(overlay),
-        *placing,
-        viewport,
-        glyph_engine,
-        &self.layout_engine,
-        constraints,
-        theme_changed,
-        #[cfg(feature = "perf_profile")]
-        &mut self.profiling,
-      );
-      *overlay = placed;
+      if let Some(told) = &built.told {
+        told.set_placed(Some(placed));
+      }
     }
   }
 
@@ -10595,8 +10598,7 @@ fn build_overlay_node(
   constraints: Constraints,
   theme_changed: bool,
   #[cfg(feature = "perf_profile")] profiling: &mut crate::app::profiler::producer::WindowProfiler,
-) -> (Node, ElementRect, OverlayPlacing) {
-  let told = spec.tells_placement.then(|| spec.anchor.clone());
+) -> (Node, ElementRect, PlacedOverlay) {
   let mut node = spec.node;
   if spec.match_anchor_width {
     node = node.width(Dimension::Px(anchor.width));
@@ -10641,10 +10643,19 @@ fn build_overlay_node(
     #[cfg(feature = "perf_profile")]
     profiling,
   );
-  if let Some(anchor) = told {
-    anchor.set_placed(Some(placed));
-  }
-  (node, bounds, placing)
+  let built = PlacedOverlay {
+    placing,
+    placed,
+    told: spec.tells_placement,
+  };
+  (node, bounds, built)
+}
+
+/// Where an overlay was put, after it flipped, by what, and the ref that is told of it (`Overlay::tells_placement`).
+pub(super) struct PlacedOverlay {
+  placing: OverlayPlacing,
+  placed: Placement,
+  told: Option<OwnedElementRef>,
 }
 
 /// What places an overlay by its anchor, besides its own size.

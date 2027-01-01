@@ -10,6 +10,7 @@ Fixed:
 
 - **On macOS a form is no longer sent again unasked where the page's address names a place in it**, such as `/stays#in`. `WebPage::reload`, and "Reload" in a page's menu, sent it a second time with no `Request::Resend`, and so did an agent's `page_go` with `reload`, which is never to send a form. The app is asked now as it is without the `#`, and an agent is given the address alone, at its top (#561).
 - **On Windows a page that came after a sign-in or an order is loaded again with no question, where loading it sends nothing.** Most sites answer a form by leading on to another page (a redirect by 301, 302 or 303). `WebPage::reload`, and "Reload" in the page's menu, asked there whether to send the form again (`Request::Resend`), though the page is only fetched anew. They still ask where the form would be sent, as after a redirect by 307 or 308.
+- **A `HoverCard` that is pushed into the window no longer jumps by its offset.** Over an element higher than the window, in something that scrolls, it stood right for one frame and was then taken for one that had gone to the other side: its offset went to its other edge, and its arrow with it. So it was with a `Toggletip` and a `TeachingTip`, and a `Tooltip` had its arrow on the wrong edge. Each now knows the side it was put on, and one that does go to the other side, for want of room, is drawn for that side from its first frame, where it was a frame late (#562).
 
 ## 0.93.0 — 2027-01-01
 

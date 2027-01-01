@@ -549,7 +549,7 @@ impl ContextMenuView {
       .map_or(0.0, |offset| offset.resolve(&self.theme().spacing(), 0.0));
     let (x, y) = (gap, gap);
     let mut popup = Popup::new(self.anchor.clone(), panel)
-      .tells_placement()
+      .tells_placement(&self.anchor)
       .open(self.open.clone())
       .at(self.point)
       .offset(x, y)

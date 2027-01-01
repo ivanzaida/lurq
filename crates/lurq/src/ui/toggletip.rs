@@ -714,6 +714,7 @@ impl Component for ToggletipHost {
 
     let shown = Toggletip::render_view(view).map_node(|node| node.ref_element(self.shown.clone()));
     let popup = Popup::new(self.anchor.clone(), shown)
+      .tells_placement(&self.shown)
       .placement(tip.placement)
       .collision(tip.collision)
       // The focus stays on the button as it opens, and Tab goes from the button into the panel's link.
