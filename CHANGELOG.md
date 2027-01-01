@@ -24,6 +24,7 @@ Fixed:
 - **A `YearPicker` keeps the years it shows when one of the last two is chosen.** 2030 or 2031, pressed among 2020 – 2031, moved the grid on to 2030 – 2041 under the pointer.
 - **A `MonthPicker` and a `YearPicker` go to what the app sets after a person turned to another page**, as a `Calendar` does. They stayed at the page turned to, and what they held was not in the grid.
 - **A screen of a `StackOutlet` that gives no `NavigationItem` is taken back by a finger from the edge.** Nothing moved, neither the screen nor the history, as `NavigationItem::default()` had the gesture off, where `NavigationItem::new` has it on. It is on in both now; `back_gesture(false)` still turns it off (#553).
+- **On iOS a keyboard attached to the device types into a `TextInput` as the system types.** Shift was lost: "A" came as "a", ":" as ";". The letters come from the text system now, as the screen keyboard's do (#546). An `on_key_down` handler is therefore no longer told a letter typed into an input there, as it is not told one of the screen's keyboard; `on_input` is. The keys that leave the input, choose from a list under it or are an app's shortcut still come as keys; the guide to iOS lists them.
 
 ## 0.92.0 — 2027-01-01
 

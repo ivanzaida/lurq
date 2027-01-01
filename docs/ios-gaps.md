@@ -39,8 +39,10 @@ inside its input.
   the system's passwords and with a password manager's. Saving a password after a login needs the app's
   associated domain and was not tried.
 - **A code from a message** (`ContentKind::OneTimeCode`): set, not checked. It needs a real message.
-- **A hardware keyboard:** its keys are passed to the tree, and shortcuts take Command. Written with no
-  keyboard to try it on: nothing of it was checked.
+- **A hardware keyboard.** Its keys are typed by the text system, but for those that are the tree's
+  (`winit_shell/hardware_keys.rs`), and shortcuts take Command. Checked in the simulator with keys sent to it, not
+  with a keyboard attached to a phone, and not while text is composed (Japanese, Chinese). Outside an input a key
+  comes by what it says without Shift.
 - **Putting the keyboard away.** A tap outside an input lets it go and takes the keyboard down, and a list set to
   (`ScrollState::set_keyboard_dismissal`) puts it away when a finger starts to scroll it, or has it follow the
   finger down. The following is UIKit's own, borrowed: a scroll view that is not seen, whose pan gesture is

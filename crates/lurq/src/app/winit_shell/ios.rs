@@ -29,7 +29,7 @@ use std::{
   ffi::c_void,
   ptr::NonNull,
   sync::{
-    Mutex,
+    LazyLock, Mutex,
     atomic::{AtomicBool, AtomicPtr, Ordering},
   },
 };
@@ -42,6 +42,8 @@ use objc2::{
   runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel},
   sel,
 };
+
+use super::hardware_keys::{HardwareKey, TreeKeys, Typing};
 
 /// Set by the display link at each refresh while it runs.
 static FRAME_DUE: AtomicBool = AtomicBool::new(false);
@@ -1042,19 +1044,11 @@ pub(super) fn take_app_events() -> Vec<AppEvent> {
   std::mem::take(&mut *APP_EVENTS.lock().unwrap())
 }
 
-/// A key of a keyboard attached to the device, pressed or let go.
-pub(super) struct HardwareKey {
-  pub(super) key: String,
-  pub(super) code: String,
-  pub(super) shift: bool,
-  pub(super) ctrl: bool,
-  pub(super) alt: bool,
-  pub(super) meta: bool,
-  pub(super) down: bool,
-}
-
 /// The keys of an attached keyboard since the shell last asked. winit passes none of them on.
 static HARDWARE_KEYS: Mutex<Vec<HardwareKey>> = Mutex::new(Vec::new());
+
+/// Those of them that are down, for each one's release to go where its press went.
+static TREE_KEYS: LazyLock<Mutex<TreeKeys>> = LazyLock::new(Mutex::default);
 
 pub(super) fn take_hardware_keys() -> Vec<HardwareKey> {
   std::mem::take(&mut *HARDWARE_KEYS.lock().unwrap())
@@ -1101,9 +1095,23 @@ fn key_names(usage: isize, typed: &str) -> Option<(String, String)> {
   }
 }
 
-/// Takes the keys of a set of `UIPress` for the tree: all of them, or those named in `only`, which is what a
-/// view that types leaves to the tree, the rest being the text system's. Tells whether every press was taken.
-pub(super) fn take_presses(presses: *mut AnyObject, down: bool, only: Option<&[&str]>) -> bool {
+/// Takes the keys of a set of `UIPress` that went down and are the tree's, by what there is to type into. Tells
+/// whether that is every press of them: the others are for the text system, which has them from the next responder.
+pub(super) fn take_pressed(presses: *mut AnyObject, typing: Typing) -> bool {
+  take_presses(presses, true, |usage, key| {
+    let for_tree = typing.leaves_to_tree(key);
+    TREE_KEYS.lock().unwrap().pressed(usage, for_tree);
+    for_tree
+  })
+}
+
+/// Takes the keys of a set of `UIPress` that were let go and whose press the tree took. Tells whether that is every
+/// press of them.
+pub(super) fn take_released(presses: *mut AnyObject) -> bool {
+  take_presses(presses, false, |usage, _| TREE_KEYS.lock().unwrap().released(usage))
+}
+
+fn take_presses(presses: *mut AnyObject, down: bool, mut for_tree: impl FnMut(isize, &HardwareKey) -> bool) -> bool {
   let Some(presses) = (unsafe { presses.as_ref() }) else {
     return true;
   };
@@ -1126,11 +1134,7 @@ pub(super) fn take_presses(presses: *mut AnyObject, down: bool, only: Option<&[&
         all = false;
         continue;
       };
-      if only.is_some_and(|only| !only.contains(&name.as_str())) {
-        all = false;
-        continue;
-      }
-      HARDWARE_KEYS.lock().unwrap().push(HardwareKey {
+      let key = HardwareKey {
         key: name,
         code,
         shift: flags & (1 << 17) != 0,
@@ -1138,7 +1142,12 @@ pub(super) fn take_presses(presses: *mut AnyObject, down: bool, only: Option<&[&
         alt: flags & (1 << 19) != 0,
         meta: flags & (1 << 20) != 0,
         down,
-      });
+      };
+      if for_tree(usage, &key) {
+        HARDWARE_KEYS.lock().unwrap().push(key);
+      } else {
+        all = false;
+      }
     }
   }
   all
@@ -1146,12 +1155,21 @@ pub(super) fn take_presses(presses: *mut AnyObject, down: bool, only: Option<&[&
 
 /// Has a view of winit's hear the keys of an attached keyboard, which its class leaves to the responders
 /// after it: the two methods are added to the class, once.
+///
+/// While an input is typed into, the view that types is before this one and took the tree's keys: what comes here
+/// is typed by the text system only once every responder has handed it on.
 pub(super) fn hear_hardware_keys(view: NonNull<c_void>) {
-  extern "C-unwind" fn began(_this: &AnyObject, _cmd: Sel, presses: *mut AnyObject, _event: *mut AnyObject) {
-    take_presses(presses, true, None);
+  extern "C-unwind" fn began(this: &AnyObject, _cmd: Sel, presses: *mut AnyObject, event: *mut AnyObject) {
+    if super::ios_text::types() {
+      let _: () = unsafe { msg_send![super(this, class!(UIView)), pressesBegan: presses, withEvent: event] };
+    } else {
+      take_pressed(presses, Typing::Nothing);
+    }
   }
-  extern "C-unwind" fn ended(_this: &AnyObject, _cmd: Sel, presses: *mut AnyObject, _event: *mut AnyObject) {
-    take_presses(presses, false, None);
+  extern "C-unwind" fn ended(this: &AnyObject, _cmd: Sel, presses: *mut AnyObject, event: *mut AnyObject) {
+    if !take_released(presses) {
+      let _: () = unsafe { msg_send![super(this, class!(UIView)), pressesEnded: presses, withEvent: event] };
+    }
   }
   let view: &AnyObject = unsafe { view.cast::<AnyObject>().as_ref() };
   let class = view.class();

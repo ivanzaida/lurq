@@ -555,9 +555,22 @@ Without `with_orientations` the app turns every way the `Info.plist` names.
 
 ### A keyboard attached to the device
 
-Shortcuts take Command, and moving by words Option, as on a Mac. In a text input the keys are the text
-system's, as the screen keyboard's are, but for Tab, which moves the focus, and Escape. Outside an input every
-key reaches the tree as on a desktop.
+Shortcuts take Command, and moving by words Option, as on a Mac. Outside an input every key reaches the tree as
+on a desktop, but a letter comes without its Shift: `"a"` with `shift` set.
+
+In a text input the keys are the text system's, as the screen keyboard's are: what they type comes to `on_input`,
+in the person's language and with their Shift, and no `on_key_down` is told of it. These still come as keys:
+
+- **Tab**, which moves the focus, and **Escape**.
+- **Up and Down**, with Shift or without, for a list to choose from under the input. Where no handler takes them they
+  move the caret, as **Home and End** do; **Page Up and Page Down** come as keys too.
+- **Enter with a modifier**, so that Shift+Enter can start a line where Enter sends. Enter alone comes as a key too,
+  from the text system, and so does Backspace.
+- **Command and a key**: the app's shortcuts, undo and redo. Cut, copy, paste, select all, and Command with Left or
+  Right are the text system's.
+- **Backspace and Delete with Option or Command**, which delete a word or a line.
+
+While text is composed only Tab and Escape do: the arrows choose a candidate, and Enter confirms it.
 
 ## Frames
 
