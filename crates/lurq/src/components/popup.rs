@@ -29,9 +29,9 @@ impl Popup {
     self
   }
 
-  /// Tells its anchor where it was put, after it flipped: see `Overlay::tells_placement`.
-  pub(crate) fn tells_placement(mut self) -> Self {
-    self.overlay = self.overlay.tells_placement();
+  /// Tells `element` where it was put, after it flipped: see `Overlay::tells_placement`.
+  pub(crate) fn tells_placement(mut self, element: &ElementRef) -> Self {
+    self.overlay = self.overlay.tells_placement(element);
     self
   }
 

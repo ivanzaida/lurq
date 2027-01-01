@@ -431,7 +431,7 @@ impl Popover {
       _ => (cross, offset),
     };
     let mut popup = Popup::new(self.anchor.clone(), panel)
-      .tells_placement()
+      .tells_placement(&self.anchor)
       .open(self.open.clone())
       .placement(self.placement)
       .offset(x, y)

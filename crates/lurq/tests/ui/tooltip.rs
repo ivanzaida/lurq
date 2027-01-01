@@ -14,7 +14,7 @@ use lurq::{
     ctx::{CollisionStrategy, Ctx},
     theme::{PaletteColor, ThemePalette},
   },
-  components::{Column, Placement, Row, Text, TextOverflow},
+  components::{Column, Placement, Row, Stack, Text, TextOverflow},
   core::{ElementRef, Signal},
   layout::{
     Alignment,
@@ -22,7 +22,7 @@ use lurq::{
     quad::{Quad, QuadContent},
   },
   node::{Element, color::Color},
-  ui::{Button, ButtonVariant, Tooltip, TooltipPart, TooltipRenderer, TooltipView},
+  ui::{Button, ButtonVariant, Tooltip, TooltipPart, TooltipRenderer, TooltipSide, TooltipView},
 };
 
 use super::stage::Stage;
@@ -907,4 +907,114 @@ fn a_text_gives_way_with_a_tooltip_as_it_does_without() {
     Row::new().width(260.0).child(name).into()
   });
   assert!(close(stage.bounds("name").2, 260.0), "{:?}", stage.bounds("name"));
+}
+
+/// The side the tooltip that says `text` is drawn for, by the edge of its box its arrow is on, and the box's left,
+/// top, right and bottom.
+fn stands(stage: &Stage, text: &str) -> (TooltipSide, [f32; 4]) {
+  let (x, y, width, height) = at(&bubble(stage, text).expect("it shows"));
+  let (right, bottom) = (x + width, y + height);
+  let arrow = 12.0 / std::f32::consts::SQRT_2;
+  let side = stage
+    .quads()
+    .iter()
+    .filter(|quad| {
+      rect_color(quad) == Some(light(PaletteColor::Primary)) && close(quad.width, arrow) && close(quad.height, arrow)
+    })
+    .map(painted_center)
+    .find_map(|(to_x, to_y)| {
+      let (along_x, along_y) = (to_x > x && to_x < right, to_y > y && to_y < bottom);
+      match () {
+        _ if along_x && close(to_y, bottom) => Some(TooltipSide::Top),
+        _ if along_x && close(to_y, y) => Some(TooltipSide::Bottom),
+        _ if along_y && close(to_x, right) => Some(TooltipSide::Left),
+        _ if along_y && close(to_x, x) => Some(TooltipSide::Right),
+        _ => None,
+      }
+    })
+    .expect("an arrow on an edge of the box");
+  (side, [x, y, right, bottom])
+}
+
+/// In each of the first frames of a window of 400 by 300, in which a tooltip with an arrow and an offset of 40 is open
+/// from the start on an element at `x`, `y` of `width` by `height`, it is drawn for `side`, and that edge of its box
+/// (left, top, right, bottom) is at `place`.
+fn assert_first_frames(
+  (placement, collision): (Placement, CollisionStrategy),
+  (x, y, width, height): (f32, f32, f32, f32),
+  side: TooltipSide,
+  (edge, place): (usize, f32),
+) {
+  let mut stage = Stage::first_frame(400.0, 300.0, move |ctx| {
+    let element = Tooltip::new(WORDS)
+      .arrow(true)
+      .offset(40.0)
+      .placement(placement)
+      .collision(collision)
+      .force_open(Some(true))
+      .mount(ctx, Column::new().size(width, height));
+    Stack::new()
+      .size(400.0, 300.0)
+      .child(Column::new().absolute(x, y, width, height).child(element))
+      .into()
+  });
+  for frame in 0..4 {
+    let (drawn_for, edges) = stands(&stage, WORDS);
+    assert_eq!(drawn_for, side, "{placement:?}, frame {frame}: {edges:?}");
+    assert!(
+      close(edges[edge], place),
+      "{placement:?}, frame {frame}: {edges:?}, and not at {place}"
+    );
+    stage.frame();
+  }
+}
+
+#[test]
+fn pushed_into_the_window_it_stays_drawn_for_its_side_on_every_side() {
+  use TooltipSide::{Bottom, Left, Right, Top};
+  // The element's middle is out of the window, away from the side the tooltip is on.
+  for (placement, element, side, edge) in [
+    (Placement::Top, (0.0, -4700.0, 200.0, 5000.0), Top, (1, 40.0)),
+    (Placement::Bottom, (0.0, 0.0, 200.0, 5000.0), Bottom, (3, 260.0)),
+    (Placement::Left, (-4600.0, 0.0, 5000.0, 200.0), Left, (0, 40.0)),
+    (Placement::Right, (0.0, 0.0, 5000.0, 200.0), Right, (2, 360.0)),
+  ] {
+    assert_first_frames((placement, CollisionStrategy::Clamp), element, side, edge);
+  }
+}
+
+#[test]
+fn flipped_its_arrow_is_on_its_other_edge_from_its_first_frame() {
+  use TooltipSide::{Bottom, Left, Right, Top};
+  for (placement, element, side, edge) in [
+    (Placement::Top, (150.0, 10.0, 80.0, 30.0), Bottom, (1, 86.0)),
+    (Placement::Bottom, (150.0, 260.0, 80.0, 30.0), Top, (3, 214.0)),
+    (Placement::Left, (10.0, 100.0, 40.0, 30.0), Right, (0, 96.0)),
+    (Placement::Right, (350.0, 100.0, 40.0, 30.0), Left, (2, 304.0)),
+  ] {
+    assert_first_frames((placement, CollisionStrategy::FlipThenClamp), element, side, edge);
+  }
+}
+
+#[test]
+fn two_hung_on_one_element_are_each_drawn_for_their_own_side() {
+  for (top, side) in [(100.0, TooltipSide::Top), (10.0, TooltipSide::Bottom)] {
+    let anchor = ElementRef::new();
+    let mut stage = Stage::first_frame(400.0, 300.0, move |_| {
+      let tooltip = |text: &str, placement| Tooltip::new(text).arrow(true).placement(placement).hang(&anchor, true);
+      Column::new()
+        .size(400.0, 300.0)
+        .padding_top(top)
+        .align_items(Alignment::Center)
+        .child(Row::new().size(80.0, 30.0).ref_element(anchor.clone()))
+        .child(tooltip("The one", Placement::Top))
+        .child(tooltip("The other", Placement::Right))
+        .into()
+    });
+    for frame in 0..4 {
+      let sides = (stands(&stage, "The one").0, stands(&stage, "The other").0);
+      assert_eq!(sides, (side, TooltipSide::Right), "{top} from the top, frame {frame}");
+      stage.frame();
+    }
+  }
 }

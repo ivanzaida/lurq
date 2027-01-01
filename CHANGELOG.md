@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- **A `HoverCard` that is pushed into the window no longer jumps by its offset.** Over an element higher than the window, in something that scrolls, it stood right for one frame and was then taken for one that had gone to the other side: its offset went to its other edge, and its arrow with it. So it was with a `Toggletip` and a `TeachingTip`, and a `Tooltip` had its arrow on the wrong edge. Each now knows the side it was put on, and one that does go to the other side, for want of room, is drawn for that side from its first frame, where it was a frame late (#562).
+
 ## 0.93.0 — 2027-01-01
 
 Added:
