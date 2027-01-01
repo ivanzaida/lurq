@@ -165,7 +165,11 @@ pub fn a_press_waits_for_the_apps_cursor() {
   // One out of sight is brought there first, and a point is a point.
   let click = runs(desk, "click", json!({ "node": far }));
   let press = cursor.asks(&mut stage);
-  assert!(is_on(press.at, "Far") && press.at.1 < 760, "{:?}", press.at);
+  assert!(
+    is_on(press.at, "Far") && page.in_window(press.at).1 < 760.0,
+    "{:?}",
+    press.at
+  );
   press.reply.allow();
   click.came(&mut stage).0.unwrap();
   assert_eq!(shop.eval("said.textContent"), "far");

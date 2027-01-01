@@ -524,12 +524,17 @@ pub fn what_a_page_asks_leaves_the_keys_to_the_field_beside_it() {
 pub fn a_list_nobody_pressed_leaves_the_keys_and_the_first_press() {
   let mut f = open("over-uncalled", "en", PageOptions::default());
   f.press_beside();
-  f.eval("s.showPicker(); 0");
-  f.shows("four");
+  // A list of WebKit's has no `showPicker()`, and a date has.
+  let (opens, shown, says, chosen) = match cfg!(windows) {
+    true => ("s.showPicker(); 0", "four", "four", "s.value == '4'"),
+    false => ("day.showPicker(); 0", "December 2026", "17", "day.value == '2026-12-17'"),
+  };
+  f.eval(opens);
+  f.shows(shown);
   f.writes("abc");
   assert_eq!(f.beside.get_untracked(), "abc");
-  f.stage.press_what_says("four");
-  f.until("four is chosen", |f| f.is("s.value", "4"));
+  f.stage.press_what_says(says);
+  f.until("it is chosen", |f| f.is(chosen, true));
 
   // One press beside a list, or a picker, that has the keys closes it and is the field's.
   for (at, shown) in [((60.0, 35.0), "one"), ((205.0, 75.0), "December 2026")] {
