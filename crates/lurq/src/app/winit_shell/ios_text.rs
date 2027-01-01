@@ -48,7 +48,10 @@ use objc2::{
   sel,
 };
 
-use super::ios::{CGPoint, CGRect, CGSize};
+use super::{
+  hardware_keys::Typing,
+  ios::{CGPoint, CGRect, CGSize},
+};
 use crate::{
   app::{
     Tree,
@@ -126,6 +129,11 @@ const FILL_SETTLES: Duration = Duration::from_millis(700);
 
 /// Whether a text input is typed into. winit's view takes no keyboard then: see [`quiet_window_view`].
 static TYPES: AtomicBool = AtomicBool::new(false);
+
+/// Whether a text input is typed into, by the view here.
+pub(super) fn types() -> bool {
+  TYPES.load(Ordering::Acquire)
+}
 
 /// Where the focused input is on the screen, in points in the window.
 #[derive(Clone, PartialEq)]
@@ -958,10 +966,10 @@ extern "C-unwind" fn can_perform_action(_this: &AnyObject, _cmd: Sel, action: Se
   Bool::new(allowed)
 }
 
-// Undo. UIKit's undo in a field (three fingers swiped, the bar of editing commands three fingers tap open, Cmd+Z
-// of an attached keyboard, a shake) asks the field's `undoManager` whether it can and tells it to. The input's
-// history is the tree's: the view's manager answers from what the tree last said of it, and has the tree take an
-// edit back or make it again on the shell's next turn.
+// Undo. UIKit's undo in a field (three fingers swiped, the bar of editing commands three fingers tap open, a shake)
+// asks the field's `undoManager` whether it can and tells it to. The input's history is the tree's: the view's
+// manager answers from what the tree last said of it, and has the tree take an edit back or make it again on the
+// shell's next turn. Cmd+Z of an attached keyboard is not among them: the tree has it as a key.
 
 /// The view's undo manager, made once.
 static UNDO_MANAGER: AtomicPtr<AnyObject> = AtomicPtr::new(std::ptr::null_mut());
@@ -1034,19 +1042,22 @@ fn undo_manager_class() -> &'static AnyClass {
 }
 
 // A keyboard attached to the device. What it types, and its arrows and shortcuts, are the text system's, which
-// has them from the view as it has the screen's keyboard. The keys that leave the input are the tree's.
-
-/// The keys of an attached keyboard the tree takes while an input is typed into.
-const TREE_KEYS: &[&str] = &["Tab", "Escape"];
+// has them from the view as it has the screen's keyboard, once no responder keeps them. The keys that leave the
+// input, that choose from a list under it or are the app's shortcuts are the tree's (`Typing::leaves_to_tree`).
 
 extern "C-unwind" fn presses_began(this: &AnyObject, _cmd: Sel, presses: *mut AnyObject, event: *mut AnyObject) {
-  if !super::ios::take_presses(presses, true, Some(TREE_KEYS)) {
+  let typing = if with_mirror(false, |mirror| mirror.marked.is_some()) {
+    Typing::Composing
+  } else {
+    Typing::Input
+  };
+  if !super::ios::take_pressed(presses, typing) {
     let _: () = unsafe { msg_send![super(this, class!(UIView)), pressesBegan: presses, withEvent: event] };
   }
 }
 
 extern "C-unwind" fn presses_ended(this: &AnyObject, _cmd: Sel, presses: *mut AnyObject, event: *mut AnyObject) {
-  if !super::ios::take_presses(presses, false, Some(TREE_KEYS)) {
+  if !super::ios::take_released(presses) {
     let _: () = unsafe { msg_send![super(this, class!(UIView)), pressesEnded: presses, withEvent: event] };
   }
 }
@@ -1273,7 +1284,7 @@ fn quiet_window_view(view: &AnyObject) {
     Bool::NO
   }
   extern "C-unwind" fn can_become_first_responder(_this: &AnyObject, _cmd: Sel) -> Bool {
-    Bool::new(!TYPES.load(Ordering::Acquire))
+    Bool::new(!types())
   }
   let class = view.class();
   let types = c"B@:";

@@ -52,6 +52,8 @@ mod frame_pacing;
 #[cfg(test)]
 mod frame_pacing_tests;
 mod frame_source;
+#[cfg(any(target_os = "ios", test))]
+mod hardware_keys;
 mod held_keys;
 mod history_swipes;
 mod ime;

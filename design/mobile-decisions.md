@@ -8,6 +8,39 @@ is in [design-system-plan.md](design-system-plan.md#7-phases-27--components).
 Each entry: **the question**, **the decision**, **why**, and its **state** (proposed, decided, in work on a branch,
 built, dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2027-01-01
+
+### The keys of an attached keyboard, while an input is typed into, are the text system's but for a few
+
+- **Question.** With a keyboard attached to an iPhone nothing was typed by the text system: winit's view took every key
+  the input's view left it, and the tree typed the key's name, without Shift (#546). Handed on, the keys are typed as
+  they should be, but some of them do more than type: the arrows choose in a command palette, Command and a letter is
+  an app's shortcut. Whose is each key?
+- **Decision (Ivan, 2027-01-01).** While an input is typed into, winit's view takes none, and the tree takes only what
+  leaves the input or is not typing:
+  1. **Tab and Escape**, as before.
+  2. **Up and Down with no modifier but Shift**, in an input of one line: a list of offers is chosen from with them.
+  3. **Command and a key** that is no editing of text.
+  4. **A key's release goes where its press went**, whatever has the focus by then.
+- **Decision (Claude, 2027-01-01).** Found on the way, in the code and in the simulator:
+  5. **Up and Down in an input of several lines too**: `RichTextEditor` offers links there. Where nothing takes them
+     the tree moves the caret.
+  6. **Enter with a modifier** is the tree's: the text system says a line break and not what was held with it, so
+     Shift+Enter would send a message where it starts a line.
+  7. **What the text system does nothing with** is the tree's: Home, End, Page Up, Page Down, and Command+Z with
+     Shift or without. Cut, copy, paste and select all it runs.
+  8. **Backspace and Delete with Option or Command** are the tree's, which deletes a word or a line as on a Mac.
+     Whether the text system does could not be tried.
+  9. **While text is composed** every key but Tab and Escape is the text system's: the arrows choose a candidate and
+     Enter confirms it.
+- **What it costs.** A letter typed into an input is no key press to a handler any more, as on the screen's keyboard:
+  the Markdown shortcuts of `RichTextEditor` ("# ", "**"), which listen for keys, do nothing on iOS now with either.
+- **Not decided.** Outside an input a key still comes by what it says without Shift ("a" with `shift` set), where a
+  desktop says "A": a shortcut on "?" comes as "/".
+- **State.** Built on `fix/ios-attached-keyboard-546` (`winit_shell/hardware_keys.rs`), checked in the simulator with
+  keys sent to it. Not tried: a keyboard attached to a phone, composed text, and Escape and the keys of 8, which could
+  not be sent.
+
 ## 2026-12-23
 
 ### Android is taken into lurq, as an experimental platform
