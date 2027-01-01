@@ -154,6 +154,9 @@ pub fn a_form_sent_in_a_frame_is_not_sent_again() {
   ];
   const WITHIN: &str = "frames[0]?.document.readyState === 'complete'
     ? frames[0].document.body.innerText + frames[0].location.hash : ''";
+  // A page of the browser's own, which WebView2 may have there, lets nobody look into it.
+  const IS_ANEW: &str = "location.pathname === '/shop' && document.readyState === 'complete'
+    && (() => { try { return !frames[0].old } catch { return true } })()";
   let folder = Folder::new("form-frame");
   let engine = start(&folder);
   let site = site_with(&PAGES);
@@ -163,16 +166,14 @@ pub fn a_form_sent_in_a_frame_is_not_sent_again() {
     let is_within = |text: &str| assert!(within(10_000, || eval(&page, WITHIN) == text), "{way}: {text}");
     let goes = |there: &str| eval(&page, &format!("frames[0].location = '{there}'; 1"));
     is_within("send");
-    let is_own = way == "gone on in";
-    if is_own {
-      // Its form leads to its own address.
+    let leads_to_itself = way == "gone on in";
+    if leads_to_itself {
       goes("/method");
       is_within("GET");
-      let form = "Object.assign(frames[0].document.createElement('form'), { method: 'post' })";
-      eval(&page, &format!("frames[0].document.body.append({form}); 1"));
+      eval(&page, "frames[0].document.body.innerHTML += '<form method=post>'");
     }
     eval(&page, "frames[0].document.forms[0].submit()");
-    is_within(if is_own { "POST" } else { "POST#in" });
+    is_within(if leads_to_itself { "POST" } else { "POST#in" });
     match way {
       "crashed" => crash(&page),
       "gone back to" => {
@@ -187,19 +188,18 @@ pub fn a_form_sent_in_a_frame_is_not_sent_again() {
       "gone back in" => {
         goes("/else");
         is_within("ok");
-        eval(&page, "history.back(); 1");
+        eval(&page, "frames[0].old = true; history.back()");
       }
       _ => {
-        eval(&page, "history.back(); 1");
+        eval(&page, "history.back()");
         is_within("GET");
-        eval(&page, "frames[0].document.body.append(' old'); history.forward(); 1");
+        eval(&page, "frames[0].old = true; history.forward()");
       }
     }
-    // What WebView2 shows in the frame is its own affair.
+    assert!(within(10_000, || eval(&page, IS_ANEW) == true), "{way}");
     if cfg!(target_os = "macos") {
-      is_within(if is_own { "GET" } else { "GET#in" });
+      is_within(if leads_to_itself { "GET" } else { "GET#in" });
     }
-    std::thread::sleep(Duration::from_millis(500));
     let posts = eval(&page, "fetch('/posts').then(said => said.text())");
     assert_eq!(posts, (before + 1).to_string(), "{way}");
   }
