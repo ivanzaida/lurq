@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- **On macOS a form is no longer sent again unasked where the page's address names a place in it**, such as `/stays#in`. `WebPage::reload`, and "Reload" in a page's menu, sent it a second time with no `Request::Resend`, and so did an agent's `page_go` with `reload`, which is never to send a form. The app is asked now as it is without the `#`, and an agent is given the address alone, at its top (#561).
+
 ## 0.93.0 — 2027-01-01
 
 Added:

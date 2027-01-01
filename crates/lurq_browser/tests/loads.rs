@@ -144,11 +144,9 @@ pub fn an_agent_that_loads_a_page_again_sends_no_form() {
   assert_eq!(reloads(), by_address());
   assert_eq!(reloads(), by_address(), "and once more");
 
-  if cfg!(windows) {
-    sends();
-    page.eval("location.hash = 'there'").wait().unwrap();
-    assert_eq!(reloads(), by_address(), "from a place in it");
-  }
+  sends();
+  page.eval("location.hash = 'there'").wait().unwrap();
+  assert_eq!(reloads(), by_address(), "from a place in it");
 
   // The app loads it again, and the browser forgets that a form led to it.
   sends();

@@ -122,7 +122,21 @@ pub fn a_page_says_whether_a_person_sends_it_elsewhere() {
 
 #[cfg_attr(windows, test)]
 pub fn a_form_is_sent_again_only_where_the_app_says_so() {
-  static PAGES: [(&str, &str); 1] = [("/form", "<form method=post action=/method><button>send</button></form>")];
+  static PAGES: [(&str, &str); 4] = [
+    ("/form", "<form method=post action=/method><button>send</button></form>"),
+    (
+      "/form-to-place",
+      "<form method=post action='/method#in'><button>send</button></form>",
+    ),
+    (
+      "/form-led",
+      "<form method=post action='/with-method%23in'><button>send</button></form>",
+    ),
+    (
+      "/form-left",
+      "<form method=post action='/to-method%23in'><button>send</button></form>",
+    ),
+  ];
   let (folder, site) = (Folder::new("resend"), site_with(&PAGES));
   let engine = start(&folder);
   let (asked, heard) = mpsc::channel();
@@ -138,32 +152,61 @@ pub fn a_form_is_sent_again_only_where_the_app_says_so() {
   let wanted = || heard.recv_timeout(Duration::from_secs(15)).expect("it is not asked");
   let is_at = |text: &str| within(15_000, || eval(&page, "document.body?.innerText ?? null") == text);
   let marks = || eval(&page, "document.body.append(' old'); 1");
-  eval(&page, "document.forms[0].submit()");
+  let sends = |form: &str| {
+    page.go(&format!("{site}{form}"));
+    assert!(is_at("send"), "{form}");
+    eval(&page, "document.forms[0].submit()");
+  };
+  let is_asked = |from: &str, there: &str| {
+    let there = format!("{site}{there}");
+    assert_eq!(eval(&page, "location.href"), there, "{from}");
+    marks();
+    // The menu may have been pressed once too often.
+    heard.try_iter().for_each(drop);
+    page.reload();
+    let (address, reply) = wanted();
+    assert_eq!(address, there, "{from}");
+    assert_eq!(eval(&page, TEXT), "POST old", "{from}: it was not waited for");
+    reply.refuse();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(eval(&page, TEXT), "POST old", "{from}: refused, the page is another");
+
+    page.reload();
+    wanted().1.allow();
+    assert!(is_at("POST"), "{from}: allowed, it is not loaded again");
+    assert_eq!(eval(&page, "location.href"), there, "{from}: its place is lost");
+
+    // A page just begun takes a moment to be led the pointer.
+    marks();
+    let by_menu = std::iter::repeat_with(|| {
+      press_with(&page, (600, 400), Button::Right);
+      heard.recv_timeout(Duration::from_secs(1)).ok()
+    });
+    let (_, reply) = by_menu.take(8).flatten().next().expect("the menu asks nobody");
+    assert_eq!(eval(&page, TEXT), "POST old", "{from}: the menu did not wait");
+    reply.allow();
+    assert!(is_at("POST"), "{from}: the menu loads nothing");
+  };
+  sends("form");
   assert!(is_at("POST"));
+  is_asked("form", "method");
+  eval(&page, "location.hash = 'in'");
+  is_asked("a place gone to after", "method#in");
+  for form in ["form-to-place", "form-led"] {
+    sends(form);
+    assert!(is_at("POST"), "{form}");
+    is_asked(form, "method#in");
+  }
 
-  marks();
-  page.reload();
-  let (address, reply) = wanted();
-  assert_eq!(address, format!("{site}method"));
-  assert_eq!(eval(&page, TEXT), "POST old", "it was not waited for");
-  reply.refuse();
-  std::thread::sleep(Duration::from_millis(500));
-  assert_eq!(eval(&page, TEXT), "POST old", "refused, the page is another");
-
-  page.reload();
-  wanted().1.allow();
-  assert!(is_at("POST"), "allowed, it is not loaded again");
-
-  // A page just begun takes a moment to be led the pointer.
-  marks();
-  let by_menu = std::iter::repeat_with(|| {
-    press_with(&page, (600, 400), Button::Right);
-    heard.recv_timeout(Duration::from_secs(1)).ok()
-  });
-  let (_, reply) = by_menu.take(8).flatten().next().expect("the menu asks nobody");
-  assert_eq!(eval(&page, TEXT), "POST old");
-  reply.allow();
-  assert!(is_at("POST"));
+  // Led on without the form, the page is not of it. On Windows it is asked there still, though none would be sent.
+  if cfg!(target_os = "macos") {
+    sends("form-left");
+    assert!(is_at("GET"));
+    assert_eq!(eval(&page, "location.href"), format!("{site}method#in"));
+    marks();
+    page.reload();
+    assert!(is_at("GET"), "what no form brought is not loaded again");
+  }
 
   // The form is of the page it led to alone.
   page.go(&format!("{site}form"));

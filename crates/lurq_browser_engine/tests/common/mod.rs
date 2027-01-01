@@ -80,11 +80,14 @@ pub fn site_with(pages: &'static [(&'static str, &'static str)]) -> String {
           );
           return;
         }
-        // "/to-there" leads on to "/there".
-        if let Some(there) = path.strip_prefix("/to-") {
+        // "/to-there" leads on to "/there", and "/with-there" with the form that was sent. "%23" is the "#" of a place.
+        let leads = [("/to-", "302 Found"), ("/with-", "307 Temporary Redirect")];
+        let led = leads.iter().find_map(|(by, how)| Some((path.strip_prefix(by)?, how)));
+        if let Some((there, how)) = led {
+          let there = there.replace("%23", "#");
           let _ = write!(
             stream,
-            "HTTP/1.1 302 Found\r\nLocation: /{there}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            "HTTP/1.1 {how}\r\nLocation: /{there}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
           );
           return;
         }
