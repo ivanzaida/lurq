@@ -213,6 +213,8 @@ fn a_checkout_with_crlf_line_ends_makes_the_same_three_plane_shader() {
 
 #[test]
 fn the_three_planes_of_a_picture_are_sent_to_the_card_as_they_are_and_its_shader_is_made() {
+  #[cfg(windows)]
+  let _alone = crate::app::card_read::ON_THE_CARD.lock();
   let Some((device, queue)) = device() else {
     eprintln!("skipped: no device");
     return;
