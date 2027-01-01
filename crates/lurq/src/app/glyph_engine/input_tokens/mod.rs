@@ -506,6 +506,12 @@ struct InputRow {
   reach: Option<[f32; 4]>,
 }
 
+impl InputRow {
+  fn is_bare(&self) -> bool {
+    self.height > 0.0 && self.band_height <= 0.0
+  }
+}
+
 impl DecoratedInputLayout {
   /// The byte the paragraph starts at whose box of a checklist's item is at `(x, y)`, in the coordinates of the
   /// carets, with a little room round it for a finger.
@@ -703,5 +709,10 @@ impl GlyphEngine {
     }
     rows::finish(output, prepared);
     self.buffer_pool.push(buffer);
+    if output.has_bare_rows() {
+      let base = output.config.base.clone();
+      let band = self.line_ascent_descent(&base);
+      output.give_bare_rows_a_band(band.map_or(base.font_size, |(ascent, descent)| ascent + descent));
+    }
   }
 }

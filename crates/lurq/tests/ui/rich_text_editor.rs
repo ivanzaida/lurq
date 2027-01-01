@@ -3118,3 +3118,96 @@ fn right_to_left_an_item_is_indented_from_the_right_with_its_dot_before_it() {
     editor.document().text
   );
 }
+
+/// Each row's top and height as the platform's text system is told them, by the byte a row starts at.
+fn told_rows(editor: &mut Editor) -> Vec<(usize, f32, f32)> {
+  let _ = editor.stage.quads();
+  let geometry = editor.stage.tree.text_input_snapshot().unwrap().geometry.unwrap();
+  assert_eq!(geometry.carets.len(), geometry.heights.len());
+  let mut rows: Vec<(usize, f32, f32)> = Vec::new();
+  for (&(index, _, y), &height) in geometry.carets.iter().zip(&geometry.heights) {
+    if rows.last().is_none_or(|(_, top, _)| (top - y).abs() > 0.5) {
+      rows.push((index, y, height));
+    }
+  }
+  rows
+}
+
+#[test]
+fn a_caret_is_as_high_as_the_text_of_its_row_whatever_the_first_row_is() {
+  // What a phone draws its own caret by. A row of body text and one of a heading, for the others to be like.
+  let mut editor = Editor::new(RichText::from_markdown("body\n\n# Heading"));
+  editor.focus();
+  let rows = told_rows(&mut editor);
+  let (body, heading) = (rows[0].2, rows[1].2);
+  assert!(body > 14.0 && heading > body * 1.5, "{body} and {heading}");
+  for (markdown, heights) in [
+    ("", vec![body]),
+    ("---\n\nbody\n\n# Heading\n\n- item", vec![body, body, heading, body]),
+    ("# Heading\n\nbody", vec![heading, body]),
+  ] {
+    let mut editor = Editor::new(RichText::from_markdown(markdown));
+    editor.focus();
+    let rows = told_rows(&mut editor);
+    assert_eq!(rows.len(), heights.len(), "{markdown:?}: {rows:?}");
+    for ((at, _, height), wanted) in rows.iter().zip(heights) {
+      assert!(close(*height, wanted), "{markdown:?} at {at}: {height} for {wanted}");
+    }
+    // The caret the input method's window stands by is the same one.
+    let area = editor.stage.tree.ime_cursor_area().unwrap();
+    let (_, top, height) = *rows.last().unwrap();
+    assert!(
+      close(area.y, top) && close(area.height, height),
+      "{markdown:?}: {area:?}"
+    );
+  }
+}
+
+#[test]
+fn a_caret_in_an_empty_paragraph_does_not_move_as_its_first_letter_is_typed() {
+  for markdown in ["", "- ", "# "] {
+    let mut editor = Editor::new(RichText::default());
+    editor.focus();
+    editor.commit_text(markdown);
+    let empty = told_rows(&mut editor);
+    editor.commit_text("a");
+    let typed = told_rows(&mut editor);
+    assert!(
+      close(empty[0].1, typed[0].1) && close(empty[0].2, typed[0].2),
+      "{markdown:?}: {empty:?}, then {typed:?}"
+    );
+  }
+}
+
+#[test]
+fn the_input_methods_window_stands_by_a_headings_row_while_text_is_composed_in_it() {
+  let mut editor = Editor::new(RichText::from_markdown("body\n\n# Heading"));
+  editor.focus();
+  let (_, top, height) = told_rows(&mut editor)[1];
+  editor.stage.tree.ime(lurq::app::events::ImeEvent::Preedit {
+    text: "ni".to_owned(),
+    cursor: Some((2, 2)),
+  });
+  editor.stage.pass();
+  let rows = told_rows(&mut editor);
+  assert!(close(rows[1].1, top) && close(rows[1].2, height), "{rows:?}");
+  let area = editor.stage.tree.ime_cursor_area().unwrap();
+  assert!(close(area.y, top) && close(area.height, height), "{area:?}");
+}
+
+#[test]
+fn a_caret_as_high_as_the_band_of_the_text_has_one_in_an_empty_paragraph() {
+  use lurq::app::theme::{CaretHeight, ThemeCaret};
+  let caret = |markdown: &str| {
+    let app = App::new();
+    app
+      .theme()
+      .set_caret(ThemeCaret::default().with_width(3.0).with_height(CaretHeight::TextBand));
+    let mut editor = Editor::in_app(app, 640.0, RichText::from_markdown(markdown), |editor| editor);
+    editor.focus();
+    let caret = editor.stage.quads().into_iter().find(|quad| quad.width == 3.0);
+    caret.expect("the caret is painted").height
+  };
+  let (empty, typed) = (caret(""), caret("a"));
+  assert!(typed > 14.0 && close(empty, typed), "{empty} for {typed}");
+}

@@ -79,6 +79,19 @@ impl DecoratedInputLayout {
     });
   }
 
+  /// Whether a row that takes room has no letters to say where its text stands: an empty paragraph's, a divider's.
+  pub(super) fn has_bare_rows(&self) -> bool {
+    self.rows.iter().any(InputRow::is_bare)
+  }
+
+  /// Gives the rows with no letters the band of `height` their type would have, where it would stand.
+  pub(super) fn give_bare_rows_a_band(&mut self, height: f32) {
+    for row in self.rows.iter_mut().filter(|row| row.is_bare()) {
+      row.band_top = (row.height - height) * 0.5;
+      row.band_height = height;
+    }
+  }
+
   pub(super) fn append_row(
     &mut self,
     row: LayoutLine,
@@ -653,6 +666,13 @@ impl DecoratedInputLayout {
     };
     (top, row.band_height)
   }
+
+  /// Where the band of the text is in the row a caret stands in, from the caret's `y` down, and how high it is.
+  pub(crate) fn caret_band(&self, caret: &InputCaret) -> (f32, f32) {
+    let row = &self.rows[caret.row];
+    (row.y + row.band_top - caret.y, row.band_height)
+  }
+
   /// The color the glyph of the byte `byte` of the text is drawn in, where a glyph is drawn for it: what a test
   /// reads a mark's or a link's color by.
   #[doc(hidden)]

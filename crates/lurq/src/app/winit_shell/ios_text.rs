@@ -31,6 +31,7 @@
 
 use std::{
   ffi::c_void,
+  ops::Range,
   ptr::NonNull,
   sync::{
     Mutex,
@@ -49,6 +50,7 @@ use objc2::{
 };
 
 use super::{
+  editor_change::carried,
   hardware_keys::Typing,
   ios::{CGPoint, CGRect, CGSize},
 };
@@ -56,7 +58,7 @@ use crate::{
   app::{
     Tree,
     events::ImeEvent,
-    runtime::{AutofillPeer, KeyboardTraits, TextInputSnapshot},
+    runtime::{AutofillPeer, KeyboardTraits, TextInputGeometry, TextInputSnapshot},
   },
   node::{
     node_kind::{ContentKind, KeyboardKind, ReturnKey},
@@ -75,21 +77,22 @@ unsafe impl Encode for NSRange {
   const ENCODING: Encoding = Encoding::Struct("_NSRange", &[usize::ENCODING, usize::ENCODING]);
 }
 
-/// What UIKit did to the text, for the shell to do in the tree. Offsets are bytes of the copy's text as it was
-/// when the edit was made.
+/// What UIKit did to the text, for the shell to do in the tree. Offsets are bytes of the copy's text as it was when
+/// the edit was made, which goes with them: the tree may have made something else of the edits before, as Enter and a
+/// Markdown mark do, and the range is then where that text went ([`carried`]).
 enum Edit {
   /// Typed text, whole: a letter, a word of dictation, an emoji with all its parts, a line break for Return.
   Insert(String),
   DeleteBackward,
   /// A range replaced: an autocorrection, a suggestion taken, a paste.
   Replace {
-    start: usize,
-    end: usize,
+    of: String,
+    range: Range<usize>,
     text: String,
   },
   Select {
-    start: usize,
-    end: usize,
+    of: String,
+    range: Range<usize>,
   },
   /// Text being composed, and the selection inside it.
   Mark {
@@ -111,8 +114,10 @@ struct Mirror {
   /// The text being composed, in bytes.
   marked: Option<(usize, usize)>,
   /// Where the input and its characters are; `None` before its first frame.
-  geometry: Option<Geometry>,
+  geometry: Option<TextInputGeometry>,
   traits: Option<KeyboardTraits>,
+  /// Whether a line break is text in the input, and not only the Return key.
+  multiline: bool,
   edits: Vec<Edit>,
   /// When more than one character came at once into an input that hides what is typed: a saved password.
   filled_at: Option<Instant>,
@@ -135,80 +140,27 @@ pub(super) fn types() -> bool {
   TYPES.load(Ordering::Acquire)
 }
 
-/// Where the focused input is on the screen, in points in the window.
-#[derive(Clone, PartialEq)]
-struct Geometry {
-  /// The input's box, which is the view's frame: x, y, width, height.
-  bounds: (f64, f64, f64, f64),
-  /// Every place a caret can be: its byte in the text and its top-left corner.
-  carets: Vec<(usize, f64, f64)>,
-  line_height: f64,
+/// How wide the caret is, in points.
+const CARET_WIDTH: f32 = 2.0;
+
+/// A rectangle in the window as the view sees it: its frame is the input's box.
+fn in_view(geometry: &TextInputGeometry, (x, y, width, height): (f32, f32, f32, f32)) -> CGRect {
+  CGRect {
+    origin: CGPoint {
+      x: f64::from(x) - f64::from(geometry.bounds.0),
+      y: f64::from(y) - f64::from(geometry.bounds.1),
+    },
+    size: CGSize {
+      width: f64::from(width),
+      height: f64::from(height),
+    },
+  }
 }
 
-/// How wide the caret is, in points.
-const CARET_WIDTH: f64 = 2.0;
-
-impl Geometry {
-  /// Where a caret at the byte is: there, or at the last place before it.
-  fn place(&self, byte: usize) -> (f64, f64) {
-    self
-      .carets
-      .iter()
-      .rev()
-      .find(|(index, ..)| *index <= byte)
-      .or(self.carets.first())
-      .map_or((self.bounds.0, self.bounds.1), |(_, x, y)| (*x, *y))
-  }
-
-  /// A rectangle in the window as the view sees it: its frame is the input's box.
-  fn in_view(&self, x: f64, y: f64, width: f64) -> CGRect {
-    CGRect {
-      origin: CGPoint {
-        x: x - self.bounds.0,
-        y: y - self.bounds.1,
-      },
-      size: CGSize {
-        width,
-        height: self.line_height,
-      },
-    }
-  }
-
-  /// The rectangles a range of bytes covers, one for each line it is on.
-  fn rows(&self, start: usize, end: usize) -> Vec<(f64, f64, f64)> {
-    let mut rows: Vec<(f64, f64, f64)> = Vec::new();
-    for (_, x, y) in self.carets.iter().filter(|(index, ..)| (start..=end).contains(index)) {
-      match rows.iter_mut().find(|(_, row, _)| (*row - *y).abs() < 0.5) {
-        Some((left, _, right)) => {
-          *left = left.min(*x);
-          *right = right.max(*x);
-        }
-        None => rows.push((*x, *y, *x)),
-      }
-    }
-    rows
-  }
-
-  /// The byte whose caret is nearest a point of the view: on the line the point is level with, the nearest
-  /// across.
-  fn nearest(&self, point: CGPoint) -> usize {
-    let (x, y) = (point.x + self.bounds.0, point.y + self.bounds.1);
-    let level = |row: f64| (row + self.line_height / 2.0 - y).abs();
-    let Some(row) = self
-      .carets
-      .iter()
-      .map(|(_, _, row)| *row)
-      .min_by(|a, b| level(*a).total_cmp(&level(*b)))
-    else {
-      return 0;
-    };
-    self
-      .carets
-      .iter()
-      .filter(|(_, _, caret)| (*caret - row).abs() < 0.5)
-      .min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()))
-      .map_or(0, |(index, ..)| *index)
-  }
+/// The byte whose caret is nearest a point of the view.
+fn nearest(geometry: &TextInputGeometry, point: CGPoint) -> usize {
+  let (x, y) = (point.x as f32 + geometry.bounds.0, point.y as f32 + geometry.bounds.1);
+  geometry.nearest(x, y).map_or(0, |place| place.index)
 }
 
 static MIRROR: Mutex<Option<Mirror>> = Mutex::new(None);
@@ -257,6 +209,15 @@ impl Mirror {
       .count() as isize
   }
 
+  /// Selects bytes, here and in the tree.
+  fn select(&mut self, (start, end): (usize, usize)) {
+    self.selection = (start, end);
+    self.edits.push(Edit::Select {
+      of: self.text.clone(),
+      range: start..end,
+    });
+  }
+
   /// Replaces bytes with text and puts the caret after it. Nothing is being composed afterwards.
   fn replace(&mut self, start: usize, end: usize, text: &str) {
     let start = floor_char_boundary(&self.text, start.min(self.text.len()));
@@ -265,6 +226,12 @@ impl Mirror {
     self.selection = (start + text.len(), start + text.len());
     self.marked = None;
   }
+}
+
+/// Where a range of the copy's text `of` is in the tree's input now; `None` when it is no longer there.
+fn in_tree(tree: &mut Tree, of: &str, range: Range<usize>) -> Option<Range<usize>> {
+  let now = tree.settled_text_input()?;
+  carried(of, &now.text, now.selection.end, range)
 }
 
 fn floor_char_boundary(text: &str, mut index: usize) -> usize {
@@ -390,9 +357,10 @@ extern "C-unwind" fn insert_text(_this: &AnyObject, _cmd: Sel, text: *mut AnyObj
   };
   with_mirror((), |mirror| {
     // Over what is being composed, or over the selection. A line break is the Return key: what it does is
-    // the input's to say, and the copy is put right when the tree has done it.
+    // the input's to say, and the copy is put right when the tree has done it. In an input of several lines it
+    // is taken for text until then: what is typed after it in the same turn is not in the line before.
     let (start, end) = mirror.marked.unwrap_or(mirror.selection);
-    if !text.contains('\n') {
+    if mirror.multiline || !text.contains('\n') {
       mirror.replace(start, end, &text);
     }
     if mirror.traits.is_some_and(|traits| traits.secure) && text.chars().nth(1).is_some() {
@@ -431,9 +399,10 @@ extern "C-unwind" fn replace_range(_this: &AnyObject, _cmd: Sel, range: *mut Any
     return;
   };
   with_mirror((), |mirror| {
-    let (start, end) = (mirror.byte_of(start), mirror.byte_of(end));
-    mirror.replace(start, end, &text);
-    mirror.edits.push(Edit::Replace { start, end, text });
+    let range = mirror.byte_of(start)..mirror.byte_of(end);
+    let of = mirror.text.clone();
+    mirror.replace(range.start, range.end, &text);
+    mirror.edits.push(Edit::Replace { of, range, text });
   });
 }
 
@@ -462,11 +431,7 @@ extern "C-unwind" fn set_selected_text_range(_this: &AnyObject, _cmd: Sel, selec
       return true;
     }
     if selection != mirror.selection {
-      mirror.selection = selection;
-      mirror.edits.push(Edit::Select {
-        start: selection.0,
-        end: selection.1,
-      });
+      mirror.select(selection);
     }
     false
   });
@@ -594,12 +559,8 @@ extern "C-unwind" fn position_in_direction(
     let lines = if direction == 4 { -offset } else { offset };
     let to = with_mirror(None, |mirror| {
       let geometry = mirror.geometry.as_ref()?;
-      let (x, y) = geometry.place(mirror.byte_of(from));
-      let point = CGPoint {
-        x: x - geometry.bounds.0,
-        y: y - geometry.bounds.1 + geometry.line_height * (lines as f64 + 0.5),
-      };
-      Some(mirror.utf16_of(geometry.nearest(point)))
+      let to = geometry.rows_away(mirror.byte_of(from), lines)?;
+      Some(mirror.utf16_of(to.index))
     });
     return match to {
       Some(to) => position(to),
@@ -734,8 +695,8 @@ extern "C-unwind" fn first_rect_for_range(_this: &AnyObject, _cmd: Sel, range: *
   };
   with_mirror(None, |mirror| {
     let geometry = mirror.geometry.as_ref()?;
-    let (left, row, right) = *geometry.rows(mirror.byte_of(start), mirror.byte_of(end)).first()?;
-    Some(geometry.in_view(left, row, (right - left).max(CARET_WIDTH)))
+    let (left, top, width, height) = *geometry.rows(mirror.byte_of(start)..mirror.byte_of(end)).first()?;
+    Some(in_view(geometry, (left, top, width.max(CARET_WIDTH), height)))
   })
   .unwrap_or_else(no_rect)
 }
@@ -751,8 +712,8 @@ extern "C-unwind" fn caret_rect_for_position(_this: &AnyObject, _cmd: Sel, posit
   };
   with_mirror(None, |mirror| {
     let geometry = mirror.geometry.as_ref()?;
-    let (x, y) = geometry.place(mirror.byte_of(offset));
-    Some(geometry.in_view(x, y, CARET_WIDTH))
+    let caret = geometry.place(mirror.byte_of(offset));
+    Some(in_view(geometry, (caret.x, caret.y, CARET_WIDTH, caret.height)))
   })
   .unwrap_or_else(no_rect)
 }
@@ -826,13 +787,8 @@ extern "C-unwind" fn selection_rects_for_range(_this: &AnyObject, _cmd: Sel, ran
   let rows = ends_of(range).and_then(|(start, end)| {
     with_mirror(None, |mirror| {
       let geometry = mirror.geometry.as_ref()?;
-      let rows = geometry.rows(mirror.byte_of(start), mirror.byte_of(end));
-      Some(
-        rows
-          .into_iter()
-          .map(|(left, row, right)| geometry.in_view(left, row, right - left))
-          .collect::<Vec<_>>(),
-      )
+      let rows = geometry.rows(mirror.byte_of(start)..mirror.byte_of(end));
+      Some(rows.into_iter().map(|row| in_view(geometry, row)).collect::<Vec<_>>())
     })
   });
   let rows = rows.unwrap_or_default();
@@ -859,7 +815,7 @@ extern "C-unwind" fn selection_rects_for_range(_this: &AnyObject, _cmd: Sel, ran
 /// The position nearest a point of the view, in UTF-16 units; the caret's when the input is not painted yet.
 fn nearest_to(point: CGPoint) -> isize {
   with_mirror(0, |mirror| match &mirror.geometry {
-    Some(geometry) => mirror.utf16_of(geometry.nearest(point)),
+    Some(geometry) => mirror.utf16_of(nearest(geometry, point)),
     None => mirror.utf16_of(mirror.selection.1),
   })
 }
@@ -941,11 +897,7 @@ extern "C-unwind" fn paste(this: &AnyObject, cmd: Sel, _sender: *mut AnyObject) 
 extern "C-unwind" fn select_all(this: &AnyObject, _cmd: Sel, _sender: *mut AnyObject) {
   selection_changed_by(this, || {
     with_mirror((), |mirror| {
-      mirror.selection = (0, mirror.text.len());
-      mirror.edits.push(Edit::Select {
-        start: 0,
-        end: mirror.text.len(),
-      });
+      mirror.select((0, mirror.text.len()));
     });
   });
 }
@@ -1405,8 +1357,16 @@ impl TextInput {
       match edit {
         Edit::Insert(text) => tree.keyboard_insert(&text),
         Edit::DeleteBackward => tree.keyboard_delete_backward(),
-        Edit::Replace { start, end, text } => tree.text_input_replace(start..end, &text),
-        Edit::Select { start, end } => tree.text_input_select(start..end),
+        Edit::Replace { of, range, text } => {
+          if let Some(range) = in_tree(tree, &of, range) {
+            tree.text_input_replace(range, &text);
+          }
+        }
+        Edit::Select { of, range } => {
+          if let Some(range) = in_tree(tree, &of, range) {
+            tree.text_input_select(range);
+          }
+        }
         Edit::Mark { text, selection } => tree.ime(ImeEvent::Preedit {
           text,
           cursor: selection,
@@ -1470,20 +1430,7 @@ impl TextInput {
       Some(previous) => previous.secure != traits.secure || previous.content != traits.content || other_peers,
     };
     let before = another.then(|| self.renew());
-    let geometry = snapshot.geometry.as_ref().map(|geometry| Geometry {
-      bounds: (
-        f64::from(geometry.bounds.0),
-        f64::from(geometry.bounds.1),
-        f64::from(geometry.bounds.2),
-        f64::from(geometry.bounds.3),
-      ),
-      carets: geometry
-        .carets
-        .iter()
-        .map(|(index, x, y)| (*index, f64::from(*x), f64::from(*y)))
-        .collect(),
-      line_height: f64::from(geometry.line_height),
-    });
+    let geometry = snapshot.geometry.clone();
     let moved = with_mirror(true, |mirror| mirror.geometry != geometry);
     // Text that is the same but painted elsewhere, scrolled or laid out anew, is a caret to draw anew.
     let changed = Self::changed(&snapshot).or(moved.then_some(Changed::Place));
@@ -1494,6 +1441,7 @@ impl TextInput {
       let mut mirror = MIRROR.lock().unwrap();
       let mirror = mirror.get_or_insert_with(Mirror::default);
       mirror.traits = Some(traits);
+      mirror.multiline = tree.text_input_identity().is_some_and(|(_, multiline)| multiline);
       mirror.geometry = geometry.clone();
       mirror.can_undo = snapshot.can_undo;
       mirror.can_redo = snapshot.can_redo;
@@ -1509,12 +1457,12 @@ impl TextInput {
     {
       let frame = CGRect {
         origin: CGPoint {
-          x: geometry.bounds.0,
-          y: geometry.bounds.1,
+          x: f64::from(geometry.bounds.0),
+          y: f64::from(geometry.bounds.1),
         },
         size: CGSize {
-          width: geometry.bounds.2,
-          height: geometry.bounds.3,
+          width: f64::from(geometry.bounds.2),
+          height: f64::from(geometry.bounds.3),
         },
       };
       unsafe {

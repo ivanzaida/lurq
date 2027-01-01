@@ -1,6 +1,7 @@
 //! What changed between two texts of an input, and places in a text as Java counts them.
 //!
-//! Android's editor tells the whole text after each change; see `editor_sync`.
+//! Android's editor tells the whole text after each change; see `editor_sync`. iOS tells a change to the text it
+//! knows, which the input's may have left by then; see `ios_text`.
 
 use std::ops::Range;
 
@@ -18,6 +19,26 @@ pub(super) fn change<'a>(before: &str, after: &'a str, caret: usize) -> (Range<u
   (start..before.len() - end, &after[start..after.len() - end])
 }
 
+/// Where a range of `before` is in `after`, the text that became of it; `None` when an end of the range is inside
+/// what changed. `caret` is where the caret is in `after`. What is put in at an end of the range is left out of it,
+/// and a place the change is at goes after it, as a caret does.
+#[cfg(any(target_os = "ios", test))]
+pub(super) fn carried(before: &str, after: &str, caret: usize, range: Range<usize>) -> Option<Range<usize>> {
+  if before == after {
+    return Some(range);
+  }
+  let (gone, put) = change(before, after, caret);
+  let under = |at: usize| (at <= gone.start).then_some(at);
+  let over = |at: usize| (at >= gone.end).then(|| at - gone.end + gone.start + put.len());
+  let start = over(range.start).or_else(|| under(range.start))?;
+  let end = if range.is_empty() {
+    start
+  } else {
+    under(range.end).or_else(|| over(range.end))?
+  };
+  Some(start..end)
+}
+
 /// The bytes of the letters both begin with.
 fn shared(one: impl Iterator<Item = char>, other: impl Iterator<Item = char>) -> usize {
   one
@@ -28,6 +49,7 @@ fn shared(one: impl Iterator<Item = char>, other: impl Iterator<Item = char>) ->
 }
 
 /// How many UTF-16 units come before `byte`.
+#[cfg(any(target_os = "android", test))]
 pub(super) fn utf16_of(text: &str, byte: usize) -> usize {
   text
     .char_indices()
@@ -37,6 +59,7 @@ pub(super) fn utf16_of(text: &str, byte: usize) -> usize {
 }
 
 /// The byte a place in UTF-16 units is at; one in the middle of a character, or past the end, is the next there is.
+#[cfg(any(target_os = "android", test))]
 pub(super) fn byte_of(text: &str, utf16: usize) -> usize {
   let mut units = 0;
   for (at, letter) in text.char_indices() {
@@ -71,6 +94,32 @@ mod tests {
       let mut made = before.to_owned();
       made.replace_range(found, put);
       assert_eq!(made, after);
+    }
+  }
+
+  #[test]
+  fn a_range_is_carried_into_the_text_that_became_of_its_own() {
+    for (before, after, caret, range, carried_to) in [
+      // Nothing changed.
+      ("one", "one", 3, 1..2, Some(1..2)),
+      // A line break the copy did not have: after it is later, before it is where it was.
+      ("ab-", "ab\n-", 4, 2..3, Some(3..4)),
+      ("ab-", "ab\n-", 4, 0..2, Some(0..2)),
+      ("ab", "ab\n", 3, 2..2, Some(3..3)),
+      // A mark taken away: `# ` made a heading of the line.
+      ("one\n# two", "one\ntwo", 7, 6..9, Some(4..7)),
+      ("one\n# two", "one\ntwo", 7, 0..3, Some(0..3)),
+      // An end inside what is gone is nowhere.
+      ("one two three", "one three", 4, 5..13, None),
+      // The input was emptied, as a message that is sent is.
+      ("hello\nwo", "", 0, 6..8, None),
+      ("привіт світ", "привіт, світ", 13, 13..21, Some(14..22)),
+    ] {
+      assert_eq!(
+        carried(before, after, caret, range.clone()),
+        carried_to,
+        "{range:?} of {before:?} in {after:?}"
+      );
     }
   }
 

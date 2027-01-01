@@ -559,7 +559,7 @@ impl TextInputState {
     (inner.keyboard, inner.return_key)
   }
 
-  #[cfg(target_os = "android")]
+  #[cfg(any(target_os = "android", target_os = "ios"))]
   pub(crate) fn is_multiline(&self) -> bool {
     self.inner.lock().overflow == TextInputOverflow::Multiline
   }

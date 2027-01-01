@@ -1,5 +1,15 @@
 use super::{editing::trailing_row_caret, *};
 
+/// A place a caret can be: its index in the displayed text, where it is, and the band of the text in its row, from
+/// `y` down: see [`TextInputState::text_band`].
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CaretPlace {
+  pub(crate) index: usize,
+  pub(crate) x: f32,
+  pub(crate) y: f32,
+  pub(crate) band: (f32, f32),
+}
+
 impl TextInputState {
   pub(crate) fn copy_runtime_state_from(&self, old: &Self, layout_signature_matches: bool) {
     if Arc::ptr_eq(&self.inner, &old.inner) {
@@ -111,17 +121,43 @@ impl TextInputState {
     });
   }
 
-  /// Every place a caret can be, up to `limit` of them: its index in the displayed text and where it is in the
-  /// input's text coordinates, as [`caret_x`](Self::caret_x) and [`caret_y`](Self::caret_y) are for the caret.
-  pub(crate) fn caret_table(&self, limit: usize) -> Vec<(usize, f32, f32)> {
+  /// Every place a caret can be, up to `limit` of them, in the input's text coordinates.
+  pub(crate) fn caret_table(&self, limit: usize) -> Vec<CaretPlace> {
+    let painted = self.painted_layout();
+    let end = self.composed_text().unwrap_or_else(|| self.value()).len();
     let inner = self.inner.lock();
     let (scroll_x, scroll_y) = (inner.scroll_x, inner.scroll_y());
-    inner
+    if let Some(layout) = painted {
+      return layout
+        .carets
+        .iter()
+        .take(limit)
+        .map(|caret| CaretPlace {
+          index: caret.byte,
+          x: caret.x - scroll_x,
+          y: caret.y - scroll_y,
+          band: layout.caret_band(caret),
+        })
+        .collect();
+    }
+    let band = inner.text_band.unwrap_or((0.0, inner.caret_height));
+    let place = |index, x: f32, y: f32| CaretPlace {
+      index,
+      x: x - scroll_x,
+      y: y - scroll_y,
+      band,
+    };
+    let places = inner
       .caret_positions
       .iter()
-      .take(limit)
-      .map(|position| (position.index, position.x - scroll_x, position.y - scroll_y))
-      .collect()
+      .map(|position| place(position.index, position.x, position.y));
+    // The positions have none on the empty row after a last line break.
+    let trailing = inner
+      .empty_rows
+      .trailing_y
+      .filter(|_| inner.mask.is_none())
+      .map(|top| place(end, inner.empty_rows.x, top));
+    places.chain(trailing).take(limit).collect()
   }
 
   pub(crate) fn caret_x(&self) -> f32 {
@@ -158,6 +194,15 @@ impl TextInputState {
   pub(crate) fn text_band(&self) -> (f32, f32) {
     let inner = self.inner.lock();
     inner.text_band.unwrap_or((0.0, inner.caret_height))
+  }
+
+  /// [`Self::text_band`] in the row `y` is in, as it is painted: a document's rows have each their own, while a
+  /// composition is shown in them too.
+  pub(crate) fn painted_band(&self, y: f32) -> (f32, f32) {
+    match self.painted_layout() {
+      Some(layout) => layout.selection_band(y + self.scroll_y()),
+      None => self.text_band(),
+    }
   }
 
   pub(crate) fn set_caret_positions(&self, positions: CaretPositions, empty_rows: EmptyRows) {
