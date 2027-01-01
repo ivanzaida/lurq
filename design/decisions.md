@@ -26,8 +26,8 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   laid together; the colours fitted between a black and a white of the glass's own; a lens that is a quarter of a circle
   and grows with the glass; light on the top and the bottom edge alone; a thin dark line beside the left and the right
   one; and a shadow that is next to nothing under a button and deep under a panel.
-- **State.** Built on `feat/glass-follows-setting`, with the person's Liquid Glass setting
-  ([mobile-decisions.md](mobile-decisions.md)), not merged.
+- **State.** Built, with the person's Liquid Glass setting ([mobile-decisions.md](mobile-decisions.md)), and released with
+  0.93.0.
 
 ## 2026-12-31
 

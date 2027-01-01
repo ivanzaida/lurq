@@ -223,6 +223,9 @@ fn a_profile_takes_the_folder_of_one_that_is_gone() {
   let engine = start(&folder);
   let _first = open(&engine, &Profile::default(), &site);
   let agent = Profile::temporary("agent");
+  // The browser begins and ends some of its own at first.
+  std::thread::sleep(Duration::from_secs(5));
+  let before = processes(&folder).len();
   let folders = || {
     let all = std::fs::read_dir(folder.0.join("EBWebView")).unwrap().flatten();
     all
@@ -236,7 +239,11 @@ fn a_profile_takes_the_folder_of_one_that_is_gone() {
       engine.forget(&agent).unwrap();
     }
     assert_eq!(folders(), 3, "{round}");
-    std::thread::sleep(Duration::from_secs(if round == 0 { 24 } else { 0 }));
+    if round == 0 {
+      // A name is free twenty seconds after its profile was cleared, which takes seconds too on a busy machine.
+      assert!(within(60_000, || processes(&folder).len() <= before), "not cleared");
+      std::thread::sleep(Duration::from_secs(24));
+    }
   }
 }
 

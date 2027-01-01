@@ -33,7 +33,7 @@ built, dropped). When a decision is replaced, the old entry stays and says what 
 - **What it means for the App Store.** Reading a key of the defaults calls no private function, but leans on a name Apple
   may change, and the review guidelines want public APIs alone (2.5.1). An app that will not take that chance says
   `Theme::set_glass_level(GlassLevel::Fixed(0.5))`: lurq then neither reads the key nor watches it.
-- **State.** Built on `feat/glass-follows-setting`, not merged. Seen on macOS 27.2 and in the simulator of iOS 26.5,
+- **State.** Built, and released with 0.93.0. Seen on macOS 27.2 and in the simulator of iOS 26.5,
   where the keys were set by hand. Not checked on a device, nor on iOS 27.
 
 ### The keys of an attached keyboard, while an input is typed into, are the text system's but for a few
