@@ -120,6 +120,14 @@ impl Editor {
     self.stage.pass();
   }
 
+  /// Each letter as a phone's keyboard gives it, or an input method: as text, with no key for it.
+  fn commit_text(&mut self, text: &str) {
+    for character in text.chars() {
+      self.stage.tree.keyboard_insert(&character.to_string());
+    }
+    self.stage.pass();
+  }
+
   /// Ctrl+key, or Cmd+key on a Mac.
   fn shortcut(&mut self, key: &str, code: &str, shift: bool, alt: bool) {
     let (ctrl, meta) = (cfg!(not(target_vendor = "apple")), cfg!(target_vendor = "apple"));
@@ -505,6 +513,125 @@ fn markdown_typed_around_words_marks_them_as_its_last_character_is_typed() {
   editor.type_text("2 * 3 * 4");
   assert_eq!(editor.document().text, "2 * 3 * 4");
   assert!(editor.document().spans.is_empty());
+}
+
+#[test]
+fn markdown_is_heard_from_a_keyboard_that_gives_text_and_no_keys() {
+  for (typed, kind) in [
+    ("# ", Heading(1)),
+    ("### ", Heading(3)),
+    ("- ", Bullet { depth: 0 }),
+    ("1. ", Ordered { depth: 0, start: 1 }),
+    ("> ", Quote),
+    ("[ ] ", ParagraphKind::checklist(false)),
+    ("``` ", ParagraphKind::Code { language: None }),
+  ] {
+    let mut editor = Editor::new(RichText::default());
+    editor.focus();
+    editor.commit_text(typed);
+    assert_eq!(editor.kinds(), vec![kind], "{typed:?}");
+    assert_eq!(editor.document().text, "", "the mark is taken away: {typed:?}");
+    editor.commit_text("text");
+    assert_eq!(editor.document().text, "text");
+  }
+  for (typed, style) in [
+    ("a **bold**", SpanStyle::new().bold()),
+    ("a __bold__", SpanStyle::new().bold()),
+    ("a *slanted*", SpanStyle::new().italic()),
+    ("a `code`", SpanStyle::new().code()),
+    ("a ~~struck~~", SpanStyle::new().strikethrough()),
+  ] {
+    let mut editor = Editor::new(RichText::default());
+    editor.focus();
+    editor.commit_text(typed);
+    let text = editor.document().text;
+    assert!(!text.contains(['*', '_', '`', '~']), "{typed:?} is {text:?}");
+    assert_eq!(editor.document().spans, vec![span(2..text.len(), style)], "{typed:?}");
+    // What is typed next is plain again.
+    editor.commit_text(" x");
+    assert_eq!(editor.document().spans[0].range, 2..text.len(), "{typed:?}");
+  }
+  // The bracket that closes a reference to a footnote.
+  let mut editor = Editor::new(RichText::default());
+  editor.focus();
+  editor.commit_text("so[^1]");
+  assert_eq!(editor.document().to_markdown().trim_end(), "so[^1]");
+  // Not where the shortcuts are off.
+  let mut editor = Editor::with(640.0, RichText::default(), |editor| editor.markdown_shortcuts(false));
+  editor.focus();
+  editor.commit_text("# *a*");
+  assert_eq!((editor.document().text.as_str(), editor.kinds()), ("# *a*", vec![Body]));
+}
+
+#[test]
+fn a_mark_that_takes_a_modifier_to_type_is_heard() {
+  // `~` and `]` are typed with AltGr, or with Option on a Mac, on many keyboards.
+  let mut editor = Editor::new(RichText::default());
+  editor.focus();
+  editor.type_text("a ~~struck~");
+  editor
+    .stage
+    .tree
+    .key_down("~".into(), "KeyN".into(), false, false, true);
+  editor.stage.tree.key_up("~".into(), "KeyN".into(), false, false, true);
+  editor.stage.pass();
+  assert_eq!(editor.document().text, "a struck");
+  assert_eq!(
+    editor.document().spans,
+    vec![span(2..8, SpanStyle::new().strikethrough())]
+  );
+}
+
+#[test]
+fn three_hyphens_are_a_divider_when_the_keyboard_made_a_dash_of_two() {
+  for line in ["---", "—-", "–-"] {
+    let mut editor = Editor::new(RichText::default());
+    editor.focus();
+    editor.commit_text(line);
+    editor.commit_text("\n");
+    assert_eq!(editor.kinds(), vec![ParagraphKind::Divider, Body], "{line:?}");
+    editor.commit_text("after");
+    assert_eq!(editor.document().to_markdown().trim_end(), "---\n\nafter", "{line:?}");
+  }
+  // A dash alone, or one before words, is what it is.
+  for line in ["—", "—-so"] {
+    let mut editor = Editor::new(RichText::default());
+    editor.focus();
+    editor.commit_text(line);
+    editor.commit_text("\n");
+    assert_eq!(editor.kinds(), vec![Body, Body], "{line:?}");
+  }
+}
+
+#[test]
+fn markdown_typed_is_one_step_of_undo_from_any_keyboard() {
+  let undone = |type_last: fn(&mut Editor)| {
+    let mut editor = Editor::new(RichText::plain("a **bold*"));
+    editor.focus();
+    type_last(&mut editor);
+    assert_eq!(editor.document().text, "a bold");
+    assert_eq!(editor.told().len(), 1, "the app is told of one change");
+    editor.shortcut("z", "KeyZ", false, false);
+    (editor.document().text, editor.document().spans.len())
+  };
+  let before = ("a **bold*".to_owned(), 0);
+  assert_eq!(undone(|editor| editor.type_text("*")), before);
+  assert_eq!(undone(|editor| editor.commit_text("*")), before);
+}
+
+#[test]
+fn a_mark_the_app_puts_in_or_one_over_a_selection_is_text() {
+  let mut editor = Editor::new(RichText::plain("a *word"));
+  editor.focus();
+  assert!(editor.editor.insert_text("*"));
+  editor.stage.pass();
+  assert_eq!(editor.document().text, "a *word*", "the app's text is no typing");
+  assert!(editor.document().spans.is_empty());
+  let mut editor = Editor::new(RichText::plain("a *word."));
+  editor.focus();
+  editor.select(7, 8);
+  editor.commit_text("*");
+  assert_eq!(editor.document().text, "a *word*", "in place of what was selected");
 }
 
 #[test]
