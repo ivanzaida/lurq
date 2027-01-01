@@ -454,6 +454,8 @@ impl WinitWindow {
       secondaries,
       loop_cadence: WinitLoopCadence::new(Instant::now()),
       window_waker: waker,
+      #[cfg(target_os = "macos")]
+      glass_watch: None,
     };
     #[cfg(target_os = "macos")]
     let _native =
@@ -2391,6 +2393,9 @@ struct WinitHandler {
   /// Cloned into every tree's `Window` so cross-thread command pushes wake
   /// the loop.
   window_waker: crate::app::window::WindowWaker,
+  /// Turns the loop when the person moves the slider of the system's glass, while the app's glass follows it.
+  #[cfg(target_os = "macos")]
+  glass_watch: Option<crate::app::glass_setting::GlassWatch>,
 }
 
 struct WinitLoopCadence {
@@ -2518,6 +2523,32 @@ impl WinitHandler {
     self.main.tree.window().set_system_settings(system);
     self.app.theme().apply_system(&system);
     self.main.tree.request_redraw();
+  }
+
+  /// Tells every window how much the person wants to show through glass (see `glass_setting`), unless the app
+  /// has a level of its own. Asked each turn of the loop: reading it is under a microsecond.
+  #[cfg(any(target_os = "macos", target_os = "ios"))]
+  fn follow_glass_setting(&mut self) {
+    let follows = self.app.theme().glass_level() == crate::layout::glass::GlassLevel::System;
+    #[cfg(target_os = "macos")]
+    if follows != self.glass_watch.is_some() {
+      self.glass_watch = follows.then(|| crate::app::glass_setting::GlassWatch::new(self.window_waker.clone()));
+    }
+    let level = follows.then(crate::app::glass_setting::glass_level).flatten();
+    let tell = |tree: &mut Tree| {
+      let mut system = tree.window().info().system;
+      if system.glass_level != level {
+        system.glass_level = level;
+        tree.window().set_system_settings(system);
+        tree.request_redraw();
+      }
+    };
+    tell(&mut self.main.tree);
+    for secondary in &self.secondaries {
+      if let Some(window) = self.main.tree.secondary_window_mut(secondary.index()) {
+        tell(window.tree_mut());
+      }
+    }
   }
 
   fn close_secondary_at_position(&mut self, position: usize) {
@@ -2745,6 +2776,9 @@ impl ApplicationHandler for WinitHandler {
   }
 
   fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+    // Before the window is made, so that its first frame has it.
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    self.follow_glass_setting();
     #[cfg(target_os = "android")]
     android::set_has_surface(true);
     self.main.create_window(event_loop, &mut self.app);
@@ -2952,13 +2986,17 @@ impl ApplicationHandler for WinitHandler {
     if let Some(window) = self.main.window.as_ref()
       && let Ok(RawWindowHandle::UiKit(handle)) = window.window_handle().map(|handle| handle.as_raw())
     {
-      let system = ios::system_settings(handle.ui_view);
+      let mut system = ios::system_settings(handle.ui_view);
+      // Told by `follow_glass_setting`, for every window.
+      system.glass_level = self.main.tree.window().info().system.glass_level;
       if self.main.tree.window().info().system != system {
         self.main.tree.window().set_system_settings(system);
         self.app.theme().apply_system(&system);
         self.main.tree.request_redraw();
       }
     }
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    self.follow_glass_setting();
     let tick = stage_started_at.elapsed();
     let stage_started_at = Instant::now();
     self.main.apply_window_commands(event_loop);

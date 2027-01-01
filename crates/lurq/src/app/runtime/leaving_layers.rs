@@ -139,30 +139,41 @@ impl Tree {
   /// with the tree just kept, and makes each something the tree only paints.
   /// One whose animations take no time is removed at once.
   pub(super) fn begin_leaving_children(&mut self) {
-    // A child that came back while it left went with the tree the render replaced: its time is no one's to wait
-    // for, and its id may be another node's by the time it would have been up.
+    let copied = crate::node::presence::take_copied();
+    if !copied.is_empty() {
+      self.animation_engine.copy_runs(&copied);
+      // What was leaving in what was copied is leaving in the copy too, for as long.
+      let leaving: Vec<_> = self
+        .leaving_children
+        .iter()
+        .filter_map(|child| {
+          let (_, copy) = copied.iter().find(|(live, _)| *live == child.root)?;
+          Some(LeavingLayer {
+            root: *copy,
+            until: child.until,
+            origin: None,
+            focus: None,
+          })
+        })
+        .collect();
+      self.leaving_children.extend(leaving);
+    }
     // A child that came back while it left is continued by the one that came back, under its ids: its time is no
     // one's to wait for, and what it enters with goes on from where its exit had got to.
     let ended = crate::node::presence::take_ended_leaving();
     if !ended.is_empty() {
+      let has_ended = |child: &LeavingLayer| ended.iter().any(|(root, _)| *root == child.root);
       let focus_back = self
         .leaving_children
         .iter()
-        .filter(|child| ended.contains(&child.root))
+        .filter(|child| has_ended(child))
         .find_map(|child| child.focus);
-      self.leaving_children.retain(|child| !ended.contains(&child.root));
+      self.leaving_children.retain(|child| !has_ended(child));
       if let Some(target) = focus_back {
         self.focus_node(target);
       }
       let now = self.now();
-      let mut ids = Vec::new();
-      if let Some(root) = self.root.as_ref() {
-        for id in &ended {
-          if let Some(node) = find_node_by_id(root, *id) {
-            node.subtree_ids(&mut ids);
-          }
-        }
-      }
+      let ids: Vec<_> = ended.into_iter().flat_map(|(_, ids)| ids).collect();
       self.animation_engine.turn_round(&ids, now);
     }
     let began = crate::node::presence::take_began_leaving();

@@ -22,6 +22,7 @@
 
 use std::{
   cell::RefCell,
+  num::NonZeroU64,
   sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -29,10 +30,15 @@ use std::{
   time::Duration,
 };
 
-use super::node::{HitTestBehavior, Node, SyntheticNodeRole};
+use super::{
+  interaction_state::InteractionState,
+  node::{HitTestBehavior, Node, SyntheticNodeRole},
+  node_kind::NodeKind,
+};
 use crate::{
   animation::{Animation, AnimationFillMode, AnimationIterationCount},
-  core::NodeId,
+  core::{IdGenerator, NodeId},
+  layout::layout_kind::LayoutKind,
 };
 
 /// Whether any node of the process was ever given an exit animation. Until one is, reconciling a tree has
@@ -49,8 +55,27 @@ thread_local! {
   /// one after the other.
   static BEGAN_LEAVING: RefCell<Vec<NodeId>> = const { RefCell::new(Vec::new()) };
   /// The children that were leaving and came back, gone with the tree a render replaced: the tree forgets
-  /// their leaving (`take_ended_leaving`), and does not look for them when their time is up.
-  static ENDED_LEAVING: RefCell<Vec<NodeId>> = const { RefCell::new(Vec::new()) };
+  /// their leaving (`take_ended_leaving`), and does not look for them when their time is up. Each with the ids of
+  /// the nodes that were leaving in it.
+  static ENDED_LEAVING: RefCell<Vec<(NodeId, Vec<NodeId>)>> = const { RefCell::new(Vec::new()) };
+  /// The nodes that went on elsewhere out of what leaves, each with the copy left there ([`Node::leave_copy`]).
+  static COPIED: RefCell<Vec<(NodeId, NodeId)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The children kept so far that the tree has not taken yet.
+pub(crate) fn began_leaving() -> Vec<NodeId> {
+  if !exit_animations_in_use() {
+    return Vec::new();
+  }
+  BEGAN_LEAVING.with(|began| began.borrow().clone())
+}
+
+/// The nodes copied since the last call, each with its copy: see [`Node::leave_copy`].
+pub(crate) fn take_copied() -> Vec<(NodeId, NodeId)> {
+  if !exit_animations_in_use() {
+    return Vec::new();
+  }
+  COPIED.with(|copied| std::mem::take(&mut *copied.borrow_mut()))
 }
 
 /// The children kept since the last call: see [`Node::take_leaving_children`].
@@ -62,9 +87,9 @@ pub(crate) fn take_began_leaving() -> Vec<NodeId> {
   BEGAN_LEAVING.with(|began| std::mem::take(&mut *began.borrow_mut()))
 }
 
-/// The children that came back while they were leaving, since the last call: see
+/// The children that came back while they were leaving, since the last call, each with the ids in it: see
 /// [`Node::take_leaving_children`].
-pub(crate) fn take_ended_leaving() -> Vec<NodeId> {
+pub(crate) fn take_ended_leaving() -> Vec<(NodeId, Vec<NodeId>)> {
   if !exit_animations_in_use() {
     return Vec::new();
   }
@@ -93,7 +118,7 @@ pub(crate) struct Forgotten {
 struct Names {
   element_id: Option<Arc<str>>,
   component_key: Option<Arc<str>>,
-  component_slot_id: Option<std::num::NonZeroU64>,
+  component_slot_id: Option<NonZeroU64>,
 }
 
 impl Forgotten {
@@ -104,6 +129,11 @@ impl Forgotten {
       .first()
       .map(|(_, names)| (names.component_key.clone(), names.element_id.clone()))
       .unwrap_or_default()
+  }
+
+  /// The slot of the component its root was the root of.
+  fn slot(&self) -> Option<NonZeroU64> {
+    self.names.first()?.1.component_slot_id
   }
 }
 
@@ -145,18 +175,21 @@ impl Node {
       return Vec::new();
     }
     let keeps = new.keeps_leaving_children();
-    let among_new = |key: &Option<Arc<str>>, id: &Option<Arc<str>>| {
-      new
-        .children
-        .iter()
-        .any(|kept| &kept.component_key == key && &kept.element_id == id)
+    let among_new = |key: &Option<Arc<str>>, id: &Option<Arc<str>>, slot: Option<NonZeroU64>| {
+      new.children.iter().any(|kept| {
+        // What stands for an unchanged component has not the names that its render gave its root.
+        if kept.is_held_component() {
+          return kept.component_slot_id == slot;
+        }
+        &kept.component_key == key && &kept.element_id == id
+      })
     };
     // A leaving child no longer has its names: it is known by the ones it left with.
     let comes_back = |child: &Node| {
       keeps
         && child.left_as().is_some_and(|forgotten| {
           let (key, id) = forgotten.known_as();
-          (key.is_some() || id.is_some()) && among_new(&key, &id)
+          (key.is_some() || id.is_some()) && among_new(&key, &id, forgotten.slot())
         })
     };
     let leaves = |child: &Node| {
@@ -164,13 +197,15 @@ impl Node {
         || (keeps
           && !child.is_leaving_layer()
           && child.leaves_with_an_animation()
-          && !among_new(&child.component_key, &child.element_id))
+          && !among_new(&child.component_key, &child.element_id, child.component_slot_id))
     };
     // One that comes back takes back its names and is continued by the child that came back, as a child of the
     // render before is.
     for child in self.children.iter_mut() {
       if comes_back(child) {
-        ENDED_LEAVING.with(|ended| ended.borrow_mut().push(child.node_id));
+        let mut ids = Vec::new();
+        child.subtree_ids(&mut ids);
+        ENDED_LEAVING.with(|ended| ended.borrow_mut().push((child.node_id, ids)));
         child.end_leaving();
       }
     }
@@ -203,6 +238,45 @@ impl Node {
       self.children.insert(index.min(self.children.len()), child);
     }
     self.layout_cache.invalidate();
+  }
+
+  /// Takes this node out of what leaves, for it to go on elsewhere, and leaves a copy of it there that is only
+  /// painted. Where this node is itself the child that leaves, the copy is that child now.
+  pub(crate) fn leave_copy(&mut self, id_gen: &IdGenerator) -> Node {
+    let mut copy = self.clone_for_reuse();
+    copy.assign_ids(id_gen);
+    COPIED.with(|copied| copy.only_paint(self, &mut copied.borrow_mut()));
+    BEGAN_LEAVING.with(|began| {
+      for id in began.borrow_mut().iter_mut().filter(|id| **id == self.node_id) {
+        *id = copy.node_id;
+      }
+    });
+    std::mem::replace(self, copy)
+  }
+
+  /// Takes from this copy of `live` what would make it more than a picture: its layers, its refs and the states
+  /// that the two share.
+  fn only_paint(&mut self, live: &Node, copied: &mut Vec<(NodeId, NodeId)>) {
+    copied.push((live.node_id, self.node_id));
+    self.layout_neutral = live.is_overlay_declaration();
+    self.overlay_declaration = None;
+    self.modal_declaration = None;
+    self.dropdown_anchor = None;
+    self.element_ref = None;
+    self.interaction = None;
+    self.style_state = InteractionState::new();
+    self.autofocus = false;
+    match &mut self.node_kind {
+      NodeKind::TextInput { state, .. } => *state = state.painted_copy(),
+      NodeKind::Select { state } => *state = state.painted_copy(),
+      _ => {}
+    }
+    if let LayoutKind::ScrollModifier { state, given, .. } = &mut self.layout_kind {
+      (*state, *given) = (state.painted_copy(), None);
+    }
+    for (child, live) in self.children.iter_mut().zip(&live.children) {
+      child.only_paint(live, copied);
+    }
   }
 
   /// Whether a child somewhere under this node is leaving.

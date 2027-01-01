@@ -221,6 +221,7 @@ struct ScrollPassStart {
   max_scroll_y: f32,
 }
 
+#[derive(Clone)]
 struct ScrollStateInner {
   /// How far the content's left edge is left of the viewport's: the offset by its side, which the content is
   /// placed by, a bar's thumb stands by and everything a device moves (a wheel, a finger, a thumb) changes. What
@@ -398,6 +399,17 @@ impl ScrollStateInner {
 }
 
 impl ScrollState {
+  /// A state of its own, at rest at the offset this one is at, for a copy of its node that is only painted.
+  pub(crate) fn painted_copy(&self) -> Self {
+    let mut inner = self.inner.lock().unwrap().clone();
+    inner.page_signal = None;
+    (inner.held, inner.dragging, inner.drag_axis) = (false, false, None);
+    (inner.wheel_x, inner.wheel_y) = (None, None);
+    Self {
+      inner: Arc::new(Mutex::new(inner)),
+    }
+  }
+
   /// Whether this is the state `other` is.
   pub(crate) fn same(&self, other: &Self) -> bool {
     Arc::ptr_eq(&self.inner, &other.inner)

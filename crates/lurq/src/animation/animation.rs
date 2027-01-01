@@ -151,6 +151,7 @@ pub(super) fn step_time(now: Instant, duration: Duration, fraction: f64) -> Opti
   now.checked_add(offset)?.checked_add(STEP_MARGIN)
 }
 
+#[derive(Clone)]
 struct AnimationRun {
   keyframes: KeyframesId,
   duration: Duration,
@@ -468,6 +469,17 @@ impl AnimationEngine {
       false
     });
     self.resumed.extend(resumed);
+  }
+
+  /// Plays in the second node of each of `pairs`, a copy of the first, what the first plays, from where it is.
+  pub(crate) fn copy_runs(&mut self, pairs: &[(NodeId, NodeId)]) {
+    let copies: HashMap<NodeId, NodeId> = pairs.iter().copied().collect();
+    let runs: Vec<_> = self
+      .active
+      .iter()
+      .filter_map(|((node, keyframes), run)| Some(((*copies.get(node)?, *keyframes), run.clone())))
+      .collect();
+    self.active.extend(runs);
   }
 
   pub(crate) fn clear_state(&mut self) {

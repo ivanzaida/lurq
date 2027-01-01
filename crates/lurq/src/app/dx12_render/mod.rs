@@ -2970,7 +2970,7 @@ impl Dx12State {
       let window = [self.width, self.height];
       let mut regions = std::mem::take(&mut self.backdrop_regions);
       let mut inputs = std::mem::take(&mut self.backdrop_inputs);
-      backdrop_regions(list, plan, window, &mut regions);
+      backdrop_regions(list, plan, window, false, &mut regions);
       inputs.describe(
         list,
         plan,

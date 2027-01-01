@@ -144,7 +144,8 @@ under it. The titles move with the screens, and with the finger. `NavigationBar:
 colors, light or dark as the theme is ([Colors from the theme](../ios/#colors-from-the-theme)); `background`,
 `tint`, `title` and `border` set others.
 
-A screen says what the bar shows for it by calling `ctx.navigation_item` in its `render`, or in its route:
+A screen says what the bar shows for it by calling `ctx.navigation_item` in its `render`, or in its route. One that says
+nothing has no title, and is taken back by a finger from the edge as the others are:
 
 | `NavigationItem` | |
 |------------------|--|

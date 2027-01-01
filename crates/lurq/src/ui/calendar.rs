@@ -186,6 +186,15 @@ impl MonthSource {
       Self::Own(signal, _) => signal.set(Some(month)),
     }
   }
+
+  /// Keeps what is shown where it is, whatever it would start at next.
+  pub fn stay(&self) {
+    if let Self::Own(signal, start) = self
+      && signal.get_untracked().is_none()
+    {
+      signal.set(Some(*start));
+    }
+  }
 }
 
 /// What a component of dates keeps from one render to the next, kept by the app: a field of the component that renders

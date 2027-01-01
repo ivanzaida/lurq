@@ -3116,7 +3116,7 @@ impl Tree {
           let moved = node.settle_held_components(&parts.base, &cached);
           node.preserve_runtime_state_from(&parts.base);
           node.preserve_ids_from(&mut parts.base);
-          node.take_held_components_from(&mut parts.base, moved);
+          node.take_held_components_from(&mut parts.base, moved, &self.id_gen, &cached);
         }
         None => {
           node.settle_held_components(&Node::new(), &cached);
@@ -3851,6 +3851,11 @@ impl Tree {
     let mut glasses = std::mem::take(&mut self.render_glasses);
     glasses.clear();
     let glass_light = self.glass_light;
+    let glass_level = match app.theme().glass_level() {
+      crate::layout::glass::GlassLevel::Fixed(level) => Some(level),
+      crate::layout::glass::GlassLevel::System => self.window.info().system.glass_level,
+    }
+    .unwrap_or(crate::layout::glass::DEFAULT_GLASS_LEVEL);
     let mut glass_tones = std::mem::take(&mut self.glass_tones);
     // How dark the backdrop of each glass node is, for the words on it in the next frame.
     let mut glass_inks: Vec<(u64, f32)> = Vec::new();
@@ -4388,17 +4393,18 @@ impl Tree {
           ..
         } => {
           let mut tone = |backdrop: &crate::layout::backdrop::BackdropCmd, glass: &crate::layout::glass::GlassCmd| {
-            let lightness = match surface.glass.follows {
-              crate::layout::glass::GlassFollows::Backdrop => crate::layout::glass_tone::lightness_behind(
+            let lightness = if surface.glass.follows.backdrop(glass.side()) {
+              crate::layout::glass_tone::lightness_behind(
                 shown_clear,
                 &rects,
                 #[cfg(feature = "raster")]
                 &images,
                 backdrop,
                 glass,
-              ),
+              )
+            } else {
               // Light or dark as the app is, whatever is behind.
-              crate::layout::glass::GlassFollows::Appearance => Some(f32::from(u8::from(!dark_appearance))),
+              Some(f32::from(u8::from(!dark_appearance)))
             };
             let key = surface.keys.first().copied().unwrap_or_default();
             let (dark, turned) = glass_dark_mix(
@@ -4422,6 +4428,7 @@ impl Tree {
             scale,
             scaled_clip,
             glass_light,
+            glass_level,
             &mut glasses,
             &mut tone,
           ) {
@@ -4459,6 +4466,7 @@ impl Tree {
             },
             opacity: quad.opacity.clamp(0.0, 1.0),
             glass: None,
+            pictures: None,
             reach: 0.0,
             spread: 0.0,
             group: *group,
@@ -6624,9 +6632,13 @@ impl Tree {
         let pointer_on_slider = hits
           .iter()
           .any(|(node, _)| matches!(node.node_kind(), NodeKind::Slider { .. }));
+        // What is dragged goes before a text that is only near, and not before one that is pressed itself.
+        let drags_beside_text = hits.iter().any(|(node, _)| taken_press::starts_drag(node, button))
+          && !hits.iter().any(|(node, _)| is_selectable_text_node(node));
 
         if pending_text_selection_drag.is_none()
           && !pointer_on_slider
+          && !drags_beside_text
           && let Some((node, rect)) =
             selectable_text_drag_start_endpoint(root, result, lx, ly, &self.layout_engine.radii())
           && let Some((state, value)) = selectable_text_state_and_value(node)
@@ -6896,12 +6908,7 @@ impl Tree {
       let now = self.now();
       hits
         .iter()
-        .position(|(node, _)| {
-          node.events.start_drag_buttons.contains_button(button)
-            && (!node.events.on_drag_start.is_empty()
-              || !node.events.on_drag_move.is_empty()
-              || !node.events.on_drag_end.is_empty())
-        })
+        .position(|(node, _)| taken_press::starts_drag(node, button))
         .map(|at| {
           let (node, _) = &hits[at];
           // What the node is in comes after it: the nearest scroll container that can scroll is the drag's.
@@ -14169,7 +14176,7 @@ fn replace_live_component_root(
   let old_canvases = canvas_bindings(node);
   // The children that are leaving go over to the replacement here, their canvases with them.
   replacement.preserve_ids_from(node);
-  replacement.take_held_components_from(node, moved);
+  replacement.take_held_components_from(node, moved, id_gen, cached);
   #[cfg(feature = "canvas")]
   detach_canvases_not_carried(old_canvases, Some(&replacement));
   node.free_ids(id_gen);
@@ -15765,8 +15772,9 @@ fn glass_dark_mix(
 
 /// The backdrop command of a glass quad, whose [`GlassCmd`](crate::layout::glass::GlassCmd) is added to
 /// `glasses`: the bounds of the glass's shapes, blurred by the material's blur. One shape is the command's box
-/// as it is, so that a render engine that draws no glass blurs inside that box. `None` for a glass without a
-/// shape that has a size.
+/// as it is, so that a render engine that draws no glass blurs inside that box. `level` is what the person set
+/// for the system's glass, or the app for its own. `None` for a glass without a shape that has a size.
+#[allow(clippy::too_many_arguments)]
 fn glass_backdrop(
   order: usize,
   quad: &Quad,
@@ -15774,10 +15782,11 @@ fn glass_backdrop(
   scale: f32,
   clip: crate::layout::quad::ClipRect,
   light: [f32; 2],
+  level: f32,
   glasses: &mut Vec<crate::layout::glass::GlassCmd>,
   tone: &mut dyn FnMut(&crate::layout::backdrop::BackdropCmd, &crate::layout::glass::GlassCmd) -> f32,
 ) -> Option<crate::layout::backdrop::BackdropCmd> {
-  use crate::layout::opacity_layer::{MAX_BLUR_RADIUS, RoundedBox, blur_sigma};
+  use crate::layout::opacity_layer::RoundedBox;
   let placed = |shape: &crate::layout::quad::GlassQuadShape| {
     let (w, h) = (shape.width * scale, shape.height * scale);
     let origin = shape
@@ -15811,10 +15820,9 @@ fn glass_backdrop(
       [first.x * scale, first.y * scale],
     )
   };
-  let mut glass = command(&surface.glass);
+  let material = surface.glass.at_level(level);
+  let mut glass = command(&material);
   let [x0, y0, x1, y1] = glass.extent()?;
-  let amount = surface.glass.amount.clamp(0.0, 1.0);
-  let radius = (surface.glass.blur.max(0.0) * amount).min(MAX_BLUR_RADIUS);
   let mut backdrop = crate::layout::backdrop::BackdropCmd {
     // A glass reads what is behind it alone: it is in no group of backdrop blurs.
     group: None,
@@ -15827,10 +15835,10 @@ fn glass_backdrop(
     transform: [1.0, 0.0, 0.0, 1.0],
     transform_origin: [(x1 - x0) * 0.5, (y1 - y0) * 0.5],
     clip,
-    // A glass that blurs nothing still reads the copy of its backdrop.
-    sigma: (blur_sigma(radius) * scale).max(0.1),
+    sigma: glass.pictures.one_blur(),
     opacity: quad.opacity.clamp(0.0, 1.0),
     glass: Some(glasses.len() as u32),
+    pictures: Some(glass.pictures),
     reach: glass.reach(),
     spread: glass.spread(),
   };
@@ -15839,10 +15847,13 @@ fn glass_backdrop(
     (backdrop.x, backdrop.y, backdrop.width, backdrop.height) = (x, y, w, h);
     (backdrop.radii, backdrop.transform, backdrop.transform_origin) = (radii, transform, origin);
   }
-  if surface.glass.over_dark.is_some() {
-    // The look follows what is behind the glass; where it is and what it reads do not.
+  if material.over_dark.is_some() {
+    // The look follows what is behind the glass, or the app's; where it is does not.
     let dark = tone(&backdrop, &glass);
-    glass = command(&surface.glass.toned(dark));
+    glass = command(&material.toned(dark));
+    backdrop.sigma = glass.pictures.one_blur();
+    backdrop.pictures = Some(glass.pictures);
+    (backdrop.reach, backdrop.spread) = (glass.reach(), glass.spread());
   }
   glasses.push(glass);
   Some(backdrop)

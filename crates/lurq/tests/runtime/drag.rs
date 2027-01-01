@@ -5,11 +5,11 @@ use lurq::{
     Tree,
     component::Component,
     ctx::Ctx,
-    events::{DragEvent, MouseButton, MouseButtonMask},
+    events::{DragEvent, MouseButton, MouseButtonMask, MouseEvent, TouchPhase},
   },
   components::{
-    DragContainer, DragContainerProps, DragOverridePolicy, Draggable, DraggableProps, DropMissBehavior, DropZone,
-    DropZoneProps, Rect, Row,
+    Column, DragContainer, DragContainerProps, DragOverridePolicy, Draggable, DraggableProps, DropMissBehavior,
+    DropZone, DropZoneProps, Rect, Row, Text,
   },
   core::{ElementRefMut, Signal},
   node::{Element, color::Color},
@@ -610,4 +610,155 @@ fn drag_container_clamp_survives_drag_start_rerender() {
     .unwrap();
   assert_eq!(dragged.bounds().x, 280.0);
   assert_eq!(dragged.bounds().y, 200.0);
+}
+
+/// What an edge was told of its drag, in order.
+type Told = Arc<Mutex<Vec<&'static str>>>;
+
+fn told_of_drags(edge: Rect, told: &Told) -> Rect {
+  let (start, moved, end) = (told.clone(), told.clone(), told.clone());
+  edge
+    .on_drag_start(move |_: DragEvent| start.lock().unwrap().push("start"))
+    .on_drag_move(move |_: DragEvent| moved.lock().unwrap().push("move"))
+    .on_drag_end(move |_: DragEvent| end.lock().unwrap().push("end"))
+}
+
+/// A page 200 wide with a selectable text at its top, and beside it `edge`, 8 wide.
+fn beside_a_text(edge: impl FnOnce(Rect) -> Rect) -> Tree {
+  let mut runtime = Tree::new();
+  runtime.set_root(
+    Row::new()
+      .width(400.0)
+      .height(300.0)
+      .child(Column::new().width(200.0).child(Text::new("Ferry").selectable(true)))
+      .child(edge(Rect::new(8.0, 200.0))),
+  );
+  run_pass(&mut runtime);
+  runtime
+}
+
+/// Selects the text at the top of the page, all of it.
+fn select_the_text(runtime: &mut Tree) {
+  runtime.mouse_down(0.0, 8.0, MouseButton::Left);
+  runtime.mouse_move(150.0, 8.0);
+  runtime.mouse_up(150.0, 8.0, MouseButton::Left);
+  assert_eq!(runtime.selected_text().as_deref(), Some("Ferry"));
+}
+
+#[test]
+fn a_drag_begins_beside_a_selectable_text_as_it_does_below_it() {
+  for y in [8.0, 150.0] {
+    let told = Told::default();
+    let mut runtime = beside_a_text(|edge| told_of_drags(edge.start_drag_buttons(MouseButtonMask::LEFT), &told));
+    runtime.mouse_down(204.0, y, MouseButton::Left);
+    runtime.mouse_move(100.0, y);
+    runtime.mouse_up(100.0, y, MouseButton::Left);
+    assert_eq!(*told.lock().unwrap(), ["start", "move", "end"], "pressed at {y}");
+    assert_eq!(runtime.selected_text(), None, "pressed at {y}");
+  }
+}
+
+#[test]
+fn a_finger_drags_beside_a_selectable_text_too() {
+  let told = Told::default();
+  let mut runtime = beside_a_text(|edge| told_of_drags(edge, &told));
+  runtime.finger(1, TouchPhase::Start, 204.0, 8.0, None);
+  runtime.finger(1, TouchPhase::Move, 150.0, 8.0, None);
+  runtime.finger(1, TouchPhase::Move, 100.0, 8.0, None);
+  runtime.finger(1, TouchPhase::End, 100.0, 8.0, None);
+  let told = told.lock().unwrap();
+  assert_eq!((told.first(), told.last()), (Some(&"start"), Some(&"end")), "{told:?}");
+  assert_eq!(runtime.selected_text(), None);
+}
+
+#[test]
+fn a_drag_beside_a_selection_clears_it_and_with_shift_or_ctrl_leaves_it_as_it_is() {
+  for (shift, ctrl, left) in [
+    (false, false, None),
+    (true, false, Some("Ferry")),
+    (false, true, Some("Ferry")),
+  ] {
+    let told = Told::default();
+    let mut runtime = beside_a_text(|edge| told_of_drags(edge, &told));
+    select_the_text(&mut runtime);
+    runtime.mouse_down_with_modifiers(204.0, 8.0, MouseButton::Left, shift, ctrl, false);
+    runtime.mouse_move_with_modifiers(20.0, 8.0, shift, ctrl, false);
+    runtime.mouse_up_with_modifiers(20.0, 8.0, MouseButton::Left, shift, ctrl, false);
+    assert_eq!(
+      *told.lock().unwrap(),
+      ["start", "move", "end"],
+      "shift {shift}, ctrl {ctrl}"
+    );
+    assert_eq!(runtime.selected_text().as_deref(), left, "shift {shift}, ctrl {ctrl}");
+  }
+}
+
+#[test]
+fn a_drag_beside_a_text_leaves_no_place_in_it_to_select_from() {
+  let mut runtime = beside_a_text(|edge| edge.on_drag_move(|_| {}));
+  runtime.mouse_down(204.0, 8.0, MouseButton::Left);
+  runtime.mouse_up(204.0, 8.0, MouseButton::Left);
+  // With Shift a press selects from where the last one was in a text: here there was none.
+  runtime.mouse_down_with_modifiers(0.0, 8.0, MouseButton::Left, true, false, false);
+  runtime.mouse_up_with_modifiers(0.0, 8.0, MouseButton::Left, true, false, false);
+  assert_eq!(runtime.selected_text(), None);
+}
+
+#[test]
+fn a_press_on_what_begins_no_drag_selects_the_text_beside_it() {
+  let told = Told::default();
+  let edges: [(&str, Box<dyn FnOnce(Rect) -> Rect>); 4] = [
+    ("nothing to drag", Box::new(|edge| edge)),
+    (
+      "no handler",
+      Box::new(|edge| edge.start_drag_buttons(MouseButtonMask::LEFT)),
+    ),
+    (
+      "another button",
+      Box::new(|edge| told_of_drags(edge.start_drag_buttons(MouseButtonMask::RIGHT), &told)),
+    ),
+    ("disabled", Box::new(|edge| told_of_drags(edge.disabled(true), &told))),
+  ];
+  for (what, edge) in edges {
+    let mut runtime = beside_a_text(edge);
+    runtime.mouse_down(204.0, 8.0, MouseButton::Left);
+    runtime.mouse_move(0.0, 8.0);
+    runtime.mouse_up(0.0, 8.0, MouseButton::Left);
+    assert_eq!(runtime.selected_text().as_deref(), Some("Ferry"), "{what}");
+    assert!(told.lock().unwrap().is_empty(), "{what}");
+  }
+}
+
+#[test]
+fn a_press_whose_default_is_prevented_beside_a_text_neither_drags_nor_selects() {
+  let told = Told::default();
+  let mut runtime =
+    beside_a_text(|edge| told_of_drags(edge, &told).on_mouse_down(|event: MouseEvent| event.prevent_default()));
+  runtime.mouse_down(204.0, 8.0, MouseButton::Left);
+  runtime.mouse_move(0.0, 8.0);
+  runtime.mouse_up(0.0, 8.0, MouseButton::Left);
+  assert!(told.lock().unwrap().is_empty());
+  assert_eq!(runtime.selected_text(), None);
+}
+
+#[test]
+fn a_draggable_card_is_dragged_by_its_empty_room_and_its_text_is_selected() {
+  let moves = Arc::new(Mutex::new(0));
+  let captured = moves.clone();
+  let mut runtime = Tree::new();
+  runtime.set_root(
+    Column::new()
+      .size(300.0, 200.0)
+      .child(Text::new("Ferry").selectable(true))
+      .on_drag_move(move |_: DragEvent| *captured.lock().unwrap() += 1),
+  );
+  run_pass(&mut runtime);
+  select_the_text(&mut runtime);
+  assert_eq!(*moves.lock().unwrap(), 0, "a press on the text is the text's");
+
+  runtime.mouse_down(250.0, 8.0, MouseButton::Left);
+  runtime.mouse_move(200.0, 8.0);
+  runtime.mouse_up(200.0, 8.0, MouseButton::Left);
+  assert_eq!(*moves.lock().unwrap(), 1);
+  assert_eq!(runtime.selected_text(), None);
 }

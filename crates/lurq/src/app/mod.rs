@@ -125,6 +125,8 @@ pub use menu::{Accelerator, ApplicationMenu, Menu, MenuAction, MenuBar, MenuBarS
 pub use open_url::{OpenUrlError, open_url};
 pub mod share;
 pub use share::{Share, ShareError};
+#[cfg(all(feature = "winit", any(target_os = "macos", target_os = "ios")))]
+mod glass_setting;
 pub mod system_appearance;
 pub use system_appearance::system_appearance;
 #[cfg(all(feature = "winit", target_os = "macos"))]

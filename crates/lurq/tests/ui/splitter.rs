@@ -14,7 +14,7 @@ use lurq::{
     events::MouseButton,
     theme::{PaletteColor, ThemePalette},
   },
-  components::Column,
+  components::{Column, Text},
   core::Signal,
   layout::quad::{Quad, QuadContent},
   node::{CursorIcon, color::Color, dimension::Dimension},
@@ -191,6 +191,25 @@ fn on_resize_while_it_moves_and_on_resize_end_when_it_is_let_go() {
   assert_eq!(ends[0][0], 160.0);
   assert_eq!(ends[0][1], 138.0, "the editor gave way");
   assert_eq!(ends[0][2], 100.0, "the preview did not move");
+}
+
+#[test]
+fn a_divider_is_dragged_beside_a_selectable_text() {
+  // A text across from the divider at every height a press is made at, as a page beside a side bar has it.
+  let mut stage = Stage::new(|_| {
+    Splitter::new()
+      .pane(SplitterPane::new(content("a")).length(120.0).min(80.0).max(240.0))
+      .pane(SplitterPane::new(
+        content("b").child(Text::new("Ferry").selectable(true)),
+      ))
+      .into()
+  });
+  for (y, to) in [(8.0, 180.5), (150.0, 140.5)] {
+    let (.., from, _) = stage.bounds("a");
+    drag(&mut stage, from + 0.5, y, to);
+    assert_eq!(width(&mut stage, "a"), to - 0.5, "pressed at {y}");
+    assert_eq!(stage.tree.selected_text(), None, "pressed at {y}");
+  }
 }
 
 #[test]
