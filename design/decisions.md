@@ -19,7 +19,7 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 - **Decision (Ivan, 2027-01-01).** It is kept for as long as the item is the same, with no new public API. What an
   estimate depends on besides is held in the item, `.estimate_height(|item| item.height)`.
 - **Why.** A change of it then makes the item another, which the list sees already.
-- **State.** Built on the branch `list-estimates-563`, not merged yet.
+- **State.** Built (#563).
 
 ### lurq's glass looks as macOS 27's does
 

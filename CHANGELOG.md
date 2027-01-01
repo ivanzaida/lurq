@@ -2,21 +2,19 @@
 
 ## Unreleased
 
-<<<<<<< HEAD
 Added:
 
 - **`WebPage::last_touch()` tells an app what a person did in a page of `lurq_browser`**: `Touch::Press`, `Key`, `Wheel`, `Finger`, `Text` of an input method, `Drag`, or a `Choice` in the page's menu or the system's dialog for files. It is set before `WebPage::touched` grows, so who watches that reads the kind of each there. An app that gives the focus back after an agent's work can tell a press, which may have led it elsewhere, from a turn of the wheel, which does not (#564).
+
+Changed:
+
+- **A `VirtualizedList` with `estimate_height` asks for the estimate of a row once for each item.** A change of one item, such as the last line of a chat being written, asked for that of every row not measured yet, and so did each frame in which a row's height changed; now only the rows that are new or whose item was replaced are asked for. An estimate that takes something from outside its item, such as the list's width, a font or the theme, is therefore not asked for again when that changes: the height belongs in the item then, `.estimate_height(|item| item.height)`, and a change of it makes the item another (#563).
 
 Fixed:
 
 - **On macOS a form is no longer sent again unasked where the page's address names a place in it**, such as `/stays#in`. `WebPage::reload`, and "Reload" in a page's menu, sent it a second time with no `Request::Resend`, and so did an agent's `page_go` with `reload`, which is never to send a form. The app is asked now as it is without the `#`, and an agent is given the address alone, at its top (#561).
 - **On Windows a page that came after a sign-in or an order is loaded again with no question, where loading it sends nothing.** Most sites answer a form by leading on to another page (a redirect by 301, 302 or 303). `WebPage::reload`, and "Reload" in the page's menu, asked there whether to send the form again (`Request::Resend`), though the page is only fetched anew. They still ask where the form would be sent, as after a redirect by 307 or 308.
 - **A `HoverCard` that is pushed into the window no longer jumps by its offset.** Over an element higher than the window, in something that scrolls, it stood right for one frame and was then taken for one that had gone to the other side: its offset went to its other edge, and its arrow with it. So it was with a `Toggletip` and a `TeachingTip`, and a `Tooltip` had its arrow on the wrong edge. Each now knows the side it was put on, and one that does go to the other side, for want of room, is drawn for that side from its first frame, where it was a frame late (#562).
-=======
-Changed:
-
-- **A `VirtualizedList` with `estimate_height` asks for the estimate of a row once for each item.** A change of one item, such as the last line of a chat being written, asked for that of every row not measured yet, and so did each frame in which a row's height changed; now only the rows that are new or whose item was replaced are asked for. An estimate that takes something from outside its item, such as the list's width, a font or the theme, is therefore not asked for again when that changes: the height belongs in the item then, `.estimate_height(|item| item.height)`, and a change of it makes the item another (#563).
->>>>>>> list-estimates-563
 
 ## 0.93.0 — 2027-01-01
 
