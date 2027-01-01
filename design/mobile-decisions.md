@@ -8,6 +8,34 @@ is in [design-system-plan.md](design-system-plan.md#7-phases-27--components).
 Each entry: **the question**, **the decision**, **why**, and its **state** (proposed, decided, in work on a branch,
 built, dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2027-01-01
+
+### lurq's glass follows the person's Liquid Glass setting
+
+- **Question.** iOS and macOS let a person say how much shows through the system's glass (the Liquid Glass setting), and
+  lurq's glass is the same whatever they said. Is lurq's to follow it, or is lurq to show the system's own glass, which
+  follows it by itself?
+- **Decision (Ivan, 2027-01-01).** lurq's own glass stays, and on iOS and macOS its level follows the person's setting by
+  default: "давай своє скло, синхронізоване з налаштуванням юзера". It replaces what was decided on 2026-11-12, that
+  the setting is not followed.
+- **Why not the system's glass.** lurq draws a window into one Metal layer, so the system's glass could only be a view over
+  the page, with what lies on it in a second layer above. It would be there on Apple's newest systems alone, and clips,
+  transforms, opacity, flowing together and lurq's screenshots would have to be made again for it.
+- **How.** Measured on macOS 27.2.1: the setting changes how much of the very blurred picture (the haze) is laid over the
+  sharp one, how far what is dark behind is lifted to it, and the veil of white (light) or dark grey (dark, above the
+  middle only). The lens, the light and the shadow stay. `GlassLevel::System` is the default and is resolved as a frame
+  is made, so a running app follows; `GlassLevel::Fixed(..)` is the app's own, and a blur or a tint an app gives stays
+  the app's. Reduce Transparency and Increase Contrast take the glass away first, as before. No public API tells the
+  setting: it is read from the system's defaults (`NSGlassTintAmount` on macOS; `UIViewGlassTintAmount`, or iOS 26's
+  choice of two in `UIViewGlassLegibilitySetting`, in `com.apple.UIKit` on iOS), which Apple does not document. Where
+  none is told, the glass is as at the system's default. The system itself goes light or dark by the app's appearance
+  on macOS 27 and, for a small glass, by what is behind it on iOS: `GlassFollows::System`, the new default, does so.
+- **What it means for the App Store.** Reading a key of the defaults calls no private function, but leans on a name Apple
+  may change, and the review guidelines want public APIs alone (2.5.1). An app that will not take that chance says
+  `Theme::set_glass_level(GlassLevel::Fixed(0.5))`: lurq then neither reads the key nor watches it.
+- **State.** Built on `feat/glass-follows-setting`, not merged. Seen on macOS 27.2 and in the simulator of iOS 26.5,
+  where the keys were set by hand. Not checked on a device, nor on iOS 27.
+
 ## 2026-12-23
 
 ### Android is taken into lurq, as an experimental platform
@@ -68,7 +96,8 @@ built, dropped). When a decision is replaced, the old entry stays and says what 
   гайдлайнам"); a blurred bar beside the system's glass is an app of another year. The backdrop blur already copies
   what is behind a node, which is what glass bends, so it is one more pass and not another renderer.
 - **Limits known at the start.** The system's numbers are not published: lurq's are set by eye against recordings
-  of the system's apps. The system's own setting (clear or tinted) is still not followed, as decided on 2026-11-12.
+  of the system's apps. The system's own setting (clear or tinted) is still not followed, as decided on 2026-11-12
+  (replaced on 2027-01-01: it is followed).
   lurq's Direct3D 12 renderer and DevTools' software capture draw a glass as its blur alone until they have the
   pass.
 - **How its numbers were found (2026-11-22).** Not from the system's code: by measuring. A probe app in an iOS

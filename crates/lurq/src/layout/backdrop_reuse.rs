@@ -56,11 +56,14 @@ pub(crate) enum PaintedDraw {
 /// The regions of a frame's backdrop blurs (`regions`, by their index in
 /// [`RenderList::backdrops`]): each in the target its step of `plan` is in,
 /// the window of `window` pixels or a layer. `None` for a blur that changes
-/// nothing there, and for one the plan left out.
+/// nothing there, and for one the plan left out. A render engine that does
+/// not draw glass (`draws_glass`) puts a blur in the box of one, which reads
+/// and paints no further than its own reach.
 pub(crate) fn backdrop_regions(
   list: &RenderList,
   plan: &LayerPlan,
   window: [u32; 2],
+  draws_glass: bool,
   regions: &mut Vec<Option<BackdropRegion>>,
 ) {
   regions.clear();
@@ -72,7 +75,11 @@ pub(crate) fn backdrop_regions(
     };
     for step in plan.steps(target) {
       if let LayerStep::Backdrop(index) = step {
-        regions[*index] = BackdropRegion::new(&list.backdrops[*index], origin, size);
+        let mut backdrop = list.backdrops[*index];
+        if !draws_glass {
+          (backdrop.pictures, backdrop.reach, backdrop.spread) = (None, 0.0, 0.0);
+        }
+        regions[*index] = BackdropRegion::new(&backdrop, origin, size);
       }
     }
   }
@@ -113,7 +120,7 @@ pub(crate) fn group_backdrops(
         list.backdrops[leader].group == Some(group)
           && regions[leader]
             .and_then(|region| region.layer.blur)
-            .is_some_and(|led| led.sigma == blur.sigma && led.clips == blur.clips)
+            .is_some_and(|led| led.sigma == blur.sigma && led.glass == blur.glass && led.clips == blur.clips)
       });
       let Some(leader) = leader else {
         leaders.push(index);
@@ -337,6 +344,7 @@ impl LayerBlurInputs {
       notes.f32(blur.sigma);
       notes.i32s(&[blur.x, blur.y]);
       notes.u32s(&[blur.width, blur.height]);
+      notes.pictures(None);
       let known = frame.note_layer(&mut notes, target, layer) && notes.bytes.len() <= MAX_INPUT_BYTES;
       if !known {
         notes.bytes.clear();
@@ -408,6 +416,7 @@ impl<D: Fn(usize) -> PaintedDraw> Frame<'_, D> {
     notes.f32(blur.sigma);
     notes.i32s(&[blur.x, blur.y]);
     notes.u32s(&[blur.width, blur.height]);
+    notes.pictures(blur.glass.as_ref());
     let copied = [
       blur.x as f32,
       blur.y as f32,
@@ -906,6 +915,7 @@ impl Notes {
     if let Some(LayerBlur {
       sigma,
       coarse,
+      glass,
       x,
       y,
       width,
@@ -915,6 +925,7 @@ impl Notes {
     {
       self.f32(sigma);
       self.flag(coarse);
+      self.pictures(glass.as_ref());
       self.i32s(&[x, y]);
       self.u32s(&[width, height]);
       for clip in &clips {
@@ -935,20 +946,37 @@ impl Notes {
     for shape in glass.shapes() {
       self.rounded(Some(shape));
     }
+    self.f32s(glass.lenses[..glass.shapes().len()].as_flattened());
     self.f32s(&[
       glass.merge,
-      glass.bend,
-      glass.bezel,
       glass.dispersion,
+      glass.tone.black,
+      glass.tone.white,
+      glass.tone.ceiling,
       glass.saturation,
       glass.brightness,
+      glass.lift,
       glass.rim,
+      glass.rim_gain,
+      glass.rim_spread,
       glass.glow,
+      glass.point,
     ]);
+    self.f32s(&glass.outside);
+    self.f32s(&glass.haze);
+    self.f32s(&glass.outline);
     self.f32s(&glass.tint);
     self.f32s(&glass.shadow);
     self.f32s(&glass.light);
     self.f32s(&glass.touch);
+  }
+
+  /// The blurs of a glass's two pictures, in [`PICTURES_LEN`] bytes.
+  fn pictures(&mut self, pictures: Option<&crate::layout::glass_pictures::GlassPictures>) {
+    self.flag(pictures.is_some());
+    let (near, haze, halved) = pictures.map_or((0.0, 0.0, false), |of| (of.near, of.haze, of.halved));
+    self.f32s(&[near, haze]);
+    self.flag(halved);
   }
 
   /// A backdrop blur as it is run and put back.
@@ -1156,8 +1184,11 @@ fn place_len(input: &[u8]) -> usize {
     // The layer's origin and size.
     _ => 1 + 8 + 8,
   };
-  (target + 4 + 8 + 8).min(input.len())
+  (target + 4 + 8 + 8 + PICTURES_LEN).min(input.len())
 }
+
+/// The bytes [`Notes::pictures`] takes.
+const PICTURES_LEN: usize = 1 + 8 + 1;
 
 #[cfg(test)]
 mod tests;

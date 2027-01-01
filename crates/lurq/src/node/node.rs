@@ -4812,7 +4812,8 @@ impl Node {
   /// [`Glass`](crate::layout::glass::Glass) for the material;
   /// [`Glass::regular`](crate::layout::glass::Glass::regular) and
   /// [`Glass::clear`](crate::layout::glass::Glass::clear) are the system's
-  /// two.
+  /// two, and show as much through as the person set in the system's
+  /// settings (see [`GlassLevel`](crate::layout::glass::GlassLevel)).
   ///
   /// The glass has the node's box and corner radii, inside the clips the
   /// node is under, and "behind" is what it is for [`Self::backdrop_blur`].

@@ -694,11 +694,13 @@ let fade = Transition::opacity()
   .easing(theme.easing_value(MotionEasing::Standard));
 ```
 
-Three settings of the theme say whether and how things move, and none is part of a definition:
+Four settings of the theme are the app's, and none is part of a definition. Three say whether and how things move:
 
 - `theme.set_reduced_motion(Some(true))` holds back what moves across the screen, whatever the system says: see [Reduced Motion](../animation-transforms/#reduced-motion). `theme.set_reduce_fades(true)` has fades and changes of color end at once too while it is reduced.
 - `theme.set_smooth_scroll(false)` scrolls a notch of a mouse's wheel at once, where it is animated by default: see [The mouse wheel](../styling-events/#the-mouse-wheel). `theme.smooth_scroll()` reads it.
 - `theme.set_middle_button_autoscroll(true)` has every scroll container scroll toward the pointer while the middle button is held: see [Middle-button autoscroll](../layout/#middle-button-autoscroll). `theme.middle_button_autoscroll()` reads it.
+
+`theme.set_glass_level(GlassLevel::Fixed(0.5))` has all of the app's glass show as much through as the app says, and not as the person set for the system's: see [Glass](../glass/#as-much-through-as-the-person-set). `theme.glass_level()` reads it.
 
 ## Opacity
 
@@ -1004,9 +1006,10 @@ if system.reduce_motion { /* fade, do not slide */ }
 | `increase_contrast` | Colors are to stand further apart |
 | `reduce_transparency` | Nothing is to show through anything: no glass, no blur |
 | `differentiate_without_color`, `button_shapes`, `on_off_labels` | What a color or a place says is to be said some other way too |
+| `glass_level` | How much is to show through glass, 0 the clearest and 1 the most tinted: the Liquid Glass setting of iOS and macOS, which [glass follows](../glass/#as-much-through-as-the-person-set) by itself. `None` where the system does not tell it |
 
-A phone tells all of it (see [iOS](../ios/)); a desktop shell tells the appearance, and the rest is as if
-nothing was set.
+A phone tells all of it (see [iOS](../ios/)); a desktop shell tells the appearance, a Mac's the glass level too, and
+the rest is as if nothing was set.
 
 The window hears the system's appearance once the shell has made it, after the root was mounted: the root's
 `create` and its first render (`tree.mount_root(..)` runs both) are in the light palette on a dark system, and so

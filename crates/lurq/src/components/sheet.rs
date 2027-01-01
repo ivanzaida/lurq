@@ -768,10 +768,10 @@ impl Component for Sheet {
       .filter(|_| !(window.system.reduce_transparency || window.system.increase_contrast));
     let panel = match glass {
       // A glass that goes by the app's appearance goes by the sheet's own color here: a sheet that would
-      // be dark is a dark glass, whatever the theme around it.
-      Some(glass) if glass.follows == crate::layout::glass::GlassFollows::Appearance => panel.glass(glass.toned(
-        f32::from(u8::from(crate::layout::glass_tone::dark_page(style.background))),
-      )),
+      // be dark is a dark glass, whatever the theme around it. A sheet is never as small as a button.
+      Some(glass) if !glass.follows.backdrop(f32::INFINITY) => panel.glass(glass.toned(f32::from(u8::from(
+        crate::layout::glass_tone::dark_page(style.background),
+      )))),
       Some(glass) => panel.glass(glass),
       None => panel.background(style.background),
     };

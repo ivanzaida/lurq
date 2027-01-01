@@ -1310,6 +1310,7 @@ pub(super) fn system_settings(view: NonNull<c_void>) -> SystemSettings {
       differentiate_without_color: UIAccessibilityShouldDifferentiateWithoutColor(),
       button_shapes: UIAccessibilityButtonShapesEnabled(),
       on_off_labels: UIAccessibilityIsOnOffSwitchLabelsEnabled(),
+      glass_level: None,
     }
   }
 }

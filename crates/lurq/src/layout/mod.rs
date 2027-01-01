@@ -10,6 +10,9 @@ pub mod constraints;
 pub mod direction;
 pub mod flex_direction;
 pub mod glass;
+#[cfg(feature = "render")]
+pub(crate) mod glass_pass;
+pub mod glass_pictures;
 pub mod glass_tone;
 pub mod grid;
 pub mod layout_engine;

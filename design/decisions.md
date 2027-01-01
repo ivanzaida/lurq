@@ -9,6 +9,26 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2027-01-01
+
+### lurq's glass looks as macOS 27's does
+
+- **Question.** Put beside the system's glass on macOS 27, lurq's was another material: milky where the system's shows
+  the picture through, with a light all the way round where the system's is lit from above, a shadow several times as
+  deep, and the same whatever its size. Is lurq's own look kept, or made the system's?
+- **Decision (Ivan, 2027-01-01).** As near to macOS as it can be: "я хочу щоб наше скло було якомога більше схоже на
+  маковське". lurq has one glass, so it looks so on every platform.
+- **Why.** An app on lurq stands beside the system's own windows, and a glass that is almost the system's looks wrong
+  where one of its own kind would not.
+- **How.** Apple publishes no shader and no numbers. They were read from the layers of a glass made by a program of our
+  own (names and values, none of Apple's code) and checked against pictures of it, at three sizes, in both looks and at
+  the steps of the person's setting. What came out: two pictures of the backdrop, one nearly sharp and one very blurred,
+  laid together; the colours fitted between a black and a white of the glass's own; a lens that is a quarter of a circle
+  and grows with the glass; light on the top and the bottom edge alone; a thin dark line beside the left and the right
+  one; and a shadow that is next to nothing under a button and deep under a panel.
+- **State.** Built on `feat/glass-follows-setting`, with the person's Liquid Glass setting
+  ([mobile-decisions.md](mobile-decisions.md)), not merged.
+
 ## 2026-12-31
 
 ### An agent asks before it goes on in a page a person took over
