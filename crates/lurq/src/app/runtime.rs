@@ -3116,7 +3116,7 @@ impl Tree {
           let moved = node.settle_held_components(&parts.base, &cached);
           node.preserve_runtime_state_from(&parts.base);
           node.preserve_ids_from(&mut parts.base);
-          node.take_held_components_from(&mut parts.base, moved);
+          node.take_held_components_from(&mut parts.base, moved, &self.id_gen, &cached);
         }
         None => {
           node.settle_held_components(&Node::new(), &cached);
@@ -14169,7 +14169,7 @@ fn replace_live_component_root(
   let old_canvases = canvas_bindings(node);
   // The children that are leaving go over to the replacement here, their canvases with them.
   replacement.preserve_ids_from(node);
-  replacement.take_held_components_from(node, moved);
+  replacement.take_held_components_from(node, moved, id_gen, cached);
   #[cfg(feature = "canvas")]
   detach_canvases_not_carried(old_canvases, Some(&replacement));
   node.free_ids(id_gen);

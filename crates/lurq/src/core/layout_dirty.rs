@@ -107,6 +107,13 @@ pub(crate) struct LayoutSubscribers {
   watches: Mutex<Vec<Weak<LayoutWatch>>>,
 }
 
+/// The copy of a state is bound to no node yet.
+impl Clone for LayoutSubscribers {
+  fn clone(&self) -> Self {
+    Self::default()
+  }
+}
+
 impl LayoutSubscribers {
   pub(crate) fn bind(&self, watch: &Arc<LayoutWatch>) {
     let mut watches = self.watches.lock();

@@ -93,6 +93,7 @@ pub(crate) struct EmptyRows {
   pub(crate) trailing_y: Option<f32>,
 }
 
+#[derive(Clone)]
 struct TextInputInner {
   tokens: Option<crate::components::InputTokens>,
   /// What gives the tokens of a value the tokens above are not of.
@@ -241,6 +242,25 @@ impl TextInputState {
   pub(crate) fn value_signal_id(&self) -> usize {
     self.value.id()
   }
+
+  /// An input that shows what this one does, without its focus, for a copy of its node that is only painted: laid out
+  /// elsewhere, it tells this one nothing of where its text is.
+  pub(crate) fn painted_copy(&self) -> Self {
+    let mut inner = self.inner.lock().clone();
+    inner.focused = false;
+    inner.composition = None;
+    inner.scroll = inner.scroll.painted_copy();
+    inner.byte_anchor = None;
+    inner.caret_handlers.clear();
+    Self {
+      value: self.value.clone(),
+      inner: Arc::new(Mutex::new(inner)),
+      on_input: Arc::default(),
+      layout_dirty: Arc::default(),
+      layout_subscribers: Arc::default(),
+    }
+  }
+
   pub(crate) fn new(value: Signal<String>) -> Self {
     let initial_value = value.get_untracked();
     let caret = initial_value.len();

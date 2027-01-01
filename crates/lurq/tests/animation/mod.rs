@@ -6,6 +6,7 @@ mod keyframes;
 mod on_frame;
 mod opacity;
 mod presence;
+mod presence_declared;
 mod timeline_pruning;
 mod transform;
 mod transition;

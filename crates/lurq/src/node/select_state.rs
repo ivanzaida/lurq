@@ -32,6 +32,7 @@ pub(crate) struct SelectState {
   layout_subscribers: Arc<crate::core::layout_dirty::LayoutSubscribers>,
 }
 
+#[derive(Clone)]
 struct SelectInner {
   // Per-render config, rebuilt by the generic `Select<T>` wrapper each render.
   labels: Vec<Arc<str>>,
@@ -261,6 +262,17 @@ impl TipLines {
 }
 
 impl SelectState {
+  /// A closed select that shows what this one does, for a copy of its node that is only painted.
+  pub(crate) fn painted_copy(&self) -> Self {
+    let mut inner = self.inner.lock().unwrap().clone();
+    inner.open = false;
+    Self {
+      inner: Arc::new(Mutex::new(inner)),
+      layout_dirty: Arc::default(),
+      layout_subscribers: Arc::default(),
+    }
+  }
+
   pub(crate) fn new() -> Self {
     Self {
       inner: Arc::new(Mutex::new(SelectInner {

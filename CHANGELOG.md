@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- **A component that an element declares (`Element::component`) is no longer lost when what it stood in leaves with an `exit_animation`.** Where its parent moved to another place and rendered again, as cards do that go from beside a list to over it, the unchanged ones in it were missing in the new place, for good. They are there at once now, with their state, their focus and what they have open, and what leaves shows them until it has left. One in a container with `presence()` whose own render gives its root an id left and was gone when the container merely rendered again (#548).
+
 ## 0.92.0 — 2027-01-01
 
 Added:
