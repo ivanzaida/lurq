@@ -3,9 +3,11 @@
 
 use std::{marker::PhantomData, sync::Arc};
 
+use parking_lot::Mutex;
+
 use super::{
   button::{Button, ButtonPart, ButtonSize, ButtonVariant},
-  calendar::{DateMemory, MonthSource},
+  calendar::{CalendarChoice, DateMemory, MonthSource},
   date_field::FieldValue,
   field::{FieldControl, InField},
   icons, names,
@@ -22,7 +24,7 @@ use crate::{
     theme::{BorderSize, OpacityLevel, PaletteColor, RadiusSize, ShadowStyle, Theme, TypographyStyle},
   },
   components::{Column, Row},
-  core::{DateText, Signal, YearMonth},
+  core::{Date, DateText, Signal, YearMonth},
   layout::{Alignment, layout_kind::Justify, text_style::FontWeight},
   node::{CursorIcon, Element, FocusGroup, border::Border, color::Color},
 };
@@ -104,6 +106,10 @@ pub(crate) trait Unit: Copy + Ord + Send + Sync + std::fmt::Debug + 'static {
   fn tag(self) -> String;
   /// The page as the month a memory keeps it in.
   fn as_month(page: i32) -> YearMonth;
+  /// The page a memory keeps in `month`.
+  fn page_in(month: YearMonth) -> i32;
+  /// The day it starts on.
+  fn first_day(self) -> Option<Date>;
 }
 
 impl Unit for YearMonth {
@@ -145,6 +151,14 @@ impl Unit for YearMonth {
   fn as_month(page: i32) -> YearMonth {
     YearMonth::new(page.clamp(1, 9999), 1).unwrap_or_else(|| YearMonth::new(2000, 1).unwrap())
   }
+
+  fn page_in(month: YearMonth) -> i32 {
+    month.year()
+  }
+
+  fn first_day(self) -> Option<Date> {
+    Some(self.first())
+  }
 }
 
 impl Unit for i32 {
@@ -185,6 +199,14 @@ impl Unit for i32 {
 
   fn as_month(page: i32) -> YearMonth {
     <YearMonth as Unit>::as_month(page)
+  }
+
+  fn page_in(month: YearMonth) -> i32 {
+    month.year().page()
+  }
+
+  fn first_day(self) -> Option<Date> {
+    Date::new(self, 1, 1)
   }
 }
 
@@ -252,21 +274,18 @@ impl<U: Unit, V: FieldValue<U>> Periods<U, V> {
     let current = self.current.unwrap_or(now);
     // The page shown is kept where the picker has a memory; it starts at the page of what is chosen, or of now, in
     // the range.
-    let start = value
-      .unwrap_or(current)
-      .max(self.min.unwrap_or(current).min(current))
-      .page();
-    let start = self.min.map_or(start, |min| start.max(min.page()));
+    let start = value.unwrap_or(current);
+    let start = self.min.map_or(start, |min| start.max(min));
+    let start = self.max.map_or(start, |max| start.min(max)).page();
     let page = match &self.memory {
-      Some(memory) => MonthSource::Own(memory.month.clone(), U::as_month(start)),
+      Some(memory) => {
+        let page = MonthSource::Own(memory.month.clone(), U::as_month(start));
+        follow(&memory.last, value, start, &page);
+        page
+      }
       None => MonthSource::Own(Signal::new(None), U::as_month(start)),
     };
-    let shown = page.get().year();
-    let shown = if U::PAGE == 10 {
-      shown - shown.rem_euclid(10)
-    } else {
-      shown
-    };
+    let shown = U::page_in(page.get());
     let case = Case {
       variant: None,
       size: None,
@@ -334,6 +353,18 @@ impl<U: Unit, V: FieldValue<U>> Periods<U, V> {
       id: self.id,
       key: self.key,
     }
+  }
+}
+
+/// Shows `start`, the page of what is chosen, where that changed from outside since the last render, `last`, and is
+/// not on the page shown: as a calendar does.
+fn follow<U: Unit>(last: &Mutex<Option<CalendarChoice>>, value: Option<U>, start: i32, page: &MonthSource) {
+  let chosen = CalendarChoice::Date(value.and_then(U::first_day));
+  let before = last.lock().replace(chosen);
+  if before.is_some_and(|before| before != chosen)
+    && value.is_some_and(|value| !U::cells(U::page_in(page.get_untracked())).contains(&value))
+  {
+    page.set(U::as_month(start));
   }
 }
 
@@ -405,6 +436,10 @@ impl<U: Unit, V: FieldValue<U>> Model<U, V> {
 impl<U: Unit, V: FieldValue<U>> PeriodModel for Model<U, V> {
   fn choose(&self, index: usize) {
     if let Some(cell) = self.cells.get(index).copied().filter(|cell| self.available(*cell)) {
+      // The last two years of a page begin the next one too: the page stays under the pointer.
+      if U::as_month(cell.page()) != self.page.get_untracked() {
+        self.page.stay();
+      }
       self.write(cell);
     }
   }
