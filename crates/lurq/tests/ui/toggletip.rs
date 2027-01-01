@@ -13,7 +13,7 @@ use lurq::{
     ctx::{CollisionStrategy, Ctx},
     theme::{PaletteColor, ThemePalette},
   },
-  components::{Column, Rect, Row},
+  components::{Column, Rect, Row, Stack},
   layout::{
     Alignment,
     quad::{Quad, QuadContent},
@@ -401,4 +401,29 @@ fn force_draws_its_button_focused_with_nothing_on_it() {
   );
   let rest = stage(|| Toggletip::new("Help").text(SAYS));
   assert!(!rest.has_ring(light(PaletteColor::Ring)));
+}
+
+#[test]
+fn pushed_into_the_window_it_does_not_jump_by_its_offset() {
+  // The button's middle is at the window's top edge, over the panel's.
+  let mut stage = Stage::first_frame(400.0, 300.0, |ctx| {
+    let tip = Toggletip::new("Help")
+      .text(SAYS)
+      .offset(16.0)
+      .collision(CollisionStrategy::Clamp)
+      .force_open(Some(true));
+    Stack::new()
+      .size(400.0, 300.0)
+      .child(Column::new().absolute(190.0, -10.0, 20.0, 20.0).child(tip.mount(ctx)))
+      .into()
+  });
+  for frame in 0..4 {
+    let panel = stage
+      .quads()
+      .into_iter()
+      .find(|quad| rect_color(quad) == Some(light(PaletteColor::Primary)) && close(quad.width, 230.0))
+      .expect("the panel");
+    assert!(close(panel.y, 0.0), "frame {frame}: {}", panel.y);
+    stage.frame();
+  }
 }

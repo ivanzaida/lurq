@@ -1123,6 +1123,20 @@ VirtualizedList::new(ctx, entries)
   .mount_keyed::<EntryRow, _, _, _>(|entry| entry.id, Clone::clone)
 ```
 
+The list keeps the estimate of a row for as long as its item is the same: it asks only for rows that are new and for
+those whose item was replaced by one not equal to it, so a chat whose last entry is being written asks for that entry
+alone. An estimate that takes something from outside its item, such as the list's width, a font or the theme, is not
+asked for again when that changes. Keep such a height in the item: a change of it makes the item another, and the list
+asks for it again.
+
+```rust
+// Made again when the width changes, with each entry's height at that width.
+let rows = entries.iter().map(|entry| SizedEntry { entry: entry.clone(), height: height_at(entry, width) });
+VirtualizedList::new(ctx, rows)
+  .estimate_height(|row| row.height)
+  .mount_keyed::<EntryRow, _, _, _>(|row| row.entry.id, |row| row.entry.clone())
+```
+
 ### Scroll containers inside one another
 
 A wheel or a trackpad scrolls one container on each axis: the innermost one under the pointer that scrolls along that

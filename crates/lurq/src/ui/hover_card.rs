@@ -846,6 +846,7 @@ impl Component for HoverCardHost {
       });
       let overlay = Overlay::new(shown)
         .anchor(anchor.clone())
+        .tells_placement(&self.shown)
         .placement(card.placement)
         .collision(card.collision)
         // The pointer can be moved onto the card, its root and the room in it toward the element included (with

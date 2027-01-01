@@ -4,17 +4,52 @@
 
 mod desk;
 
-use std::time::{Duration, Instant};
+use std::{
+  sync::{Arc, Mutex},
+  time::{Duration, Instant},
+};
 
 use desk::{Shop, call, calls, common::within, node, options, stage::Stage};
-use lurq::app::events::{DraggedPaths, ImeEvent, MouseButton, ScrollPhase, TouchPhase};
+use lurq::{
+  app::events::{DraggedPaths, ImeEvent, MouseButton, ScrollPhase, TouchPhase},
+  core::Effect,
+};
 use lurq_browser::{
-  AtWork,
+  AtWork, Touch, WebPage,
   agent::{AgentOptions, Desk},
 };
 use serde_json::{Value, json};
 
 const LONG: Duration = Duration::from_secs(3600);
+
+/// What who watches `touched` finds each time it grew.
+struct Kinds {
+  heard: Arc<Mutex<Vec<Option<Touch>>>>,
+  _watches: Effect,
+}
+
+impl Kinds {
+  fn of(page: &WebPage) -> Self {
+    let heard = Arc::<Mutex<Vec<_>>>::default();
+    let (into, page) = (Arc::clone(&heard), page.clone());
+    let watches = Effect::new(move || {
+      if page.touched().get() > 0 {
+        into.lock().unwrap().push(page.last_touch().get_untracked());
+      }
+    });
+    Self {
+      heard,
+      _watches: watches,
+    }
+  }
+
+  /// Since it was last asked.
+  fn are(&self, kind: Touch, what: &str) {
+    let heard = std::mem::take(&mut *self.heard.lock().unwrap());
+    assert!(!heard.is_empty(), "{what} is not counted");
+    assert!(heard.iter().all(|heard| *heard == Some(kind)), "{what}: {heard:?}");
+  }
+}
 
 #[cfg_attr(windows, test)]
 pub fn an_app_knows_that_a_person_is_in_a_page() {
@@ -45,8 +80,8 @@ pub fn an_app_knows_that_a_person_is_in_a_page() {
   shop.eval("1");
   stage.pass();
   assert_eq!(
-    (touched(), page.is_persons(LONG)),
-    (0, false),
+    (touched(), page.last_touch().get_untracked(), page.is_persons(LONG)),
+    (0, None, false),
     "an agent is taken for a person"
   );
 
@@ -54,48 +89,72 @@ pub fn an_app_knows_that_a_person_is_in_a_page() {
   let files = DraggedPaths::from_paths([file]);
   let (entered, dropped) = (files.clone(), files);
   type Does = Box<dyn FnOnce(&mut Stage)>;
-  let all: [(&str, Does); 14] = [
+  let all: [(&str, Touch, Does); 14] = [
     (
       "a press",
+      Touch::Press,
       Box::new(|s| s.tree.mouse_down(700.0, 300.0, MouseButton::Left)),
     ),
-    ("what is dragged by it", Box::new(|s| s.tree.mouse_move(740.0, 320.0))),
-    ("and goes on", Box::new(|s| s.tree.mouse_move(760.0, 330.0))),
+    (
+      "what is dragged by it",
+      Touch::Press,
+      Box::new(|s| s.tree.mouse_move(740.0, 320.0)),
+    ),
+    (
+      "and goes on",
+      Touch::Press,
+      Box::new(|s| s.tree.mouse_move(760.0, 330.0)),
+    ),
     (
       "its end",
+      Touch::Press,
       Box::new(|s| s.tree.mouse_up(760.0, 330.0, MouseButton::Left)),
     ),
-    ("a click", Box::new(|s| s.press(500.0, 300.0, MouseButton::Left))),
-    ("a key", Box::new(|s| s.key("a"))),
+    (
+      "a click",
+      Touch::Press,
+      Box::new(|s| s.press(500.0, 300.0, MouseButton::Left)),
+    ),
+    ("a key", Touch::Key, Box::new(|s| s.key("a"))),
     (
       "the wheel",
+      Touch::Wheel,
       Box::new(|s| s.tree.wheel(700.0, 300.0, 0.0, -40.0, ScrollPhase::Scroll)),
     ),
     (
       "a finger",
+      Touch::Finger,
       Box::new(|s| {
         s.tree.touch_event(1, TouchPhase::Start, 700.0, 300.0, None);
       }),
     ),
     (
       "a finger lifted",
+      Touch::Finger,
       Box::new(|s| {
         s.tree.touch_event(1, TouchPhase::End, 700.0, 300.0, None);
       }),
     ),
     (
       "a file over it",
+      Touch::Drag,
       Box::new(move |s| s.tree.file_drag_enter(entered, 700.0, 300.0)),
     ),
-    ("a file that moves", Box::new(|s| s.tree.file_drag_over(720.0, 300.0))),
+    (
+      "a file that moves",
+      Touch::Drag,
+      Box::new(|s| s.tree.file_drag_over(720.0, 300.0)),
+    ),
     (
       "a file dropped",
+      Touch::Drag,
       Box::new(move |s| {
         s.tree.file_drop(dropped, 720.0, 300.0);
       }),
     ),
     (
       "a composition",
+      Touch::Text,
       Box::new(|s| {
         s.tree.ime(ImeEvent::Preedit {
           text: "に".into(),
@@ -105,14 +164,15 @@ pub fn an_app_knows_that_a_person_is_in_a_page() {
     ),
     (
       "text of an input method",
+      Touch::Text,
       Box::new(|s| s.tree.ime(ImeEvent::Commit("日本".into()))),
     ),
   ];
-  for (what, does) in all {
-    let before = touched();
+  let kinds = Kinds::of(page);
+  for (what, kind, does) in all {
     does(&mut stage);
     stage.pass();
-    assert!(touched() > before, "{what} is not counted");
+    kinds.are(kind, what);
     assert!(page.is_persons(LONG) && !page.is_persons(Duration::ZERO), "{what}");
   }
 
@@ -120,7 +180,10 @@ pub fn an_app_knows_that_a_person_is_in_a_page() {
   let before = touched();
   page.take_over();
   assert!(page.is_persons(Duration::ZERO));
-  assert_eq!(touched(), before);
+  assert_eq!(
+    (touched(), page.last_touch().get_untracked()),
+    (before, Some(Touch::Text))
+  );
   page.give_back();
   assert!(!page.is_persons(Duration::ZERO));
   assert!(call(&desk, "list", json!({})).is_ok());
@@ -376,11 +439,12 @@ pub fn what_is_done_in_what_lurq_draws_over_a_page_is_done_there() {
     let side = |side: usize| at[side].as_f64().unwrap() as f32;
     (side(0), side(1))
   };
-  let counts = |stage: &mut Stage, what: &str, does: &dyn Fn(&mut Stage)| {
-    let before = touched();
+  let kinds = Kinds::of(page);
+  let counts = |stage: &mut Stage, what: &str, kind: Touch, does: &dyn Fn(&mut Stage)| {
+    kinds.heard.lock().unwrap().clear();
     does(stage);
     stage.pass();
-    assert!(touched() > before, "{what} is not counted");
+    kinds.are(kind, what);
   };
 
   let (x, y) = end_of("Size");
@@ -398,24 +462,45 @@ pub fn what_is_done_in_what_lurq_draws_over_a_page_is_done_there() {
   stage.tree.mouse_move(over, under);
   stage.pass();
   assert_eq!(touched(), before);
-  counts(&mut stage, "a key", &|stage| stage.key("End"));
-  counts(&mut stage, "the wheel", &|stage| {
+  counts(&mut stage, "a key", Touch::Key, &|stage| stage.key("End"));
+  counts(&mut stage, "the wheel", Touch::Wheel, &|stage| {
     stage.tree.wheel(over, under, 0.0, -10.0, ScrollPhase::Scroll);
   });
-  counts(&mut stage, "what is chosen", &|stage| stage.press_what_says("Large"));
+  counts(&mut stage, "what is chosen", Touch::Press, &|stage| {
+    stage.press_what_says("Large");
+  });
   let size = "document.querySelector('select').value";
   assert!(within(5000, || shop.eval(size) == "Large"));
 
   let (x, y) = end_of("Day");
   stage.press(x, y, MouseButton::Left);
-  counts(&mut stage, "a day", &|stage| stage.press_what_says("Today"));
+  counts(&mut stage, "a day", Touch::Press, &|stage| {
+    stage.press_what_says("Today");
+  });
   let day = "document.querySelector('[aria-label=Day]').value.length";
   assert!(within(5000, || shop.eval(day) == 10));
 
   shop.eval("setTimeout(() => { answered = confirm('Sure?') }, 0)");
   stage.until("it asks", |stage| stage.says("Sure?"));
-  counts(&mut stage, "the answer", &|stage| stage.press_what_says("OK"));
+  counts(&mut stage, "the answer", Touch::Press, &|stage| {
+    stage.press_what_says("OK");
+  });
   assert!(within(5000, || shop.eval("answered") == true));
+
+  // lurq makes a press of a finger's tap.
+  shop.eval("setTimeout(() => { answered = confirm('Once more?') }, 0)");
+  stage.until("it asks again", |stage| stage.says("Once more?"));
+  let (x, y) = stage.until("its button is still", |stage| {
+    let first = stage.says("Cancel")?;
+    std::thread::sleep(Duration::from_millis(60));
+    stage.pass();
+    stage.says("Cancel").filter(|at| *at == first)
+  });
+  counts(&mut stage, "a finger", Touch::Finger, &|stage| {
+    stage.tree.finger(1, TouchPhase::Start, x, y, None);
+    stage.tree.finger(1, TouchPhase::End, x, y, None);
+  });
+  assert!(within(5000, || shop.eval("answered") == false));
 }
 
 #[cfg_attr(windows, test)]

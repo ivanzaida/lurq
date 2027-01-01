@@ -97,13 +97,25 @@ fn is_webs(address: &str) -> bool {
     || unsafe { WKWebView::handlesURLScheme(&NSString::from_str(scheme), mtm()) }
 }
 
+/// Without the place in the document.
+fn whole(address: &str) -> &str {
+  address.split('#').next().unwrap_or_default()
+}
+
+/// Whether the address is that of the page, but for the place in it.
+fn is_at(page: &Hosted, address: &str) -> bool {
+  page
+    .plan
+    .at
+    .borrow()
+    .as_deref()
+    .is_some_and(|at| whole(at) == whole(address))
+}
+
 /// To another place of the document that is there: nothing is loaded.
 fn stays(page: &Hosted, address: &str, kind: WKNavigationType) -> bool {
-  let whole = |address: &str| address.split_once('#').map(|(whole, _)| whole.to_owned());
-  let now = page.plan.at.borrow().clone().unwrap_or_default();
-  kind != WKNavigationType::Reload
-    && !page.alive.loading.get()
-    && whole(address).is_some_and(|there| there == whole(&now).unwrap_or(now))
+  let is_loaded_again = [WKNavigationType::Reload, WKNavigationType::FormResubmitted].contains(&kind);
+  !is_loaded_again && !page.alive.loading.get() && address.contains('#') && is_at(page, address)
 }
 
 fn stays_there(id: u64, goes: &Goes) {
@@ -153,7 +165,9 @@ pub(super) fn goes(page: &Rc<Hosted>, goes: Goes) {
     }
     // After a crash, for an agent or gone back to: what the form brought is asked for and not sent.
     goes.decide(WKNavigationActionPolicy::Cancel);
-    let goes = page.go(&address);
+    // To a place in the document that is there WebKit may load nothing. One that crashed has none, and keeps its place.
+    let is_there = page.alive.fallen.get().is_none() && is_at(page, &address);
+    let goes = page.go(if is_there { whole(&address) } else { &address });
     page.coming.goes.replace(goes);
     return;
   }

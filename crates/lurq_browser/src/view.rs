@@ -20,7 +20,7 @@ use lurq::{
 use lurq_browser_engine::{Button, Dragged, Finger, FrameSink, InWindow, Input, Key, Modifiers, Mouse};
 
 use crate::{
-  WebPage,
+  Touch, WebPage,
   over::{self, Place},
   sink::{Picture, ShownIn, ViewId, Watched, Window},
 };
@@ -189,7 +189,7 @@ impl Component for WebViewHost {
     let into = Arc::clone(&shown);
     let composer = TextComposer::new(&area, move |event| {
       let page = into.lock().unwrap().clone();
-      page.0.hands.person_is_in();
+      page.0.hands.person_is_in(Touch::Text);
       let input = match event {
         ImeEvent::Preedit { text, .. } => Input::Composition(text),
         ImeEvent::Commit(text) => Input::Text(text),
@@ -408,7 +408,7 @@ impl To {
       MouseButton::Middle => Button::Middle,
       _ => return,
     };
-    self.page.0.hands.person_is_in();
+    self.page.0.hands.person_is_in(Touch::Press);
     let at = self.point((event.x, event.y));
     let mut hand = self.hand.lock().unwrap();
     // The left one takes the focus here by itself.
@@ -432,7 +432,7 @@ impl To {
     if let Some(button) = hand.held.take() {
       hand.at = Some(at);
       drop(hand);
-      self.page.0.hands.person_is_in();
+      self.page.0.hands.person_is_in(Touch::Press);
       self.send(at, None, modifiers, Mouse::Up { button });
       self.follow_caret();
     }
@@ -474,7 +474,7 @@ impl To {
   }
 
   fn touch(&self, event: &TouchEvent, what: Finger) {
-    self.page.0.hands.person_is_in();
+    self.page.0.hands.person_is_in(Touch::Finger);
     // The page makes its own clicks and scrolling of it.
     event.prevent_default();
     let (x, y) = self.point((event.x, event.y));
@@ -494,7 +494,7 @@ impl To {
   fn drag(&self, point: (f32, f32), what: Dragged) {
     // What is taken away again does nothing there.
     if what != Dragged::Leave {
-      self.page.0.hands.person_is_in();
+      self.page.0.hands.person_is_in(Touch::Drag);
     }
     let (x, y) = self.point(point);
     self.page.0.page.input(Input::Drag { x, y, what });
@@ -514,7 +514,7 @@ impl To {
       drop(hand);
       // A pointer that only passes is over the page and not in it.
       if held.is_some() {
-        self.page.0.hands.person_is_in();
+        self.page.0.hands.person_is_in(Touch::Press);
       }
       self.send(at, held, modifiers, Mouse::Move);
     }
@@ -532,7 +532,7 @@ impl To {
     let by = if event.notched { NOTCH.1 / NOTCH.0 } else { TRAVEL };
     let (x, y) = ((event.delta_x * by).round() as i32, (event.delta_y * by).round() as i32);
     if (x, y) != (0, 0) {
-      self.page.0.hands.person_is_in();
+      self.page.0.hands.person_is_in(Touch::Wheel);
       let modifiers = Modifiers {
         shift: event.shift,
         ctrl: event.ctrl,
@@ -556,7 +556,7 @@ impl To {
       return;
     }
     event.prevent_default();
-    self.page.0.hands.person_is_in();
+    self.page.0.hands.person_is_in(Touch::Key);
     self.page.0.page.input(Input::Key(Key {
       key: event.key.clone(),
       code: event.code.clone(),

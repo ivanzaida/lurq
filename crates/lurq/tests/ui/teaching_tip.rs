@@ -15,7 +15,7 @@ use lurq::{
     events::MouseButton,
     theme::{PaletteColor, ShadowStyle, Theme, ThemePalette},
   },
-  components::{Column, Rect, Row},
+  components::{Column, Rect, Row, Stack},
   core::{ElementRef, Signal},
   layout::{
     Alignment,
@@ -1173,4 +1173,34 @@ fn a_teaching_tip_alone_does_not_hold_tab_unless_it_is_told_to() {
     "Tab goes on from its last button: {left:?}"
   );
   assert_eq!(tip(true).as_deref(), Some("tip-secondary"), "held, it goes round");
+}
+
+#[test]
+fn pushed_into_the_window_it_does_not_jump_by_its_offset() {
+  let (open, anchor) = (Signal::new(true), ElementRef::new());
+  let mut stage = Stage::first_frame(400.0, 300.0, move |ctx| {
+    let tip = TeachingTip::new(open.clone(), anchor.clone())
+      .title(TITLE)
+      .offset(20.0)
+      .collision(CollisionStrategy::Clamp);
+    Stack::new()
+      .size(400.0, 300.0)
+      .child(
+        Column::new()
+          .absolute(0.0, 0.0, 200.0, 5000.0)
+          .ref_element(anchor.clone()),
+      )
+      .child(tip.mount(ctx))
+      .into()
+  });
+  for frame in 0..4 {
+    let shown = panel(&stage, TITLE).expect("the panel");
+    assert!(
+      close(shown.y + shown.height, 300.0),
+      "frame {frame}: {} and {} high",
+      shown.y,
+      shown.height
+    );
+    stage.frame();
+  }
 }

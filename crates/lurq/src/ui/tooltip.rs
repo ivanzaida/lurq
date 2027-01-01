@@ -149,15 +149,6 @@ impl TooltipSide {
   fn vertical(self) -> bool {
     matches!(self, Self::Top | Self::Bottom)
   }
-
-  fn opposite(self) -> Self {
-    match self {
-      Self::Top => Self::Bottom,
-      Self::Bottom => Self::Top,
-      Self::Left => Self::Right,
-      Self::Right => Self::Left,
-    }
-  }
 }
 
 /// The states of a tooltip a recipe styles.
@@ -883,8 +874,6 @@ struct TooltipHost {
   /// element turns it off, and it stays off until the pointer comes again, or until nothing asks for the
   /// tooltip (the pointer and the focus both gone), when a new one takes its place.
   allowed: Mutex<Signal<bool>>,
-  /// Whether the tooltip was put on the other side, where there was no room on its own: its arrow turns with it.
-  flipped: Signal<bool>,
   /// How far along the box the arrow is moved toward the element's middle, where the box was pushed along.
   aim: Signal<f32>,
   /// Whether the text wraps.
@@ -899,7 +888,7 @@ struct TooltipHost {
   grace: Timeout,
   /// The element's anchor where the element has none of its own.
   anchor: ElementRef,
-  /// What shows, and its label.
+  /// What shows, which its overlay tells where it was put, and its label.
   shown: ElementRef,
   label: ElementRef,
   /// Who this host is among the tooltips the pointer shows, and what puts its tooltip away.
@@ -953,22 +942,14 @@ struct Placing {
 }
 
 impl TooltipHost {
-  /// Reads where the overlay put what shows: on which side of the element, and how far along from the
-  /// element's middle; the overlay does not say.
-  fn read_placement(placing: &Mutex<Placing>, rect: ElementRect, flipped: &Signal<bool>, aim: &Signal<f32>) {
+  /// Reads how far along from the element's middle the overlay put what shows.
+  fn read_aim(placing: &Mutex<Placing>, rect: ElementRect, aim: &Signal<f32>) {
     // Read and let go before a signal is set: what the signal tells may read it too.
     let (side, anchor, along) = {
       let placing = placing.lock();
       (placing.side, placing.anchor.clone(), placing.along)
     };
     let ((x, y), (anchor_x, anchor_y)) = (rect.center(), anchor.bounds().center());
-    let other = match side {
-      TooltipSide::Top => y > anchor_y,
-      TooltipSide::Bottom => y < anchor_y,
-      TooltipSide::Left => x > anchor_x,
-      TooltipSide::Right => x < anchor_x,
-    };
-    put(flipped, other);
     // The root is as long as the box along the side's edge: its room is on the other axis.
     let (off, length) = if side.vertical() {
       (anchor_x - x, rect.width)
@@ -987,13 +968,12 @@ impl TooltipHost {
   /// `tooltip` as it is drawn beside `anchor` now, on the side it was put on, and what the readers of where it was
   /// put need noted.
   fn view(&self, tooltip: &Tooltip, theme: &Theme, anchor: &ElementRef) -> TooltipView {
-    let placed = side_of(tooltip.placement);
-    let side = if self.flipped.get() { placed.opposite() } else { placed };
+    let side = side_of(self.shown.placed().unwrap_or(tooltip.placement));
     let mut view = tooltip.view(theme, side, self.multiline.get());
     view.aim = self.aim.get();
     view.label_ref = Some(self.label.clone());
     let mut placing = self.placing.lock();
-    placing.side = placed;
+    placing.side = side_of(tooltip.placement);
     placing.anchor = anchor.clone();
     placing.along = view.arrow_size().map_or(0.0, |(along, _)| along);
     placing.font_size = view
@@ -1015,6 +995,7 @@ impl TooltipHost {
     let shown = Tooltip::render_view(view).map_node(|node| node.ref_element(self.shown.clone()));
     tooltip
       .placed(Overlay::new(shown).anchor(anchor.clone()))
+      .tells_placement(&self.shown)
       .hit_test(HitTestBehavior::None)
       .into()
   }
@@ -1057,7 +1038,7 @@ impl Component for TooltipHost {
       })
     };
     let (anchor, shown, label) = (ElementRef::new(), ElementRef::new(), ElementRef::new());
-    let (flipped, aim, multiline) = (ctx.signal(false), ctx.signal(0.0_f32), ctx.signal(false));
+    let (aim, multiline) = (ctx.signal(0.0_f32), ctx.signal(false));
     let placing = Arc::new(Mutex::new(Placing {
       side: TooltipSide::Top,
       anchor: anchor.clone(),
@@ -1065,8 +1046,8 @@ impl Component for TooltipHost {
       font_size: 0.0,
     }));
     {
-      let (placing, flipped, aim) = (placing.clone(), flipped.clone(), aim.clone());
-      shown.observe_rect(move |rect| Self::read_placement(&placing, rect, &flipped, &aim));
+      let (placing, aim) = (placing.clone(), aim.clone());
+      shown.observe_rect(move |rect| Self::read_aim(&placing, rect, &aim));
     }
     {
       // A label more than about a line and a half high wraps. The lines of a wrapped text are taller, so a text
@@ -1080,7 +1061,6 @@ impl Component for TooltipHost {
     Self {
       hovered,
       allowed: Mutex::new(ctx.signal(true)),
-      flipped,
       aim,
       multiline,
       placing,
@@ -1177,6 +1157,7 @@ impl Component for TooltipHost {
       });
       let overlay = tooltip
         .placed(Overlay::new(shown).anchor(anchor.clone()))
+        .tells_placement(&self.shown)
         // The pointer can be moved onto the tooltip, its root and the room in it toward the element included (with
         // `ContentOnly` the root, which holds the handlers, would not be hit). It stands beside the element, so it
         // covers nothing of it.

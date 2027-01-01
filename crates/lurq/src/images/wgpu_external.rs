@@ -327,6 +327,9 @@ mod tests {
   #[test]
   fn a_view_is_of_the_device_it_was_given_for_and_of_no_device_made_after_it() {
     use super::{WgpuExternalImageSnapshot, for_device, next_in_order};
+    // A device of Direct3D 12 made as another is let go of may wait for it for ever, in NVIDIA's driver.
+    #[cfg(all(windows, feature = "raster"))]
+    let _alone = crate::app::card_read::ON_THE_CARD.lock();
     let Some(gpu) = any_device() else {
       eprintln!("skipped: no card to make a texture on");
       return;
