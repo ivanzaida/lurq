@@ -13,11 +13,12 @@ use objc2_app_kit::NSWorkspace;
 use objc2_core_foundation::{CFRetained, CFStringBuiltInEncodings, CFURL};
 use objc2_foundation::{NSHTTPURLResponse, NSNumber, NSString, NSURL, ns_string};
 use objc2_web_kit::{
-  WKNavigationAction, WKNavigationActionPolicy, WKNavigationResponse, WKNavigationResponsePolicy, WKNavigationType,
-  WKWebView, WKWebViewConfiguration, WKWebpagePreferences, WKWindowFeatures,
+  WKFrameInfo, WKNavigationAction, WKNavigationActionPolicy, WKNavigationResponse, WKNavigationResponsePolicy,
+  WKNavigationType, WKWebView, WKWebViewConfiguration, WKWebpagePreferences, WKWindowFeatures,
 };
+use serde_json::json;
 
-use super::{Host, hosted::Hosted, makes, mtm};
+use super::{Host, hosted::Hosted, makes, mtm, world};
 use crate::{
   Opens, Reply, Request, Site,
   kept::{asker, awaited, reply},
@@ -138,6 +139,12 @@ fn resends(page: &Rc<Hosted>, address: String, goes: Goes) {
   }
 }
 
+/// Has a frame ask for what a form led to, and not send the form. WebKit loads no frame for an app, so a script does.
+fn goes_unsent(page: &Hosted, frame: &WKFrameInfo, address: &str) {
+  let goes = format!("void location.replace({})", json!(address));
+  world::ask(&page.view, Some(frame), &goes, |_| {});
+}
+
 pub(super) fn goes(page: &Rc<Hosted>, goes: Goes) {
   let (id, address) = (page.id, goes.address());
   // SAFETY: WebKit gives a whole action.
@@ -156,7 +163,12 @@ pub(super) fn goes(page: &Rc<Hosted>, goes: Goes) {
     return goes.decide(WKNavigationActionPolicy::Download);
   }
   // SAFETY: as above.
-  if target.is_none_or(|frame| !unsafe { frame.isMainFrame() }) || stays(page, &address, kind) {
+  let within = target.as_ref().filter(|frame| !unsafe { frame.isMainFrame() });
+  if let Some(frame) = within.filter(|_| kind == WKNavigationType::FormResubmitted) {
+    goes.decide(WKNavigationActionPolicy::Cancel);
+    return goes_unsent(page, frame, &address);
+  }
+  if target.is_none() || within.is_some() || stays(page, &address, kind) {
     return goes.decide(WKNavigationActionPolicy::Allow);
   }
   if kind == WKNavigationType::FormResubmitted {

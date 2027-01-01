@@ -339,6 +339,12 @@ bundle's identifier, as tests are, one from another no better than it must (see 
   whether to send the form. Where the address names a place in the document that is there (`#there`), either browser may
   only go to the place, so without the form it is asked for without its `#` part. A page that crashed has no document,
   and keeps its place.
+- **A form sent in a frame is never sent again on macOS, and nobody is asked** (#566). WebKit brings the frames of a page
+  back from its history too, each with its form: after a crash, as one goes back to the page, and as one goes back or
+  forward in the frame alone. That load is canceled (`FormResubmitted` of a frame, in `mac/asks.rs`) and a script in the
+  frame goes to the address (`location.replace`), for WebKit has no call that loads a frame. A `reload` loads the frames
+  from their `src`. On Windows nothing is done for it: the test that counts the forms is for both systems, and has not
+  been run there yet.
 - **Whether a form outlived a redirect, WebView2 tells only as the page is loaded again.** At a redirect
   `NavigationStarting` has the load's number and the headers it set out with, the form's `Content-Type` among them, after
   a 301, 302 or 303 too, where the document is asked for by GET. The headers of a reload are right. So a page whose form
