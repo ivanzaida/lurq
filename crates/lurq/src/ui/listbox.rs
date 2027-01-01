@@ -1320,9 +1320,12 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Componen
         .enumerate()
         .map(|(index, option)| OptionItem {
           index,
-          grouped: option.group.as_ref().is_some_and(|label| !label.is_empty()),
-          // An option with a detail is higher than one of one line.
-          taller: px_height(&option.part(ListboxPart::Option), &theme).map_or(0.0, |height| (height - plain).max(0.0)),
+          height: {
+            // An option with a detail is higher than one of one line.
+            let own = px_height(&option.part(ListboxPart::Option), &theme).unwrap_or(plain);
+            let grouped = option.group.as_ref().is_some_and(|label| !label.is_empty());
+            step + (own - plain).max(0.0) + if grouped { group } else { 0.0 }
+          },
           generation,
         })
         .collect(),
@@ -1339,7 +1342,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Componen
     let list = list
       .reveal_key(self.rows.reveal_key.get().or(entry))
       .reveal_request(self.rows.reveal_request.get())
-      .estimate_height(move |item: &OptionItem| step + item.taller + if item.grouped { group } else { 0.0 })
+      .estimate_height(|item: &OptionItem| item.height)
       .width(Dimension::Pct(100.0))
       .flex(1.0)
       .mount_keyed::<ListboxOptionHost, _, _, _>(
@@ -1386,13 +1389,12 @@ fn px_height(part: &ResolvedPart, theme: &Theme) -> Option<f32> {
   }
 }
 
-/// An option of the virtual list: which of the options, from which render, whether a group's label is over it, and
-/// how much higher than an option of one line it is.
+/// An option of the virtual list: which of the options, from which render, and how high the recipe makes it, with the
+/// room after it and its group's label over it.
 #[derive(Clone, PartialEq)]
 struct OptionItem {
   index: usize,
-  grouped: bool,
-  taller: f32,
+  height: f32,
   generation: u64,
 }
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Changed:
+
+- **A `VirtualizedList` with `estimate_height` asks for the estimate of a row once for each item.** A change of one item, such as the last line of a chat being written, asked for that of every row not measured yet, and so did each frame in which a row's height changed; now only the rows that are new or whose item was replaced are asked for. An estimate that takes something from outside its item, such as the list's width, a font or the theme, is therefore not asked for again when that changes: the height belongs in the item then, `.estimate_height(|item| item.height)`, and a change of it makes the item another (#563).
+
 ## 0.93.0 — 2027-01-01
 
 Added:

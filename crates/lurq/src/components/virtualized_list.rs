@@ -186,10 +186,17 @@ impl<'a, T> VirtualizedList<'a, T> {
   /// average of the rows it measured. A list whose rows differ much in height
   /// (a chat of short messages and long outputs) estimates them by kind, so
   /// one tall row measured does not move every row not measured with it, and
-  /// the list is sized from the start without bootstrap rows. Taken as the
-  /// same estimate on every render: an estimate that changes for the same
-  /// items is not seen until the items change.
+  /// the list is sized from the start without bootstrap rows.
+  ///
+  /// Asked for once for each item: the list keeps the estimate of a row for
+  /// as long as its item is the same, and asks again only for rows that are
+  /// new or whose item was replaced by one not equal to it. An estimate that
+  /// takes something from outside its item (the width of the list, a font,
+  /// the theme) is not asked for again when that changes. Hold the height in
+  /// the item then, `.estimate_height(|item| item.height)`: a change of it
+  /// makes the item another.
   pub fn estimate_height(mut self, estimate: impl Fn(&T) -> f32 + Send + Sync + 'static) -> Self {
+    // Never NaN, which is `NOT_ASKED`: `max` gives the other number.
     self.estimate = Some(Arc::new(move |item| estimate(item).max(0.0)));
     self
   }
@@ -387,6 +394,9 @@ struct VirtualizedRuntime<T> {
   /// The app's estimate of a row not measured yet
   /// (`VirtualizedList::estimate_height`), used instead of `estimate`.
   row_estimate: Option<RowEstimate<T>>,
+  /// What `row_estimate` gave for each row, by its place in `order`;
+  /// `changes::NOT_ASKED` for one it was not asked for. Empty without one.
+  estimates: Vec<f32>,
   /// The first row in view as the last render placed the window: its key and
   /// its top in the content. Measured heights that move that top move the
   /// offset with it (see `keep_shown_first`).
@@ -481,6 +491,7 @@ impl<T> Default for VirtualizedRuntime<T> {
       heights: Vec::new(),
       estimate: None,
       row_estimate: None,
+      estimates: Vec::new(),
       shown_first: None,
       bootstrap_restore: None,
       items_snapshot: Arc::new(Vec::new()),
@@ -929,10 +940,7 @@ where
     scroll_state: &ScrollState,
   ) -> Column {
     let mut runtime = self.runtime.lock();
-    if estimate.is_some() != runtime.row_estimate.is_some() {
-      runtime.prefix_dirty_from(0);
-    }
-    runtime.row_estimate = estimate;
+    runtime.set_row_estimate(estimate);
 
     // A scroll the app queued for this pass (`scroll_to_bottom_pending`,
     // `set_scroll_pending`, ...) wins over keeping the current rows in place.
