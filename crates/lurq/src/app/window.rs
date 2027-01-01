@@ -214,6 +214,10 @@ pub struct SystemSettings {
   pub button_shapes: bool,
   /// A switch is to say on and off with a mark as well as with its place.
   pub on_off_labels: bool,
+  /// How much is to show through glass: the system's Liquid Glass setting, 0 the clearest and 1 the most tinted
+  /// (see [`GlassLevel`](crate::layout::glass::GlassLevel)). `None` where the system has no such setting or does
+  /// not tell it. A glass follows it by itself.
+  pub glass_level: Option<f32>,
 }
 
 impl Default for SystemSettings {
@@ -228,6 +232,7 @@ impl Default for SystemSettings {
       differentiate_without_color: false,
       button_shapes: false,
       on_off_labels: false,
+      glass_level: None,
     }
   }
 }

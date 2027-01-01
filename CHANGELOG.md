@@ -2,8 +2,22 @@
 
 ## Unreleased
 
+Added:
+
+- **Glass shows as much through as the person set for the system's**, on macOS 27 and on iOS 26 and later: the Liquid Glass setting, from the clearest to the most tinted. On a Mac a running app takes a change at once, on a phone as it comes back from the settings. An app that wants a level of its own says it for one glass, `Glass::level(GlassLevel::Fixed(0.5))`, or for all, `Theme::set_glass_level`; a blur or a tint it gives stays its own. `SystemSettings::glass_level` is what the system told. Apple has no public API for the setting: lurq reads the key the system keeps it under, and with a fixed level for all it does not.
+- **`GlassFollows::System`**, and `Glass::outside`.
+
+Changed:
+
+- **Glass looks as macOS 27's own does, on every platform.** `Glass::regular()` shows the picture behind it almost sharp under a haze of its colours and holds its lightness where words can be read, in place of a milky blur; it is lit on its top and bottom edges alone; and it is another glass when it is large, with more blur, a wider lens and a deep soft shadow where a button has next to none. `Glass::clear()` is sharper. A bar of it takes a quarter of a millisecond more of a Mac's GPU over a page that scrolls, and a full sheet 0.8 ms more; many bars on one page are to share a `backdrop_group`. To have the old look, give a glass its numbers: `Glass::regular().blur(10.5).tint(..)`.
+- **`Glass::regular()` is light or dark as the app is**, as the system's is. By what is behind it goes a glass up to 64 pixels high on a phone, and any that asks for it: `.follows(GlassFollows::Backdrop)`.
+- **`Glass::panel()` is the regular glass with `GlassFollows::Appearance`**, and no longer whiter than it.
+- **`Glass`, `GlassLook`, `GlassCmd`, `BackdropCmd` and `SystemSettings` have new fields**, and a glass's numbers are for its full size: a small one bends by half its height and has a lens a quarter of it wide at most, unless the app gave a `bend` or a `bezel`. One that is written with every field needs them.
+
 Fixed:
 
+- **The shadow of a glass (`Glass`) leaves an opaque window opaque.** It took from the alpha as it took from the colour, so a frame was see-through around a glass, 233 of 255 just under a small one, in a screenshot and in a window put over others. In a transparent window, and in a part that fades, the shadow is now black laid over what is there; where nothing was painted it was not seen at all.
+- **An app on lurq starts in the iOS simulator again.** It ended as its window asked for the graphics card ("-[MTLSimDevice newIndirectCommandBufferWithDescriptor:maxCommandCount:options:] ... not supported in the simulator"): wgpu 31.0.1 tries out there what the simulator's Metal does not have, and lurq keeps it from that until a wgpu with the fix is released (gfx-rs/wgpu#11209). In the simulator alone some limits of the card are lower for it, none below wgpu's defaults: an app that asks for more by `with_optional_device_limits` is given up to 9 storage and 12 uniform buffers in a stage and 8 vertex buffers. Devices and macOS are as they were.
 - **A `MonthPicker` and a `YearPicker` open at what they hold when that is past.** With no `min` they opened at this year, or this decade, and the chosen month or year was not in the grid; from 1 January a month of the year before was not. A page's `<input type="month">` in `lurq_browser` opened so too. One whose `max` is past opens at the page of its `max`, as a `Calendar` does, and not at a page of which nothing can be chosen.
 - **A `YearPicker` keeps the years it shows when one of the last two is chosen.** 2030 or 2031, pressed among 2020 – 2031, moved the grid on to 2030 – 2041 under the pointer.
 - **A `MonthPicker` and a `YearPicker` go to what the app sets after a person turned to another page**, as a `Calendar` does. They stayed at the page turned to, and what they held was not in the grid.
