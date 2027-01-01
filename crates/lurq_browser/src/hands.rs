@@ -134,8 +134,8 @@ impl Hands {
     }
   }
 
-  /// Whether it was a person's at one of these moments.
-  pub fn was_theirs(&self, at: &[SystemTime], rest: Duration) -> bool {
+  /// Whether it was a person's in one of these times, each from its first moment to its last.
+  pub fn was_theirs(&self, at: &[(SystemTime, SystemTime)], rest: Duration) -> bool {
     let times = self.times.lock().unwrap();
     at.iter().any(|at| times.has(*at, rest))
   }

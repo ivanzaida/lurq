@@ -160,6 +160,9 @@ fn line(entry: &Entry) -> String {
   format!("[{}] {said}", entry.number)
 }
 
+/// How far off it may be when a request began, as a page's scripts tell it on macOS: their clocks are rounded.
+const ROUNDED: Duration = Duration::from_millis(2);
+
 /// What is of a person's time is left out where `rest` says how long that is after they did something.
 pub(super) async fn log(
   page: &WebPage,
@@ -171,7 +174,14 @@ pub(super) async fn log(
   let read = page.journal().since(args["since"].as_u64().unwrap_or_default());
   // Of a request, and of what is told late, when it began counts too.
   let began = |entry: &Entry| page.journal().began(entry.number).unwrap_or(entry.time);
-  let is_told = |entry: &&Entry| rest.is_none_or(|rest| !page.0.hands.was_theirs(&[entry.time, began(entry)], rest));
+  let is_told = |entry: &&Entry| {
+    let began = began(entry);
+    let is_rounded = cfg!(target_os = "macos") && matches!(entry.what, What::Request { .. });
+    let off = if is_rounded { ROUNDED } else { Duration::ZERO };
+    // All that lies between: a person may have had the page for less than that.
+    let times = [(entry.time, entry.time), (began - off, began + off)];
+    rest.is_none_or(|rest| !page.0.hands.was_theirs(&times, rest))
+  };
   let clean = |entry: &Entry| {
     let line = line(entry);
     let (number, said) = line.split_once(' ').unwrap_or_default();

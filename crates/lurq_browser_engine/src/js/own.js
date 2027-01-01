@@ -180,8 +180,10 @@
   let number = 0;
   const told = ({ address, kind, from, to, status, bytes, failed }) => {
     const [requestId, second] = [`own ${++number}`, time => (performance.timeOrigin + time) / 1000];
+    // By the system's clock, as `js/page.js` has it: what is over is told by how long ago it began.
+    const wallTime = (Date.now() - (performance.now() - from)) / 1000;
     const cdp = [['Network.requestWillBeSent',
-      { requestId, request: { method: 'GET', url: address }, type: kind, timestamp: second(from) }]];
+      { requestId, request: { method: 'GET', url: address }, type: kind, timestamp: second(from), wallTime }]];
     if (failed) {
       cdp.push(['Network.loadingFailed', { requestId, errorText: failed, timestamp: second(to) }]);
     } else {

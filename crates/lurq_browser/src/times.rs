@@ -53,12 +53,13 @@ impl Times {
     }
   }
 
-  /// Whether it was theirs at that moment, where it stays theirs for `rest` after they did something.
-  pub fn has(&self, at: SystemTime, rest: Duration) -> bool {
-    let is_held = |(from, to): &Time| *from <= at && to.is_none_or(|to| at <= to);
+  /// Whether it was theirs at any moment from `first` to `last`, where it stays theirs for `rest` after they did
+  /// something.
+  pub fn has(&self, (first, last): (SystemTime, SystemTime), rest: Duration) -> bool {
+    let is_held = |(from, to): &Time| *from <= last && to.is_none_or(|to| first <= to);
     let is_touched = |(from, to): &Time| {
-      let since = to.map(|to| at.duration_since(to).unwrap_or_default());
-      *from <= at && since.is_some_and(|since| since < rest)
+      let since = to.map(|to| first.duration_since(to).unwrap_or_default());
+      *from <= last && since.is_some_and(|since| since < rest)
     };
     self.held.iter().any(is_held) || self.touched.iter().any(is_touched)
   }
@@ -72,28 +73,44 @@ mod tests {
     SystemTime::UNIX_EPOCH + Duration::from_millis(ms)
   }
 
+  fn has(times: &Times, ms: u64, rest: Duration) -> bool {
+    times.has((at(ms), at(ms)), rest)
+  }
+
   #[test]
   fn a_page_is_theirs_while_they_hold_it_and_a_rest_after_a_touch() {
     let rest = Duration::from_secs(2);
     let mut times = Times::default();
-    assert!(!times.has(at(0), rest));
+    assert!(!has(&times, 0, rest));
     times.touch(at(1000));
     times.touch(at(1200));
     times.touch(at(9000));
-    let has = |times: &Times, all: &[u64]| all.iter().map(|ms| times.has(at(*ms), rest)).collect::<Vec<_>>();
+    let had = |times: &Times, all: &[u64]| all.iter().map(|ms| has(times, *ms, rest)).collect::<Vec<_>>();
     assert_eq!(times.touched.len(), 2, "what is near is one");
     assert_eq!(
-      has(&times, &[999, 1000, 3199, 3200, 8999, 9000, 11_000]),
+      had(&times, &[999, 1000, 3199, 3200, 8999, 9000, 11_000]),
       [false, true, true, false, false, true, false]
     );
-    assert!(!times.has(at(9000), Duration::ZERO) && times.has(at(99_000), Duration::MAX));
+    assert!(!has(&times, 9000, Duration::ZERO) && has(&times, 99_000, Duration::MAX));
 
     times.hold(at(20_000));
     times.hold(at(21_000));
-    assert_eq!(has(&times, &[19_999, 20_000, 500_000]), [false, true, true]);
+    assert_eq!(had(&times, &[19_999, 20_000, 500_000]), [false, true, true]);
     times.let_go(at(22_000));
     times.let_go(at(30_000));
-    assert_eq!(has(&times, &[20_500, 22_000, 22_001]), [true, true, false]);
+    assert_eq!(had(&times, &[20_500, 22_000, 22_001]), [true, true, false]);
+  }
+
+  #[test]
+  fn a_time_shorter_than_what_a_moment_is_off_by_is_not_passed_over() {
+    let mut times = Times::default();
+    times.hold(at(1000));
+    times.let_go(at(1001));
+    times.touch(at(5000));
+    let had = |first: u64, last: u64| times.has((at(first), at(last)), Duration::from_millis(1));
+    assert!(had(998, 1003) && had(998, 1000) && had(1001, 1005));
+    assert!(!had(996, 999) && !had(1002, 1006));
+    assert!(had(4998, 5002) && !had(4996, 4999) && !had(5001, 5005));
   }
 
   #[test]
@@ -102,6 +119,6 @@ mod tests {
     let all = MOST as u64 + 10;
     (0..all).for_each(|n| times.touch(at(n * 1000)));
     assert_eq!(times.touched.len(), MOST);
-    assert!((0..all).all(|n| times.has(at(n * 1000), Duration::from_millis(1))));
+    assert!((0..all).all(|n| has(&times, n * 1000, Duration::from_millis(1))));
   }
 }
