@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Added:
+
+- **`WebPage::last_touch()` tells an app what a person did in a page of `lurq_browser`**: `Touch::Press`, `Key`, `Wheel`, `Finger`, `Text` of an input method, `Drag`, or a `Choice` in the page's menu or the system's dialog for files. It is set before `WebPage::touched` grows, so who watches that reads the kind of each there. An app that gives the focus back after an agent's work can tell a press, which may have led it elsewhere, from a turn of the wheel, which does not (#564).
+
 ## 0.93.0 — 2027-01-01
 
 Added:

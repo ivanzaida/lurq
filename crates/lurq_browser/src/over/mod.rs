@@ -18,7 +18,7 @@ use lurq::{
   app::{
     component::{Component, DevtoolsInspectable},
     ctx::{Ctx, FocusHandle},
-    events::{KeyboardEvent, MouseEvent, ScrollEvent, TouchEvent},
+    events::{KeyboardEvent, MouseEvent, PointerKind, ScrollEvent, TouchEvent},
   },
   components::{Column, Row},
   core::{ElementRef, Signal},
@@ -26,7 +26,7 @@ use lurq::{
 };
 use lurq_browser_engine::{ListItem, MenuFor, MenuItem, PickerFor, Reply, Request, Suggestion};
 
-use crate::WebPage;
+use crate::{Touch, WebPage};
 
 /// A page's dialogs may not hold the app: from the second on a person may be spared the rest.
 const PATIENCE: u64 = 1;
@@ -333,18 +333,24 @@ impl Place {
   fn is_of_the_page(&self, part: Column) -> Column {
     let is_in = || {
       let page = self.page.clone();
-      move || page.0.hands.person_is_in()
+      move |by| page.0.hands.person_is_in(by)
     };
     let (presses, types, turns, touches) = (is_in(), is_in(), is_in(), is_in());
     part
-      .on_mouse_down_passive(move |_: MouseEvent| presses())
+      .on_mouse_down_passive(move |event: MouseEvent| {
+        // A finger's tap comes as a press too.
+        presses(match event.pointer_kind {
+          PointerKind::Mouse => Touch::Press,
+          PointerKind::Touch | PointerKind::Pen => Touch::Finger,
+        });
+      })
       .on_key_down(move |event: KeyboardEvent| {
         if event.focus_within {
-          types();
+          types(Touch::Key);
         }
       })
-      .on_wheel(move |_: ScrollEvent| turns())
-      .on_touch_start(move |_: TouchEvent| touches())
+      .on_wheel(move |_: ScrollEvent| turns(Touch::Wheel))
+      .on_touch_start(move |_: TouchEvent| touches(Touch::Finger))
   }
 }
 

@@ -35,12 +35,39 @@ impl DevtoolsInspectable for AtWork {
   }
 }
 
+/// What a person did in a page ([`WebPage::last_touch`]).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Touch {
+  /// A button of the mouse: pressed, dragged with, let go.
+  Press,
+  Key,
+  /// It leads the focus nowhere.
+  Wheel,
+  /// Or a pen. Whether it taps or scrolls is not told.
+  Finger,
+  /// Text of an input method, or a composition that ended with none, as where the focus left.
+  Text,
+  /// Files or the like, dragged over the page or dropped there.
+  Drag,
+  /// Something chosen where it is not known how: an item of the page's menu, files in the system's dialog, or none
+  /// there.
+  Choice,
+}
+
+impl DevtoolsInspectable for Touch {
+  fn inspect(&self, formatter: &mut DevtoolsFormatter<'_>) {
+    formatter.value_debug(self);
+  }
+}
+
 /// The hands in a page: those of a person, told by the view, and an agent's.
 pub(crate) struct Hands {
   pub at_work: Signal<AtWork>,
   /// When a person last did something in the page, and how often they did.
   last: Mutex<Option<Instant>>,
   touched: Signal<u64>,
+  last_touch: Signal<Option<Touch>>,
   /// They took it over, whatever an agent asked since.
   is_taken: AtomicBool,
   /// Whether an agent waits for the page they took over, how many of its calls do, and whether they told it no.
@@ -61,6 +88,7 @@ impl Hands {
       at_work: Signal::new(AtWork::NoAgent),
       last: Mutex::default(),
       touched: Signal::new(0),
+      last_touch: Signal::new(None),
       is_taken: AtomicBool::new(false),
       wants: Signal::new(false),
       wanting: AtomicUsize::new(0),
@@ -72,9 +100,11 @@ impl Hands {
     }
   }
 
-  pub fn person_is_in(&self) {
+  pub fn person_is_in(&self, by: Touch) {
     self.times.lock().unwrap().touch(SystemTime::now());
     *self.last.lock().unwrap() = Some(Instant::now());
+    // First, for who watches `touched` reads it there.
+    tell(&self.last_touch, Some(by));
     self.touched.update(|touched| *touched += 1);
   }
 
@@ -188,6 +218,15 @@ impl WebPage {
   /// the page. What an agent or the app does there does not count, nor does a pointer that only passes.
   pub fn touched(&self) -> &Signal<u64> {
     &self.0.hands.touched
+  }
+
+  /// What a person last did in the page, `None` until they did something. It is set before [`touched`](Self::touched)
+  /// grows, so who watches that reads the kind of each here. Watched itself, it tells only that the kind changed.
+  ///
+  /// For an app that gives the focus back to where the person had it, unless they put it elsewhere meanwhile: a press
+  /// may have, and the wheel leads it nowhere. Only the last is kept: of a press and then the wheel, the wheel.
+  pub fn last_touch(&self) -> &Signal<Option<Touch>> {
+    &self.0.hands.last_touch
   }
 
   /// Whether the page is a person's now, as an agent's acts go by it: they took it over, or an agent asked them for

@@ -110,6 +110,8 @@ An agent is told no password, no code and no card's number that it did not write
 - **A person's hand is known by the view**, which their presses, keys and fingers go through; the agent's go through the
   DevTools protocol. So the agent needs to be told nothing, and neither do they. `WebPage::touched` and `is_persons` tell
   the app the same. A pointer that only passes over the page is no hand in it; one that holds a button is.
+  `WebPage::last_touch` says what they did (`Touch`) and is set before `touched` grows: an app that gives the focus back
+  after an agent's work has to know a press from the wheel, which leads the focus nowhere (#564).
 - **What went wrong is a kind besides the words** (`agent/failure.rs`). Only what does something knows whether it did: it
   marks its failure as begun there, and not the call around it.
 - **A press may wait for the app** (`AgentOptions::before_press`), for a cursor of its own. The node is looked for again

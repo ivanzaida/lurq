@@ -17,8 +17,8 @@ use std::sync::{
   atomic::{AtomicBool, Ordering},
 };
 
-pub use hands::AtWork;
 use hands::Hands;
+pub use hands::{AtWork, Touch};
 pub use life::Life;
 use lurq::{
   core::{Signal, SignalValue},
