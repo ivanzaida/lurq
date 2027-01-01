@@ -117,8 +117,7 @@ fn a_press_of_the_right_button_keeps_what_is_selected() {
   let (text, mut stage) = field(true);
   stage.tree.mouse_down(40.0, 15.0, MouseButton::Left);
   stage.tree.mouse_up(40.0, 15.0, MouseButton::Left);
-  stage.tree.key_down("a".into(), "KeyA".into(), false, true, false);
-  turn(&mut stage);
+  stage.shortcut("a");
   stage.tree.mouse_down(10.0, 15.0, MouseButton::Right);
   stage.tree.mouse_up(10.0, 15.0, MouseButton::Right);
   stage.tree.keyboard_insert("x");

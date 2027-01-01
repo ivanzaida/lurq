@@ -165,6 +165,41 @@ fn an_optional_month_picker_holds_none_until_a_choice() {
 }
 
 #[test]
+fn a_picker_opens_at_what_it_holds_when_that_is_long_past() {
+  let held = Signal::new(month(2024, 5));
+  let mut stage = months(&held, |picker| picker);
+  assert!(stage.paints("2024"), "the year of the value, not this one");
+  stage.click("mp-nav-next");
+  stage.click("mp-cell-2025-07");
+  assert_eq!(held.get_untracked(), month(2025, 7));
+
+  let born = Signal::new(1987);
+  let mut stage = years(&born, |picker| picker);
+  assert!(stage.paints("1980 – 1991"));
+  assert_eq!(stage.fill_color("yp-cell-1987"), Some(light(PaletteColor::Primary)));
+}
+
+#[test]
+fn a_picker_that_holds_none_opens_in_its_range() {
+  let opened = |min: Option<YearMonth>, max: Option<YearMonth>| {
+    Stage::new(move |ctx| {
+      let mut picker = MonthPicker::optional(Signal::new(None)).today(month(2026, 3)).id("mp");
+      if let Some(min) = min {
+        picker = picker.min(min);
+      }
+      if let Some(max) = max {
+        picker = picker.max(max);
+      }
+      Column::new().padding(10.0).child(picker.mount(ctx)).into()
+    })
+  };
+  assert!(opened(None, None).paints("2026"), "at this month");
+  assert!(opened(None, Some(month(2019, 8))).paints("2019"));
+  assert!(opened(Some(month(2031, 2)), None).paints("2031"));
+  assert!(opened(Some(month(2019, 8)), Some(month(2031, 2))).paints("2026"));
+}
+
+#[test]
 fn a_year_picker_shows_twelve_years_from_a_decade() {
   let value = Signal::new(2026);
   let told = Arc::new(Mutex::new(Vec::new()));
@@ -187,6 +222,52 @@ fn a_year_picker_shows_twelve_years_from_a_decade() {
   assert_eq!(focused(&stage).as_deref(), Some("yp-cell-2025"));
   assert!(stage.paints("2020 – 2031"));
   assert_eq!(*told.lock().unwrap(), vec![2035]);
+}
+
+#[test]
+fn a_year_that_two_pages_have_is_chosen_where_it_is_pressed() {
+  for year in [2030, 2031] {
+    let value = Signal::new(2026);
+    let mut stage = years(&value, |picker| picker);
+    stage.click(&format!("yp-cell-{year}"));
+    assert_eq!(value.get_untracked(), year);
+    assert!(stage.paints("2020 – 2031"), "the years shown stay under the pointer");
+    stage.click("yp-nav-next");
+    assert!(stage.paints("2030 – 2041"));
+    assert_eq!(
+      stage.fill_color(&format!("yp-cell-{year}")),
+      Some(light(PaletteColor::Primary))
+    );
+    // One that opens with such a year shows the decade it begins.
+    let stage = years(&value, |picker| picker);
+    assert!(stage.paints("2030 – 2041"));
+  }
+}
+
+#[test]
+fn a_picker_shows_what_the_app_sets() {
+  let value = Signal::new(2026);
+  let mut stage = years(&value, |picker| picker);
+  stage.click("yp-cell-2030");
+  value.set(1987);
+  stage.pass();
+  assert!(stage.paints("1980 – 1991"), "after a year chosen");
+  stage.click("yp-nav-next");
+  value.set(1995);
+  stage.pass();
+  assert!(stage.paints("1990 – 2001"), "on the page shown already");
+  value.set(2026);
+  stage.pass();
+  assert!(stage.paints("2020 – 2031"), "after another page was turned to");
+
+  let value = Signal::new(month(2026, 11));
+  let mut stage = months(&value, |picker| picker);
+  stage.click("mp-nav-next");
+  stage.pass();
+  assert!(stage.paints("2027"), "a turn alone is not undone");
+  value.set(month(2024, 5));
+  stage.pass();
+  assert!(stage.paints("2024"));
 }
 
 #[cfg(any(feature = "devtools", feature = "mcp"))]

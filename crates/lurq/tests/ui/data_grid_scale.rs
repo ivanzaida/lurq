@@ -12,7 +12,7 @@ use lurq::{
   components::Column,
   layout::{Constraints, Size},
   node::ElementRef,
-  ui::{DataGrid, TableColumn},
+  ui::{CellRange, DataGrid, TableColumn},
 };
 
 use super::stage::Stage;
@@ -22,17 +22,26 @@ struct Row {
   index: u32,
 }
 
+/// The memory the process has in use, in bytes, as the system tells it.
 fn working_set() -> u64 {
-  let pid = std::process::id();
-  let out = std::process::Command::new("powershell")
-    .args([
-      "-NoProfile",
-      "-Command",
-      &format!("(Get-Process -Id {pid}).WorkingSet64"),
-    ])
-    .output()
-    .unwrap();
-  String::from_utf8_lossy(&out.stdout).trim().parse().unwrap_or(0)
+  let pid = std::process::id().to_string();
+  let (program, args, unit) = if cfg!(windows) {
+    let read = format!("(Get-Process -Id {pid}).WorkingSet64");
+    (
+      "powershell",
+      vec!["-NoProfile".to_owned(), "-Command".to_owned(), read],
+      1,
+    )
+  } else {
+    // `ps` tells it in units of 1024 bytes.
+    (
+      "ps",
+      vec!["-o".to_owned(), "rss=".to_owned(), "-p".to_owned(), pid],
+      1024,
+    )
+  };
+  let out = std::process::Command::new(program).args(args).output().unwrap();
+  String::from_utf8_lossy(&out.stdout).trim().parse().unwrap_or(0) * unit
 }
 
 fn count(element: ElementRef<'_>) -> usize {
@@ -111,6 +120,8 @@ fn data_grid_scale() {
   let start = Instant::now();
   let selected: lurq::core::Signal<Vec<usize>> = lurq::core::Signal::new(Vec::new());
   let chosen = selected.clone();
+  let range: lurq::core::Signal<Option<CellRange<usize>>> = lurq::core::Signal::new(None);
+  let spanned = range.clone();
   let mut stage = Stage::new(move |ctx| {
     Column::new()
       .size(1200.0, 800.0)
@@ -120,6 +131,7 @@ fn data_grid_scale() {
           .label("Big")
           .height(760.0)
           .selected(chosen.clone())
+          .cell_selection(spanned.clone())
           .mount(ctx),
       )
       .into()
@@ -208,11 +220,26 @@ fn data_grid_scale() {
     .collect();
   println!("the last rows' tops: {tops:?}");
   let start = Instant::now();
-  stage.tree.key_down("a".into(), "a".into(), false, true, false);
-  stage.tree.key_up("a".into(), "a".into(), false, true, false);
+  crate::support::shortcut(&mut stage.tree, "a", "KeyA", false);
+  let all = pass(&mut stage);
+  let (high, wide) = range
+    .get()
+    .map_or((0, 0), |range| (range.rows.len(), range.columns.len()));
+  println!(
+    "select all from a cell: frame {all:?}, whole {:?}, cells selected {high} by {wide}",
+    start.elapsed(),
+  );
+  // The header's checkbox is at the left edge: a turn of the wheel longer than the grid is wide goes back to it.
+  stage.tree.scroll(600.0, 400.0, 1_000_000.0, 0.0, ScrollPhase::Scroll);
+  pass(&mut stage);
+  let (x, y) = stage.center("g-select-all");
+  let start = Instant::now();
+  stage.tree.mouse_move(x, y);
+  stage.tree.mouse_down(x, y, MouseButton::Left);
+  stage.tree.mouse_up(x, y, MouseButton::Left);
   let all = pass(&mut stage);
   println!(
-    "Ctrl+A, every row selected: frame {all:?}, whole {:?}, selected {}",
+    "the header's checkbox: frame {all:?}, whole {:?}, rows selected {}",
     start.elapsed(),
     selected.get().len()
   );
