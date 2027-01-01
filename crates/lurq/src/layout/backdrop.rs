@@ -52,6 +52,10 @@ pub struct BackdropCmd {
   /// shapes, upright and without radii. A render engine that draws no glass
   /// puts the blur back in the box.
   pub glass: Option<u32>,
+  /// The two pictures of the backdrop its glass shows, for a render engine
+  /// that draws glass; one that draws none blurs by `sigma`. `None` with a
+  /// `glass` of `None`.
+  pub pictures: Option<crate::layout::glass_pictures::GlassPictures>,
   /// How far outside the pixels it changes the command reads, beside the
   /// blur's own reach, in physical pixels: what a glass's lens pulls in.
   pub reach: f32,
@@ -82,6 +86,7 @@ impl std::fmt::Debug for BackdropCmd {
       .field("sigma", &self.sigma)
       .field("opacity", &self.opacity)
       .field("glass", &self.glass)
+      .field("pictures", &self.pictures)
       .field("reach", &self.reach)
       .field("spread", &self.spread)
       .field("group", &self.group)
@@ -168,9 +173,20 @@ impl BackdropRegion {
     // As for a blurred layer: the reach of the blur, and what the passes'
     // sampling adds. Past the target's edge its edge pixels repeat.
     let coarse = cmd.glass.is_some();
-    let pad = crate::layout::opacity_layer::blur_pad(cmd.sigma, coarse) + cmd.reach.max(0.0).ceil() as i32;
-    let copied_x0 = (x0 - pad).max(target_origin[0]);
-    let copied_y0 = (y0 - pad).max(target_origin[1]);
+    let pad = match cmd.pictures {
+      Some(pictures) => pictures.pad(cmd.reach),
+      None => crate::layout::opacity_layer::blur_pad(cmd.sigma, coarse) + cmd.reach.max(0.0).ceil() as i32,
+    };
+    // What is halved is halved in the same pairs of pixels wherever the glass is, or it would shimmer as it moves.
+    let paired = |at: i32| {
+      if cmd.pictures.is_some_and(|of| of.halved) {
+        at & !1
+      } else {
+        at
+      }
+    };
+    let copied_x0 = paired(x0 - pad).max(target_origin[0]);
+    let copied_y0 = paired(y0 - pad).max(target_origin[1]);
     let copied_x1 = (x1 + pad).min(target[2]);
     let copied_y1 = (y1 + pad).min(target[3]);
     Some(Self {
@@ -187,6 +203,7 @@ impl BackdropRegion {
         blur: Some(LayerBlur {
           sigma: cmd.sigma,
           coarse,
+          glass: cmd.pictures,
           x: copied_x0,
           y: copied_y0,
           width: (copied_x1 - copied_x0) as u32,
@@ -219,6 +236,7 @@ mod tests {
       sigma,
       opacity: 1.0,
       glass: None,
+      pictures: None,
       reach: 0.0,
       spread: 0.0,
       group: None,

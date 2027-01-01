@@ -55,6 +55,7 @@ mod direction;
 mod dock_layout;
 mod dock_state;
 mod document_tabs;
+mod drag_beside_text;
 mod drawer;
 mod drop_zone;
 mod editable;

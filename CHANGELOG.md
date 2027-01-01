@@ -2,8 +2,22 @@
 
 ## Unreleased
 
+Added:
+
+- **Glass shows as much through as the person set for the system's**, on macOS 27 and on iOS 26 and later: the Liquid Glass setting, from the clearest to the most tinted. On a Mac a running app takes a change at once, on a phone as it comes back from the settings. An app that wants a level of its own says it for one glass, `Glass::level(GlassLevel::Fixed(0.5))`, or for all, `Theme::set_glass_level`; a blur or a tint it gives stays its own. `SystemSettings::glass_level` is what the system told. Apple has no public API for the setting: lurq reads the key the system keeps it under, and with a fixed level for all it does not.
+- **`GlassFollows::System`**, and `Glass::outside`.
+
+Changed:
+
+- **Glass looks as macOS 27's own does, on every platform.** `Glass::regular()` shows the picture behind it almost sharp under a haze of its colours and holds its lightness where words can be read, in place of a milky blur; it is lit on its top and bottom edges alone; and it is another glass when it is large, with more blur, a wider lens and a deep soft shadow where a button has next to none. `Glass::clear()` is sharper. A bar of it takes a quarter of a millisecond more of a Mac's GPU over a page that scrolls, and a full sheet 0.8 ms more; many bars on one page are to share a `backdrop_group`. To have the old look, give a glass its numbers: `Glass::regular().blur(10.5).tint(..)`.
+- **`Glass::regular()` is light or dark as the app is**, as the system's is. By what is behind it goes a glass up to 64 pixels high on a phone, and any that asks for it: `.follows(GlassFollows::Backdrop)`.
+- **`Glass::panel()` is the regular glass with `GlassFollows::Appearance`**, and no longer whiter than it.
+- **`Glass`, `GlassLook`, `GlassCmd`, `BackdropCmd` and `SystemSettings` have new fields**, and a glass's numbers are for its full size: a small one bends by half its height and has a lens a quarter of it wide at most, unless the app gave a `bend` or a `bezel`. One that is written with every field needs them.
+
 Fixed:
 
+- **The shadow of a glass (`Glass`) leaves an opaque window opaque.** It took from the alpha as it took from the colour, so a frame was see-through around a glass, 233 of 255 just under a small one, in a screenshot and in a window put over others. In a transparent window, and in a part that fades, the shadow is now black laid over what is there; where nothing was painted it was not seen at all.
+- **What can be dragged is dragged beside a selectable text too.** Pressed at the height of a text with `.selectable(true)`, however far to the side, an element with `start_drag_buttons` began to select that text, and no `on_drag_start` or `on_drag_move` was called: the divider of a `Splitter` moved only at the heights between two texts, and so it was with a table's columns, the rows of a `SortableList`, tabs, a `ColorPicker`'s area and whatever else is dragged. A press on the text itself selects as before, and so does one beside it with nothing to drag under the pointer. In a draggable card that holds such a text, a press in the card's empty room now drags the card (#547).
 - **A component that an element declares (`Element::component`) is no longer lost when what it stood in leaves with an `exit_animation`.** Where its parent moved to another place and rendered again, as cards do that go from beside a list to over it, the unchanged ones in it were missing in the new place, for good. They are there at once now, with their state, their focus and what they have open, and what leaves shows them until it has left. One in a container with `presence()` whose own render gives its root an id left and was gone when the container merely rendered again (#548).
 
 ## 0.92.0 — 2027-01-01

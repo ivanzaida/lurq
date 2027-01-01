@@ -1,6 +1,7 @@
 //! A node with a glass is a piece of glass over what is painted behind it: its backdrop is put back bent,
-//! blurred and tinted (`RenderList::glasses`). The glasses under a container are one; a regular glass follows
-//! what is behind it, its words with it; an interactive one answers a press.
+//! blurred and tinted (`RenderList::glasses`). The glasses under a container are one; a regular glass is light or
+//! dark as the app is or as what is behind it, its words with it, and shows as much through as the person set for
+//! the system's; an interactive one answers a press.
 
 use std::{
   sync::{
@@ -11,10 +12,10 @@ use std::{
 };
 
 use lurq::{
-  app::{App, Tree, events::MouseButton},
+  app::{App, Tree, events::MouseButton, window::SystemSettings},
   components::{Column, Rect, Row, Stack, Text},
   layout::glass::{GlassCmd, MAX_GLASS_SHAPES},
-  node::{Glass, color::Color},
+  node::{Glass, GlassFollows, GlassLevel, color::Color},
 };
 
 use crate::support::{RenderSnapshot, render_pass, render_pass_with_app};
@@ -65,16 +66,18 @@ fn a_glass_is_its_nodes_box_put_back_through_a_lens() {
     (80.0, 80.0, 240.0, 112.0)
   );
   assert_eq!(backdrop.radii, [56.0; 4]);
-  // A radius of 10.5 is a deviation of 5.25, in a window twice as dense.
-  assert_eq!(backdrop.sigma, 10.5);
+  // Such an engine blurs by a third of the haze: a deviation of 5.5, in a window twice as dense.
+  assert_eq!(backdrop.sigma, 11.0);
 
   let glass = only(&snapshot);
   assert_eq!(glass.count, 1);
-  assert_eq!((glass.bend, glass.bezel), (90.0, 39.0));
+  // Half of the pill's height and a quarter of it: a small glass has a small lens.
+  assert_eq!(glass.lenses[0], [56.0, 28.0]);
   assert_eq!(glass.shapes[0].center, [200.0, 136.0]);
   assert_eq!(glass.shapes[0].half, [120.0, 56.0]);
-  // The edge reads 90 inward, which is short of the far side of a pill 112 high; the shadow paints past it.
-  assert_eq!(backdrop.reach, 0.0);
+  // The edge reads 56 inward, which is short of the far side of a pill 112 high, and 32 outward; the shadow
+  // paints past it.
+  assert_eq!(backdrop.reach, 33.0);
   assert!(backdrop.spread > 0.0);
   // The glass is under everything the node paints, and over the window's fill.
   let background = snapshot.rects.iter().find(|rect| rect.color == LIGHT).unwrap();
@@ -121,7 +124,7 @@ fn the_glasses_under_a_container_are_one_and_the_rest_are_their_own() {
   // The command covers both, and reads the whole bend around them.
   let backdrop = snapshot.backdrops[0];
   assert_eq!((backdrop.x, backdrop.width), (20.0, 162.0));
-  assert_eq!(backdrop.reach, 46.0);
+  assert_eq!(backdrop.reach, 38.0);
   assert_eq!(snapshot.glasses[1].count, 1);
 }
 
@@ -142,29 +145,112 @@ fn ink(snapshot: &RenderSnapshot) -> [f32; 4] {
   snapshot.glyphs.first().expect("words").color
 }
 
+/// What black behind a glass is through it: 0.4 in the regular glass's light look, 0.125 in its dark one.
+fn black(snapshot: &RenderSnapshot) -> f32 {
+  only(snapshot).tone.black
+}
+
 #[test]
-fn a_regular_glass_follows_what_is_behind_it_and_its_words_with_it() {
+fn a_regular_glass_is_light_or_dark_as_the_app_is_and_its_words_with_it() {
   let scene = |fill: Color| window(fill, 40.0, pill(120.0, Glass::regular()).child(Text::new("Glass")));
   let mut app = App::new();
 
   let mut tree = tree_of(scene(LIGHT), 1.0);
   let light = render_pass_with_app(&mut tree, &mut app);
-  // White, half there.
-  assert!(
-    only(&light).tint[0] > 0.45 && only(&light).tint[3] > 0.45,
-    "{:?}",
-    only(&light).tint
-  );
-  let black = ink(&light);
-  assert!(black[..3] == [0.0; 3] && (black[3] - 0.85).abs() < 0.01, "{black:?}");
+  assert_eq!(black(&light), 0.4);
+  let words = ink(&light);
+  assert!(words[..3] == [0.0; 3] && (words[3] - 0.85).abs() < 0.01, "{words:?}");
 
-  // Over a dark window it is the dark glass from its first frame, and its words are light from the next.
+  // In a dark window it is the dark glass from its first frame, and its words are light from the next.
   let mut tree = tree_of(scene(DARK), 1.0);
   let dark = render_pass_with_app(&mut tree, &mut app);
-  assert_eq!(only(&dark).tint[..3], [0.0; 3]);
-  assert!(only(&dark).tint[3] > 0.3);
+  assert_eq!(black(&dark), 0.125);
   let dark = render_pass_with_app(&mut tree, &mut app);
   assert_eq!(ink(&dark), [1.0; 4]);
+}
+
+#[test]
+fn what_is_behind_a_glass_turns_the_one_that_follows_it_alone() {
+  // A dark card in a light window.
+  let scene = |follows: GlassFollows| {
+    let card = Column::new().size(220.0, 120.0).background(DARK).padding(20.0);
+    window(
+      LIGHT,
+      40.0,
+      card.child(pill(120.0, Glass::regular().follows(follows)).child(Text::new("Glass"))),
+    )
+  };
+  let seen = |follows: GlassFollows| {
+    let mut app = App::new();
+    let mut tree = tree_of(scene(follows), 1.0);
+    render_pass_with_app(&mut tree, &mut app);
+    black(&render_pass_with_app(&mut tree, &mut app))
+  };
+  assert_eq!(seen(GlassFollows::Backdrop), 0.125);
+  assert_eq!(seen(GlassFollows::Appearance), 0.4);
+  // The system's own: a small one follows what is behind it on a phone.
+  let small = if cfg!(any(target_os = "ios", target_os = "android")) {
+    0.125
+  } else {
+    0.4
+  };
+  assert_eq!(seen(GlassFollows::System), small);
+}
+
+/// Tells the window how much the person set to show through glass.
+fn set_level(tree: &Tree, level: Option<f32>) {
+  tree.window().set_system_settings(SystemSettings {
+    glass_level: level,
+    ..SystemSettings::default()
+  });
+}
+
+#[test]
+fn a_glass_shows_as_much_through_as_the_person_set_for_the_systems() {
+  let mut app = App::new();
+  let mut frames = |glass: Glass| {
+    let mut tree = tree_of(window(LIGHT, 40.0, pill(120.0, glass)), 1.0);
+    // Where nothing is told, in the middle, at the two ends, and once nothing is told again: one window, running.
+    [None, Some(0.5), Some(0.0), Some(1.0), None].map(|level| {
+      set_level(&tree, level);
+      let glass = only(&render_pass_with_app(&mut tree, &mut app));
+      (glass.haze[0], glass.tint[3])
+    })
+  };
+  let regular = frames(Glass::regular());
+  assert_eq!(regular[0], (0.5, 51.0 / 255.0), "as the system's at its default");
+  assert_eq!(regular[1], regular[0]);
+  assert_eq!(regular[2], (0.0, 0.0), "the clearest has no haze and no veil");
+  assert_eq!(regular[3], (1.0, 128.0 / 255.0), "the most tinted is all haze");
+  assert_eq!(regular[4], regular[0]);
+  assert_ne!(frames(Glass::panel())[2], frames(Glass::panel())[3]);
+
+  // What an app says by itself is the app's: a level, and a blur and a colour of its own.
+  let fixed = frames(Glass::regular().level(GlassLevel::Fixed(0.5)));
+  assert!(fixed.iter().all(|frame| *frame == regular[0]), "{fixed:?}");
+  let own = frames(Glass::regular().blur(8.0).tint(Color::new(0, 122, 255, 204)));
+  assert!(own.iter().all(|frame| *frame == own[0]), "{own:?}");
+  // And it can be at one end of it whatever the person set.
+  let clearest = frames(Glass::regular().level(GlassLevel::Fixed(0.0)));
+  assert!(clearest.iter().all(|frame| *frame == regular[2]), "{clearest:?}");
+}
+
+#[test]
+fn an_app_says_once_how_much_shows_through_all_of_its_glass() {
+  let mut app = App::new();
+  let mut haze = |tree: &mut Tree, level: GlassLevel| {
+    app.theme().set_glass_level(level);
+    only(&render_pass_with_app(tree, &mut app)).haze[0]
+  };
+  let mut tree = tree_of(window(LIGHT, 40.0, pill(120.0, Glass::regular())), 1.0);
+  set_level(&tree, Some(1.0));
+  assert_eq!(haze(&mut tree, GlassLevel::System), 1.0, "the person's");
+  assert_eq!(haze(&mut tree, GlassLevel::Fixed(0.25)), 0.25, "the app's");
+  assert_eq!(haze(&mut tree, GlassLevel::System), 1.0);
+  // A glass with a level of its own keeps it.
+  let own = Glass::regular().level(GlassLevel::Fixed(0.0));
+  let mut tree = tree_of(window(LIGHT, 40.0, pill(120.0, own)), 1.0);
+  assert_eq!(haze(&mut tree, GlassLevel::Fixed(0.75)), 0.0);
 }
 
 #[test]
@@ -175,7 +261,7 @@ fn a_glass_turns_in_time_when_what_is_behind_it_changes_and_tells_who_asked() {
     window(
       fill,
       40.0,
-      pill(120.0, Glass::regular()).on_glass_look(move |dark| {
+      pill(120.0, Glass::regular().follows(GlassFollows::Backdrop)).on_glass_look(move |dark| {
         heard.fetch_add(if dark { 100 } else { 1 }, Ordering::SeqCst);
       }),
     )
@@ -184,19 +270,19 @@ fn a_glass_turns_in_time_when_what_is_behind_it_changes_and_tells_who_asked() {
   let mut tree = tree_of(scene(LIGHT), 1.0);
   let start = lurq::time::Instant::now();
   tree.set_animation_clock(Some(start));
-  let light = only(&render_pass_with_app(&mut tree, &mut app)).tint;
+  let light = black(&render_pass_with_app(&mut tree, &mut app));
   assert_eq!(heard.load(Ordering::SeqCst), 1, "told its first look");
 
   tree.set_root(scene(DARK));
-  let turning = only(&render_pass_with_app(&mut tree, &mut app)).tint;
+  let turning = black(&render_pass_with_app(&mut tree, &mut app));
   assert_eq!(turning, light, "the turn starts from where it was");
   assert_eq!(heard.load(Ordering::SeqCst), 101, "told as it turns");
   tree.set_animation_clock(Some(start + Duration::from_millis(140)));
-  let half = only(&render_pass_with_app(&mut tree, &mut app)).tint;
-  assert!(half[0] < light[0] && half[0] > 0.0, "{half:?}");
+  let half = black(&render_pass_with_app(&mut tree, &mut app));
+  assert!(half < light && half > 0.125, "{half:?}");
   tree.set_animation_clock(Some(start + Duration::from_millis(600)));
-  let dark = only(&render_pass_with_app(&mut tree, &mut app)).tint;
-  assert_eq!(dark[..3], [0.0; 3]);
+  let dark = black(&render_pass_with_app(&mut tree, &mut app));
+  assert_eq!(dark, 0.125);
   assert_eq!(heard.load(Ordering::SeqCst), 101, "and not again");
 }
 
