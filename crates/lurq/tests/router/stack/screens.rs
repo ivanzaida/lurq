@@ -386,6 +386,18 @@ fn a_finger_from_the_left_edge_takes_the_top_screen_back() {
 }
 
 #[test]
+fn a_screen_that_gives_no_navigation_item_is_taken_back_by_a_finger() {
+  let (mut tree, router) = setup();
+  router.push("/user/7");
+  settle(&mut tree);
+
+  swipe_from_the_left_edge(&mut tree, 300.0);
+  settle(&mut tree);
+  assert_eq!(router.path().get_untracked(), "/first");
+  assert!(shows(&mut tree, "first screen"));
+}
+
+#[test]
 fn a_finger_that_lifts_short_of_half_way_leaves_the_screen() {
   let (mut tree, router) = setup();
   router.push("/second");

@@ -23,6 +23,7 @@ Fixed:
 - **A `MonthPicker` and a `YearPicker` open at what they hold when that is past.** With no `min` they opened at this year, or this decade, and the chosen month or year was not in the grid; from 1 January a month of the year before was not. A page's `<input type="month">` in `lurq_browser` opened so too. One whose `max` is past opens at the page of its `max`, as a `Calendar` does, and not at a page of which nothing can be chosen.
 - **A `YearPicker` keeps the years it shows when one of the last two is chosen.** 2030 or 2031, pressed among 2020 – 2031, moved the grid on to 2030 – 2041 under the pointer.
 - **A `MonthPicker` and a `YearPicker` go to what the app sets after a person turned to another page**, as a `Calendar` does. They stayed at the page turned to, and what they held was not in the grid.
+- **A screen of a `StackOutlet` that gives no `NavigationItem` is taken back by a finger from the edge.** Nothing moved, neither the screen nor the history, as `NavigationItem::default()` had the gesture off, where `NavigationItem::new` has it on. It is on in both now; `back_gesture(false)` still turns it off (#553).
 
 ## 0.92.0 — 2027-01-01
 
