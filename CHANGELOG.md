@@ -18,6 +18,7 @@ Fixed:
 
 - **The shadow of a glass (`Glass`) leaves an opaque window opaque.** It took from the alpha as it took from the colour, so a frame was see-through around a glass, 233 of 255 just under a small one, in a screenshot and in a window put over others. In a transparent window, and in a part that fades, the shadow is now black laid over what is there; where nothing was painted it was not seen at all.
 - **An app on lurq starts in the iOS simulator again.** It ended as its window asked for the graphics card ("-[MTLSimDevice newIndirectCommandBufferWithDescriptor:maxCommandCount:options:] ... not supported in the simulator"): wgpu 31.0.1 tries out there what the simulator's Metal does not have, and lurq keeps it from that until a wgpu with the fix is released (gfx-rs/wgpu#11209). In the simulator alone some limits of the card are lower for it, none below wgpu's defaults: an app that asks for more by `with_optional_device_limits` is given up to 9 storage and 12 uniform buffers in a stage and 8 vertex buffers. Devices and macOS are as they were.
+- **A screen of a `StackOutlet` that gives no `NavigationItem` is taken back by a finger from the edge.** Nothing moved, neither the screen nor the history, as `NavigationItem::default()` had the gesture off, where `NavigationItem::new` has it on. It is on in both now; `back_gesture(false)` still turns it off (#553).
 
 ## 0.92.0 — 2027-01-01
 

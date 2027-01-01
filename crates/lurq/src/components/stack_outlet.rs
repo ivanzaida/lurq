@@ -407,7 +407,7 @@ impl Themed for NavigationBar {
 /// What a screen of a [`StackOutlet`] shows in the outlet's bar, and whether a finger from the edge takes it
 /// back. A screen gives it in its `render` with
 /// [`Ctx::navigation_item`](crate::app::ctx::Ctx::navigation_item).
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct NavigationItem {
   pub title: String,
   pub back_title: Option<String>,
@@ -469,6 +469,13 @@ impl NavigationSearch {
   /// What tells one search field from another.
   fn key(&self) -> (usize, &str, &str, bool) {
     (self.text.id(), &self.placeholder, &self.cancel, self.hides_bar)
+  }
+}
+
+/// The item of a screen that gives none: no title, and a finger from the edge takes it back.
+impl Default for NavigationItem {
+  fn default() -> Self {
+    Self::new("")
   }
 }
 
