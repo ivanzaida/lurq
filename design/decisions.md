@@ -11,6 +11,16 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2027-01-01
 
+### A virtual list asks for the estimate of a row once for each item
+
+- **Question.** With `VirtualizedList::estimate_height` a change of one item asked for the estimate of every row not
+  measured yet (#563), for an estimate may take something from outside its item. Is it kept, and if so, how does an app
+  say that its estimates changed for the same items?
+- **Decision (Ivan, 2027-01-01).** It is kept for as long as the item is the same, with no new public API. What an
+  estimate depends on besides is held in the item, `.estimate_height(|item| item.height)`.
+- **Why.** A change of it then makes the item another, which the list sees already.
+- **State.** Built on the branch `list-estimates-563`, not merged yet.
+
 ### lurq's glass looks as macOS 27's does
 
 - **Question.** Put beside the system's glass on macOS 27, lurq's was another material: milky where the system's shows

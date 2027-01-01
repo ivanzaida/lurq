@@ -10,6 +10,7 @@ mod swipe_row;
 mod virtualized_list;
 mod virtualized_list_anchoring;
 mod virtualized_list_bootstrap;
+mod virtualized_list_estimate;
 mod virtualized_list_overflow;
 mod virtualized_list_pending_scroll;
 mod virtualized_list_placement;

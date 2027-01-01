@@ -432,7 +432,8 @@ impl Component for VirtualizedListPage {
         "estimate_height",
         "Fn(&T) -> f32",
         "",
-        "The height of a row not measured yet. Without it, the rows measured give their average.",
+        "The height of a row not measured yet, asked for once for each item: what it depends on belongs in the \
+         item. Without it, the rows measured give their average.",
       ),
       (
         "bootstrap_rows",

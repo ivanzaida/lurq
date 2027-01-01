@@ -504,6 +504,47 @@ fn a_listbox_of_thousands_opens_at_the_chosen_option() {
   assert_eq!(focused(&stage).as_deref(), Some("big-4000"));
 }
 
+/// The options that were never built are as high as the theme makes them now, not as it made them when the list was
+/// asked first (#563).
+#[test]
+fn a_listbox_of_thousands_is_as_long_as_one_made_anew_when_the_theme_changes() {
+  /// The height of the highest box laid out: the list's content.
+  fn longest(layout: &lurq::layout::layout_result::LayoutResult) -> f32 {
+    layout
+      .children
+      .iter()
+      .map(|child| longest(&child.result))
+      .fold(layout.size.height, f32::max)
+  }
+  let in_density = |density: Density| {
+    let app = App::new();
+    app.theme().set_density(density);
+    Stage::in_app(app, |ctx| {
+      // A detail and a group's label: options of three heights.
+      let options = thousands()
+        .into_iter()
+        .enumerate()
+        .map(|(at, option)| if at % 7 == 3 { option.detail("more") } else { option });
+      Listbox::new(Signal::new(0u32), options)
+        .style(ListboxPart::Root, |s| s.height(240.0))
+        .id("big")
+        .mount(ctx)
+    })
+  };
+  let mut stage = in_density(Density::Default);
+  let mut before = longest(stage.tree.last_layout().unwrap());
+  assert!(before > 5_000.0 * 33.0, "{before}");
+  for density in [Density::Touch, Density::Compact] {
+    stage.app.theme().set_density(density);
+    stage.pass();
+    let after = longest(stage.tree.last_layout().unwrap());
+    let anew = longest(in_density(density).tree.last_layout().unwrap());
+    assert!((after - before).abs() > 10_000.0, "{density:?}: {before} -> {after}");
+    assert!((after - anew).abs() < 1.0, "{density:?}: {after}, made anew {anew}");
+    before = after;
+  }
+}
+
 #[test]
 fn of_thousands_shift_with_the_keys_and_ctrl_a_choose_options_that_are_not_built() {
   let chosen: Signal<Vec<u32>> = Signal::new(Vec::new());
