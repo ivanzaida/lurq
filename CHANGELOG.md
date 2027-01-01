@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- **What can be dragged is dragged beside a selectable text too.** Pressed at the height of a text with `.selectable(true)`, however far to the side, an element with `start_drag_buttons` began to select that text, and no `on_drag_start` or `on_drag_move` was called: the divider of a `Splitter` moved only at the heights between two texts, and so it was with a table's columns, the rows of a `SortableList`, tabs, a `ColorPicker`'s area and whatever else is dragged. A press on the text itself selects as before, and so does one beside it with nothing to drag under the pointer. In a draggable card that holds such a text, a press in the card's empty room now drags the card (#547).
+
 ## 0.92.0 — 2027-01-01
 
 Added:

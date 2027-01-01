@@ -6624,9 +6624,13 @@ impl Tree {
         let pointer_on_slider = hits
           .iter()
           .any(|(node, _)| matches!(node.node_kind(), NodeKind::Slider { .. }));
+        // What is dragged goes before a text that is only near, and not before one that is pressed itself.
+        let drags_beside_text = hits.iter().any(|(node, _)| taken_press::starts_drag(node, button))
+          && !hits.iter().any(|(node, _)| is_selectable_text_node(node));
 
         if pending_text_selection_drag.is_none()
           && !pointer_on_slider
+          && !drags_beside_text
           && let Some((node, rect)) =
             selectable_text_drag_start_endpoint(root, result, lx, ly, &self.layout_engine.radii())
           && let Some((state, value)) = selectable_text_state_and_value(node)
@@ -6896,12 +6900,7 @@ impl Tree {
       let now = self.now();
       hits
         .iter()
-        .position(|(node, _)| {
-          node.events.start_drag_buttons.contains_button(button)
-            && (!node.events.on_drag_start.is_empty()
-              || !node.events.on_drag_move.is_empty()
-              || !node.events.on_drag_end.is_empty())
-        })
+        .position(|(node, _)| taken_press::starts_drag(node, button))
         .map(|at| {
           let (node, _) = &hits[at];
           // What the node is in comes after it: the nearest scroll container that can scroll is the drag's.

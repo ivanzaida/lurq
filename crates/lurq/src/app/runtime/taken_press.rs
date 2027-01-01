@@ -9,8 +9,7 @@ use crate::{app::events::MouseButton, node::node::Node};
 pub(super) fn takes_press(node: &Node, button: MouseButton) -> bool {
   let events = &node.events;
   let clicked = events.on_mouse_click.iter().any(|(clicked, _)| *clicked == button);
-  let dragged = events.start_drag_buttons.contains_button(button)
-    && !(events.on_drag_start.is_empty() && events.on_drag_move.is_empty() && events.on_drag_end.is_empty());
+  let dragged = starts_drag(node, button);
   if clicked || dragged || button != MouseButton::Left {
     return clicked || dragged;
   }
@@ -22,4 +21,11 @@ pub(super) fn takes_press(node: &Node, button: MouseButton) -> bool {
       .any(|heard| !events.press_watchers.iter().any(|watcher| watcher.same_handler(heard)))
     || !events.on_mouse_up.is_empty()
     || node.is_focusable()
+}
+
+/// Whether a press of `button` on `node` begins a drag of it.
+pub(super) fn starts_drag(node: &Node, button: MouseButton) -> bool {
+  let events = &node.events;
+  events.start_drag_buttons.contains_button(button)
+    && !(events.on_drag_start.is_empty() && events.on_drag_move.is_empty() && events.on_drag_end.is_empty())
 }
