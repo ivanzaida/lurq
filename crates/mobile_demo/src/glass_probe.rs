@@ -1,6 +1,6 @@
 //! What a glass costs a frame, measured in the app itself, on a desktop or a phone: the Glass screen's page
-//! scrolls under the same pieces drawn with nothing behind them, with a backdrop blur of the glass's radius, and
-//! as glass. Each case runs for a few seconds inside a profiling recording, and a line of its medians is
+//! scrolls under the same pieces drawn with nothing behind them, with a backdrop blur, and as
+//! glass. Each case runs for a few seconds inside a profiling recording, and a line of its medians is
 //! written to stderr. Built with the `probe` feature and started by `LURQ_GLASS_PROBE=1` (or `--glass-probe`):
 //!
 //! ```text
@@ -208,12 +208,15 @@ pub(crate) fn wanted() -> bool {
   std::env::var_os("LURQ_GLASS_PROBE").is_some() || std::env::args().any(|argument| argument == "--glass-probe")
 }
 
+/// The radius of the backdrop blur a glass is put beside: that of a bar made of blur alone.
+const BLUR: f32 = 10.5;
+
 /// A piece of the case's material.
 fn piece(row: Row, over: Over, panel: bool) -> Row {
   let glass = if panel { Glass::panel() } else { Glass::regular() };
   match over {
     Over::Nothing => row.background(Color::new(30, 41, 59, 190)),
-    Over::Blur => row.background(Color::new(30, 41, 59, 120)).backdrop_blur(glass.blur),
+    Over::Blur => row.background(Color::new(30, 41, 59, 120)).backdrop_blur(BLUR),
     Over::Glass => row.glass(glass),
     Over::Clear => row.glass(Glass::clear()),
     Over::Grouped => row.glass(glass).backdrop_group("probe"),

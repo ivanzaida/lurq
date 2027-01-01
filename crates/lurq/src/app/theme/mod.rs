@@ -4,7 +4,7 @@ use parking_lot::RwLockReadGuard;
 
 use crate::{
   core::Signal,
-  layout::{scrollbar::ScrollBarStyle, text_style::TextStyle},
+  layout::{glass::GlassLevel, scrollbar::ScrollBarStyle, text_style::TextStyle},
   node::{box_shadow::BoxShadow, color::Color, dimension::Dimension},
 };
 
@@ -116,6 +116,8 @@ struct ThemeInner {
   reduce_fades: bool,
   /// See [`Theme::set_smooth_scroll`].
   smooth_scroll: bool,
+  /// See [`Theme::set_glass_level`].
+  glass_level: GlassLevel,
   /// See [`Theme::set_middle_button_autoscroll`].
   middle_button_autoscroll: bool,
   /// The app's keyframes, and whether each plays in phase: see [`Theme::set_keyframes`].
@@ -215,6 +217,7 @@ impl Theme {
         system_reduced_motion: false,
         reduce_fades: false,
         smooth_scroll: true,
+        glass_level: GlassLevel::System,
         middle_button_autoscroll: false,
         keyframes: Arc::default(),
         version: 0,
@@ -1002,6 +1005,24 @@ impl Theme {
   pub fn set_smooth_scroll(&self, smooth: bool) {
     if self.inner.read().smooth_scroll != smooth {
       self.mutate_inner(|inner| inner.smooth_scroll = smooth);
+    }
+  }
+
+  /// What the glass of the app's windows is at where it names no level of its own ([`GlassLevel::System`]).
+  pub fn glass_level(&self) -> GlassLevel {
+    self.inner.read().glass_level
+  }
+
+  /// How much shows through the app's glass, lurq's own components' too: as the person set it in the system's
+  /// settings, which is the default, or `GlassLevel::Fixed(0.5)`, as the system's glass is where nobody set
+  /// anything. A glass with a level of its own ([`Glass::level`](crate::node::Glass::level)) keeps it. As
+  /// reduced motion, it is the app's, not part of a [`ThemeDefinition`], and stays when one is applied.
+  ///
+  /// Apple has no public API for the setting: lurq reads it where the system keeps it. With a fixed level it
+  /// does not.
+  pub fn set_glass_level(&self, level: GlassLevel) {
+    if self.inner.read().glass_level != level {
+      self.mutate_inner(|inner| inner.glass_level = level);
     }
   }
 
