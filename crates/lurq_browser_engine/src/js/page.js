@@ -16,9 +16,12 @@
   // What the page asks of the network by itself: an act is over once it is.
   let last = 0;
   const now = () => (performance.timeOrigin + performance.now()) / 1000;
+  // `performance` goes its own way from the document's start, and the app knows the system's clock alone.
+  const { now: today } = Date;
   const begin = (type, method, url) => {
     const requestId = `${++last}`;
-    tell({ cdp: [['Network.requestWillBeSent', { requestId, request: { method, url }, type, timestamp: now() }]] });
+    const at = { timestamp: now(), wallTime: today() / 1000 };
+    tell({ cdp: [['Network.requestWillBeSent', { requestId, request: { method, url }, type, ...at }]] });
     return requestId;
   };
   const end = (requestId, status, bytes) =>

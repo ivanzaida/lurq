@@ -201,8 +201,8 @@ impl Journal {
     }
   }
 
-  /// When what an entry tells of began, by the browser's own clock: an entry is written a moment after, and a request's
-  /// once it ended.
+  /// When what an entry tells of began, by the system's clock as the browser read it: an entry is written a moment
+  /// after, and a request's once it ended. On macOS a page's scripts tell it, which know no parts of a millisecond.
   #[doc(hidden)]
   pub fn began(&self, number: u64) -> Option<SystemTime> {
     let written = self.0.written.lock().unwrap();
@@ -383,7 +383,7 @@ impl Journal {
   }
 }
 
-/// From seconds since 1970. WebKit's scripts tell a request's so, and the DevTools protocol since the machine began.
+/// From seconds since 1970. The DevTools protocol has some times since the machine began: those are none.
 fn moment(seconds: Option<f64>) -> Option<SystemTime> {
   let since = Duration::try_from_secs_f64(seconds.filter(|seconds| *seconds > 1e9)?).ok()?;
   SystemTime::UNIX_EPOCH.checked_add(since)

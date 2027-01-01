@@ -116,8 +116,9 @@ An agent is told no password, no code and no card's number that it did not write
   after, and the person too: where either moved the app is asked anew, so nothing is pressed that the cursor is not on.
 - **Reads wait only where the app says so** (`AgentOptions::reads_wait`). A read is then of a time when the page was
   nobody's from its beginning to its end: one that a person comes into is thrown away and done again. `times.rs` keeps
-  when the page was theirs, for the log: an entry is theirs that was written or began then, by the browser's own clock
-  (`Journal::began`), for it is heard a moment later and a request is written once it ended.
+  when the page was theirs, for the log: an entry is theirs that was written or began then, by the system's clock as the
+  browser read it (`Journal::began`), for it is heard a moment later and a request is written once it ended. On macOS the
+  page's scripts tell it by `Date`, and not by `performance`, which goes apart from the system's clock (#554).
 - `AtWork` is who works in the page. The agent never takes it from a person: it turns only what is nobody's
   (`Hands::turn`). Of one they took over it asks them (`Hands::want`), and a no holds until they give the page back or take
   it over anew: the calls after it are refused with no question.

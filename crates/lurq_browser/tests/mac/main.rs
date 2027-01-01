@@ -81,6 +81,7 @@ fn main() {
       an_app_knows_that_a_person_is_in_a_page,
       a_page_taken_over_is_read_by_nobody,
       what_a_page_logged_while_it_was_a_persons_is_kept_from_an_agent,
+      a_page_whose_clock_is_behind_tells_an_agent_no_more,
       an_agent_asks_to_go_on_in_a_page_that_was_taken_over,
       what_is_done_in_what_lurq_draws_over_a_page_is_done_there,
       a_cards_number_is_told_nowhere,

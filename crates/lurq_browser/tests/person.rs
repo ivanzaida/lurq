@@ -261,6 +261,33 @@ pub fn what_a_page_logged_while_it_was_a_persons_is_kept_from_an_agent() {
 
 const WANTS: &str = "The agent wants to go on in this page";
 
+/// On macOS the page itself says when a request began, and its `performance` goes apart from the system's clock. Here
+/// by an hour.
+#[cfg_attr(windows, test)]
+pub fn a_page_whose_clock_is_behind_tells_an_agent_no_more() {
+  let shop = Shop::new("person-clock");
+  let page = &shop.page;
+  let (desk, open) = (shop.desk(discreet(Duration::from_secs(20))), shop.desk(options()));
+  let says = |desk: &Desk, what: &str| {
+    let said = call(desk, "log", json!({})).unwrap();
+    said["log"].as_str().unwrap().contains(what)
+  };
+  let heard = |what: &str| within(10_000, || says(&open, what));
+  shop.eval("Object.defineProperty(performance, 'timeOrigin', { value: performance.timeOrigin - 3600e3 }); 1");
+  page.take_over();
+  shop.eval("fetch('/after-900'); pictured = new Image(); pictured.src = '/after-901'; 1");
+  page.give_back();
+  assert!(heard("/after-900") && heard("/after-901"));
+  for theirs in ["after-900", "after-901"] {
+    assert!(!says(&desk, theirs), "{theirs} is told");
+  }
+  shop.eval("fetch('/after-1'); 1");
+  assert!(
+    heard("/after-1 ") && says(&desk, "/after-1 "),
+    "what is the agent's is kept from it"
+  );
+}
+
 #[cfg_attr(windows, test)]
 pub fn an_agent_asks_to_go_on_in_a_page_that_was_taken_over() {
   let shop = Shop::new("person-asked");
