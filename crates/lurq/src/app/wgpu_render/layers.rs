@@ -362,20 +362,28 @@ impl LayerCompositor {
       "fs_backdrop_add",
       wgpu::BlendState { color: add, alpha: add },
     );
+    // A glass lays its shadow as black over the target, which so keeps its alpha; see the head of `glass.wgsl`.
     let glass_erase_pipeline = pipeline_of(
       &glass_shader,
       "lurq_glass_erase_pipeline",
       "fs_glass_erase",
       wgpu::BlendState {
         color: erase,
-        alpha: erase,
+        alpha: wgpu::BlendComponent::OVER,
       },
     );
     let glass_add_pipeline = pipeline_of(
       &glass_shader,
       "lurq_glass_add_pipeline",
       "fs_glass_add",
-      wgpu::BlendState { color: add, alpha: add },
+      wgpu::BlendState {
+        color: add,
+        alpha: wgpu::BlendComponent {
+          src_factor: wgpu::BlendFactor::One,
+          dst_factor: wgpu::BlendFactor::One,
+          operation: wgpu::BlendOperation::ReverseSubtract,
+        },
+      },
     );
     // Bilinear, so one tap reads two texels of a Gaussian or four of a box;
     // past the texture's edge it repeats the edge, which a pass never shows

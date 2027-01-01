@@ -12,9 +12,15 @@
 // glass is flat (`layout::glass::lens_pull`).
 //
 // As for a backdrop blur, the result replaces what the target held, with
-// two draws of the same rect: `fs_glass_erase`, blended
+// two draws of the same rect: `fs_glass_erase`, whose colour is blended
 // `dst * (1 - src.a)`, which also lays the shadow, then `fs_glass_add`,
-// blended `dst + src`.
+// whose colour is blended `dst + src`.
+//
+// The shadow takes from the colour alone: it is black laid over the target,
+// so an opaque target stays opaque and a transparent one is darker there.
+// The first draw cannot tell the shadow from the glass in its one alpha, so
+// it lays both as black, `src + dst * (1 - src.a)`, and the second takes out
+// what the glass itself lets through, `dst - src`.
 //
 // Vertex buffer 0: unit quad corner in [0,1]^2.
 
@@ -301,5 +307,7 @@ fn fs_glass_add(in: VsOut) -> @location(0) vec4<f32> {
     rgb = min(rgb + vec3<f32>(light), vec3<f32>(1.0));
     alpha = min(alpha + light * (1.0 - alpha), 1.0);
 
-    return vec4<f32>(rgb, alpha) * (coverage * shown(pixel));
+    // The alpha is taken from the target's, which the first draw left opaque
+    // under the glass.
+    return vec4<f32>(rgb, 1.0 - alpha) * (coverage * shown(pixel));
 }

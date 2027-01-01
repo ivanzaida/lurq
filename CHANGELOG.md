@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- **The shadow of a glass (`Glass`) leaves an opaque window opaque.** It took from the alpha as it took from the colour, so a frame was see-through around a glass, 233 of 255 just under a small one, in a screenshot and in a window put over others. In a transparent window, and in a part that fades, the shadow is now black laid over what is there; where nothing was painted it was not seen at all.
+
 ## 0.92.0 — 2027-01-01
 
 Added:

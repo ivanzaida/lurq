@@ -13,6 +13,8 @@ mod cv_pixel_buffer_tests;
 mod device_loss;
 mod device_request;
 mod extension;
+#[cfg(test)]
+mod glass_tests;
 #[cfg(feature = "perf_profile")]
 mod gpu_timing;
 mod gradients;
