@@ -469,8 +469,8 @@ pub struct TabBar {
   pub floating_height: f32,
   pub floating_selection: Color,
   /// The glass a floating bar is made of, as the newest system's is; `None` for a bar of its `background`,
-  /// blurred. On glass the bar follows what is behind it, its tabs with it, and the mark of the chosen tab
-  /// is a lens a finger drags from tab to tab. See [`TabBar::floating`] and [`TabBar::glass`].
+  /// blurred. On glass the bar is light or dark as its glass is, its tabs with it, and the mark of the chosen
+  /// tab is a lens a finger drags from tab to tab. See [`TabBar::floating`] and [`TabBar::glass`].
   pub glass: Option<crate::layout::glass::Glass>,
 }
 
@@ -771,7 +771,7 @@ pub struct TabOutlet {
 /// What a bar of glass remembers between renders.
 #[derive(Clone)]
 struct BarGlass {
-  /// The glass is in its dark look: what is behind the bar is dark.
+  /// The glass is in its dark look: what is behind the bar is dark, or the app is.
   dark: Signal<bool>,
   /// Where the finger that drags the lens is, from the bar's left edge; `None` while none does.
   lens: Signal<Option<f32>>,

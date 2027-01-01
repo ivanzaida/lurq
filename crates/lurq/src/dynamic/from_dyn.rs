@@ -353,7 +353,8 @@ mod enums {
       "backwards" => AnimationFillMode::Backwards, "both" => AnimationFillMode::Both }
     StepPosition { "jump_start" => StepPosition::JumpStart, "jump_end" => StepPosition::JumpEnd,
       "jump_none" => StepPosition::JumpNone, "jump_both" => StepPosition::JumpBoth }
-    GlassFollows { "backdrop" => GlassFollows::Backdrop, "appearance" => GlassFollows::Appearance }
+    GlassFollows { "system" => GlassFollows::System, "backdrop" => GlassFollows::Backdrop,
+      "appearance" => GlassFollows::Appearance }
     TextCase { "as_written" => TextCase::AsWritten, "upper" => TextCase::Upper, "lower" => TextCase::Lower }
     VerticalAlign { "top" => VerticalAlign::Top, "center" => VerticalAlign::Center, "bottom" => VerticalAlign::Bottom,
       "line_box" => VerticalAlign::LineBox }
@@ -382,7 +383,7 @@ mod structs {
     animation::{Animation, AnimationIterationCount, Easing, Transition, TransitionProperty},
     app::theme::ShadowStyle,
     layout::{
-      glass::{Glass, GlassFollows},
+      glass::{Glass, GlassFollows, GlassLevel},
       layout_kind::{FrameConstraints, ShrinkLimit, Sticky},
       repeat::Repeat,
       scrollbar::{ScrollBarStyle, ScrollBarVisibility},
@@ -554,6 +555,7 @@ mod structs {
     "blur": f32 => |glass, at| glass.blur(at),
     "bend": f32 => |glass, at| glass.bend(at),
     "bezel": f32 => |glass, at| glass.bezel(at),
+    "outside": f32 => |glass, at| glass.outside(at),
     "dispersion": f32 => |glass, at| glass.dispersion(at),
     "saturation": f32 => |glass, at| glass.saturation(at),
     "brightness": f32 => |glass, at| glass.brightness(at),
@@ -564,6 +566,7 @@ mod structs {
     "ink": Color => |glass, at| glass.ink(Some(at)),
     "interactive": bool => |glass, at| glass.interactive(at),
     "follows": GlassFollows => |glass, at| glass.follows(at),
+    "level": f32 => |glass, at| glass.level(GlassLevel::Fixed(at)),
   });
 
   struct_from_dyn!(Transition, "a map of property, duration, delay, easing", Transition::all().duration_ms(200), {

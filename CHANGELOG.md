@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+Added:
+
+- **Glass shows as much through as the person set for the system's**, on macOS 27 and on iOS 26 and later: the Liquid Glass setting, from the clearest to the most tinted. On a Mac a running app takes a change at once, on a phone as it comes back from the settings. An app that wants a level of its own says it for one glass, `Glass::level(GlassLevel::Fixed(0.5))`, or for all, `Theme::set_glass_level`; a blur or a tint it gives stays its own. `SystemSettings::glass_level` is what the system told. Apple has no public API for the setting: lurq reads the key the system keeps it under, and with a fixed level for all it does not.
+- **`GlassFollows::System`**, and `Glass::outside`.
+
+Changed:
+
+- **Glass looks as macOS 27's own does, on every platform.** `Glass::regular()` shows the picture behind it almost sharp under a haze of its colours and holds its lightness where words can be read, in place of a milky blur; it is lit on its top and bottom edges alone; and it is another glass when it is large, with more blur, a wider lens and a deep soft shadow where a button has next to none. `Glass::clear()` is sharper. A bar of it takes a quarter of a millisecond more of a Mac's GPU over a page that scrolls, and a full sheet 0.8 ms more; many bars on one page are to share a `backdrop_group`. To have the old look, give a glass its numbers: `Glass::regular().blur(10.5).tint(..)`.
+- **`Glass::regular()` is light or dark as the app is**, as the system's is. By what is behind it goes a glass up to 64 pixels high on a phone, and any that asks for it: `.follows(GlassFollows::Backdrop)`.
+- **`Glass::panel()` is the regular glass with `GlassFollows::Appearance`**, and no longer whiter than it.
+- **`Glass`, `GlassLook`, `GlassCmd`, `BackdropCmd` and `SystemSettings` have new fields**, and a glass's numbers are for its full size: a small one bends by half its height and has a lens a quarter of it wide at most, unless the app gave a `bend` or a `bezel`. One that is written with every field needs them.
+
+Fixed:
+
+- **The shadow of a glass (`Glass`) leaves an opaque window opaque.** It took from the alpha as it took from the colour, so a frame was see-through around a glass, 233 of 255 just under a small one, in a screenshot and in a window put over others. In a transparent window, and in a part that fades, the shadow is now black laid over what is there; where nothing was painted it was not seen at all.
+
 ## 0.92.0 — 2027-01-01
 
 Added:

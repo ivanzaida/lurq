@@ -130,6 +130,9 @@ pub struct LayerBlur {
   pub sigma: f32,
   /// Reduced further before its passes than a blur of its width is: a glass's backdrop.
   pub coarse: bool,
+  /// The two pictures a render engine that draws glass makes instead of the
+  /// one blur of `sigma`. `None` for what is no glass.
+  pub glass: Option<crate::layout::glass_pictures::GlassPictures>,
   pub x: i32,
   pub y: i32,
   pub width: u32,
@@ -317,6 +320,35 @@ impl BlurPlan {
     }
   }
 }
+
+#[cfg(feature = "render")]
+impl BlurPlan {
+  /// The plan of one of a glass's pictures (see
+  /// [`GlassPlan`](crate::layout::glass_pictures::GlassPlan)), blurred by
+  /// `sigma` from the pixels `blur` copies and reduced by `least` at the
+  /// least, and whether the reduction leaves anything to blur.
+  pub(crate) fn of_picture(blur: &LayerBlur, sigma: f32, least: u32) -> (Self, bool) {
+    let reduction = blur_reduction(sigma, true).max(least);
+    let r = reduction as f32;
+    let (widened, border) = if reduction > 1 {
+      ((r * r - 1.0) / 12.0 + r * r / 6.0, 1)
+    } else {
+      (0.0, 0)
+    };
+    let sigma = (sigma * sigma - widened).max(0.0).sqrt() / r;
+    let plan = Self {
+      reduction,
+      sigma: sigma.min(MAX_PASS_SIGMA * 1.25),
+      size: [blur.width, blur.height].map(|side| side.div_ceil(reduction).max(1) + 2 * border),
+      border,
+    };
+    (plan, sigma >= MIN_PICTURE_SIGMA)
+  }
+}
+
+/// A Gaussian of fewer texels of a glass's picture changes nothing that is seen.
+#[cfg(feature = "render")]
+const MIN_PICTURE_SIGMA: f32 = 0.2;
 
 /// How far past the pixels a blur of `sigma` shows the pixels it reads lie,
 /// in whole physical pixels: the blur's reach, and what the passes' sampling
@@ -727,6 +759,50 @@ impl LayerBlurPass {
     }
   }
 
+  /// Reduces the pixels `blur` copied (in a `source` sized texture) into the
+  /// texels from `at` on of a `target` sized one; for a plan that reduces
+  /// nothing, puts them there as they are.
+  pub(crate) fn reduce_to(blur: &LayerBlur, plan: &BlurPlan, at: [u32; 2], source: [u32; 2], target: [u32; 2]) -> Self {
+    let r = plan.reduction as f32;
+    let offset = at.map(|at| -((at + plan.border) as f32));
+    Self {
+      rect: [at[0] as f32, at[1] as f32, plan.size[0] as f32, plan.size[1] as f32],
+      target: [target[0] as f32, target[1] as f32, offset[0], offset[1]],
+      source: [r, r, 1.0 / source[0] as f32, 1.0 / source[1] as f32],
+      kernel: [0.0, 0.0, 0.0, 1.0],
+      mode: [
+        (plan.reduction / 2) as f32,
+        1.0,
+        1.0,
+        f32::from(u8::from(plan.reduction == 1)),
+      ],
+      limit: texel_limit([blur.width, blur.height]),
+      ..Self::UNCUT
+    }
+  }
+
+  /// A Gaussian along `axis` from the texels from `from` on of a `source`
+  /// sized texture into those from `at` on of a `target` sized one.
+  pub(crate) fn gaussian_at(
+    plan: &BlurPlan,
+    from: [u32; 2],
+    at: [u32; 2],
+    axis: [f32; 2],
+    source: [u32; 2],
+    target: [u32; 2],
+  ) -> Self {
+    let [low_x, low_y, high_x, high_y] = texel_limit(plan.size);
+    let (x, y) = (from[0] as f32, from[1] as f32);
+    Self {
+      rect: [at[0] as f32, at[1] as f32, plan.size[0] as f32, plan.size[1] as f32],
+      target: [target[0] as f32, target[1] as f32, x - at[0] as f32, y - at[1] as f32],
+      source: [1.0, 1.0, 1.0 / source[0] as f32, 1.0 / source[1] as f32],
+      kernel: [axis[0], axis[1], plan.sigma, 1.0],
+      limit: [low_x + x, low_y + y, high_x + x, high_y + y],
+      ..Self::UNCUT
+    }
+  }
+
   /// The finished blur, composited into `parent` over `layer`'s bounds at
   /// its opacity and scaled back up from a reduced layer: one read per
   /// pixel. `source` is the size of the texture the vertical pass painted.
@@ -1116,6 +1192,7 @@ fn blurred_bounds(
     Some(LayerBlur {
       sigma,
       coarse: false,
+      glass: None,
       x: x0 as i32,
       y: y0 as i32,
       width: (x1 - x0) as u32,
@@ -1211,6 +1288,7 @@ mod tests {
     let blur = |sigma: f32, coarse: bool| LayerBlur {
       sigma,
       coarse,
+      glass: None,
       x: 0,
       y: 0,
       width: 200,
@@ -1235,6 +1313,7 @@ mod tests {
     let blur = |sigma: f32| LayerBlur {
       sigma,
       coarse: false,
+      glass: None,
       x: -10,
       y: 0,
       width: 201,
@@ -1374,6 +1453,7 @@ mod tests {
       sigma: 4.0,
       opacity: 1.0,
       glass: None,
+      pictures: None,
       reach: 0.0,
       spread: 0.0,
       group: None,

@@ -13,6 +13,8 @@ mod cv_pixel_buffer_tests;
 mod device_loss;
 mod device_request;
 mod extension;
+#[cfg(test)]
+mod glass_tests;
 #[cfg(feature = "perf_profile")]
 mod gpu_timing;
 mod gradients;
@@ -3382,8 +3384,6 @@ impl RenderEngine for WgpuRenderEngine {
     // Faded subtrees paint into offscreen layers first, each before the
     // target it is composited into; the window's pass comes last. Without
     // layers the plan is the window's pass alone.
-    // The light on a glass's rim falls to nothing over a logical pixel and a half, as the system's does.
-    let glass_rim = (1.42 * self.scale_factor).max(1.0);
     let mut layer_plan = std::mem::take(&mut self.layer_plan);
     layer_plan.build(
       ordered_draws.len(),
@@ -3411,7 +3411,7 @@ impl RenderEngine for WgpuRenderEngine {
       // So does a blurred layer, which is not painted when its kept result
       // is still the blur of what it holds.
       let window = [config.width, config.height];
-      backdrop_regions(list, &layer_plan, window, &mut self.scratch_backdrop_regions);
+      backdrop_regions(list, &layer_plan, window, true, &mut self.scratch_backdrop_regions);
       let follows = group_backdrops(list, &layer_plan, &mut self.scratch_backdrop_regions);
       self.backdrop_inputs.describe(
         list,
@@ -3605,6 +3605,7 @@ impl RenderEngine for WgpuRenderEngine {
               };
               drop(pass);
               let _blur_passes = compositor.prepare_backdrop(
+                device,
                 queue,
                 &mut encoder,
                 vtx_buf,
@@ -3641,7 +3642,7 @@ impl RenderEngine for WgpuRenderEngine {
               let glass = list.backdrops[*index]
                 .glass
                 .and_then(|glass| list.glasses.get(glass as usize));
-              compositor.composite_backdrop(device, queue, &mut pass, &backdrop, &space, glass, glass_rim);
+              compositor.composite_backdrop(device, queue, &mut pass, &backdrop, &space, glass);
               profile_if! {
                 _draw_calls += 2;
                 _layers.blur_draws += 2;

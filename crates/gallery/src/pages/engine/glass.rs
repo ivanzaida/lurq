@@ -1,7 +1,8 @@
 //! The page of glass: a box that bends, blurs and colours what is painted behind it, as a piece of glass lying on
 //! the page does. Its playground is one glass over a pattern, with the numbers of its material; its sections show
-//! the materials, the lens, a glass that follows what is behind it, shapes that flow together in a container, a
-//! glass that answers a press, one that changes shape and one that comes and goes.
+//! the materials, the person's setting of how much shows through, a glass that is another one when it is large, the
+//! lens, a glass that follows what is behind it, shapes that flow together in a container, a glass that answers a
+//! press, one that changes shape and one that comes and goes.
 
 use std::sync::Arc;
 
@@ -15,7 +16,7 @@ use lurq::{
   components::{Column, Rect, Row, ScrollVertical, Stack},
   core::Signal,
   layout::{Alignment, layout_kind::Justify, text_style::FontWeight},
-  node::{Element, Glass},
+  node::{Element, Glass, GlassFollows, GlassLevel},
   ui::{Button, ButtonSize},
 };
 
@@ -33,9 +34,13 @@ const HIGH: f32 = 200.0;
 
 /// The materials the playground offers.
 const MATERIALS: [(&str, usize); 3] = [("Glass::regular()", 0), ("Glass::panel()", 1), ("Glass::clear()", 2)];
-const BENDS: [(&str, i32); 4] = [("0", 0), ("20", 20), ("45", 45), ("70", 70)];
-const BEZELS: [(&str, i32); 3] = [("8", 8), ("19.5", 20), ("32", 32)];
-const BLURS: [(&str, i32); 4] = [("0", 0), ("3.8", 4), ("10.5", 10), ("24", 24)];
+/// A number nobody gave: the material's own.
+const OWN: i32 = -1;
+/// How much shows through, in hundredths.
+const LEVELS: [(&str, i32); 4] = [("the person's", OWN), ("0", 0), ("0.5", 50), ("1", 100)];
+const BENDS: [(&str, i32); 5] = [("the material's", OWN), ("0", 0), ("20", 20), ("45", 45), ("70", 70)];
+const BEZELS: [(&str, i32); 4] = [("the material's", OWN), ("8", 8), ("20", 20), ("32", 32)];
+const BLURS: [(&str, i32); 5] = [("the material's", OWN), ("0", 0), ("4", 4), ("10", 10), ("24", 24)];
 const RADII: [(&str, i32); 3] = [("16", 16), ("36", 36), ("RadiusSize::Full", 999)];
 
 fn material(index: usize) -> Glass {
@@ -129,7 +134,46 @@ fn materials() -> Stack {
   )
 }
 
-/// The same clear glass with no bend, with half the system's and with the system's, over small tiles.
+/// The regular glass at the two ends of the person's setting, between them where the system puts it, and as the
+/// person of this machine has it.
+fn levels() -> Stack {
+  let at = |caption: &str, level: GlassLevel| pill(caption, Glass::regular().level(level)).width(110.0);
+  stage(
+    behind(),
+    Row::new()
+      .spacing(14.0)
+      .overflow_visible()
+      .child(at("0", GlassLevel::Fixed(0.0)))
+      .child(at("0.5", GlassLevel::Fixed(0.5)))
+      .child(at("1", GlassLevel::Fixed(1.0)))
+      .child(at("yours", GlassLevel::System)),
+  )
+}
+
+/// One regular glass as a button, as a bar and as a panel.
+fn sizes() -> Stack {
+  let pane = |caption: &str, width: f32, height: f32, radius: f32| {
+    Row::new()
+      .size(width, height)
+      .align_items(Alignment::Center)
+      .justify(Justify::Center)
+      .rounded(radius)
+      .glass(Glass::regular())
+      .child(text(caption, 14.0, FontWeight::SemiBold).nowrap())
+  };
+  stage(
+    behind(),
+    Row::new()
+      .spacing(18.0)
+      .overflow_visible()
+      .align_items(Alignment::Center)
+      .child(pane("44", 110.0, 44.0, 22.0))
+      .child(pane("96", 120.0, 96.0, 28.0))
+      .child(pane("170", 200.0, 170.0, 28.0)),
+  )
+}
+
+/// The same clear glass with no bend, with a third of the system's and with the system's, over small tiles.
 fn lens() -> Stack {
   let glass = |caption: &str, bend: f32| {
     Column::new()
@@ -155,11 +199,12 @@ fn lens() -> Stack {
       .overflow_visible()
       .child(glass("bend 0", 0.0))
       .child(glass("bend 20", 20.0))
-      .child(glass("bend 45", 45.0)),
+      .child(glass("bend 60", 60.0)),
   )
 }
 
-/// A regular glass over a page that scrolls from light to dark: it turns with what is behind it.
+/// A glass that follows what is behind it, over a page that scrolls from its own colour to the opposite one: it turns
+/// with the page.
 fn follows() -> Stack {
   let band = |role: PaletteColor, words: &str, ink: PaletteColor| {
     Column::new()
@@ -171,18 +216,18 @@ fn follows() -> Stack {
   let page = Column::new()
     .child(band(
       PaletteColor::Background,
-      "Scroll this: light behind the glass",
+      "Scroll this: the page behind the glass",
       PaletteColor::Foreground,
     ))
     .child(band(
       PaletteColor::Foreground,
-      "dark behind the glass",
+      "its opposite behind the glass",
       PaletteColor::Background,
     ))
     .child(band(PaletteColor::Chart1, "a colour", PaletteColor::Background))
     .child(band(
       PaletteColor::Background,
-      "and light again.",
+      "and the page again.",
       PaletteColor::Foreground,
     ));
   stage(
@@ -191,7 +236,7 @@ fn follows() -> Stack {
       .rounded(RadiusSize::Md)
       .clip()
       .child(ScrollVertical::new(page).key("glass-follows").size(SCENE, HIGH)),
-    pill("follows", Glass::regular()).pointer_events_none(),
+    pill("follows", Glass::regular().follows(GlassFollows::Backdrop)).pointer_events_none(),
   )
 }
 
@@ -323,6 +368,8 @@ pub struct GlassPage {
   playground: Playground,
   /// An index into [`MATERIALS`].
   material: Signal<usize>,
+  /// In hundredths, as [`LEVELS`]; as the three under it, [`OWN`] where nothing is given.
+  level: Signal<i32>,
   bend: Signal<i32>,
   bezel: Signal<i32>,
   blur: Signal<i32>,
@@ -336,20 +383,28 @@ pub struct GlassPage {
 impl GlassPage {
   fn play(&self, ctx: &mut Ctx) -> Element {
     let kind = self.material.get().min(MATERIALS.len() - 1);
-    let (bend, bezel, blur, radius) = (self.bend.get(), self.bezel.get(), self.blur.get(), self.radius.get());
+    let (level, bend, bezel, blur, radius) = (
+      self.level.get(),
+      self.bend.get(),
+      self.bezel.get(),
+      self.blur.get(),
+      self.radius.get(),
+    );
     let interactive = self.interactive.get();
-    let bezel_value = if bezel == 20 { 19.5 } else { bezel as f32 };
-    let blur_value = match blur {
-      4 => 3.8,
-      10 => 10.5,
-      other => other as f32,
-    };
     let build = move || -> Element {
-      let glass = material(kind)
-        .bend(bend as f32)
-        .bezel(bezel_value)
-        .blur(blur_value)
-        .interactive(interactive);
+      let mut glass = material(kind).interactive(interactive);
+      if level != OWN {
+        glass = glass.level(GlassLevel::Fixed(level as f32 / 100.0));
+      }
+      if bend != OWN {
+        glass = glass.bend(bend as f32);
+      }
+      if bezel != OWN {
+        glass = glass.bezel(bezel as f32);
+      }
+      if blur != OWN {
+        glass = glass.blur(blur as f32);
+      }
       let pane = Row::new()
         .size(220.0, 120.0)
         .align_items(Alignment::Center)
@@ -386,15 +441,16 @@ impl GlassPage {
       "    .glass(".to_owned(),
       format!("        {}", MATERIALS[kind].0),
     ];
-    let default = material(kind);
-    if bend as f32 != default.bend {
-      code.push(format!("            .bend({bend}.0)"));
+    if level != OWN {
+      code.push(format!(
+        "            .level(GlassLevel::Fixed({:?}))",
+        level as f32 / 100.0
+      ));
     }
-    if bezel_value != default.bezel {
-      code.push(format!("            .bezel({bezel_value:?})"));
-    }
-    if blur_value != default.blur {
-      code.push(format!("            .blur({blur_value:?})"));
+    for (name, value) in [("bend", bend), ("bezel", bezel), ("blur", blur)] {
+      if value != OWN {
+        code.push(format!("            .{name}({value}.0)"));
+      }
     }
     if interactive {
       code.push("            .interactive(true)".to_owned());
@@ -406,29 +462,22 @@ impl GlassPage {
       "└─ text \"Glass\"".to_owned(),
     ];
 
-    let (set_material, set_bend, set_bezel, set_blur, set_radius) = (
+    let (set_material, set_level, set_bend, set_bezel, set_blur, set_radius) = (
       self.material.clone(),
+      self.level.clone(),
       self.bend.clone(),
       self.bezel.clone(),
       self.blur.clone(),
       self.radius.clone(),
     );
-    // A material chosen brings its own blur.
-    let material_blur = self.blur.clone();
     let reset = {
-      let (material, bend, bezel, blur, radius, interactive) = (
-        self.material.clone(),
-        self.bend.clone(),
-        self.bezel.clone(),
-        self.blur.clone(),
-        self.radius.clone(),
-        self.interactive.clone(),
-      );
+      let (material, radius, interactive) = (self.material.clone(), self.radius.clone(), self.interactive.clone());
+      let own = [&self.level, &self.bend, &self.bezel, &self.blur].map(Signal::clone);
       Arc::new(move || {
         material.set(0);
-        bend.set(45);
-        bezel.set(20);
-        blur.set(10);
+        for number in &own {
+          number.set(OWN);
+        }
         radius.set(36);
         interactive.set(false);
       })
@@ -437,41 +486,51 @@ impl GlassPage {
       prop(
         "glass",
         "Glass",
-        self.playground.select(0, &MATERIALS, &kind, move |value| {
-          set_material.set(value);
-          material_blur.set(if value == 2 { 4 } else { 10 });
-        }),
+        self
+          .playground
+          .select(0, &MATERIALS, &kind, move |value| set_material.set(value)),
+      ),
+      prop(
+        "level",
+        "GlassLevel",
+        self
+          .playground
+          .select(1, &LEVELS, &level, move |value| set_level.set(value)),
       ),
       prop(
         "bend",
         "f32",
         self
           .playground
-          .select(1, &BENDS, &bend, move |value| set_bend.set(value)),
+          .select(2, &BENDS, &bend, move |value| set_bend.set(value)),
       ),
       prop(
         "bezel",
         "f32",
         self
           .playground
-          .select(2, &BEZELS, &bezel, move |value| set_bezel.set(value)),
+          .select(3, &BEZELS, &bezel, move |value| set_bezel.set(value)),
       ),
       prop(
         "blur",
         "f32",
         self
           .playground
-          .select(3, &BLURS, &blur, move |value| set_blur.set(value)),
+          .select(4, &BLURS, &blur, move |value| set_blur.set(value)),
       ),
       prop(
         "rounded",
         "impl Into<RadiusValue>",
         self
           .playground
-          .select(4, &RADII, &radius, move |value| set_radius.set(value)),
+          .select(5, &RADII, &radius, move |value| set_radius.set(value)),
       ),
       flag("interactive", &self.interactive),
     ];
+    let facts = match level {
+      OWN => "as much through as the person set".to_owned(),
+      level => format!("level {:?}", level as f32 / 100.0),
+    };
     self.playground.card(
       ctx,
       Spec {
@@ -480,16 +539,17 @@ impl GlassPage {
         shown: Shown::built(move |_| build()),
         fill: false,
         forceable: false,
-        facts: format!("bend {bend}, bezel {bezel_value:?}, blur {blur_value:?}"),
+        facts,
         event: "",
         code,
         tree,
         controls,
         changed: [
           kind != 0,
-          bend != 45,
-          bezel != 20,
-          blur != 10,
+          level != OWN,
+          bend != OWN,
+          bezel != OWN,
+          blur != OWN,
           radius != 36,
           interactive,
         ]
@@ -508,11 +568,12 @@ impl Component for GlassPage {
   fn create(ctx: &mut Ctx) -> Self {
     Self {
       frame: Frame::new(ctx),
-      playground: Playground::new(ctx, 5),
+      playground: Playground::new(ctx, 6),
       material: ctx.signal(0),
-      bend: ctx.signal(45),
-      bezel: ctx.signal(20),
-      blur: ctx.signal(10),
+      level: ctx.signal(OWN),
+      bend: ctx.signal(OWN),
+      bezel: ctx.signal(OWN),
+      blur: ctx.signal(OWN),
       radius: ctx.signal(36),
       interactive: ctx.signal(false),
       together: ctx.signal(true),
@@ -541,14 +602,14 @@ impl Component for GlassPage {
         "Glass::regular()",
         "",
         "",
-        "The glass of buttons, bars and menus. It blurs what is behind it and follows it: light with dark words \
-         over a light backdrop, dark with light words over a dark one.",
+        "The glass of buttons, bars, menus and panels: what is behind it shows through, its lightness held \
+         where words can be read over it, light with dark words or dark with light ones.",
       ),
       (
         "Glass::panel()",
         "",
         "",
-        "The glass of a large surface: a sheet, a sidebar. Whiter, and light or dark by the app's appearance.",
+        "The same for a sheet, a sidebar: light or dark by the app's appearance on a phone too, however small.",
       ),
       (
         "Glass::clear()",
@@ -558,59 +619,72 @@ impl Component for GlassPage {
          what is on it.",
       ),
       (
+        "level",
+        "GlassLevel",
+        "System",
+        "How much shows through: as the person set it in the system's settings, or Fixed(0.0 to 1.0), from the \
+         clearest to the most tinted.",
+      ),
+      (
         "bend",
         "f32",
-        "45",
-        "How far inside itself the very edge shows the backdrop from: the strength of the lens. 0 bends nothing.",
+        "60",
+        "How far inside itself the very edge shows the backdrop from: the strength of the lens. 0 bends nothing. \
+         The material's own is half the height of a small glass at most.",
       ),
       (
         "bezel",
         "f32",
-        "19.5",
-        "The width of the curved edge. The glass is flat inside it.",
+        "20",
+        "The width of the curved edge. The glass is flat inside it. The material's own is a quarter of the height \
+         of a small glass at most.",
       ),
       (
         "blur",
         "f32",
-        "10.5",
-        "The blur of what is behind, as backdrop_blur's radius.",
+        "two blurs",
+        "One blur in place of the material's, as backdrop_blur's radius, whatever the person set. A material has \
+         a near one and a haze laid over it.",
       ),
       (
         "tint",
         "Color",
-        "white, half",
+        "white, a fifth",
         "The colour of the glass, laid over what is behind by its alpha. A coloured glass keeps its colour over \
          anything.",
       ),
       (
         "saturation, brightness",
         "f32",
-        "1.25, 0.1",
+        "1.2, 0",
         "What the glass does to the colours behind it before its tint.",
       ),
       (
         "rim",
         "f32",
-        "0.68",
-        "The light along the rim. It leans with the device where the device tells how it is held.",
+        "0.24",
+        "The light on the edges that face up and down. It leans with the device where the device tells how it is \
+         held.",
       ),
       (
         "shadow",
         "GlassShadow",
-        "soft, 8 down",
-        "The shadow under the glass; it follows the shapes of a container as they flow together.",
+        "by its size",
+        "The shadow under the glass, next to nothing under a button and deep under a panel; it follows the shapes \
+         of a container as they flow together.",
       ),
       (
         "over_dark",
         "Option<GlassLook>",
         "a dark glass",
-        "The look over a dark backdrop. None for a glass that looks the same over anything.",
+        "The dark look. None for a glass that looks the same over anything.",
       ),
       (
         "follows",
         "GlassFollows",
-        "Backdrop",
-        "What decides between the two looks: what is behind the glass, or the app's appearance alone.",
+        "System",
+        "What decides between the two looks: the app's appearance, what is behind the glass, or as the system's \
+         glass does, which goes by what is behind it where it is small and on a phone.",
       ),
       (
         "ink",
@@ -641,7 +715,7 @@ impl Component for GlassPage {
         title: "Glass",
         description: "A box that is a piece of glass over what is painted behind it: it bends it along its edge as \
                       a lens does, blurs, saturates and tints it, and has a light on its rim and a shadow under it. \
-                      The lens and the materials are the ones measured on a phone's system.",
+                      It looks as macOS's own glass does, and shows as much through as the person set for that.",
         import: Some("use lurq::node::Glass;"),
         status: Some("New"),
         since: None,
@@ -650,15 +724,15 @@ impl Component for GlassPage {
       vec![
         Section::new(
           "Playground",
-          "One glass over a pattern. Choose its material, how far its edge bends, how wide the bend is and how \
-           much it blurs, and its corners; make it answer a press and hold it down.",
+          "One glass over a pattern. Choose its material, how much shows through it, how far its edge bends, how \
+           wide the bend is, its blur and its corners; make it answer a press and hold it down.",
           playground,
         ),
         Section::new(
           "Materials",
-          "Regular blurs what is behind it enough for words on it to be read over anything. Panel is the regular \
-           glass of a large surface, whiter. Clear leaves what is behind it nearly sharp, for over a picture. A \
-           tint colours the glass.",
+          "Regular holds what is behind it where words on it can be read over anything. Panel is the same for a \
+           sheet or a sidebar: on a phone, where a small regular glass follows what is behind it, a panel does \
+           not. Clear leaves what is behind it nearly sharp, for over a picture. A tint colours the glass.",
           self.frame.demo(
             0,
             fit("glass-materials", self.frame.stage_room(), SCENE, materials()),
@@ -676,37 +750,72 @@ impl Component for GlassPage {
           ),
         ),
         Section::new(
+          "As much through as the person set",
+          "iOS and macOS let a person say how much shows through glass: the Liquid Glass setting. lurq's glass \
+           follows it, in a running app too. An app that wants a level of its own says so, and a blur or a tint \
+           it gives by itself does not follow the setting. Where the system has no such setting, the level is 0.5.",
+          self.frame.demo(
+            1,
+            fit("glass-levels", self.frame.stage_room(), SCENE, levels()),
+            ".glass(Glass::regular().level(GlassLevel::Fixed(0.5)))",
+            &[
+              "Row::new().glass(Glass::regular().level(GlassLevel::Fixed(0.0)))",
+              "Row::new().glass(Glass::regular().level(GlassLevel::Fixed(0.5)))",
+              "Row::new().glass(Glass::regular().level(GlassLevel::Fixed(1.0)))",
+              "// As the person set it, which is what a glass does unless told otherwise.",
+              "Row::new().glass(Glass::regular())",
+            ],
+          ),
+        ),
+        Section::new(
+          "It is another glass when it is large",
+          "A small glass has a small lens, shows what is behind it almost sharp and casts next to no shadow. As \
+           its shorter side goes from 64 to 160 it blurs more, its lens reaches its full width and its shadow \
+           deepens: a button's glass becomes a panel's.",
+          self.frame.demo(
+            2,
+            fit("glass-sizes", self.frame.stage_room(), SCENE, sizes()),
+            ".glass(Glass::regular())",
+            &[
+              "Row::new().size(110.0, 44.0).rounded(22.0).glass(Glass::regular())",
+              "Row::new().size(120.0, 96.0).rounded(28.0).glass(Glass::regular())",
+              "Row::new().size(200.0, 170.0).rounded(28.0).glass(Glass::regular())",
+            ],
+          ),
+        ),
+        Section::new(
           "The lens",
           "The middle of a glass shows what is behind it where it is; its edge pulls it in from further inside, \
            the more the nearer the edge, so that at the very edge the picture runs backwards. The same clear \
            glass with no bend, with a little, and with the system's.",
           self.frame.demo(
-            1,
+            3,
             fit("glass-lens", self.frame.stage_room(), SCENE, lens()),
-            ".glass(Glass::clear().bend(45.0))",
+            ".glass(Glass::clear().bend(60.0))",
             &[
               "Column::new().rounded(40.0).glass(Glass::clear().bend(0.0))",
               "Column::new().rounded(40.0).glass(Glass::clear().bend(20.0))",
-              "Column::new().rounded(40.0).glass(Glass::clear().bend(45.0))",
+              "Column::new().rounded(40.0).glass(Glass::clear().bend(60.0))",
             ],
           ),
         ),
         Section::new(
-          "It follows what is behind it",
-          "A regular glass is light, with dark words on it, over something light, and dark with light words over \
-           something dark. Scroll the page under this one: it turns as the page goes by, and what is on it turns \
-           with it.",
+          "It can follow what is behind it",
+          "A regular glass is light, with dark words on it, or dark with light ones, as the app is. A glass told to \
+           follow what is behind it, as a button and a bar on a phone do by themselves, is light over something \
+           light and dark over something dark. Scroll the page under this one: it turns as the page goes by, and \
+           what is on it turns with it.",
           self.frame.demo(
-            2,
+            4,
             fit("glass-follows", self.frame.stage_room(), SCENE, follows()),
-            ".glass(Glass::regular())",
+            ".glass(Glass::regular().follows(GlassFollows::Backdrop))",
             &[
               "Stack::new()",
               "    .child(ScrollVertical::new(page))",
               "    .child(",
               "        Row::new()",
               "            .rounded(RadiusSize::Full)",
-              "            .glass(Glass::regular())",
+              "            .glass(Glass::regular().follows(GlassFollows::Backdrop))",
               "            // No colour of its own: the glass gives it one.",
               "            .child(Text::new(\"follows\")),",
               "    )",
@@ -718,7 +827,7 @@ impl Component for GlassPage {
           "The glasses in a container are one surface: two that come within the container's distance of each \
            other join into one drop, and part again further off.",
           self.frame.demo(
-            3,
+            5,
             with_button(
               fit("glass-drops", self.frame.stage_room(), SCENE, drops(together)),
               turn(&self.together, "Move them apart", "Bring them together"),
@@ -738,7 +847,7 @@ impl Component for GlassPage {
           "An interactive glass grows a little while it is held down and is lit from where the pointer or the \
            finger is; let go, it springs back.",
           self.frame.demo(
-            4,
+            6,
             fit("glass-press", self.frame.stage_room(), SCENE, pressed()),
             ".glass(Glass::regular().interactive(true))",
             &[
@@ -755,7 +864,7 @@ impl Component for GlassPage {
           "A glass is its element's box: an element that grows, moves or changes its corners with a transition \
            is a glass that flows from one shape to the other.",
           self.frame.demo(
-            5,
+            7,
             with_button(
               fit("glass-shape", self.frame.stage_room(), SCENE, shaped(wide)),
               turn(&self.wide, "Make it a button", "Open it"),
@@ -775,7 +884,7 @@ impl Component for GlassPage {
           "A transition of the glass takes its amount to and from nothing: its bend, its blur and its light grow \
            in together, where another thing would fade in.",
           self.frame.demo(
-            6,
+            8,
             with_button(
               fit("glass-coming", self.frame.stage_room(), SCENE, coming(there)),
               turn(&self.there, "Take the glass away", "Bring the glass back"),
@@ -797,7 +906,7 @@ impl Component for GlassPage {
            put back from that blur with its own lens and light. A row of buttons then costs one blur and not \
            one for each; a glass of the group does not show the ones before it behind it.",
           self.frame.demo(
-            7,
+            9,
             fit("glass-grouped", self.frame.stage_room(), SCENE, grouped()),
             ".glass(Glass::regular()).backdrop_group(key)",
             &[

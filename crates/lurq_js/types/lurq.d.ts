@@ -805,7 +805,7 @@ declare module "lurq" {
     /** The node's `backdrop_blur`. */
     backdropBlur?: number
     /** The node's `glass`. */
-    glass?: { blur?: number; bend?: number; bezel?: number; dispersion?: number; saturation?: number; brightness?: number; tint?: string; rim?: number; glow?: number; amount?: number; ink?: string; interactive?: boolean; follows?: "backdrop" | "appearance" }
+    glass?: { blur?: number; bend?: number; bezel?: number; outside?: number; dispersion?: number; saturation?: number; brightness?: number; tint?: string; rim?: number; glow?: number; amount?: number; ink?: string; interactive?: boolean; follows?: "system" | "backdrop" | "appearance"; level?: number }
     /** The node's `glass_container`. */
     glassContainer?: number
     /** The node's `backdrop_group`. */
