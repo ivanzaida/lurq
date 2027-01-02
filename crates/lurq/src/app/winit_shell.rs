@@ -81,6 +81,7 @@ mod system_caret;
 #[cfg(test)]
 mod touch_delivery_tests;
 mod trackpad_gestures;
+mod typed_keys;
 #[cfg(target_arch = "wasm32")]
 mod web;
 #[cfg(target_arch = "wasm32")]
@@ -3246,35 +3247,45 @@ fn to_lurq_mouse_button(button: winit::event::MouseButton) -> MouseButton {
   }
 }
 
-fn key_to_string(event: &winit::event::KeyEvent) -> String {
-  match &event.logical_key {
-    Key::Character(text) => event
-      .text
-      .as_ref()
-      .map(ToString::to_string)
-      .unwrap_or_else(|| text.to_string()),
-    Key::Named(named) => named_key_to_string(*named).to_owned(),
-    Key::Dead(Some(ch)) => ch.to_string(),
-    Key::Dead(None) => String::new(),
-    Key::Unidentified(_) => event.text.as_ref().map(ToString::to_string).unwrap_or_default(),
-  }
+fn give_key(tree: &mut Tree, input: held_keys::KeyInput, event: &winit::event::KeyEvent, modifiers: ModifiersState) {
+  let typed = typed_keys::TypedKey::of(
+    &event.logical_key,
+    typed_keys::written_by(event),
+    modifiers.control_key() || modifiers.super_key(),
+  );
+  give_typed_key(
+    tree,
+    input,
+    typed,
+    physical_key_to_string(&event.physical_key),
+    modifiers,
+  );
 }
 
-fn give_key(tree: &mut Tree, input: held_keys::KeyInput, event: &winit::event::KeyEvent, modifiers: ModifiersState) {
-  let give = match input {
-    held_keys::KeyInput::Press => Tree::key_down_with_meta,
-    held_keys::KeyInput::Repeat => Tree::key_repeat,
-    held_keys::KeyInput::Release => Tree::key_up_with_meta,
-  };
-  give(
-    tree,
-    key_to_string(event),
-    physical_key_to_string(&event.physical_key),
+fn give_typed_key(
+  tree: &mut Tree,
+  input: held_keys::KeyInput,
+  typed: typed_keys::TypedKey,
+  code: String,
+  modifiers: ModifiersState,
+) {
+  let (shift, ctrl, alt, meta) = (
     modifiers.shift_key(),
     modifiers.control_key(),
     modifiers.alt_key(),
     modifiers.super_key(),
   );
+  for letter in typed.before {
+    // No key of the keyboard is pressed for it now: it has no code.
+    tree.key_down_with_meta(letter.clone(), String::new(), shift, ctrl, alt, meta);
+    tree.key_up_with_meta(letter, String::new(), shift, ctrl, alt, meta);
+  }
+  let give = match input {
+    held_keys::KeyInput::Press => Tree::key_down_with_meta,
+    held_keys::KeyInput::Repeat => Tree::key_repeat,
+    held_keys::KeyInput::Release => Tree::key_up_with_meta,
+  };
+  give(tree, typed.key, code, shift, ctrl, alt, meta);
 }
 
 fn is_open_devtools_shortcut(event: &winit::event::KeyEvent, modifiers: ModifiersState) -> bool {
