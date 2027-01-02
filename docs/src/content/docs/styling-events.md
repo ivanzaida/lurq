@@ -782,6 +782,8 @@ Where both an element and one it is in have handlers, the outer hears the focus 
 
 `KeyboardEvent` includes `key`, `code`, `shift`, `ctrl`, `alt`, `meta`, `repeat`, `target_id`, `text_input_focused` and `composing`. `repeat` is set where the key was down already and the system repeats it: a shortcut that is to run once for a press returns there. (A shell that drives a `Tree` itself tells a repeat with `Tree::key_repeat`.) A key that was down before the window got the focus presses nothing in it until it is let go: neither a press nor its repeats are told. The keys an input method takes never reach `on_key_down` handlers or lurq's own key handling, so an app that sends a message on `Enter` does not send when `Enter` confirms a composition; a press that arrives while a composition is shown has `composing` set, and lurq's own defaults ignore an `Enter` so marked. See [Input Methods](#input-methods).
 
+A dead key, whose accent waits for the next key (`^` on a French keyboard), is the key `"Dead"`, as in a browser, and writes nothing; the next press is the letter of both, `"ê"`. Where the two make no letter, as `^` and then `t`, the accent comes as a press of its own, with an empty `code`, before that of `t`. So an element that types by its keys types each `key` of one letter and leaves the others. With Ctrl or Cmd held no key waits, and such a key has its accent as its name.
+
 User `on_key_down` handlers run before built-in keyboard defaults, so they can block text editing, focused-button activation, select navigation, modal or popup Escape dismissal, and similar defaults:
 
 ```rust

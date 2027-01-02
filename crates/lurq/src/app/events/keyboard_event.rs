@@ -5,6 +5,11 @@ use crate::core::NodeId;
 
 #[derive(Clone)]
 pub struct KeyboardEvent {
+  /// The key's name, as the DOM's `key`: the letter it writes (`"a"`, `"ê"`), or a word (`"Enter"`, `"ArrowDown"`).
+  ///
+  /// A dead key, whose accent waits for the next key (`^` of a French keyboard), is `"Dead"` and writes nothing; the
+  /// next press is the letter of both, `"ê"`. Where the two make none, the accent comes as a press of its own, with no
+  /// `code`, before that of the next key. With Ctrl or Cmd held no key waits, and the accent is the key's name.
   pub key: String,
   pub code: String,
   pub shift: bool,
